@@ -1,6 +1,8 @@
 -r requirements.txt
 
 # Development/CI only. These packages are not imported by the game runtime.
+# P0 #155: 証明書信頼ストア対応のため下限を固定する。
+certifi>=2026.10.19
 flake8>=7,<8
 pytest>=8,<10
 coverage>=7,<8
