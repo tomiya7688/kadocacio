@@ -194,6 +194,21 @@ def run_ball_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_body_checks: 身体能力計算の参照値をPythonから生成し実Godotの式と照合する]
+#   処理: [1: 参照fixtureを生成; 2: 実エンジンでbody_rules_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_body_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_body_fixture import write_body_fixture
+
+    fixture = write_body_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/body_rules_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BODY_TESTS:",))
+
+
+# {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
 #   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
@@ -223,6 +238,9 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     status = run_ball_checks(engine, project, timeout)
+    if status:
+        return status
+    status = run_body_checks(engine, project, timeout)
     if status:
         return status
     status = check_error_detection(engine, project, timeout)

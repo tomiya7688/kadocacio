@@ -44,6 +44,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `player.py` / `team.py` / `ball.py` / `Match` の初期配置 | `player_state.gd` / `team_state.gd` / `ball_state.gd` / `match_setup.gd` | 型付きの試合内状態と初期配置。物理/AIの本体は未移行 |
 | 固定更新・時計 / `random.Random` | `fixed_step_driver.gd` / `match_clock.gd` / `python_random_stream.gd` | 0.05秒tick、独立時計、整数seed互換の乱数サブセット |
 | `Match.update_loose_ball` / ボール所有・こぼれ球 | `ball_flight_system.gd` / `ball_boundary_system.gd` / `ball_contact_query.gd` / `ball_possession_system.gd` / `ball_simulation_system.gd` | 弾道/境界/接触候補とボール状態変更。接触の成否・AI・再開は未移行 |
+| `stamina_system.py` / `jump_system.py` / `physical_system.py` | `stamina_rules.gd` / `jump_rules.gd` / `physical_rules.gd` | #126の純粋な計算式のみ（Python参照値と照合）。移動・転倒・接触の状態遷移は未移行 |
 | `match_session.py` / `match_observation.py` / `match_trace_comparison.py` | `match_kernel.gd` / `match_snapshot.gd` / `match_trace_comparison.gd` | 共通操作・独立観測・差分。通常プレイは未接続処理があれば拒否 |
 | `tests/` / `scripts/tools/godot_team_oracle.py` | `tests/run_tests.gd` / `tests/team_data_tests.gd` | 実Godotで検査。Python側テストは参照fixture生成とラッパーの失敗分岐を検査 |
 

@@ -22,6 +22,36 @@ ver num.num.num
 
 ---
 
+ver 0.7.64
+
+#126 の第一段として、スタミナ・ジャンプ・フィジカルの純粋な計算式をGodotへ移し、Python参照値と照合
+
+追加したファイル
+
+- godot/scripts/match/stamina_rules.gd、jump_rules.gd、physical_rules.gd
+
+  スタミナ消費/回復/疲労倍率、ジャンプ高・時間・ヘディング、会場補正・接触強度・反則確率・カード・弾き飛ばし量を型付きで実装します。
+
+- godot/tests/body_rules_tests.gd
+
+  全85コマンドの消費表、能力格子、疲労段階、乱数消費順、能力0と最大の差、ゼロスタミナの下限を実エンジンで検査します。
+
+- scripts/tools/godot_body_fixture.py
+
+  Python実装から参照値を生成します。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  `test` に身体計算の照合を追加します。
+
+- godot/README.md
+
+  対応表へ身体計算を追加します。移動状態・転倒・接触の状態遷移とスナップショット観測は未移行です。
+
+---
+
 ver 0.7.63
 
 PR #152のコメント修正を公開済み演算コードから独立して提出
