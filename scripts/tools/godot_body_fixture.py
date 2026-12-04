@@ -40,8 +40,8 @@ def build_cases() -> dict:
                 for c in (0.0, 0.5, 1.0) for p in (0.0, 1.0) for s in (-5.0, 100.0, 300.0) for d in (0.0, 1.0)]
     fouls = [{"safe": sf, "danger": dg, "p": p, "chance": physical_system.foul_chance(sf, dg, p)}
              for sf in (0.0, 0.5, 1.0) for dg in (0.0, 0.8, 1.5, 2.0) for p in (0.0, 1.0)]
-    knock = [{"w": w, "l": l, "v": v, "value": physical_system.collision_knockback(w, l, v)}
-             for w in (0.1, 1.0, 5.0) for l in (0.0, 0.5, 2.0) for v in (-1.0, 100.0, 400.0)]
+    knock = [{"w": w, "l": lo, "v": v, "value": physical_system.collision_knockback(w, lo, v)}
+             for w in (0.1, 1.0, 5.0) for lo in (0.0, 0.5, 2.0) for v in (-1.0, 100.0, 400.0)]
     # 乱数順を揃える対象は、固定シードで連続して消費します。
     rng = random.Random("body-rules")
     random_cases = []

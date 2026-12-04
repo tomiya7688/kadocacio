@@ -228,21 +228,11 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     status = run_ui_checks(engine, project, timeout, True)
     if status:
         return status
-    status = run_team_checks(engine, project, timeout)
-    if status:
-        return status
-    status = run_match_checks(engine, project, timeout)
-    if status:
-        return status
-    status = run_kernel_checks(engine, project, timeout)
-    if status:
-        return status
-    status = run_ball_checks(engine, project, timeout)
-    if status:
-        return status
-    status = run_body_checks(engine, project, timeout)
-    if status:
-        return status
+    # 参照照合は依存順に並べ、最初の失敗で止めます。
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks):
+        status = check(engine, project, timeout)
+        if status:
+            return status
     status = check_error_detection(engine, project, timeout)
     return status or run_smoke(engine, project, timeout, True)
 
