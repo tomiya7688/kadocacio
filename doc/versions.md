@@ -22,6 +22,40 @@ ver num.num.num
 
 ---
 
+ver 0.7.69
+
+#127 の第一段として、予約キック（モーション開始から接触時点まで）とパス・シュートの結果分類をGodotへ移し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/pending_kick_system.gd
+
+  キックの予約開始・取消・接触時点の検出を行います（保持者以外と二重予約は拒否、保持者が変われば取消、パスのオフサイドは差し込み口）。
+
+- godot/scripts/match/kick_outcome_rules.gd
+
+  キック出力、パス結果（正確・逆方向・危険なコース・強すぎ・弱すぎ）、シュート結果（枠内・ポスト・枠外・キーパー正面・上）の抽選を同じ式と乱数順で実装します。
+
+- godot/scripts/match/command_specs.gd
+
+  コマンド別の優先度と最低拘束秒の表です（Pythonから生成）。
+
+- godot/tests/kick_tests.gd、scripts/tools/godot_kick_fixture.py
+
+  9つの予約シナリオ（疲労・スライド中・取消・拒否・優先度）と約200件の結果抽選をPythonと照合します。
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd、player_body_system.gd、match_state.gd
+
+  キックモーション・行動発行・技の発行・判断待ち秒を追加します。
+
+- scripts/tools/godot_runner.py、tests/test_godot_runner.py、godot/README.md
+
+  `test` へ照合を追加し、対応表を更新します。未移行: パス・シュート・クリア・GKパントの弾道解放、目標選択（choose_pass_target）、パス経路評価、オフサイド判定の本体、得点機会とスタミナの優先判断。
+
+---
+
 ver 0.7.68
 
 レビュー指摘への対応として、技・スキルのコマンドが残り秒の経過でIDLEへ戻るようにし、未接続であることを設計書へ明記

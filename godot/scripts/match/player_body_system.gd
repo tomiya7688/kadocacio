@@ -299,7 +299,7 @@ static func _decay(value: float, dt: float) -> float:
 
 # {
 #   責務: [tick_timers: 身体タイマーを一刻み進め、転倒の回復を処理します]
-#   処理: [1: 衝突・スライド・弾き飛ばし・技能・行動・技・スキルのタイマーを減算し、尽きた技・スキルのコマンドをIDLEへ戻す; 2: スライド終了で転倒を起動; 3: ヘディング動作を終了; 4: 空中・スライド中でなければ転倒を回復]
+#   処理: [1: 衝突・スライド・弾き飛ばし・技能・行動・技・スキルのタイマーを減算し、尽きた技・スキルのコマンドをIDLEへ戻し、キック後の硬直を進める; 2: スライド終了で転倒を起動; 3: ヘディング動作を終了; 4: 空中・スライド中でなければ転倒を回復]
 #   引数: [player: 選手状態; dt: 経過秒]
 #   戻り値: [void]
 #   副作用: [各タイマーと転倒状態を更新します]
@@ -320,6 +320,11 @@ static func tick_timers(player: PlayerState, dt: float) -> void:
 		body.technique_command = "IDLE"
 	if body.skill_timer <= 0.0:
 		body.skill_command = "IDLE"
+	if not body.kick_motion_active and body.kick_recovery_timer > 0.0:
+		body.kick_recovery_timer = _decay(body.kick_recovery_timer, dt)
+		body.kick_motion_progress = body.kick_recovery_timer / 0.16
+	elif not body.kick_motion_active:
+		body.kick_motion_progress = 0.0
 	if body.slide_timer > 0.0:
 		body.slide_timer = _decay(body.slide_timer, dt)
 		if body.slide_timer <= 0.0:
@@ -332,3 +337,124 @@ static func tick_timers(player: PlayerState, dt: float) -> void:
 		body.fallen_timer = _decay(body.fallen_timer, dt)
 		if body.fallen_timer <= 0.0 and body.heading_motion == "FALLEN":
 			body.heading_motion = ""
+
+
+# {
+#   責務: [technique_success_factor: 二値の技術判定に掛ける成功倍率を返します]
+#   処理: [1: 実効ミス回避から0.80..1.12の倍率を求め; 2: 疲労倍率を掛ける]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 成功倍率]
+# }
+static func technique_success_factor(player: PlayerState) -> float:
+	return (0.80 + effective_stat(player, stat(player, "MistakeAvoidance")) * 0.32) * fatigue_factor(player)
+
+
+# {
+#   責務: [issue_action: 行動コマンドを発行します。優先度の低い上書きは強制しない限り拒否します]
+#   処理: [1: 強制でなく別コマンドで拘束中かつ優先度が低ければ拒否; 2: 別コマンドなら切替; 3: 目標点を更新; 4: 拘束秒を最低拘束秒または指定秒で延長]
+#   引数: [player: 選手状態; command: コマンド名; target: 目標点（nullなら更新しない）; duration: 拘束秒（負なら最低拘束秒）; force: 強制か]
+#   戻り値: [bool: 受理したらtrue]
+#   副作用: [action_commandとaction_timerとcommand_targetを更新します]
+# }
+static func issue_action(player: PlayerState, command: String, target: Variant = null, duration: float = -1.0, force: bool = false) -> bool:
+	var body: PlayerBodyState = player.body
+	if not force and command != body.action_command and body.action_timer > 0.0 and CommandSpecs.priority(command) < CommandSpecs.priority(body.action_command):
+		return false
+	body.action_command = command
+	if target != null:
+		var point: Array = target as Array
+		body.command_target.set_values(point[0] as float, point[1] as float)
+	body.action_timer = maxf(body.action_timer, CommandSpecs.commitment(command) if duration < 0.0 else duration)
+	return true
+
+
+# {
+#   責務: [use_technique: 技のコマンドを発行して拘束秒を延長します]
+#   処理: [1: コマンドを設定; 2: 拘束秒を最低拘束秒または指定秒へ延長]
+#   引数: [player: 選手状態; command: 技のコマンド名; duration: 拘束秒（負なら最低拘束秒）]
+#   戻り値: [void]
+# }
+static func use_technique(player: PlayerState, command: String, duration: float = -1.0) -> void:
+	var body: PlayerBodyState = player.body
+	body.technique_command = command
+	body.technique_timer = maxf(body.technique_timer, CommandSpecs.commitment(command) if duration < 0.0 else duration)
+
+
+# {
+#   責務: [slide_active: スライディング中かを返します]
+#   処理: [1: スライド残り秒が正か判定]
+#   引数: [player: 選手状態]
+#   戻り値: [bool]
+# }
+static func slide_active(player: PlayerState) -> bool:
+	return player.body.slide_timer > 0.0
+
+
+# {
+#   責務: [kick_contact_time: キックのモーション開始から接触までの秒数を返します]
+#   処理: [1: キック動作速度と会場補正から基本時間を求め; 2: 疲労で伸ばして1.50秒以内; 3: スライディング中は0.30秒以内]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 接触までの秒数]
+# }
+static func kick_contact_time(player: PlayerState) -> float:
+	var venue_speed: float = clampf(stat(player, "KickMotionSpeed") * venue_factor(player), 0.0, 1.0)
+	var contact: float = minf(1.50, (0.74 - venue_speed * 0.60) / maxf(0.45, fatigue_factor(player)))
+	return minf(contact, 0.30) if slide_active(player) else contact
+
+
+# {
+#   責務: [start_kick_motion: キックのモーションを開始します]
+#   処理: [1: 進行を初期化し所要時間を決め; 2: 技コマンドKICKを所要時間+0.16秒で設定]
+#   引数: [player: 選手状態]
+#   戻り値: [void]
+# }
+static func start_kick_motion(player: PlayerState) -> void:
+	var body: PlayerBodyState = player.body
+	body.kick_motion_active = true
+	body.kick_motion_elapsed = 0.0
+	body.kick_motion_duration = kick_contact_time(player)
+	body.kick_motion_progress = 0.0
+	body.kick_recovery_timer = 0.0
+	use_technique(player, "KICK", body.kick_motion_duration + 0.16)
+
+
+# {
+#   責務: [advance_kick_motion: キックのモーションを一刻み進めます]
+#   処理: [1: 非実行なら偽; 2: 経過を加え進行率を更新; 3: 接触時点に達したか返す]
+#   引数: [player: 選手状態; dt: 経過秒]
+#   戻り値: [bool: 接触時点に達したらtrue]
+# }
+static func advance_kick_motion(player: PlayerState, dt: float) -> bool:
+	var body: PlayerBodyState = player.body
+	if not body.kick_motion_active:
+		return false
+	body.kick_motion_elapsed += dt
+	body.kick_motion_progress = minf(1.0, body.kick_motion_elapsed / maxf(0.001, body.kick_motion_duration))
+	return body.kick_motion_progress >= 1.0
+
+
+# {
+#   責務: [finish_kick_motion: 接触を終えたキックのモーションを事後硬直へ移します]
+#   処理: [1: 実行を終え進行率を1に; 2: 硬直0.16秒を設定]
+#   引数: [player: 選手状態]
+#   戻り値: [void]
+# }
+static func finish_kick_motion(player: PlayerState) -> void:
+	player.body.kick_motion_active = false
+	player.body.kick_motion_progress = 1.0
+	player.body.kick_recovery_timer = 0.16
+
+
+# {
+#   責務: [cancel_kick_motion: キックのモーションを中断して全て初期化します]
+#   処理: [1: 実行・経過・所要・進行・硬直を0へ]
+#   引数: [player: 選手状態]
+#   戻り値: [void]
+# }
+static func cancel_kick_motion(player: PlayerState) -> void:
+	var body: PlayerBodyState = player.body
+	body.kick_motion_active = false
+	body.kick_motion_elapsed = 0.0
+	body.kick_motion_duration = 0.0
+	body.kick_motion_progress = 0.0
+	body.kick_recovery_timer = 0.0
