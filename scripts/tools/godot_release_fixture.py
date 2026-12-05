@@ -47,10 +47,10 @@ def make_cases() -> list[dict]:
                       "owner_pos": [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 250, FIELD.bottom - 250)],
                       "set_piece": rng.choice([0.0, 0.0, 0.8]), "keeper_y": rng.uniform(FIELD.top + 500, FIELD.bottom - 500)})
     for index in range(40):
+        owner_pos = [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 200, FIELD.bottom - 200)]
+        target_pos = [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 200, FIELD.bottom - 200)]
         cases.append({"kind": "clear", "seed": 3000 + index, "owner": ["HOME:2", "AWAY:2"][index % 2], "ratio": rng.choice([1.0, 0.4]),
-                      "owner_pos": [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 200, FIELD.bottom - 200)],
-                      "target": [None, "mate", "opponent", "sent_off"][index % 4], "target_pos": [rng.uniform(FIELD.left + 300, FIELD.right - 300),
-                                                                                            rng.uniform(FIELD.top + 200, FIELD.bottom - 200)]})
+                      "owner_pos": owner_pos, "target": [None, "mate", "opponent", "sent_off"][index % 4], "target_pos": target_pos})
     return cases
 
 

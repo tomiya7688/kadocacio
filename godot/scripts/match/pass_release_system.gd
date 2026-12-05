@@ -16,6 +16,9 @@ extends RefCounted
 # }
 static func release(state: MatchState, owner: PlayerState, target: PlayerState, set_piece_skill: float, planned_destination: Variant,
 		route: Dictionary, rng: Object, plan_combination: Callable = Callable()) -> void:
+	# 受け手がいなければ、乱数も状態も変えずに何もしません（呼出側が目標を選んでから呼びます）。
+	if target == null:
+		return
 	var rules: Dictionary = MatchProtocol.values()
 	var field: Array = (rules["kernel"] as Dictionary)["field"] as Array
 	var gravity: float = (rules["ball_rules"] as Dictionary)["gravity"] as float

@@ -50,7 +50,9 @@ static func release(state: MatchState, owner: PlayerState, set_piece_skill: floa
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
 	var error_factor: float = PlayerBodySystem.mistake_error_factor(owner)
 	var keeper: PlayerState = keeper_of(defending)
-	var open_side: float = -1.0 if keeper.position.y >= center_y else 1.0
+	# GKがいない編成でも落ちないよう、中央を守る前提で空いている側を決めます。
+	var keeper_y: float = keeper.position.y if keeper != null else center_y
+	var open_side: float = -1.0 if keeper_y >= center_y else 1.0
 	var read_skill: float = clampf(shooting * 0.68 + intelligence * 0.32, 0.0, 1.0)
 	if (rng.call("random") as float) > 0.50 + shooting * 0.45:
 		open_side *= -1.0
@@ -65,7 +67,7 @@ static func release(state: MatchState, owner: PlayerState, set_piece_skill: floa
 		var post_side: float = open_side if (rng.call("random") as float) < 0.72 else -open_side
 		target_y = center_y + post_side * goal_half
 	elif outcome == KickOutcomeRules.SHOT_KEEPER_FRIENDLY:
-		target_y = clampf(keeper.position.y + (rng.call("gauss", 0.0, 5.0 + accuracy * 0.06) as float), center_y - goal_half + 13.0, center_y + goal_half - 13.0)
+		target_y = clampf(keeper_y + (rng.call("gauss", 0.0, 5.0 + accuracy * 0.06) as float), center_y - goal_half + 13.0, center_y + goal_half - 13.0)
 	else:
 		target_y = clampf(planned_y + (rng.call("gauss", 0.0, accuracy * (0.18 if outcome == KickOutcomeRules.SHOT_OVER else 0.28)) as float), center_y - goal_half + 10.0, center_y + goal_half - 10.0)
 	var owner_point: Array = PlaneMath.point_of(owner.position)
