@@ -150,4 +150,3 @@ def write_contact_fixture(output: Path = DEFAULT_OUTPUT) -> tuple[Path, dict[str
         return path, hashes
     finally:
         assert_sources_unchanged(hashes)
-
