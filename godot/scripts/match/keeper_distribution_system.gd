@@ -108,7 +108,7 @@ static func distribute(state: MatchState, keeper: PlayerState, rng: Object, coun
 		# 抱えたボールを足元へ置いてから短いキックの予約へ進みます。
 		if held:
 			state.ball.last_keeper_response = "TRAP"
-		return PassDecisionSystem.pass_ball(state, keeper, short_target)
+		return PassDecisionSystem.pass_ball(state, keeper, short_target, rng)
 	return PassDecisionSystem.clear_ball(state, keeper, counter_players, phase_timer, defending_side, rng)
 
 

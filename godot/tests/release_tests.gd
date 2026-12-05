@@ -1,7 +1,7 @@
 # {
 #   責務: [release_tests: パス・シュート・クリアの解放（結果・着地点・速度・高さ・曲がり・種類）がPython実装と多数の条件で一致するかを実Godotで検査する]
 #   フィールド: [_assertions: 検査数; _failures: 失敗数]
-#   補足: [スキル分岐・目標選択・経路評価の本体は対象外です。経路の値と連携走の計画は参照の値を差し込んで照合します]
+#   補足: [スキル分岐（ブラインドフィード・サイン連携・各シュートスキル）と連携走の計画を含みます。経路の値は参照の値を差し込んで照合します]
 # }
 extends SceneTree
 
@@ -80,7 +80,7 @@ func _run() -> void:
 		for item: Dictionary in (data["release"] as Dictionary)["cases"] as Array:
 			_replay(data["input"] as Dictionary, item, index)
 			index += 1
-	print("KADOCALCIO_RELEASE_TESTS: %d assertions, %d failures; skill branches, target choice and route evaluation NOT migrated" % [_assertions, _failures])
+	print("KADOCALCIO_RELEASE_TESTS: %d assertions, %d failures; skill branches included" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
 
@@ -125,7 +125,7 @@ func _setup(state: MatchState, players: Dictionary, item: Dictionary) -> PlayerS
 #   引数: [state: 試合状態; owner: 蹴る選手; target: 受け手; planned: 連携走の記録; rng: 乱数; baseline: 解放前までの通知の通し番号]
 #   戻り値: [Dictionary: 比較用の値]
 # }
-func _observe(state: MatchState, owner: PlayerState, target: PlayerState, planned: Array, rng: PythonRandomStream, baseline: int) -> Dictionary:
+func _observe(state: MatchState, owner: PlayerState, target: PlayerState, planned: Variant, rng: PythonRandomStream, baseline: int) -> Dictionary:
 	var ball: BallState = state.ball
 	var texts: Array = []
 	for event: Dictionary in state.events.after(baseline):
@@ -141,7 +141,7 @@ func _observe(state: MatchState, owner: PlayerState, target: PlayerState, planne
 		"intended": null if ball.intended == null else ball.intended.identity, "decision_timer": state.decision_timer, "events": texts, "planned": planned,
 		"pass_counts": state.pass_outcome_counts.duplicate(), "shot_counts": state.shot_outcome_counts.duplicate(), "shots": team.shots,
 		"last_pass_type": owner.body.last_pass_type, "last_shot_type": owner.body.last_shot_type,
-		"counter": state.counterattack_timer.duplicate(), "rng_next": rng.random()}
+		"counter": state.counterattack_timer.duplicate(), "shadow_timer": owner.body.shadow_striker_timer, "rng_next": rng.random()}
 	if target != null:
 		result["target_action"] = [target.body.action_command, target.body.action_timer, target.body.command_target.x, target.body.command_target.y]
 	return result
@@ -185,12 +185,19 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 			opponents[3].position.set_values(near[0] as float, near[1] as float)
 			opponents[3].velocity.set_values((item["opponent_velocity"] as Array)[0] as float, (item["opponent_velocity"] as Array)[1] as float)
 		owner.body.action_command = item["action"] as String
-		var recorder: Callable = func(_o: PlayerState, _t: PlayerState, destination: Array, flight: float) -> void: planned.append([destination.duplicate(), flight])
+		owner.body.skill_command = item["skill"] as String
 		var planned_destination: Variant = item["planned_destination"] if (item["planned"] as bool) else null
-		PassReleaseSystem.release(state, owner, target, item["set_piece"] as float, planned_destination, route, rng, recorder)
+		PassReleaseSystem.release(state, owner, target, item["set_piece"] as float, planned_destination, route, rng)
+		if owner.body.combination_partner != null:
+			planned = [owner.body.combination_partner.identity, owner.body.combination_target.x, owner.body.combination_target.y, owner.body.combination_quality,
+				owner.body.combination_timer, owner.body.action_timer]
 	elif kind == "shot":
 		var keeper: PlayerState = ShotReleaseSystem.keeper_of(state.away if side == "HOME" else state.home)
 		keeper.position.set_values(keeper.position.x, item["keeper_y"] as float)
+		owner.body.skill_command = item["skill"] as String
+		owner.body.shadow_striker_timer = 0.6 if (item["shadow"] as bool) else 0.0
+		if item["corner"] as bool:
+			owner.body.action_command = "CORNER_KICK"
 		ShotReleaseSystem.release(state, owner, item["set_piece"] as float, rng)
 	else:
 		var mode: Variant = item["target"]
@@ -204,4 +211,4 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 			target.position.set_values((item["target_pos"] as Array)[0] as float, (item["target_pos"] as Array)[1] as float)
 			target.sent_off = mode == "sent_off"
 		ClearReleaseSystem.release(state, owner, target, rng)
-	_same(_observe(state, owner, target, planned, rng, baseline), item["expected"], "%s#%d" % [kind, case_index])
+	_same(_observe(state, owner, target, planned if not planned.is_empty() else null, rng, baseline), item["expected"], "%s#%d" % [kind, case_index])

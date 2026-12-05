@@ -32,6 +32,10 @@ var foul_count: int = 0
 # 種別ごとの集計と、チーム別のカウンター残り秒（キーはHOMEとAWAY）。
 var pass_outcome_counts: Dictionary = {"CLEAN": 0, "WRONG_DIRECTION": 0, "DANGEROUS_LANE": 0, "OVERHIT": 0, "UNDERHIT": 0}
 var shot_outcome_counts: Dictionary = {"ON_TARGET": 0, "WIDE": 0, "POST": 0, "KEEPER_FRIENDLY": 0, "OVER": 0}
+# スキルの試行・失敗・発動の集計（キーはスキル名）。
+var skill_attempt_counts: Dictionary = {}
+var skill_failure_counts: Dictionary = {}
+var skill_activation_counts: Dictionary = {}
 var counterattack_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
 # 次の判断までの待ち秒（キック開始や接触後に設定される）。
 var decision_timer: float = 0.0

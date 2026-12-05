@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.72
+
+Godot移行（#132基盤）: スキル発動基盤と、パス・シュート解放のスキル分岐・連携走を移植しPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/skill_rules.gd
+
+  40スキルの対応コマンド・クールダウン・発動重みと発動確率の式（Python表と全件照合）
+
+- godot/scripts/match/skill_system.gd
+
+  スキルの発動判定・有効化・集計（Pythonのtry_activate_player_skillと乱数順まで一致）
+
+- godot/tests/skill_tests.gd
+
+  21,816検査の参照照合
+
+- scripts/tools/godot_skill_fixture.py
+
+  Python実装からスキル参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd
+
+  スキル再使用待ち・検討間隔・効果タイマー・連携走の状態を追加
+
+- godot/scripts/match/player_body_system.gd
+
+  効果タイマーとクールダウンの更新、行動傾向（サポート・ラン等）の合成値behaviorを追加
+
+- godot/scripts/match/shot_release_system.gd
+
+  11種のシュートスキル・背後の狩人・直接コーナーの分岐を実装
+
+- godot/scripts/match/pass_release_system.gd
+
+  ブラインドフィード・サイン連携の分岐と連携走計画の呼出を実装（差し込み口を廃止）
+
+- godot/scripts/match/pass_decision_system.gd
+
+  連携走計画plan_combination_runとサイン連携発動を実装、行動傾向の合成値を使用
+
+- godot/scripts/match/keeper_distribution_system.gd
+
+  パス呼出を乱数付きへ変更
+
+- godot/scripts/match/match_state.gd
+
+  スキル集計を追加
+
+- scripts/tools/godot_release_fixture.py / godot/tests/release_tests.gd / scripts/tools/godot_pass_decision_fixture.py / godot/tests/pass_decision_tests.gd
+
+  スキルなし前提のモックを廃止し、実スキルを含めて照合
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  run_skill_checksを追加
+
+- godot/README.md
+
+  対応表を更新
+
+---
+
 ver 0.7.71
 
 Godot移行（#127完了）: パス経路評価・受け手選択・GK配球・オフサイド・知性式を移植し630条件でPython参照と照合

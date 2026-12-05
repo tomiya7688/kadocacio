@@ -12,6 +12,12 @@ const EMERGENCY_DASH_ACTIONS: Array = ["RECEIVE_PASS", "BLOCK_SHOT", "SAVE", "SK
 const DYNAMO_ACTIONS: Array = ["DRIBBLE", "KEEP_BALL", "SKILL_SPRINT_CARRY", "SKILL_TIGHT_TOUCH"]
 
 
+# スキル効果の残り秒を持つ身体状態の項目名（刻みごとに減らします）。
+const SKILL_TIMERS: Array[String] = ["roulette_timer", "cruyff_timer", "razor_dribble_timer", "high_speed_dribble_timer", "post_play_timer",
+		"shadow_striker_timer", "chasing_timer", "one_side_cut_timer", "tricky_feint_timer", "demon_press_timer", "simulation_timer",
+		"one_trap_shot_timer", "super_save_timer", "keeper_attack_timer", "combination_timer"]
+
+
 # {
 #   責務: [stat: 正規化能力を名前で取り出します]
 #   処理: [1: 定義の正規化能力を返す]
@@ -20,6 +26,19 @@ const DYNAMO_ACTIONS: Array = ["DRIBBLE", "KEEP_BALL", "SKILL_SPRINT_CARRY", "SK
 # }
 static func stat(player: PlayerState, key: String) -> float:
 	return player.definition.normalized_stats[key] as float
+
+
+# {
+#   責務: [behavior: 行動傾向（サポート・ラン等）の合成値を返します]
+#   処理: [1: 明示能力を0..1へ丸め; 2: 選手タイプの傾向を加重して混ぜる（能力0.62・タイプ0.38）]
+#   引数: [player: 選手状態; behavior_name: 傾向名（support・run_into_spaceなど契約のstyle_fields）]
+#   戻り値: [float: 0..1の傾向。Pythonのcombined_preferenceと同じ]
+# }
+static func behavior(player: PlayerState, behavior_name: String) -> float:
+	var contract: Dictionary = TeamContract.values()
+	var key: String = (contract["style_fields"] as Dictionary)[behavior_name] as String
+	var preference: float = (((contract["type_preferences"] as Dictionary)[player.definition.player_type] as Dictionary)[behavior_name]) as float
+	return clampf(clampf(stat(player, key), 0.0, 1.0) * 0.62 + preference * 0.38, 0.0, 1.0)
 
 
 # {
@@ -312,6 +331,14 @@ static func tick_timers(player: PlayerState, dt: float) -> void:
 	body.toughness_dynamo_timer = _decay(body.toughness_dynamo_timer, dt)
 	body.steel_heart_timer = _decay(body.steel_heart_timer, dt)
 	body.relax_timer = _decay(body.relax_timer, dt)
+	for timer_name: String in SKILL_TIMERS:
+		body.set(timer_name, _decay(body.get(timer_name) as float, dt))
+	if body.combination_timer <= 0.0:
+		body.combination_partner = null
+		body.combination_quality = 0.0
+	for table: Dictionary in [body.skill_cooldowns, body.skill_consider_cooldowns]:
+		for skill: String in table:
+			table[skill] = _decay(table[skill] as float, dt)
 	body.action_timer = _decay(body.action_timer, dt)
 	body.technique_timer = _decay(body.technique_timer, dt)
 	body.skill_timer = _decay(body.skill_timer, dt)

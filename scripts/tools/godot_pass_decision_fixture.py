@@ -61,7 +61,8 @@ def make_cases() -> list[dict]:
         cases.append(case)
     for index in range(40):
         case = base("pass_ball", 300 + index)
-        case.update({"owner_index": rng.choice([1, 2, 3, 4]), "candidate": rng.choice([5, 6, 7, 8, 9, 10]), "with_route": index % 2 == 0, "skill_busy": False})
+        case.update({"owner_index": rng.choice([1, 2, 3, 4]), "candidate": rng.choice([5, 6, 7, 8, 9, 10]), "with_route": index % 2 == 0, "holds_signal": index % 3 != 0,
+                     "busy": index % 7 == 0, "ratio": 1.0})
         cases.append(case)
     for index in range(70):
         case = base("offside", 400 + index, "HOME" if index % 2 else "AWAY")
@@ -137,7 +138,7 @@ def observe(match, ids, events, rng) -> dict:
                                                        "target": ids.get(id(pending.target_player)), "point": [pending.target_point.x, pending.target_point.y]},
               "rng_next": rng.random()}
     result["players"] = {name: [player.action_command.name, player.action_timer, player.command_target.x, player.command_target.y,
-                                player.technique_command.name, player.stamina, player.last_pass_type]
+                                player.technique_command.name, player.stamina, player.last_pass_type, player.skill_command.name, player.skill_timer]
                          for pid, name in ids.items() for player in [next(p for team in (match.home, match.away) for p in team.players if id(p) == pid)]}
     return result
 
@@ -158,7 +159,6 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
     apply_layout(match, players, case["layout"])
     events = []
     match.add_event = events.append
-    match.try_activate_player_skill = lambda *args, **kwargs: False
     side = case["side"]
     team = match.home if side == "HOME" else match.away
     keeper = next(p for p in team.players if p.is_keeper)
@@ -191,6 +191,10 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
     elif kind == "pass_ball":
         candidate = players[f"{side}:{case['candidate']}"]
         candidate.sent_off = False
+        owner.skills = frozenset({"サイン連携"}) if case["holds_signal"] else frozenset()
+        owner.skill_cooldowns = {skill: 0.0 for skill in owner.skills}
+        owner.skill_consider_cooldowns = {skill: 0.0 for skill in owner.skills}
+        owner.skill_command = PlayerCommand.SKILL_SPIN_TURN if case["busy"] else PlayerCommand.IDLE
         route = match.evaluate_pass_route(owner, candidate) if case["with_route"] else None
         started = match.pass_ball(owner, candidate, route)
         expected = {"started": started, "observed": observe(match, ids, events, match.rng)}

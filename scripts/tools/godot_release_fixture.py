@@ -16,6 +16,9 @@ from scripts.tools.match_contract_input import restore_contract_input
 
 DEFAULT_OUTPUT = USER_LOG_DIR / "godot/release"
 ACTIONS = ("PASS", "THROUGH_PASS", "CROSS", "GOAL_KICK", "CORNER_KICK")
+PASS_SKILLS = ("IDLE", "IDLE", "SKILL_BLIND_FEED", "SKILL_SIGNAL_LINK")
+SHOT_SKILLS = ("IDLE", "IDLE", "SKILL_ARC_CURVE", "SKILL_WOBBLE_BALL", "SKILL_MAGIC_PLACE_KICK", "SKILL_SLIDE_FINISH", "SKILL_CHANCE_SENSOR", "SKILL_CARRY_SHOT",
+               "SKILL_HALFWAY_CANNON", "SKILL_CANNON_MIDDLE", "SKILL_LAST_CHANCE_CANNON", "SKILL_DIRECT_VOLLEY", "SKILL_SET_AND_SHOOT")
 BALL_FIELDS = ("curve_acceleration", "knuckle_amplitude", "knuckle_phase", "flight_type", "flight_serial", "shot_serial", "shot_deception",
                "shot_outcome", "pass_outcome", "pass_brake", "eye_contact_bonus", "catch_forbidden", "last_keeper_response", "pickup_lock")
 
@@ -41,11 +44,13 @@ def make_cases() -> list[dict]:
                       "route": {"destination": destination, "flight_time": rng.uniform(0.3, 1.6), "interception_risk": rng.random(),
                                 "receiver_margin": rng.uniform(-1.0, 1.0), "touchline_margin": rng.uniform(-20, 140),
                                 "lane_clearance": 100.0, "opponent_clearance": 100.0},
-                      "planned_destination": [destination[0] + rng.uniform(-60, 60), destination[1] + rng.uniform(-60, 60)]})
+                      "planned_destination": [destination[0] + rng.uniform(-60, 60), destination[1] + rng.uniform(-60, 60)],
+                      "skill": rng.choice(PASS_SKILLS)})
     for index in range(70):
         cases.append({"kind": "shot", "seed": 2000 + index, "owner": ["HOME:3", "AWAY:5"][index % 2], "ratio": rng.choice([1.0, 0.5, 0.1]),
                       "owner_pos": [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 250, FIELD.bottom - 250)],
-                      "set_piece": rng.choice([0.0, 0.0, 0.8]), "keeper_y": rng.uniform(FIELD.top + 500, FIELD.bottom - 500)})
+                      "set_piece": rng.choice([0.0, 0.0, 0.8]), "keeper_y": rng.uniform(FIELD.top + 500, FIELD.bottom - 500),
+                      "skill": rng.choice(SHOT_SKILLS), "shadow": rng.random() < 0.2, "corner": rng.random() < 0.3})
     for index in range(40):
         owner_pos = [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 200, FIELD.bottom - 200)]
         target_pos = [rng.uniform(FIELD.left + 300, FIELD.right - 300), rng.uniform(FIELD.top + 200, FIELD.bottom - 200)]
@@ -67,7 +72,7 @@ def snapshot(match, ids, owner, target, events, planned, rng) -> dict:
               **{key: getattr(ball, key) for key in BALL_FIELDS}, "owner": ids.get(id(ball.owner)), "last_touch": ids.get(id(ball.last_touch)),
               "intended": ids.get(id(ball.intended)), "decision_timer": match.decision_timer, "events": list(events), "planned": planned,
               "pass_counts": dict(match.pass_outcome_counts), "shot_counts": dict(match.shot_outcome_counts), "shots": owner.team.shots,
-              "last_pass_type": owner.last_pass_type, "last_shot_type": owner.last_shot_type,
+              "last_pass_type": owner.last_pass_type, "shadow_timer": owner.shadow_striker_timer, "last_shot_type": owner.last_shot_type,
               "counter": {"HOME": match.counterattack_timer[match.home], "AWAY": match.counterattack_timer[match.away]},
               "rng_next": rng.random()}
     if target is not None:
@@ -115,8 +120,12 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
     owner = setup(match, players, case)
     events, planned, target = [], [], None
     match.add_event = events.append
-    match.plan_combination_run = lambda o, t, destination, flight: planned.append([list(destination), flight])
     owner.action_command = PlayerCommand[case["action"]] if case["kind"] == "pass" else PlayerCommand.HOLD_POSITION
+    owner.skill_command = PlayerCommand[case["skill"]] if "skill" in case else PlayerCommand.IDLE
+    if case["kind"] == "shot":
+        owner.shadow_striker_timer = 0.6 if case["shadow"] else 0.0
+        if case["corner"]:
+            owner.action_command = PlayerCommand.CORNER_KICK
     other = players["AWAY:3" if case["owner"].startswith("HOME") else "HOME:3"]
     if case["kind"] == "pass":
         target = players[case["owner"].split(":")[0] + ":2"]
@@ -146,7 +155,9 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
             target.sent_off = case["target"] == "sent_off"
         match.rng = random.Random(case["seed"])
         match._release_clear(owner, target)
-    return {**case, "expected": snapshot(match, ids, owner, target, events, planned, match.rng)}
+    if owner.combination_partner is not None:
+        planned = [ids[id(owner.combination_partner)], owner.combination_target.x, owner.combination_target.y, owner.combination_quality, owner.combination_timer, owner.action_timer]
+    return {**case, "expected": snapshot(match, ids, owner, target, events, planned or None, match.rng)}
 
 
 # {

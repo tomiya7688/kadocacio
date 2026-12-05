@@ -284,6 +284,21 @@ def run_pass_decision_checks(engine: Path, project: Path, timeout: float) -> int
 
 
 # {
+#   責務: [run_skill_checks: スキルの発動判定・クールダウン・タイマーの参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのスキル処理を多数の条件で動かしfixtureを生成; 2: 実エンジンでskill_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_skill_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_skill_fixture import write_skill_fixture
+
+    fixture, _ = write_skill_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/skill_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SKILL_TESTS:",))
+
+
+# {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
 #   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
@@ -304,7 +319,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_release_checks, run_pass_decision_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
         status = check(engine, project, timeout)
         if status:
             return status

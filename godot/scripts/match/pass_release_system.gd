@@ -1,6 +1,6 @@
 # {
 #   責務: [PassReleaseSystem: 接触時点に達したパスの結果・着地点・速度・高さ・曲がりを決めてボールを放ちます]
-#   補足: [Pythonの_release_passと同じ式と乱数消費順です。スキル（ブラインドフィード・サイン連携）の分岐は未移行でスキルなしとして扱います。パス経路の評価と連携走の計画は差し込み口で受けます]
+#   補足: [Pythonの_release_passと同じ式と乱数消費順です。ブラインドフィード・サイン連携の分岐と連携走の計画を含みます。パス経路の評価は呼出側が渡します]
 # }
 class_name PassReleaseSystem
 extends RefCounted
@@ -10,12 +10,12 @@ extends RefCounted
 # {
 #   責務: [release: パスを放ちます]
 #   処理: [1: 能力と経路から最も近い守備者とコースの混雑を求め; 2: 結果を抽選し着地点を決め; 3: 受け手へ受ける行動を発行; 4: ボールの所有・飛行情報を設定; 5: 速度と空中の高さ・曲がりを抽選して決める; 6: 次の判断までの待ち秒を抽選]
-#   引数: [state: 試合状態; owner: 蹴る選手; target: 受け手; set_piece_skill: セットプレー技術; planned_destination: 予約時の着地点[x,y]（nullなら経路の着地点）; route: 経路評価の値（destination・flight_time・interception_risk・receiver_margin・touchline_margin）; rng: 試合専用乱数; plan_combination: 正確なパス時の連携走計画の呼出（無効なら何もしない）]
+#   引数: [state: 試合状態; owner: 蹴る選手; target: 受け手; set_piece_skill: セットプレー技術; planned_destination: 予約時の着地点[x,y]（nullなら経路の着地点）; route: 経路評価の値（destination・flight_time・interception_risk・receiver_margin・touchline_margin）; rng: 試合専用乱数]
 #   戻り値: [void]
 #   副作用: [ボール・受け手の行動・パス結果の集計・判断待ち・選手の直近パス種類・乱数を更新します]
 # }
 static func release(state: MatchState, owner: PlayerState, target: PlayerState, set_piece_skill: float, planned_destination: Variant,
-		route: Dictionary, rng: Object, plan_combination: Callable = Callable()) -> void:
+		route: Dictionary, rng: Object) -> void:
 	# 受け手がいなければ、乱数も状態も変えずに何もしません（呼出側が目標を選んでから呼びます）。
 	if target == null:
 		return
@@ -67,7 +67,10 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	elif outcome == KickOutcomeRules.PASS_DANGEROUS_LANE and closest != null:
 		var danger_point: Array = PlaneMath.add(PlaneMath.point_of(closest.position), PlaneMath.scale(PlaneMath.point_of(closest.velocity), 0.16))
 		destination = PlaneMath.add(owner_point, PlaneMath.scale(PlaneMath.safe_normalize(PlaneMath.sub(danger_point, owner_point)), distance))
+	var active: String = owner.body.skill_command
 	var error_scale: float = clampf(1.0 - pass_accuracy, 0.0, 1.0)
+	if active == "SKILL_BLIND_FEED":
+		error_scale *= 0.72 + (1.0 - passing) * 0.22
 	var error_sigma: float = (2.0 + distance * 0.025) * error_scale * error_factor
 	if outcome == KickOutcomeRules.PASS_CLEAN:
 		var lateral: float = rng.call("gauss", 0.0, error_sigma) as float
@@ -76,8 +79,8 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	var direction: Array = PlaneMath.safe_normalize(PlaneMath.sub(destination, owner_point))
 	var flight_time: float = route["flight_time"] as float
 	PlayerBodySystem.issue_action(target, "RECEIVE_PASS", destination, maxf(0.45, flight_time + 0.28), true)
-	if outcome == KickOutcomeRules.PASS_CLEAN and plan_combination.is_valid():
-		plan_combination.call(owner, target, destination, flight_time)
+	if outcome == KickOutcomeRules.PASS_CLEAN:
+		PassDecisionSystem.plan_combination_run(state, owner, target, destination, flight_time, rng)
 	ball.owner = null
 	ball.flight_serial += 1
 	ball.last_touch = owner
@@ -87,7 +90,7 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	ball.pass_outcome = outcome
 	ball.intended_destination.set_values(destination[0] as float, destination[1] as float)
 	state.pass_outcome_counts[outcome] = (state.pass_outcome_counts[outcome] as int) + 1
-	ball.eye_contact_bonus = 0.0
+	ball.eye_contact_bonus = clampf(0.18 + passing * 0.34 + PlayerBodySystem.effective_stat(target, PlayerBodySystem.stat(target, "TrapTechnique")) * 0.18, 0.0, 0.62) if active == "SKILL_SIGNAL_LINK" else 0.0
 	ball.pickup_lock = 0.18
 	ball.position.set_values(owner.position.x + (direction[0] as float) * 12.0, owner.position.y + (direction[1] as float) * 12.0, ball.position.z)
 	var ideal_power: float = clampf(0.34 + distance / 470.0 + congestion * 0.16, 0.32, 1.0)
@@ -130,6 +133,10 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 		pass_type = "高いパス"
 	elif style_roll < loft_chance + curve_chance:
 		pass_type = "カーブパス"
+	if active == "SKILL_BLIND_FEED":
+		pass_type = "ブラインドフィード"
+	elif active == "SKILL_SIGNAL_LINK":
+		pass_type = "サイン連携パス"
 	owner.body.last_pass_type = pass_type
 	ball.flight_type = pass_type
 	ball.curve_acceleration = 0.0

@@ -1,7 +1,7 @@
 # {
 #   責務: [PlayerBodyState: 一人の選手の身体状態（行動・タイマー・ジャンプ・転倒・弾き飛ばし）を保持します]
 #   フィールド: [action_commandとmovement_command: 現在の行動と移動; action_timer: 行動の拘束秒; technique_timerとskill_timer: 技・スキルコマンドの残り秒（尽きるとIDLEへ戻る）; command_target: 行動の目標点; kick_motion_*とkick_recovery_timer: キックモーションの進行と事後硬直; last_pass_typeとlast_shot_type: 直近のパス・シュートの種類; venue_role: HOME/AWAY/NEUTRAL; zとvertical_speedとjump_*: 垂直運動; fall_after_landing: 着地後に転倒するか; fallen_timer: 転倒の残り秒; heading_motion: 空文字・STANDING・DIVING・FALLEN; knockback_*: 弾き飛ばし; collision_cooldown等: 各タイマー]
-#   補足: [値のみを持ち、更新規則はPlayerBodySystemが担当します。スキル・キック動作・スライディング開始は未移行です]
+#   補足: [値のみを持ち、更新規則はPlayerBodySystemが担当します。スキルの効果本体・スライディング開始は各システムが担当します。スキルの再使用待ちと効果タイマーはここに保持します]
 # }
 class_name PlayerBodyState
 extends RefCounted
@@ -42,6 +42,28 @@ var slide_cooldown: float = 0.0
 var relax_timer: float = 0.0
 var toughness_dynamo_timer: float = 0.0
 var steel_heart_timer: float = 0.0
+# スキルのクールダウン（再使用待ち）と検討間隔、スキル効果の残り秒。キーはスキル名。
+var skill_cooldowns: Dictionary = {}
+var skill_consider_cooldowns: Dictionary = {}
+var roulette_timer: float = 0.0
+var roulette_success: float = 0.0
+var cruyff_timer: float = 0.0
+var razor_dribble_timer: float = 0.0
+var high_speed_dribble_timer: float = 0.0
+var post_play_timer: float = 0.0
+var shadow_striker_timer: float = 0.0
+var chasing_timer: float = 0.0
+var one_side_cut_timer: float = 0.0
+var tricky_feint_timer: float = 0.0
+var demon_press_timer: float = 0.0
+var simulation_timer: float = 0.0
+var one_trap_shot_timer: float = 0.0
+var super_save_timer: float = 0.0
+var keeper_attack_timer: float = 0.0
+var combination_timer: float = 0.0
+var combination_quality: float = 0.0
+var combination_partner: PlayerState = null
+var combination_target: SimulationCoordinate = SimulationCoordinate.new()
 
 
 # {

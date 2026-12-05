@@ -303,12 +303,22 @@ static func pass_command(owner: PlayerState, target: PlayerState, direction: int
 # {
 #   責務: [pass_ball: パスのキックを予約し受け手に受ける行動を発行します]
 #   処理: [1: 経路を評価（渡されなければ）; 2: パスの種類を決め; 3: キックを予約; 4: 成功したら受け手へ受ける行動を発行]
-#   引数: [state: 試合状態; owner: 出し手; target: 受け手; route: 経路評価（空なら評価）]
+#   引数: [state: 試合状態; owner: 出し手; target: 受け手; rng: 試合専用乱数; route: 経路評価（空なら評価）]
 #   戻り値: [bool: 予約できたらtrue]
-#   補足: [サイン連携スキルの発動は未移行（スキルなし）です]
+#   副作用: [近距離でスキルを持たない時はサイン連携の発動を試みます（乱数を消費）]
 # }
-static func pass_ball(state: MatchState, owner: PlayerState, target: PlayerState, route: Dictionary = {}) -> bool:
+static func pass_ball(state: MatchState, owner: PlayerState, target: PlayerState, rng: Object, route: Dictionary = {}) -> bool:
 	var used: Dictionary = route if not route.is_empty() else evaluate_pass_route(state, owner, target)
+	var distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(target.position))
+	if owner.body.skill_command == "IDLE" and distance <= 310.0:
+		var facing: float = 0.38
+		if target.body.action_command in ["SUPPORT", "TRIANGLE_SUPPORT", "RECEIVE_PASS"]:
+			facing += 0.24
+		var eye_execution: float = IntelligenceRules.blended_judgment(
+			PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique")) * 0.55
+			+ PlayerBodySystem.effective_stat(target, PlayerBodySystem.stat(target, "TrapTechnique")) * 0.45,
+			PlayerBodySystem.effective_intelligence(owner), 0.68)
+		SkillSystem.try_activate(state, owner, "サイン連携", facing, eye_execution, rng, PlayerBodySystem.kick_contact_time(owner) + 0.62)
 	var command: String = pass_command(owner, target, team_of(state, owner).direction)
 	if PendingKickSystem.begin(state, owner, command, target, used["destination"] as Array):
 		PlayerBodySystem.issue_action(target, "RECEIVE_PASS", used["destination"] as Array,
@@ -450,7 +460,7 @@ static func choose_corner_counter_target(state: MatchState, owner: PlayerState, 
 		var distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(candidate.position))
 		var score: float = openness * 0.64 + progress * 0.22 - distance * 0.035
 		score += PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "DashSpeed")) * 58.0
-		score += PlayerBodySystem.stat(candidate, "RunIntoSpace") * 34.0
+		score += PlayerBodySystem.behavior(candidate, "run_into_space") * 34.0
 		score = IntelligenceRules.perceived_utility(score, intelligence, rng, 34.0)
 		if score > best_score:
 			best_score = score
@@ -467,3 +477,48 @@ static func choose_corner_counter_target(state: MatchState, owner: PlayerState, 
 static func clear_ball(state: MatchState, owner: PlayerState, counter_players: Array[PlayerState], phase_timer: float, defending_side: String, rng: Object) -> bool:
 	var target: PlayerState = choose_corner_counter_target(state, owner, counter_players, phase_timer, defending_side, rng)
 	return PendingKickSystem.begin(state, owner, "CLEAR", target, ClearReleaseSystem.destination(state, owner, target, rng))
+
+
+# {
+#   責務: [plan_combination_run: パスを出した選手の次の動き（連携走）を一つ計画します]
+#   処理: [1: GK・退場者は何もしない; 2: 前方の3点を相手との間隔・受け手との間隔・前進で採点しぶれを加え; 3: 最良の点・品質・持続を選手へ設定して行動拘束を外す]
+#   引数: [state: 試合状態; passer: 出し手; receiver: 受け手; destination: 着地点[x,y]; flight_time: 滞空秒; rng: 試合専用乱数]
+#   戻り値: [void]
+#   副作用: [出し手の連携走の状態と行動拘束秒・乱数（候補3回）を更新します]
+# }
+static func plan_combination_run(state: MatchState, passer: PlayerState, receiver: PlayerState, destination: Array, flight_time: float, rng: Object) -> void:
+	if is_keeper(passer) or passer.sent_off:
+		return
+	var field: Array = _field()
+	var team: TeamState = team_of(state, passer)
+	var intelligence: float = PlayerBodySystem.effective_intelligence(passer)
+	var passing: float = PlayerBodySystem.effective_stat(passer, PlayerBodySystem.stat(passer, "PassingTechnique"))
+	var support: float = PlayerBodySystem.effective_stat(passer, PlayerBodySystem.behavior(passer, "support"))
+	var quality: float = clampf(passing * 0.34 + support * 0.24 + intelligence * 0.42, 0.0, 1.0)
+	var opponents: Array[PlayerState] = opponents_of(state, passer)
+	var forward: float = 54.0 + quality * 96.0
+	var best_point: Array = []
+	var best_score: float = -INF
+	for side: float in [-1.0, 0.0, 1.0]:
+		var candidate: Array = [clampf((destination[0] as float) + team.direction * forward, (field[0] as float) + 24.0, (field[2] as float) - 24.0),
+			clampf((destination[1] as float) + side * (54.0 + quality * 42.0), (field[1] as float) + 28.0, (field[3] as float) - 28.0)]
+		var openness: float = 180.0
+		var first: bool = true
+		for opponent: PlayerState in opponents:
+			var gap: float = PlaneMath.distance(candidate, PlaneMath.point_of(opponent.position))
+			if first or gap < openness:
+				openness = gap
+				first = false
+		var spacing: float = PlaneMath.distance(candidate, PlaneMath.point_of(receiver.position))
+		var progress: float = team_progress(team.direction, candidate[0] as float)
+		var score: float = openness * (0.52 + quality * 0.42) + clampf(spacing, 45.0, 165.0) * 0.16 + progress * (34.0 + intelligence * 42.0)
+		score = IntelligenceRules.perceived_utility(score, intelligence, rng, 32.0)
+		if best_point.is_empty() or score > best_score:
+			best_point = candidate
+			best_score = score
+	var body: PlayerBodyState = passer.body
+	body.combination_partner = receiver
+	body.combination_target.set_values(best_point[0] as float, best_point[1] as float)
+	body.combination_quality = quality
+	body.combination_timer = maxf(0.8, flight_time + 1.35 + intelligence * 0.45)
+	body.action_timer = 0.0

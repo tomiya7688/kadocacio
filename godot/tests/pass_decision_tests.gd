@@ -1,7 +1,7 @@
 # {
 #   責務: [pass_decision_tests: パス経路評価・受け手選択・オフサイド・GK配球・知性式がPython実装と多数の条件で一致するかを実Godotで検査する]
 #   フィールド: [_assertions: 検査数; _failures: 失敗数]
-#   補足: [戦術のパス前進重みはPythonの値を差し込みます。スキル発動は未移行です]
+#   補足: [戦術のパス前進重みはPythonの値を差し込みます。サイン連携の発動を含みます]
 # }
 extends SceneTree
 
@@ -80,7 +80,7 @@ func _run() -> void:
 		for item: Dictionary in (data["pass_decision"] as Dictionary)["cases"] as Array:
 			_replay(data["input"] as Dictionary, item, index)
 			index += 1
-	print("KADOCALCIO_PASS_DECISION_TESTS: %d assertions, %d failures; skills and offside restart NOT migrated" % [_assertions, _failures])
+	print("KADOCALCIO_PASS_DECISION_TESTS: %d assertions, %d failures; signal link included; offside restart NOT migrated" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
 
@@ -116,7 +116,7 @@ func _observe(state: MatchState, rng: PythonRandomStream, baseline: int) -> Dict
 	for team: TeamState in [state.home, state.away]:
 		for player: PlayerState in team.players:
 			players[player.identity] = [player.body.action_command, player.body.action_timer, player.body.command_target.x, player.body.command_target.y,
-				player.body.technique_command, player.stamina, player.body.last_pass_type]
+				player.body.technique_command, player.stamina, player.body.last_pass_type, player.body.skill_command, player.body.skill_timer]
 	return {"position": ball.position.to_array(), "velocity": ball.velocity.to_array(), "flight_type": ball.flight_type,
 		"curve_acceleration": ball.curve_acceleration, "knuckle_amplitude": ball.knuckle_amplitude, "flight_serial": ball.flight_serial,
 		"pass_outcome": ball.pass_outcome, "pass_brake": ball.pass_brake, "eye_contact_bonus": ball.eye_contact_bonus, "catch_forbidden": ball.catch_forbidden,
@@ -205,8 +205,12 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 	elif kind == "pass_ball":
 		var candidate: PlayerState = players["%s:%d" % [side, int(item["candidate"] as float)]] as PlayerState
 		candidate.sent_off = false
+		owner.definition.skills = PackedStringArray(["サイン連携"]) if (item["holds_signal"] as bool) else PackedStringArray()
+		owner.body.skill_cooldowns.clear()
+		owner.body.skill_consider_cooldowns.clear()
+		owner.body.skill_command = "SKILL_SPIN_TURN" if (item["busy"] as bool) else "IDLE"
 		var route: Dictionary = PassDecisionSystem.evaluate_pass_route(state, owner, candidate) if (item["with_route"] as bool) else {}
-		var started: bool = PassDecisionSystem.pass_ball(state, owner, candidate, route)
+		var started: bool = PassDecisionSystem.pass_ball(state, owner, candidate, rng, route)
 		_same(started, expected["started"], label + ".started")
 		_same(_observe(state, rng, baseline), expected["observed"], label + ".observed")
 	elif kind == "offside":
