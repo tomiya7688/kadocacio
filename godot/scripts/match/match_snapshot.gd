@@ -22,6 +22,7 @@ static func _team(team: TeamState) -> Dictionary:
 	for player: PlayerState in team.players:
 		players.append({"id": player.identity, "number": player.definition.number, "name": player.definition.name,
 			"role": (player.definition.slot as Array)[0], "position": player.position.to_array(),
-			"target": [player.target.x, player.target.y], "stamina": player.stamina, "command": player.command, "sent_off": player.sent_off})
+			"target": [player.target.x, player.target.y], "stamina": player.stamina, "command": player.command, "sent_off": player.sent_off,
+			"body": player.body.to_payload()})
 	return {"score": team.score, "shots": team.shots, "possession": team.possession, "tactic": team.tactic,
 		"direction": team.direction, "players": players}

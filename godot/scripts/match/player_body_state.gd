@@ -36,11 +36,11 @@ var steel_heart_timer: float = 0.0
 
 # {
 #   責務: [to_payload: 観測用に身体状態を独立したJSON値へ写します]
-#   処理: [1: 垂直・転倒・弾き飛ばし・行動の値を辞書へ詰める]
+#   処理: [1: 垂直・転倒・弾き飛ばし・衝突待ちの値を辞書へ詰める; 2: 行動AIに依存する行動・移動コマンドは含めない]
 #   引数: []
-#   戻り値: [Dictionary: 状態参照を共有しない現在値]
+#   戻り値: [Dictionary: 状態参照を共有しない現在値。Pythonの観測と同じキーです]
 # }
 func to_payload() -> Dictionary:
-	return {"action_command": action_command, "movement_command": movement_command, "z": z, "vertical_speed": vertical_speed,
-		"jump_cooldown": jump_cooldown, "jump_ascending": jump_ascending, "fallen_timer": fallen_timer, "heading_motion": heading_motion,
-		"knockback_timer": knockback_timer, "knockback_velocity": [knockback_velocity.x, knockback_velocity.y], "collision_cooldown": collision_cooldown}
+	return {"z": z, "vertical_speed": vertical_speed, "jump_cooldown": jump_cooldown, "jump_ascending": jump_ascending,
+		"fallen_timer": fallen_timer, "heading_motion": heading_motion, "knockback_timer": knockback_timer,
+		"knockback_velocity": [knockback_velocity.x, knockback_velocity.y], "collision_cooldown": collision_cooldown}

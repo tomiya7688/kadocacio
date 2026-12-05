@@ -18,7 +18,12 @@ def _team_state(team, identities: dict[int, str]) -> dict:
                          "position": [player.pos.x, player.pos.y, player.z],
                          "target": [player.target.x, player.target.y],
                          "stamina": player.stamina, "command": player.action_command.name,
-                         "sent_off": player.sent_off} for player in team.players]}
+                         "sent_off": player.sent_off,
+                         "body": {"z": player.z, "vertical_speed": player.vertical_speed, "jump_cooldown": player.jump_cooldown,
+                                  "jump_ascending": player.jump_ascending, "fallen_timer": player.fallen_timer,
+                                  "heading_motion": player.heading_motion, "knockback_timer": player.knockback_timer,
+                                  "knockback_velocity": [player.knockback_velocity.x, player.knockback_velocity.y],
+                                  "collision_cooldown": player.collision_cooldown}} for player in team.players]}
 
 
 # {
