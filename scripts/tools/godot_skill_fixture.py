@@ -1,0 +1,114 @@
+"""スキルの発動判定・クールダウン・タイマー更新をPython実装で多数の条件から動かし、参照値を作る。"""
+
+import json
+import random
+from pathlib import Path
+
+from scripts.core.paths import USER_LOG_DIR
+from scripts.match import skill_system
+from scripts.match.match_engine import Match
+from scripts.match.player_command import PlayerCommand
+from scripts.tools.godot_match_fixture import write_fixture
+from scripts.tools.godot_team_oracle import assert_sources_unchanged
+from scripts.tools.match_contract_input import restore_contract_input
+
+DEFAULT_OUTPUT = USER_LOG_DIR / "godot/skill"
+TIMERS = ("roulette_timer", "cruyff_timer", "razor_dribble_timer", "high_speed_dribble_timer", "post_play_timer", "shadow_striker_timer", "chasing_timer",
+          "one_side_cut_timer", "tricky_feint_timer", "demon_press_timer", "simulation_timer", "one_trap_shot_timer", "super_save_timer", "keeper_attack_timer",
+          "combination_timer")
+
+
+# {
+#   責務: [make_cases: 発動判定と時間経過の条件を乱数で振ります]
+#   処理: [1: 発動は選手・所持スキル・対象・状況・実行・疲労・クールダウン・実行中を振る; 2: 時間経過は全タイマーとクールダウンを振る]
+#   引数: []
+#   戻り値: [list: ケース定義]
+# }
+def make_cases() -> list[dict]:
+    rng = random.Random(23)
+    cases = []
+    for index in range(900):
+        held = rng.sample(list(skill_system.ALL_SKILLS), rng.randint(1, 10))
+        skill = rng.choice(held) if held and rng.random() < 0.95 else rng.choice(list(skill_system.ALL_SKILLS))
+        cases.append({"kind": "activate", "seed": 5000 + index, "player": f"{rng.choice(['HOME', 'AWAY'])}:{rng.choice([0, 1, 3, 6, 9])}", "held": held, "skill": skill,
+                      "situation": rng.uniform(0.7, 1.0) if rng.random() < 0.7 else rng.random(), "execution": rng.uniform(0.5, 1.0) if rng.random() < 0.7 else rng.random(), "ratio": rng.choice([1.0, 1.0, 0.5, 0.12, 0.02]),
+                      "cooldown": rng.choice([0.0, 0.0, 0.0, 2.0]), "consider": rng.choice([0.0, 0.0, 0.0, 0.0, 0.3]), "busy": rng.random() < 0.05,
+                      "duration": rng.choice([None, None, 0.4, 1.2]), "force": rng.random() < 0.2})
+    for index in range(60):
+        cases.append({"kind": "tick", "player": f"HOME:{rng.choice([1, 4])}", "held": rng.sample(list(skill_system.ALL_SKILLS), 5),
+                      "cooldowns": [rng.choice([0.0, rng.uniform(0, 3)]) for _ in range(5)], "consider": [rng.choice([0.0, rng.uniform(0, 1)]) for _ in range(5)],
+                      "timers": {name: rng.choice([0.0, rng.uniform(0, 1.5)]) for name in TIMERS}, "skill_timer": rng.choice([0.0, 0.2, 0.9]),
+                      "steps": rng.randint(1, 8), "dt": rng.choice([1 / 60, 0.05, 0.2])})
+    return cases
+
+
+# {
+#   責務: [run_case: 一つのケースを新しい試合で実行し、観測を返します]
+#   処理: [1: 選手の所持スキルと状態を設定; 2: 種別ごとに実行; 3: スキル状態と集計を返す]
+#   引数: [home: HOME入力; away: AWAY入力; case: ケース]
+#   戻り値: [dict: ケースと観測]
+# }
+def run_case(home: dict, away: dict, case: dict) -> dict:
+    match = Match(home, away, "NEUTRAL", seed=41)
+    match.start_new()
+    players = {side + ":" + str(i): p for side, team in (("HOME", match.home), ("AWAY", match.away)) for i, p in enumerate(team.players)}
+    player = players[case["player"]]
+    player.skills = frozenset(case["held"])
+    player.skill_cooldowns = {skill: 0.0 for skill in case["held"]}
+    player.skill_consider_cooldowns = {skill: 0.0 for skill in case["held"]}
+    player._active_skill_cooldowns.clear()
+    player._active_skill_consider_cooldowns.clear()
+    player.skill_command, player.skill_timer = PlayerCommand.IDLE, 0.0
+    player.technique_command = PlayerCommand.IDLE
+    match.skill_attempt_counts, match.skill_failure_counts, match.skill_activation_counts = {}, {}, {}
+    if case["kind"] == "tick":
+        for skill, cooldown, consider in zip(case["held"], case["cooldowns"], case["consider"]):
+            player.skill_cooldowns[skill] = cooldown
+            player.skill_consider_cooldowns[skill] = consider
+            if cooldown > 0.0:
+                player._active_skill_cooldowns.add(skill)
+            if consider > 0.0:
+                player._active_skill_consider_cooldowns.add(skill)
+        for name, value in case["timers"].items():
+            setattr(player, name, value)
+        player.skill_timer = case["skill_timer"]
+        if case["skill_timer"] > 0.0:
+            player.skill_command = PlayerCommand.SKILL_SPIN_TURN
+        for _ in range(case["steps"]):
+            player.tick_commands(case["dt"])
+        expected = {"timers": {name: getattr(player, name) for name in TIMERS}, "skill_timer": player.skill_timer, "skill_command": player.skill_command.name,
+                    "cooldowns": dict(player.skill_cooldowns), "consider": dict(player.skill_consider_cooldowns)}
+        return {**case, "expected": expected}
+    player.stamina = case["ratio"] * player.stamina_max
+    if case["cooldown"] > 0.0 and case["skill"] in player.skill_cooldowns:
+        player.skill_cooldowns[case["skill"]] = case["cooldown"]
+    if case["consider"] > 0.0 and case["skill"] in player.skill_consider_cooldowns:
+        player.skill_consider_cooldowns[case["skill"]] = case["consider"]
+    if case["busy"]:
+        player.skill_command, player.skill_timer = PlayerCommand.SKILL_SPIN_TURN, 0.5
+    match.rng = random.Random(case["seed"])
+    result = match.try_activate_player_skill(player, case["skill"], case["situation"], case["execution"], case["duration"], case["force"])
+    expected = {"result": result, "skill_command": player.skill_command.name, "skill_timer": player.skill_timer, "stamina": player.stamina,
+                "cooldowns": dict(player.skill_cooldowns), "consider": dict(player.skill_consider_cooldowns), "attempts": dict(match.skill_attempt_counts),
+                "failures": dict(match.skill_failure_counts), "activations": dict(match.skill_activation_counts), "rng_next": match.rng.random()}
+    return {**case, "expected": expected}
+
+
+# {
+#   責務: [write_skill_fixture: 全ケースを実行し参照値付きのfixtureを保存します]
+#   処理: [1: 通常の試合入力を生成; 2: 全ケースを実行; 3: 書込み後に原本の変更を検査]
+#   引数: [output: 出力ディレクトリ]
+#   戻り値: [tuple: fixtureの場所と原本ハッシュ]
+# }
+def write_skill_fixture(output: Path = DEFAULT_OUTPUT) -> tuple[Path, dict[str, str]]:
+    path, hashes = write_fixture(output, 1)
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        home, away, _, _ = restore_contract_input(document["input"])
+        document["skill"] = {"cases": [run_case(home, away, case) for case in make_cases()],
+                             "table": {name: [skill_system.SKILL_COMMAND[name].name, skill_system.SKILL_COOLDOWN[name], skill_system.SKILL_ACTIVATION_WEIGHT[name]]
+                                       for name in skill_system.ALL_SKILLS}}
+        path.write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        return path, hashes
+    finally:
+        assert_sources_unchanged(hashes)

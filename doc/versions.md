@@ -22,6 +22,1180 @@ ver num.num.num
 
 ---
 
+ver 0.7.72
+
+Godot移行（#132基盤）: スキル発動基盤と、パス・シュート解放のスキル分岐・連携走を移植しPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/skill_rules.gd
+
+  40スキルの対応コマンド・クールダウン・発動重みと発動確率の式（Python表と全件照合）
+
+- godot/scripts/match/skill_system.gd
+
+  スキルの発動判定・有効化・集計（Pythonのtry_activate_player_skillと乱数順まで一致）
+
+- godot/tests/skill_tests.gd
+
+  21,816検査の参照照合
+
+- scripts/tools/godot_skill_fixture.py
+
+  Python実装からスキル参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd
+
+  スキル再使用待ち・検討間隔・効果タイマー・連携走の状態を追加
+
+- godot/scripts/match/player_body_system.gd
+
+  効果タイマーとクールダウンの更新、行動傾向（サポート・ラン等）の合成値behaviorを追加
+
+- godot/scripts/match/shot_release_system.gd
+
+  11種のシュートスキル・背後の狩人・直接コーナーの分岐を実装
+
+- godot/scripts/match/pass_release_system.gd
+
+  ブラインドフィード・サイン連携の分岐と連携走計画の呼出を実装（差し込み口を廃止）
+
+- godot/scripts/match/pass_decision_system.gd
+
+  連携走計画plan_combination_runとサイン連携発動を実装、行動傾向の合成値を使用
+
+- godot/scripts/match/keeper_distribution_system.gd
+
+  パス呼出を乱数付きへ変更
+
+- godot/scripts/match/match_state.gd
+
+  スキル集計を追加
+
+- scripts/tools/godot_release_fixture.py / godot/tests/release_tests.gd / scripts/tools/godot_pass_decision_fixture.py / godot/tests/pass_decision_tests.gd
+
+  スキルなし前提のモックを廃止し、実スキルを含めて照合
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  run_skill_checksを追加
+
+- godot/README.md
+
+  対応表を更新
+
+---
+
+ver 0.7.71
+
+Godot移行（#127完了）: パス経路評価・受け手選択・GK配球・オフサイド・知性式を移植し630条件でPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/intelligence_rules.gd
+
+  知覚ぶれ付き効用・行動選択・危険罰則・スライディング/ヘディング効用の式
+
+- godot/scripts/match/pass_decision_system.gd
+
+  経路評価・受け手選択・パス種類・オフサイド判定・ノールック/反撃先・クリア予約
+
+- godot/scripts/match/keeper_distribution_system.gd
+
+  GKの配球先選択・方法選択・スロー・ロングキック解放
+
+- godot/tests/pass_decision_tests.gd
+
+  47,573検査の参照照合
+
+- scripts/tools/godot_pass_decision_fixture.py
+
+  Python実装から参照fixtureを生成
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_pass_decision_checksを追加
+
+- tests/test_godot_runner.py
+
+  新検査を差し替え
+
+- godot/README.md
+
+  対応表を更新
+
+---
+
+ver 0.7.70
+
+#127 の第二段として、パス・シュート・クリアの解放（弾道・結果・種類・集計）をGodotへ移し、200条件でPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/pass_release_system.gd、shot_release_system.gd、clear_release_system.gd
+
+  接触時点に達したキックでボールを放ちます。結果の抽選・着地点・速度・高さ・曲がり・種類・受け手の行動・判断待ち・集計・通知を、同じ式と乱数順で実装します。スキル分岐（ブラインドフィード・サイン連携・アークカーブ等）、背後の狩人、自信度の更新は未移行でスキルなしとして扱います。
+
+- godot/scripts/match/plane_math.gd
+
+  Vector2は単精度のため、倍精度の平面計算（正規化・回転・補間・コース距離）を配列で提供します。
+
+- godot/tests/release_tests.gd、scripts/tools/godot_release_fixture.py
+
+  パス90・シュート70・クリア40の条件（位置・疲労・守備者・行動・計画先・目標の種類）をPythonと照合します。
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd、player_body_state.gd
+
+  パス・シュート結果の集計、チーム別カウンター残り秒、直近のパス・シュート種類を追加します。
+
+- scripts/tools/godot_runner.py、tests/test_godot_runner.py、godot/README.md
+
+  `test` へ照合を追加し、対応表を更新します。未移行: パス経路評価（evaluate_pass_route）、目標選択（choose_pass_target・カウンター目標）、連携走の計画本体、オフサイド判定の本体、スキル分岐、得点機会とスタミナの優先判断。
+
+---
+
+ver 0.7.69
+
+#127 の第一段として、予約キック（モーション開始から接触時点まで）とパス・シュートの結果分類をGodotへ移し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/pending_kick_system.gd
+
+  キックの予約開始・取消・接触時点の検出を行います（保持者以外と二重予約は拒否、保持者が変われば取消、パスのオフサイドは差し込み口）。
+
+- godot/scripts/match/kick_outcome_rules.gd
+
+  キック出力、パス結果（正確・逆方向・危険なコース・強すぎ・弱すぎ）、シュート結果（枠内・ポスト・枠外・キーパー正面・上）の抽選を同じ式と乱数順で実装します。
+
+- godot/scripts/match/command_specs.gd
+
+  コマンド別の優先度と最低拘束秒の表です（Pythonから生成）。
+
+- godot/tests/kick_tests.gd、scripts/tools/godot_kick_fixture.py
+
+  9つの予約シナリオ（疲労・スライド中・取消・拒否・優先度）と約200件の結果抽選をPythonと照合します。
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd、player_body_system.gd、match_state.gd
+
+  キックモーション・行動発行・技の発行・判断待ち秒を追加します。
+
+- scripts/tools/godot_runner.py、tests/test_godot_runner.py、godot/README.md
+
+  `test` へ照合を追加し、対応表を更新します。未移行: パス・シュート・クリア・GKパントの弾道解放、目標選択（choose_pass_target）、パス経路評価、オフサイド判定の本体、得点機会とスタミナの優先判断。
+
+---
+
+ver 0.7.68
+
+レビュー指摘への対応として、技・スキルのコマンドが残り秒の経過でIDLEへ戻るようにし、未接続であることを設計書へ明記
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd、player_body_system.gd
+
+  技・スキルのタイマーを追加し、尽きたらIDLEへ戻します（タックル判定が残り続けない）。
+
+- scripts/tools/godot_body_state_fixture.py、godot/tests/body_state_tests.gd
+
+  技・スキルの解除を含むケースを追加し、Python参照と照合します。
+
+- godot/README.md
+
+  身体規則と接触がまだ試合の固定更新へ未接続であることを明記します。
+
+---
+
+ver 0.7.67
+
+#126 の完了条件「移動・ジャンプ・転倒の状態をスナップショットで観測できる」を満たすため、選手の身体状態を観測へ追加
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/match/match_snapshot.gd、player_body_state.gd、scripts/match/match_observation.py
+
+  選手の観測に `body`（高さ・垂直速度・ジャンプ待ち・上昇中・転倒残り・ヘディング動作・弾き飛ばし残りと速度・衝突待ち）を追加します。PythonとGodotで同じキーを出し、キックオフ比較で一致を確認します。行動AIに依存する行動・移動コマンドは含めません。
+
+- tests/test_godot_runner.py
+
+  新しい照合（身体計算・身体状態・接触）を `execute` の試験でモックし、実エンジンを起動しないようにします（前回までの変更で壊れていたため修正）。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成を更新します。
+
+---
+
+ver 0.7.66
+
+#126 の第三段として、選手同士の接触（重なり解消・タックル限定の弾き飛ばし・ボール解放・再接触禁止）をGodotへ移し、刻みごとにPythonと照合
+
+追加したファイル
+
+- godot/scripts/match/player_contact_system.gd
+
+  全選手組の接触を解決します。重なりは必ず離し、タックルを実行している敵同士で相対速度18以上の時だけ競り合い点で敗者を弾き飛ばします。同じ組は接触が続く間と1.6秒の間は再度弾き飛ばしません。技能で耐える判定は差し込み口にしました（未接続なら耐えない）。
+
+- godot/tests/player_contact_tests.gd
+
+  9条件（通常接触・タックル・低速・同一チーム・退場・競技場端・技のタックル・同位置・双方タックル）を、各刻み後の位置・弾き飛ばし・ボール・接触記録・乱数位置までPythonと比較します。
+
+- scripts/tools/godot_contact_fixture.py
+
+  Pythonの接触解決から参照値を生成します。
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd、player_body_state.gd
+
+  接触記録・再接触禁止・衝突数と、技のコマンドを追加しました。
+
+- scripts/tools/godot_match_contract.py、godot/data/match_contract.json
+
+  選手の接触距離を契約へ追加し、再生成しました。
+
+- scripts/tools/godot_runner.py、godot/README.md
+
+  `test` へ照合を追加し、対応表を更新します。未移行: 技能で耐える判定の本体、タックル成否判定（try_tackles）、反則、身体状態のスナップショット出力。
+
+---
+
+ver 0.7.65
+
+#126 の第二段として、選手の身体状態（スタミナ更新・ジャンプ・着地転倒・弾き飛ばし・タイマー）をGodotへ移し、操作ごとにPythonと照合
+
+追加したファイル
+
+- godot/scripts/match/player_body_state.gd、player_body_system.gd
+
+  身体状態の保持と、スタミナ消費/回復・温存・ダッシュ可否・実効能力・ジャンプ・垂直運動・弾き飛ばし・タイマー更新を分離して実装します。
+
+- godot/tests/body_state_tests.gd
+
+  Pythonの選手を同じ操作列で動かした各操作後の値（約1.6万件）と一致するか検査します。ゼロスタミナ、疲労段階、会場補正、乱数消費順を含みます。
+
+- scripts/tools/godot_body_state_fixture.py
+
+  参照値の生成器です。
+
+変更したファイル
+
+- godot/scripts/match/player_state.gd
+
+  `body` を追加しました（既存の観測・乱数順は変更しません）。
+
+- scripts/tools/godot_runner.py、godot/README.md
+
+  `test` に照合を追加し、対応表を更新します。未移行: 通常接触の判定とクールダウン起動、スキル系タイマー、スライディング開始、キック動作、スナップショットへの身体状態の出力。
+
+---
+
+ver 0.7.64
+
+#126 の第一段として、スタミナ・ジャンプ・フィジカルの純粋な計算式をGodotへ移し、Python参照値と照合
+
+追加したファイル
+
+- godot/scripts/match/stamina_rules.gd、jump_rules.gd、physical_rules.gd
+
+  スタミナ消費/回復/疲労倍率、ジャンプ高・時間・ヘディング、会場補正・接触強度・反則確率・カード・弾き飛ばし量を型付きで実装します。
+
+- godot/tests/body_rules_tests.gd
+
+  全85コマンドの消費表、能力格子、疲労段階、乱数消費順、能力0と最大の差、ゼロスタミナの下限を実エンジンで検査します。
+
+- scripts/tools/godot_body_fixture.py
+
+  Python実装から参照値を生成します。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  `test` に身体計算の照合を追加します。
+
+- godot/README.md
+
+  対応表へ身体計算を追加します。移動状態・転倒・接触の状態遷移とスナップショット観測は未移行です。
+
+---
+
+ver 0.7.63
+
+PR #152のコメント修正を公開済み演算コードから独立して提出
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/match/ball_boundary_event.gd、ball_boundary_system.gd、ball_contact_candidate.gd、ball_contact_query.gd
+
+  境界の検出順、手の規則、接触候補と成否判定の違いを説明します。
+
+- godot/scripts/match/ball_flight_system.gd、ball_observation.gd、ball_possession_system.gd、ball_state.gd
+
+  弾道の更新順、独立した観測、保持・解放で変更する情報を説明します。
+
+- godot/scripts/match/match_kernel.gd、match_setup.gd、match_state.gd、player_state.gd
+
+  未解決イベントの停止、再配置と初期化時の状態を、今回提出する実装に合わせて説明します。
+
+- godot/tests/ball_physics_tests.gd、scripts/tools/godot_ball_fixture.py、tests/test_godot_ball_physics.py
+
+  比較する実演算の範囲、模擬する境界と元チーム保護の試験を説明します。
+
+- doc/PRコメント確認.md
+
+  提出用コードのコメント検査と演算構造の不変を記録します。未提出の身体更新・UI実装は含めません。
+
+---
+
+ver 0.7.39
+
+差し戻されたPR #144の作業選択と回帰試験へ指定形式の宣言説明を追加
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- scripts/tools/context_pack.py
+
+  設定読込・ラベル正規化・選択キー・候補選択の目的、処理順と失敗条件を説明。
+
+- tests/test_context_pack.py
+
+  変更クラスと7試験の検査対象、一時データの範囲、失敗条件を宣言直前に記録。
+
+- doc/PRコメント確認.md
+
+  #144の再レビュー用下書きへの復帰と、後続の最新優先度方針を維持した統合を記録。
+
+---
+
+ver 0.7.38
+
+親PRのコメント修正を依存順に統合し、Godotの再開準備中の自由ボール更新を修正
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/match/ball_simulation_system.gd
+
+  スロー/セットプレー準備中を自由飛行と接触の対象から除外し、変更宣言を説明。
+
+- godot/tests/ball_physics_tests.gd / godot/tests/fixtures/ball_rule_probe.gd
+
+  準備中のボール停止・時計停止・配置段階更新と解除後の飛行再開を実Godotで検査。
+
+- scripts/match/match_session.py / scripts/tools/godot_runner.py
+
+  親の説明と後続の監査乱数引数・ボール検査を両立し、衝突で機能を失わないよう統合。
+
+- doc/試合境界契約.md / doc/Godot試合核.md / doc/Godotボール物理.md / doc/PRコメント確認.md
+
+  正式な完走結果と部分基盤の時計試験を区別し、準備中の更新範囲と閉じられたPRの修正状況を記録。
+
+---
+
+ver 0.7.37
+
+差し戻されたPR #112（設定UI #118を含む）の全変更宣言に指定形式の説明を追加
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- scripts/app/{game_app,rendering,other_matches_view,settings_view}.py / scripts/league/league_live_view.py
+
+  画面ホスト・速報・設定・結果合成の責務、主要状態、処理順と入出力を宣言直前に記録。
+
+- tests/{test_other_matches_view,test_settings_view,test_league_live_view,test_main_menu}.py
+
+  変更した試験と入れ子関数に、隔離する状態・観測内容・失敗条件を記録。
+
+---
+
+ver 0.7.36
+
+指定の宣言コメント規約を導入し、PR #150のコメント不足と境界検証の指摘を修正
+
+追加したファイル
+
+- doc/コメント規約.md / doc/PRコメント確認.md
+
+  日本語正本、Python/GDScriptへの適用、閉じられたPRも含む監査と差し戻し基準を記録。
+
+- scripts/tools/static_analysis/json_like_comments.py / tests/test_json_like_comments.py
+
+  PRの実base/headから変更宣言の必須項目を検査し、本文品質の確認とは区別。
+
+変更したファイル
+
+- scripts/core/{match_operation,match_protocol,match_trace_comparison}.py / scripts/match/{match_observation,match_session}.py
+
+  宣言説明を整備し、追加観測の巨大数と試合状態に矛盾する結果を比較前に拒否。
+
+- scripts/tools/{match_contract_input,match_contract_cases,match_contract_trace,godot_match_contract,godot_match_fixture,godot_runner}.py
+
+  宣言説明と入力整数範囲を整備し、両実装で共通に拒否するfixtureを追加。
+
+- godot/scripts/core/{match_operation,match_protocol,match_trace_comparison}.gd / godot/scripts/match/{match_input_record,match_trace_record}.gd
+
+  状態・戻り値の説明とPython共通の観測値・結果位相検証を実装。
+
+- tests/test_godot_match_contract.py / tests/test_godot_runner.py / godot/tests/match_contract_tests.gd
+
+  変更宣言を説明し、数値の境界・巨大整数・結果欠落と途中結果を検証。
+
+- AGENTS.md / scripts/tools/static_analysis/CONTEXT.md / doc/試合境界契約.md
+
+  コメント規約の入口と新しい交換可能性検査を開発地図へ反映。
+
+---
+
+ver 0.7.35
+
+Godotへ自由ボールの物理・境界・接触候補を分離移植し実Python弾道と照合
+
+追加したファイル
+
+- godot/scripts/match/{ball_flight_system,ball_boundary_event,ball_boundary_system,ball_contact_candidate,ball_contact_query,ball_possession_system,ball_observation,ball_simulation_system}.gd と各 .gd.uid
+
+  減速/重力/バウンド/曲球、ポスト/ゴール/場外、接触候補/所有解除/詳細観測と更新順を一責務ずつ実装。
+
+- godot/tests/ball_physics_tests.gd / godot/tests/fixtures/ball_rule_probe.gd と各 .gd.uid
+
+  実参照64ケース・30/60/120Hz×全倍速・未移行処理での進行拒否を実エンジンで検査。
+
+- scripts/tools/godot_ball_fixture.py / tests/test_godot_ball_physics.py
+
+  公開チームの実Matchから弾道/境界/接触候補を捕捉し、隔離箇所・原本保持・失敗分岐を検査。
+
+- doc/Godotボール物理.md
+
+  参照対応・resolver接続・現行離散判定と未移行の接触成否/技能/再開の境界を記録。
+
+変更したファイル
+
+- godot/scripts/match/{ball_state,player_state,match_state,match_setup,match_kernel}.gd
+
+  飛行/所有/回収情報と有効接触精度・保留情報を保持し、未解決の接触/境界による時計単独進行を拒否。
+
+- scripts/core/match_protocol.py / scripts/tools/godot_match_contract.py / godot/data/match_contract.json
+
+  飛行/シュート連番の厳密比較とPython由来のボール/ゴール/接触定数を導出。
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / .github/workflows/godot-bootstrap.yml
+
+  実Godotのボール演算照合を既存検証入口とWindows/Linux CIへ接続。
+
+- AGENTS.md / godot/README.md / doc/{Godot移行,Godot試合核,クラス一覧}.md
+
+  クラス責務・検証範囲・後続依存を更新。Python通常入口/判定とチーム/セーブは変更せず、全試合互換は未評価。
+
+- scripts/tools/CONTEXT.md
+
+  実ボールルールfixture生成の開発地図を再生成。
+
+---
+
+ver 0.7.34
+
+Godotへ描画非依存の試合状態・固定更新・整数seed互換乱数の基盤を追加
+
+追加したファイル
+
+- godot/scripts/core/{python_random_stream,observed_match_random,simulation_coordinate,fixed_step_driver}.gd と各 .gd.uid
+
+  MT19937互換サブセット・監査・倍精度座標・未処理時間を保持する固定更新を分離。
+
+- godot/scripts/match/{player_state,team_state,ball_state,match_clock,match_event_log,match_state,match_setup,match_snapshot,match_kernel}.gd と各 .gd.uid
+
+  Node無しの状態・初期配置・独立時計・観測・更新接続を実装し、未移行処理の時計単独進行を拒否。
+
+- godot/tests/match_kernel_tests.gd / godot/tests/fixtures/kernel_step_probe.gd と各 .gd.uid
+
+  初期状態・時計・乱数の実参照照合と、テスト専用更新で描画頻度/倍率/停止/予算を検査。
+
+- scripts/tools/{match_random_audit,godot_kernel_fixture}.py / tests/test_godot_match_kernel.py
+
+  通常の乱数を変えず監査し、公開チームの実Matchから初期状態と乱数/時計fixtureを生成。
+
+- doc/Godot試合核.md
+
+  参照対応・接続API・再現範囲・未移行処理と検証の限界を記録。
+
+変更したファイル
+
+- scripts/match/{match_engine,match_session}.py
+
+  検証用RNGの任意注入を追加し、通常呼出しは従来のRandomと判定を維持。
+
+- scripts/core/match_protocol.py / scripts/tools/godot_match_contract.py / godot/data/match_contract.json
+
+  MT状態の厳密比較とPython由来の時計/フィールド/スタミナ初期値を導出。
+
+- godot/scripts/core/match_operation.gd / godot/scripts/data/team_payload_decoder.gd
+
+  整数倍率の互換読込を修正し、正規化選手の定義変換を再利用。
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / .github/workflows/godot-bootstrap.yml
+
+  共通の新規ネイティブtrace照合経路と実Godot基盤検査をWindows/Linux CIへ接続。
+
+- AGENTS.md / godot/README.md / doc/{Godot移行,試合境界契約,試合エンジン境界,クラス一覧}.md
+
+  クラス責務・作業地図・互換範囲を更新。実際の物理/AI/得点/試合表示は未移行。
+
+- scripts/tools/CONTEXT.md
+
+  開発用監査/fixture生成の地図を再生成。
+
+---
+
+ver 0.7.33
+
+Python/Godot共通の試合操作・観測・最初の差分境界を追加
+
+追加したファイル
+
+- scripts/core/{match_protocol,match_operation,match_trace_comparison}.py
+
+  操作・比較許容差の正本と不変操作値、最初の状態/イベント/結果差分を定義。
+
+- scripts/match/{match_observation,match_session}.py
+
+  既存Matchを操作し、内部オブジェクトを渡さず独立した観測値を取得。
+
+- scripts/tools/{match_contract_input,match_contract_trace,match_contract_cases,godot_match_contract,godot_match_fixture}.py
+
+  既存再現入力の互換ラッパー、公開fixture・不正ケース・導出契約と差分CLIを追加。
+
+- godot/scripts/core/{match_protocol,match_operation,match_trace_comparison}.gd と各 .gd.uid
+
+  導出契約・操作検証・差分計算をNode無しで実装。
+
+- godot/scripts/match/{match_input_record,match_trace_record}.gd と各 .gd.uid
+
+  共通入力/観測を検証し独立したコピーを返す読込モデルを追加。
+
+- godot/data/match_contract.json / godot/tests/match_contract_tests.gd と .gd.uid
+
+  Python正本由来の定義と実エンジンの読込/再出力・差分照合を追加。
+
+- tests/test_godot_match_contract.py / doc/試合境界契約.md
+
+  実Match・不正値・固定ステップ・不変コピー・最終結果・差分と公開データ保護を検査し、精度/乱数の境界を明記。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  新規一時出力でネイティブ観測を照合し、失敗/タイムアウト時も原本照合。
+
+- .github/workflows/godot-bootstrap.yml
+
+  Windows/Linuxの実Godot・共通契約の開発テストへ接続。
+
+- AGENTS.md / godot/README.md / doc/Godot移行.md / doc/試合エンジン境界.md / doc/クラス一覧.md
+
+  API対応・作業入口・検証範囲を更新。観測再出力を試合演算一致とみなさない。
+
+- scripts/{core,match,tools}/CONTEXT.md
+
+  新しい責務別モジュールの作業地図を再生成。
+
+---
+
+ver 0.7.32
+
+Godotへメインメニュー・設定・チーム/会場選択を移行
+
+追加したファイル
+
+- godot/scenes/app/{main_menu,league_start,league_editor,team_editor,match_test}.tscn
+
+  入口を個別Controlシーンへ分割し、未実装の機能は移行待ちと明示。
+
+- godot/scripts/app/{main_menu_view,match_test_view,migration_notice_view,team_picker,settings_overlay}.gd と各 .gd.uid
+
+  ルート・両チーム/会場・検索/長文閲覧・設定入力を責務別に実装。
+
+- godot/scripts/app/{menu_theme,ui_layout,window_preferences_controller}.gd と各 .gd.uid
+
+  共通外観と部品、16:9の画面サイズ/全画面操作を分離。
+
+- godot/scripts/core/{ui_contract,ui_preferences}.gd と各 .gd.uid
+
+  Python由来のUI契約と設定希望値モデルを追加。
+
+- godot/scripts/data/{migration_paths,ui_preferences_repository}.gd と各 .gd.uid
+
+  データ位置とGodot専用設定JSONの読み書きを分離し、既存ゲームデータを保護。
+
+- godot/data/ui_contract.json
+
+  CPU枠・裏試合モード・画面サイズのPython正本由来の導出契約。
+
+- scripts/tools/godot_ui_contract.py
+
+  UI契約の明示生成と鮮度検査。
+
+- tests/test_godot_ui_contract.py
+
+  正本との一致・未作成/古い契約・明示生成を検査。
+
+変更したファイル
+
+- godot/scripts/app/bootstrap.gd / godot/scenes/app/bootstrap.tscn
+
+  メニュー遷移・設定の背面入力遮断・IME中のキー保護を仲介。
+
+- godot/project.godot
+
+  正式タイトルと最小960×540の画面を設定。
+
+- godot/tests/run_tests.gd
+
+  隔離fixtureでUI操作・設定保存・入力・長文と表示寸法を実エンジン検査。
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  ui-test入口と契約鮮度の失敗検出を追加。
+
+- .github/workflows/godot-bootstrap.yml
+
+  Windows/Linux仮想表示のネイティブUI操作検査を追加。
+
+- godot/README.md / doc/Godot移行.md / doc/クラス一覧.md / AGENTS.md / scripts/tools/CONTEXT.md
+
+  移行対応・実適用/保存のみの境界・確認手順と作業地図を更新。
+
+---
+
+ver 0.7.31
+
+Issue優先度を緊急専用P0から将来予定P4まで整理
+
+追加したファイル
+
+- doc/Issue優先度方針.md
+
+  P0〜P4の基準、未指定P2、ラベル正本、依存状態と作業順を明記。
+
+- scripts/tools/issue_priority.py
+
+  優先度ラベル・旧タイトル・既定値の解釈だけを専用モジュールへ分離。
+
+変更したファイル
+
+- scripts/tools/context_pack.py / tests/test_context_pack.py / task_selection.json
+
+  P4とラベル優先を追加し、P0は分類を問わず最優先、カテゴリ優先は同一優先度内だけに適用。
+
+- AGENTS.md / AI_CONTEXT.md / doc/Godot移行.md / doc/開発予定.md / scripts/tools/CONTEXT.md
+
+  AI入口と開発文書を新方針へ揃え、旧数値優先度との混同を防止。
+
+---
+
+ver 0.7.30
+
+GodotへチームJSONの読込互換とPython参照による差分検査を追加
+
+追加したファイル
+
+- godot/scripts/core/team_contract.gd / json_value.gd / stat_scale.gd
+
+  Python導出の契約、互換スカラー変換、能力換算をNode無しで分離。
+
+- godot/scripts/data/team_definition.gd / player_definition.gd / manager_definition.gd
+
+  元JSONを残したチーム・選手・監督の独立モデル。
+
+- godot/scripts/data/team_data_diagnostic.gd / team_load_result.gd / team_catalog.gd
+
+  診断と読込結果、再帰フォルダの有効チーム一覧。
+
+- godot/scripts/data/team_json_repository.gd / strict_json_reader.gd / team_payload_validator.gd / team_payload_decoder.gd / uniform_decoder.gd
+
+  読み取り専用I/O・厳密JSON解析・検証・変換・ユニフォーム正規化を責務別に分離。
+
+- godot/data/team_contract.json / scripts/tools/godot_team_contract.py
+
+  能力スケール・別名・タイプ・スキル等をPython正本から明示再生成し、差異を検出。
+
+- scripts/tools/godot_team_oracle.py / tests/test_godot_team_data.py / godot/tests/team_data_tests.gd / godot/**/*.gd.uid
+
+  公開チームと境界fixtureのPython/Godot照合、元チーム不変チェックと負の検査。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / .github/workflows/godot-bootstrap.yml
+
+  開発test入口とWindows/Linux CIへ互換照合を接続し、失敗時も元JSONのハッシュを検査。
+
+- godot/README.md / godot/scripts/core/README.md / godot/scripts/data/README.md / doc/Godot移行.md / doc/クラス一覧.md / scripts/tools/CONTEXT.md
+
+  読込API、移行対応、検証境界、クラスの役割と開発地図を更新。
+
+---
+
+ver 0.7.29
+
+Godotの起動基盤と実エンジンによる型検査・ヘッドレス検証を追加
+
+追加したファイル
+
+- godot/project.godot / godot/engine_version.txt / godot/README.md
+
+  Godot 4.7.2を固定し、移行用の開発入口とPythonとの対応を記録。
+
+- godot/scripts/app/bootstrap.gd / godot/scenes/app/bootstrap.tscn
+
+  試合未移行を明示する画面と正常終了処理。
+
+- godot/scripts/core/README.md / godot/scripts/data/README.md / godot/scripts/match/README.md
+
+  表示・共通プリミティブ・データ・Node無し演算の配置境界。
+
+- godot/tests/run_tests.gd / godot/tests/fixtures/*.gd.txt / godot/**/*.gd.uid
+
+  実エンジンのアサーション、構文/型の異常検出fixtureと参照ID。
+
+- run_godot.bat / scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  薄いWindows入口、実行ファイル/固定版検証、全スクリプト検査と失敗時の終了コード。描画smokeは無音ドライバーを明示し、CIの音声デバイス不在とコードエラーを分離。
+
+- .github/workflows/godot-bootstrap.yml
+
+  Windows/Linuxで公式配布のハッシュを検証し、実Godotの起動・型検査を実行。
+
+変更したファイル
+
+- .gitignore
+
+  Godotの生成キャッシュとexport資格情報を除外。
+
+- AGENTS.md / AI_CONTEXT.md / doc/Godot移行.md / doc/クラス一覧.md
+
+  開発入口・移行対応・クラスの役割・未検証境界を追加。通常のPython入口とユーザーデータは維持。
+
+- scripts/tools/CONTEXT.md
+
+  追加した開発用モジュールの索引を自動更新。
+
+---
+
+ver 0.7.28
+
+Godot移行を24実装Issueへ分割し、依存待ちを除外する優先作業選択を整備
+
+追加したファイル
+
+- doc/Godot移行.md
+
+  管理Issue #119、実装Issue #120～#143の依存、互換契約と一回分の作業手順を記録。
+
+- task_selection.json
+
+  優先ラベル・除外ラベル・重大バグラベルを編集可能な設定として保持。
+
+変更したファイル
+
+- scripts/tools/context_pack.py / tests/test_context_pack.py
+
+  重大P0バグ、Godot移行、通常Issueの順で選択し、親/依存待ち/レビュー待ちを除外。旧設定なし・明示指定の互換を検証。
+
+- AGENTS.md / AI_CONTEXT.md
+
+  Godot優先、依存確認とPR検証後のラベル更新、Python参照実装の維持を作業入口へ反映。
+
+---
+
+ver 0.7.27
+
+共通設定を読みやすい統一UIへ整理し、説明の見切れとキーボード操作の不足を解消
+
+追加したファイル
+
+- scripts/app/settings_view.py
+
+  設定専用ビューへ分離し、CPU・裏試合精度・描画を共通の配置とフォーカスで表示。
+
+- tests/test_settings_view.py
+
+  画面境界、重なり、設定保存、全項目のキー操作、拡大表示と実ループの試合再開を検証。
+
+変更したファイル
+
+- scripts/app/game_app.py / scripts/app/rendering.py
+
+  設定描画を委譲し、Tab・Shift+Tab・Enter・F10・F11を共通入力経路へ接続。
+
+- tests/test_main_menu.py
+
+  設定のキー操作が背面メニューへ流れない既存テストを専用ビューへ接続。
+
+- README.md / SPEC.md
+
+  設定操作、CPU演算枠とGPU描画の反映タイミング・実行環境の区別を記録。
+
+- doc/クラス一覧.md / scripts/app/CONTEXT.md
+
+  設定ビューの役割と自動生成の作業地図を更新。
+
+---
+
+ver 0.7.26
+
+他会場の速報を統一デザインへ整理し、説明の不整合と表示による元データの書換えを解消
+
+追加したファイル
+
+- scripts/app/other_matches_view.py
+
+  独立した会場時計・スコアを文字幅に応じて表示し、27件ずつ全試合をスクロール閲覧。
+
+- tests/test_other_matches_view.py
+
+  90件の全件閲覧、長文、速報データの不変性、独立時計、操作と表示中の実試合進行を検証。
+
+変更したファイル
+
+- scripts/app/game_app.py / scripts/app/rendering.py
+
+  他会場表示を専用ビューへ委譲し、独立時計と共通Esc設定に合う説明へ変更。
+
+- scripts/league/league_live_view.py / tests/test_league_live_view.py
+
+  確定結果を元データへ書き込まず重ね合わせ、ID欠落時の誤照合も防ぐ。
+
+- README.md / SPEC.md
+
+  独立時計・速報一覧の全件閲覧・共通Esc設定の説明を、実装の動作へ揃える。
+
+- scripts/app/CONTEXT.md / doc/クラス一覧.md / doc/versions.md
+
+  描画の地図・役割・履歴を更新。試合計算・並列実行・保存形式は維持。
+
+---
+
+ver 0.7.25
+
+試合中の選手一覧を統一デザインへ整理し、長文の重なりと背面へのキー入力を解消
+
+追加したファイル
+
+- scripts/app/player_status_view.py
+
+  両チームの11人、カード、保持者、現在のスタミナと能力ランクを専用の表示領域へ整理。
+
+- tests/test_player_status_view.py
+
+  22人・長文の表示、全能力系統、現在値更新、操作の分離と実際の試合進行を検証。
+
+変更したファイル
+
+- scripts/app/game_app.py
+
+  選手一覧ビューを保持し、Gキーでの表示切替と一覧表示中の背面入力の遮断を追加。
+
+- scripts/app/rendering.py
+
+  選手一覧の描画を専用ビューへ委譲。
+
+- README.md / SPEC.md
+
+  Gキーの表示切替、両チーム7〜11人の表示と一覧内の操作ルールを記載。
+
+- scripts/app/CONTEXT.md / doc/クラス一覧.md / doc/versions.md
+
+  描画の地図・役割・履歴を更新。試合計算・能力値・保存形式を維持。
+
+---
+
+ver 0.7.24
+
+試合中のスコア・情報パネルを整理し、長文とログによる表示の重なりを解消
+
+追加したファイル
+
+- scripts/app/match_hud_view.py
+
+  共通の配色でスコア、勝敗予想、統計、最新8件のログと既存の観戦操作を表示。
+
+- tests/test_match_hud_view.py
+
+  長文の収まり、ログとボタンの分離、実際の操作経路、縮小・余白付き画面、確率と時計を検証。
+
+変更したファイル
+
+- scripts/app/game_app.py
+
+  試合情報専用ビューを保持し、既存の入力操作へ接続。
+
+- scripts/app/rendering.py
+
+  スコア・情報パネル・開始時の勝敗予想を専用ビューへ委譲。
+
+- tests/test_match_status_snapshot.py
+
+  新しい描画環境で、スコアボードが可変のチーム状態を要求しない契約を維持。
+
+- scripts/app/CONTEXT.md / doc/クラス一覧.md / doc/versions.md
+
+  描画の地図・役割・履歴を更新。試合計算・能力値・保存形式は維持。
+
+---
+
+ver 0.7.23
+
+試合終了画面のデザインを統一し、得点記録と同日結果を全件閲覧可能に
+
+追加したファイル
+
+- scripts/app/fulltime_view.py
+
+  スコア・実際の試合統計・ページ切替・次の操作を表示する専用ビュー。
+
+- scripts/app/fulltime_pagination.py
+
+  描画に依存せず、終了後の記録ページの上限と初期化を管理。
+
+- tests/test_fulltime_view.py
+
+  全得点者・90試合の結果閲覧、他会場待ち、再戦の初期化、長文と旧操作の遮断を検証。
+
+変更したファイル
+
+- scripts/app/game_app.py
+
+  終了画面のクリックとキーを共通の操作へ接続し、ページ内のホイール入力を追加。
+
+- scripts/app/rendering.py
+
+  終了画面を専用ビューへ委譲し、終了後のピッチ描画と隠れたカメラ操作を停止。
+
+- scripts/app/CONTEXT.md / doc/クラス一覧.md / doc/versions.md
+
+  専用ビューの地図・役割・変更履歴を更新。試合計算・能力値・保存形式は維持。
+
+---
+
+ver 0.7.22
+
+対戦設定画面を開始メニューと統一し、長い名前のはみ出しと描画中のファイル走査を解消
+
+追加したファイル
+
+- scripts/app/team_select_view.py
+
+  対戦カード・フォーメーション・会場・開始操作を描画専用クラスへ分離。
+
+- scripts/app/ui_theme.py
+
+  入口画面の共通配色と、文字サイズを保って長い名前を省略する関数。
+
+- tests/test_team_select_view.py
+
+  長文、同チーム、監督なし、全会場、各操作、描画中の走査禁止を検証。
+
+変更したファイル
+
+- scripts/app/rendering.py / scripts/app/game_app.py
+
+  対戦設定を専用ビューへ委譲し、JSONの毎フレーム走査を廃止。既存操作と試合計算は維持。
+
+- scripts/app/main_menu_view.py
+
+  共通テーマから配色を取得して対戦設定と統一。
+
+- scripts/app/CONTEXT.md / doc/クラス一覧.md / doc/versions.md
+
+  描画クラスと共通テーマの地図・役割・変更履歴を更新。能力値とセーブ形式は変更なし。
+
+---
+
+ver 0.7.21
+
+開始メニューの情報階層と可読性を整理し、描画分離とキーボード操作を追加
+
+追加したファイル
+
+- scripts/app/main_menu_view.py
+
+  リーグ進行を主役に、試合テストと編集ツールを分類する描画専用クラス。
+
+- tests/test_main_menu_view.py
+
+  カードの非重複、文字の領域内配置、フォーカス表示の安定性を検証。
+
+変更したファイル
+
+- scripts/app/game_app.py
+
+  クリックとキーの遷移を共通化し、Tab・矢印・Enter操作を追加。旧TITLEの誤開始を修正し、設定中の入力遮断をハンドラーでも保証。
+
+- scripts/app/rendering.py
+
+  開始メニューの描画を専用ビューへ委譲。毎フレームの影・ベール用Surface生成を廃止。
+
+- tests/test_main_menu.py
+
+  旧TITLE、既存数字ショートカット、フォーカス移動、設定中の入力遮断を回帰検証。
+
+- scripts/app/CONTEXT.md / doc/クラス一覧.md / doc/versions.md
+
+  生成地図、クラスの役割、変更履歴を更新。試合演算・能力値・セーブ形式の変更なし。
+
+---
+
+ver 0.7.20
+
+試合ログの全履歴を比較して序盤の差分も検出し、調査用JSONへ保存
+
+追加したファイル
+
+- scripts/match/match_log_event.py
+
+  ログ一件の発生順・試合時計・演算経過・文面を不変値として保持。
+
+- tests/test_match_event_history.py
+
+  8件を超える履歴、順序・時計・初期化・不変性と試合状態への非干渉を検証。
+
+変更したファイル
+
+- scripts/match/match_engine.py / scripts/tools/match_repro_check.py
+
+  既定オフの全ログ記録、全履歴比較、最初の不一致表示と詳細JSON出力を追加。
+
+- tests/test_match_repro_check.py / tests/test_match_repro_input.py
+
+  序盤の差分・末尾の欠落と、詳細レポートの保存・既存ファイル保護を検証。
+
+- scripts/tools/context_docs.py / scripts/match/CONTEXT.md / doc/クラス一覧.md
+
+  ログ観測用クラスの役割と参照先を登録。
+
+- doc/試合再現性.md / doc/試合エンジン境界.md / doc/versions.md
+
+  観測契約、レポート形式、記録対象と残作業を明文化。
+
+---
+
+ver 0.7.19
+
+チーム編集後も同じ入力で比較できる試合条件JSONの保存・再実行を追加
+
+追加したファイル
+
+- scripts/tools/match_repro_input.py
+
+  チーム能力を丸めず複製し、seed・計算条件とともにバージョン付き入力として検証・復元。
+
+- tests/test_match_repro_input.py
+
+  保存後の能力変更、チーム探索なしの再実行、不正入力・条件上書きの拒否を検証。
+
+変更したファイル
+
+- scripts/tools/match_repro_check.py / scripts/app/game_app.py
+
+  入力JSONの保存・読込と会場・AI判断頻度指定を追加し、描画側へ保存済みチームを注入。
+
+- scripts/tools/CONTEXT.md / doc/試合再現性.md / doc/versions.md
+
+  入力形式、使用方法、再現範囲と未対応の外部操作を記録。
+
+---
+
+ver 0.7.18
+
+ヘッドレス試合とPygame描画試合の再現性を比較する開発者ツールを追加
+
+追加したファイル
+
+- scripts/tools/match_repro_check.py
+
+  同じseedの両試合を固定ステップで進め、状態差をJSONで報告。
+
+- tests/test_match_repro_check.py
+
+  実際のPygame描画による状態一致に加え、端数フレーム・不一致報告・CLIの正常系と異常系を検証。
+
+変更したファイル
+
+- scripts/tools/CONTEXT.md / doc/試合再現性.md
+
+  開発者ツールの入口、実行方法、比較対象と残作業を記録。
+
+- doc/versions.md
+
+  Issue #36の描画あり・なし比較を記録。
+
+---
+
+ver 0.7.17
+
+試合開始前からseedを注入してリーグ観戦・裏試合の再現性を揃える
+
+追加したファイル
+
+- scripts/core/match_seed.py
+
+  リーグ試合の既存seed算出規則を共通化。
+
+- tests/test_match_seed_contract.py / doc/試合再現性.md
+
+  初期状態と固定ステップの再現性を検証し、契約と残作業を明文化。
+
+変更したファイル
+
+- scripts/match/match_engine.py / scripts/app/game_app.py / scripts/league/league_simulation_workers.py
+
+  乱数を試合生成時に注入し、観戦・裏試合に共通のfixture seedを使用。
+
+- scripts/tools/ai_evaluator.py / scripts/team/team_tuner.py
+
+  評価・チューニング時の試合生成にもseedを注入。
+
+- tests/test_league_simulation_session.py / tests/test_team_tuner_optimizer.py
+
+  テスト用試合を新しい生成契約へ合わせる。
+
+- scripts/core/CONTEXT.md / doc/versions.md
+
+  新しいseedモジュールとIssue #36の段階的な変更を記録。
+
+---
+
 ver 0.7.16
 
 試合中スコアボードの状態を不変Snapshotから表示

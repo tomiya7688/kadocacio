@@ -1,0 +1,354 @@
+"""Developer entry for pinned Godot launch, real-engine checks and smoke tests."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Sequence
+
+from scripts.core.paths import PROJECT_ROOT, USER_LOG_DIR
+
+
+GODOT_PROJECT = PROJECT_ROOT / "godot"
+ERROR_LINE = re.compile(r"(?m)^\s*(?:SCRIPT ERROR|ERROR):")
+
+
+def resolve_engine(explicit: str | None = None) -> Path:
+    """An explicit/environment path fails closed, never silently falls back."""
+    requested = explicit or os.environ.get("GODOT_BIN")
+    if requested:
+        resolved = shutil.which(requested) or requested
+        candidate = Path(resolved).expanduser().resolve()
+        if not candidate.is_file():
+            raise ValueError(f"Godot executable not found: {candidate}")
+        return candidate
+    for name in ("godot_console", "godot", "godot4"):
+        resolved = shutil.which(name)
+        if resolved:
+            return Path(resolved).resolve()
+    raise ValueError("Set GODOT_BIN or pass --engine with a Godot console executable.")
+
+
+def validate_engine(engine: Path, project: Path) -> str:
+    expected = (project / "engine_version.txt").read_text(encoding="utf-8").strip()
+    result = subprocess.run(
+        [str(engine), "--version"], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=15, check=False,
+    )
+    version = result.stdout.strip()
+    if result.returncode or not version.startswith(expected + ".stable."):
+        raise ValueError(f"Expected Godot {expected} stable; got {version!r}")
+    return version
+
+
+def engine_command(engine: Path, project: Path, *args: str) -> list[str]:
+    return [str(engine), "--path", str(project), *args]
+
+
+def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
+    """Godot can log import/script errors and still exit 0; fail on either."""
+    result = subprocess.run(
+        list(command), capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=timeout, check=False,
+    )
+    print(result.stdout, end="")
+    print(result.stderr, end="")
+    output = result.stdout + result.stderr
+    if result.returncode or ERROR_LINE.search(output):
+        return result.returncode or 1
+    if any(marker not in output for marker in markers):
+        print("FAIL: missing Godot completion marker")
+        return 1
+    return 0
+
+
+def check_scripts(engine: Path, project: Path, timeout: float) -> int:
+    status = run_checked(engine_command(engine, project, "--headless", "--import"), timeout)
+    if status:
+        return status
+    for script in sorted(project.rglob("*.gd")):
+        if ".godot" in script.relative_to(project).parts:
+            continue
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--check-only", "--script", str(script),
+        ), timeout)
+        if status:
+            return status
+    return 0
+
+
+def check_error_detection(engine: Path, project: Path, timeout: float) -> int:
+    """Exercise known-bad fixtures in ignored temporary files, not game sources."""
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="parse-", dir=output_root) as temporary:
+        for kind in ("syntax", "type"):
+            target = Path(temporary) / f"invalid_{kind}.gd"
+            shutil.copyfile(project / "tests" / "fixtures" / f"invalid_{kind}.gd.txt", target)
+            result = subprocess.run(engine_command(
+                engine, project, "--headless", "--check-only", "--script", str(target),
+            ), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=timeout, check=False)
+            if not result.returncode or "Parse Error" not in result.stdout + result.stderr:
+                print(f"FAIL: Godot did not reject the {kind} fixture")
+                return 1
+            print(f"PASS: Godot rejected the {kind} fixture (exit {result.returncode})")
+    return 0
+
+
+def run_smoke(engine: Path, project: Path, timeout: float, headless: bool) -> int:
+    options = ["--headless"] if headless else ["--windowed"]
+    return run_checked(engine_command(
+        engine, project, *options, "--audio-driver", "Dummy", "--quit-after", "120", "--", "--smoke-exit",
+    ), timeout, ("KADOCALCIO_BOOTSTRAP_READY", "KADOCALCIO_BOOTSTRAP_STOP"))
+
+
+def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged, write_oracle
+
+    oracle, fingerprints = write_oracle()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_data_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:
+    from scripts.tools.godot_ui_contract import check_contract
+
+    if not check_contract():
+        print("FAIL: stale Godot UI contract; regenerate explicitly with --write")
+        return 1
+    options = ["--headless"] if headless else ["--windowed", "--audio-driver", "Dummy"]
+    arguments = [] if headless else ["--", "--ui-window-test"]
+    return run_checked(engine_command(
+        engine, project, *options, "--script", "res://tests/run_tests.gd", *arguments,
+    ), timeout, ("KADOCALCIO_TESTS:",))
+
+
+# {
+#   責務: [run_match_checks: 実Godotの境界再出力を参照観測と照合する]
+#   処理: [1: 公開fixtureを生成; 2: 隔離出力で実エンジンを実行; 3: 差分を保存し全終了経路で原本保持を確認]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 正常一致0、不一致1、エンジン失敗はその終了コード]
+# }
+def run_match_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_match_fixture import write_fixture
+
+    fixture, fingerprints = write_fixture()
+    return run_native_trace_check(engine, project, timeout, fixture, fingerprints,
+                                  "match_contract_tests.gd", "KADOCALCIO_MATCH_CONTRACT_TESTS:")
+
+
+def run_kernel_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_kernel_fixture import write_kernel_fixture
+
+    fixture, fingerprints = write_kernel_fixture()
+    return run_native_trace_check(engine, project, timeout, fixture, fingerprints,
+                                  "match_kernel_tests.gd", "KADOCALCIO_MATCH_KERNEL_TESTS:")
+
+
+def run_native_trace_check(engine: Path, project: Path, timeout: float, fixture: Path,
+                           fingerprints: dict[str, str], script: str, marker: str) -> int:
+    from scripts.core.match_trace_comparison import compare_traces
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="native-", dir=fixture.parent) as temporary:
+            native = Path(temporary) / "trace.json"
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", "res://tests/" + script,
+                "--", "--fixture", str(fixture), "--output", str(native),
+            ), timeout, (marker,))
+            if status:
+                return status
+            report = compare_traces(json.loads(fixture.read_text(encoding="utf-8"))["reference"], json.loads(native.read_text(encoding="utf-8")))
+            (fixture.parent / "diff.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+            print("MATCH OBSERVATIONS: PASS" if report["same_observations"] else "MATCH OBSERVATIONS: DIFFER")
+            return 0 if report["same_observations"] else 1
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [run_ball_checks: 公開参照データから実Godotの自由ボール規則を照合する]
+#   処理: [1: ボールfixtureと原本ハッシュを生成; 2: 共通の外部観測照合処理へ委譲]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 外部試験と観測比較の終了コード。全試合互換は認定しない]
+# }
+def run_ball_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_ball_fixture import write_ball_fixture
+
+    fixture, fingerprints = write_ball_fixture()
+    return run_native_trace_check(engine, project, timeout, fixture, fingerprints,
+                                  "ball_physics_tests.gd", "KADOCALCIO_BALL_TESTS:")
+
+
+# {
+#   責務: [run_body_checks: 身体能力計算の参照値をPythonから生成し実Godotの式と照合する]
+#   処理: [1: 参照fixtureを生成; 2: 実エンジンでbody_rules_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_body_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_body_fixture import write_body_fixture
+
+    fixture = write_body_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/body_rules_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BODY_TESTS:",))
+
+
+# {
+#   責務: [run_body_state_checks: 選手の身体状態遷移の参照値を生成し実Godotの更新と照合する]
+#   処理: [1: Pythonの選手を操作列で動かしfixtureを生成; 2: 実エンジンでbody_state_tests.gdを実行; 3: 全終了経路で原本保持を確認]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_body_state_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_body_state_fixture import write_body_state_fixture
+
+    fixture, _ = write_body_state_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/body_state_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BODY_STATE_TESTS:",))
+
+
+# {
+#   責務: [run_contact_checks: 選手同士の接触の参照値を生成し実Godotの解決と照合する]
+#   処理: [1: Pythonの接触解決を代表条件で動かしfixtureを生成; 2: 実エンジンでplayer_contact_tests.gdを実行; 3: 全終了経路で原本保持を確認]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_contact_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_contact_fixture import write_contact_fixture
+
+    fixture, _ = write_contact_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/player_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PLAYER_CONTACT_TESTS:",))
+
+
+# {
+#   責務: [run_kick_checks: 予約キックと結果分類の参照値を生成し実Godotの更新と照合する]
+#   処理: [1: Pythonの予約キックと結果分類を動かしfixtureを生成; 2: 実エンジンでkick_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_kick_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_kick_fixture import write_kick_fixture
+
+    fixture, _ = write_kick_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/kick_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_KICK_TESTS:",))
+
+
+# {
+#   責務: [run_release_checks: パス・シュート・クリアの解放の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの解放を多数の条件で動かしfixtureを生成; 2: 実エンジンでrelease_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_release_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_release_fixture import write_release_fixture
+
+    fixture, _ = write_release_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/release_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_RELEASE_TESTS:",))
+
+
+# {
+#   責務: [run_pass_decision_checks: パス経路評価・受け手選択・GK配球・知性式の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの意思決定を多数の条件で動かしfixtureを生成; 2: 実エンジンでpass_decision_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_pass_decision_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_pass_decision_fixture import write_pass_decision_fixture
+
+    fixture, _ = write_pass_decision_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/pass_decision_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PASS_DECISION_TESTS:",))
+
+
+# {
+#   責務: [run_skill_checks: スキルの発動判定・クールダウン・タイマーの参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのスキル処理を多数の条件で動かしfixtureを生成; 2: 実エンジンでskill_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_skill_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_skill_fixture import write_skill_fixture
+
+    fixture, _ = write_skill_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/skill_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SKILL_TESTS:",))
+
+
+# {
+#   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
+#   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
+#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
+#   戻り値: [int: 実行した検査の終了コード]
+# }
+def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool) -> int:
+    if mode == "run":
+        options = ["--headless"] if headless else []
+        return subprocess.call(engine_command(engine, project, *options))
+    status = check_scripts(engine, project, timeout)
+    if status or mode == "check":
+        return status
+    if mode == "ui-test":
+        return run_ui_checks(engine, project, timeout, headless)
+    if mode == "smoke":
+        return run_smoke(engine, project, timeout, headless)
+    status = run_ui_checks(engine, project, timeout, True)
+    if status:
+        return status
+    # 参照照合は依存順に並べ、最初の失敗で止めます。
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
+        status = check(engine, project, timeout)
+        if status:
+            return status
+    status = check_error_detection(engine, project, timeout)
+    return status or run_smoke(engine, project, timeout, True)
+
+
+def positive_timeout(value: str) -> float:
+    timeout = float(value)
+    if not 0 < timeout <= 300:
+        raise argparse.ArgumentTypeError("timeout must be in (0, 300] seconds")
+    return timeout
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", nargs="?", default="run", choices=("run", "check", "test", "smoke", "ui-test"))
+    parser.add_argument("--engine", help="Pinned Godot executable (or set GODOT_BIN)")
+    parser.add_argument("--headless", action="store_true", help="Run/smoke/ui-test without a window; test is always headless")
+    parser.add_argument("--timeout", type=positive_timeout, default=60.0, help="Per-check timeout, not normal gameplay")
+    args = parser.parse_args(argv)
+    try:
+        engine = resolve_engine(args.engine)
+        print(f"Godot: {validate_engine(engine, GODOT_PROJECT)} ({engine})", flush=True)
+        return execute(args.mode, engine, GODOT_PROJECT, args.timeout, args.headless)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"GODOT FAILED: {error}")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

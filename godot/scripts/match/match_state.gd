@@ -1,0 +1,47 @@
+# {
+#   責務: [MatchState: 一試合の変更可能な進行状態を演算核の内部で保持します]
+#   フィールド: [
+#     homeとaway: 両チーム; ball: ボール; clock: 試合時計と演算経過; events: 発生順の通知;
+#     stepとmax_steps: 固定更新回数と上限; pausedとspeed_multiplier: 停止と再生倍率;
+#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒; pass_outcome_countsとshot_outcome_countsとcounterattack_timer: パス・シュート結果の集計とカウンター残り秒;
+#     ball_boundaryとball_contact: 成否処理を待つ検出; foul_countとcard_countとrestart_counts: 反則・カード・再開種別の集計;
+#     knockback_contactsとknockback_pair_cooldownsとphysical_collision_count: 選手同士の弾き飛ばしの再発防止と集計
+#   ]
+# }
+class_name MatchState
+extends RefCounted
+## Mutable engine-owned state; callers obtain MatchSnapshot copies instead.
+
+var home: TeamState
+var away: TeamState
+var ball: BallState = BallState.new()
+var clock: MatchClock = MatchClock.new()
+var events: MatchEventLog = MatchEventLog.new()
+var step: int = 0
+var paused: bool = false
+var speed_multiplier: int = 1
+var max_steps: int
+var venue_mode: String
+var ai_rethink_multiplier: float
+var restart: Dictionary = {}
+var throw_in: Dictionary = {}
+var pending_kick: Dictionary = {}
+var ball_boundary: BallBoundaryEvent = null
+var ball_contact: BallContactCandidate = null
+var foul_count: int = 0
+# 種別ごとの集計と、チーム別のカウンター残り秒（キーはHOMEとAWAY）。
+var pass_outcome_counts: Dictionary = {"CLEAN": 0, "WRONG_DIRECTION": 0, "DANGEROUS_LANE": 0, "OVERHIT": 0, "UNDERHIT": 0}
+var shot_outcome_counts: Dictionary = {"ON_TARGET": 0, "WIDE": 0, "POST": 0, "KEEPER_FRIENDLY": 0, "OVER": 0}
+# スキルの試行・失敗・発動の集計（キーはスキル名）。
+var skill_attempt_counts: Dictionary = {}
+var skill_failure_counts: Dictionary = {}
+var skill_activation_counts: Dictionary = {}
+var counterattack_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
+# 次の判断までの待ち秒（キック開始や接触後に設定される）。
+var decision_timer: float = 0.0
+# 選手同士の弾き飛ばし済み接触と再接触禁止の残り秒（キーは並べ替えた二人のID）。
+var knockback_contacts: Dictionary = {}
+var knockback_pair_cooldowns: Dictionary = {}
+var physical_collision_count: int = 0
+var card_count: int = 0
+var restart_counts: Dictionary = {"THROW_IN": 0, "FREE_KICK": 0, "PENALTY_KICK": 0, "GOAL_KICK": 0, "CORNER_KICK": 0}

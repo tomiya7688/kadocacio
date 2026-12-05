@@ -1,0 +1,193 @@
+# {
+#   責務: [SkillRules: スキル名・対応コマンド・クールダウン・発動重みの表と発動確率の式を提供します]
+#   フィールド: [ALL: 全スキル名の順序; COMMAND: スキル名からコマンド名; COOLDOWN: スキル名から再使用待ち秒; WEIGHT: スキル名から発動重み]
+#   補足: [Pythonのskill_system.pyと同じ値です（表はscripts/tools/godot_skill_fixture.pyの参照照合で検査します）]
+# }
+class_name SkillRules
+extends RefCounted
+## Skill tables and activation maths ported from scripts/match/skill_system.py (#132).
+
+const ALL: Array = [
+	"エアリアルヘッド",
+	"スライドフィニッシュ",
+	"アークカーブ",
+	"揺らぎ弾",
+	"決定機センサー",
+	"魔術師のプレースキック",
+	"城塞ブロック",
+	"スピンターン",
+	"密着封鎖",
+	"空白カバー",
+	"背後の狩人",
+	"楔のキープ",
+	"ワンタッチリレー",
+	"キャリーショット",
+	"不屈の心",
+	"オーバーロード",
+	"リカバリーチェイス",
+	"奪取カウンター",
+	"反転ヒールターン",
+	"不動の体幹",
+	"オーバーヘッドボレー",
+	"ハーフウェイ砲",
+	"タイトタッチ",
+	"スプリントキャリー",
+	"エナジーキープ",
+	"クールダウン休息",
+	"パワースライド",
+	"片道封鎖",
+	"ブラインドフィード",
+	"サイン連携",
+	"ラストチャンス砲",
+	"セービングオーラ",
+	"先読みセーブ",
+	"キャノンミドル",
+	"ダイレクトボレー",
+	"セット＆シュート",
+	"幻惑ステップ",
+	"猛追プレス",
+	"フューチャーリード",
+	"スイーパーキーパー"]
+
+const COMMAND: Dictionary = {
+	"エアリアルヘッド": "SKILL_AERIAL_HEADER",
+	"スライドフィニッシュ": "SKILL_SLIDE_FINISH",
+	"アークカーブ": "SKILL_ARC_CURVE",
+	"揺らぎ弾": "SKILL_WOBBLE_BALL",
+	"決定機センサー": "SKILL_CHANCE_SENSOR",
+	"魔術師のプレースキック": "SKILL_MAGIC_PLACE_KICK",
+	"城塞ブロック": "SKILL_FORTRESS_BLOCK",
+	"スピンターン": "SKILL_SPIN_TURN",
+	"密着封鎖": "SKILL_CLOSE_LOCK",
+	"空白カバー": "SKILL_VACANT_COVER",
+	"背後の狩人": "SKILL_BACKLINE_HUNTER",
+	"楔のキープ": "SKILL_PIVOT_KEEP",
+	"ワンタッチリレー": "SKILL_ONE_TOUCH_RELAY",
+	"キャリーショット": "SKILL_CARRY_SHOT",
+	"不屈の心": "SKILL_UNBREAKABLE_HEART",
+	"オーバーロード": "SKILL_OVERLOAD",
+	"リカバリーチェイス": "SKILL_RECOVERY_CHASE",
+	"奪取カウンター": "SKILL_TURNOVER_COUNTER",
+	"反転ヒールターン": "SKILL_HEEL_REVERSE_TURN",
+	"不動の体幹": "SKILL_STABLE_CORE",
+	"オーバーヘッドボレー": "SKILL_OVERHEAD_VOLLEY",
+	"ハーフウェイ砲": "SKILL_HALFWAY_CANNON",
+	"タイトタッチ": "SKILL_TIGHT_TOUCH",
+	"スプリントキャリー": "SKILL_SPRINT_CARRY",
+	"エナジーキープ": "SKILL_ENERGY_KEEP",
+	"クールダウン休息": "SKILL_COOLDOWN_REST",
+	"パワースライド": "SKILL_POWER_SLIDE",
+	"片道封鎖": "SKILL_ONE_WAY_BLOCK",
+	"ブラインドフィード": "SKILL_BLIND_FEED",
+	"サイン連携": "SKILL_SIGNAL_LINK",
+	"ラストチャンス砲": "SKILL_LAST_CHANCE_CANNON",
+	"セービングオーラ": "SKILL_SAVING_AURA",
+	"先読みセーブ": "SKILL_EARLY_READ_SAVE",
+	"キャノンミドル": "SKILL_CANNON_MIDDLE",
+	"ダイレクトボレー": "SKILL_DIRECT_VOLLEY",
+	"セット＆シュート": "SKILL_SET_AND_SHOOT",
+	"幻惑ステップ": "SKILL_ILLUSION_STEP",
+	"猛追プレス": "SKILL_RELENTLESS_PRESS",
+	"フューチャーリード": "SKILL_FUTURE_READ",
+	"スイーパーキーパー": "SKILL_SWEEPER_KEEPER"}
+
+const COOLDOWN: Dictionary = {
+	"エアリアルヘッド": 3.0,
+	"スライドフィニッシュ": 4.0,
+	"アークカーブ": 2.4,
+	"揺らぎ弾": 2.4,
+	"決定機センサー": 1.8,
+	"魔術師のプレースキック": 8.0,
+	"城塞ブロック": 12.0,
+	"スピンターン": 5.0,
+	"密着封鎖": 4.0,
+	"空白カバー": 16.0,
+	"背後の狩人": 18.0,
+	"楔のキープ": 8.0,
+	"ワンタッチリレー": 7.0,
+	"キャリーショット": 10.0,
+	"不屈の心": 24.0,
+	"オーバーロード": 18.0,
+	"リカバリーチェイス": 14.0,
+	"奪取カウンター": 22.0,
+	"反転ヒールターン": 8.0,
+	"不動の体幹": 18.0,
+	"オーバーヘッドボレー": 18.0,
+	"ハーフウェイ砲": 20.0,
+	"タイトタッチ": 9.0,
+	"スプリントキャリー": 10.0,
+	"エナジーキープ": 16.0,
+	"クールダウン休息": 45.0,
+	"パワースライド": 18.0,
+	"片道封鎖": 15.0,
+	"ブラインドフィード": 8.0,
+	"サイン連携": 7.0,
+	"ラストチャンス砲": 999.0,
+	"セービングオーラ": 18.0,
+	"先読みセーブ": 26.0,
+	"キャノンミドル": 16.0,
+	"ダイレクトボレー": 12.0,
+	"セット＆シュート": 12.0,
+	"幻惑ステップ": 9.0,
+	"猛追プレス": 16.0,
+	"フューチャーリード": 90.0,
+	"スイーパーキーパー": 38.0}
+
+const WEIGHT: Dictionary = {
+	"エアリアルヘッド": 0.72,
+	"スライドフィニッシュ": 0.72,
+	"アークカーブ": 0.72,
+	"揺らぎ弾": 0.72,
+	"決定機センサー": 0.72,
+	"魔術師のプレースキック": 0.34,
+	"城塞ブロック": 0.45,
+	"スピンターン": 0.72,
+	"密着封鎖": 0.72,
+	"空白カバー": 0.34,
+	"背後の狩人": 0.3,
+	"楔のキープ": 0.72,
+	"ワンタッチリレー": 0.72,
+	"キャリーショット": 0.48,
+	"不屈の心": 0.32,
+	"オーバーロード": 0.42,
+	"リカバリーチェイス": 0.4,
+	"奪取カウンター": 0.34,
+	"反転ヒールターン": 0.72,
+	"不動の体幹": 0.3,
+	"オーバーヘッドボレー": 0.24,
+	"ハーフウェイ砲": 0.22,
+	"タイトタッチ": 0.72,
+	"スプリントキャリー": 0.72,
+	"エナジーキープ": 0.72,
+	"クールダウン休息": 0.18,
+	"パワースライド": 0.25,
+	"片道封鎖": 0.38,
+	"ブラインドフィード": 0.72,
+	"サイン連携": 0.72,
+	"ラストチャンス砲": 0.18,
+	"セービングオーラ": 0.3,
+	"先読みセーブ": 0.16,
+	"キャノンミドル": 0.26,
+	"ダイレクトボレー": 0.35,
+	"セット＆シュート": 0.42,
+	"幻惑ステップ": 0.46,
+	"猛追プレス": 0.3,
+	"フューチャーリード": 0.004,
+	"スイーパーキーパー": 0.08}
+
+
+
+# {
+#   責務: [activation_probability: 知性・状況・実行の質からスキル発動の基礎確率を返します]
+#   処理: [1: 各値を0..1へ丸め; 2: 知性に応じた指数で状況を絞り; 3: 知性と実行の質を掛けて0..1へ丸める]
+#   引数: [intelligence: 知性; situation_quality: 状況の適合度; execution_quality: 実行の質]
+#   戻り値: [float: 基礎確率]
+# }
+static func activation_probability(intelligence: float, situation_quality: float, execution_quality: float) -> float:
+	var smart: float = clampf(intelligence, 0.0, 1.0)
+	var situation: float = clampf(situation_quality, 0.0, 1.0)
+	var execution: float = clampf(execution_quality, 0.0, 1.0)
+	var gate: float = pow(situation, 1.0 + smart * 1.35)
+	var probability: float = (0.12 + smart * 0.78) * gate
+	probability *= 0.58 + execution * 0.42
+	return clampf(probability, 0.0, 1.0)
