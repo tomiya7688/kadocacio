@@ -22,6 +22,40 @@ ver num.num.num
 
 ---
 
+ver 0.7.66
+
+#126 の第三段として、選手同士の接触（重なり解消・タックル限定の弾き飛ばし・ボール解放・再接触禁止）をGodotへ移し、刻みごとにPythonと照合
+
+追加したファイル
+
+- godot/scripts/match/player_contact_system.gd
+
+  全選手組の接触を解決します。重なりは必ず離し、タックルを実行している敵同士で相対速度18以上の時だけ競り合い点で敗者を弾き飛ばします。同じ組は接触が続く間と1.6秒の間は再度弾き飛ばしません。技能で耐える判定は差し込み口にしました（未接続なら耐えない）。
+
+- godot/tests/player_contact_tests.gd
+
+  9条件（通常接触・タックル・低速・同一チーム・退場・競技場端・技のタックル・同位置・双方タックル）を、各刻み後の位置・弾き飛ばし・ボール・接触記録・乱数位置までPythonと比較します。
+
+- scripts/tools/godot_contact_fixture.py
+
+  Pythonの接触解決から参照値を生成します。
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd、player_body_state.gd
+
+  接触記録・再接触禁止・衝突数と、技のコマンドを追加しました。
+
+- scripts/tools/godot_match_contract.py、godot/data/match_contract.json
+
+  選手の接触距離を契約へ追加し、再生成しました。
+
+- scripts/tools/godot_runner.py、godot/README.md
+
+  `test` へ照合を追加し、対応表を更新します。未移行: 技能で耐える判定の本体、タックル成否判定（try_tackles）、反則、身体状態のスナップショット出力。
+
+---
+
 ver 0.7.65
 
 #126 の第二段として、選手の身体状態（スタミナ更新・ジャンプ・着地転倒・弾き飛ばし・タイマー）をGodotへ移し、操作ごとにPythonと照合

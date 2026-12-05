@@ -157,6 +157,7 @@
     "goal_height": 82,
     "goal_half_width": 76,
     "visual_scale": 0.72,
+    "player_contact_distance": 12.959999999999999,
     "outfield_reach": 10.08,
     "keeper_reach": 12.959999999999999,
     "penalty_depth": 400,

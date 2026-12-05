@@ -7,7 +7,7 @@ from pathlib import Path
 from scripts.core.match_protocol import protocol_definition
 from scripts.core.paths import PROJECT_ROOT
 from scripts.match.player_command import PlayerCommand
-from scripts.core.settings import FIELD, GAME_CLOCK_RATE, MATCH_SECONDS, GRAVITY, GOAL_HEIGHT, GOAL_HALF_HEIGHT, PLAYER_VISUAL_SCALE, OUTFIELD_BALL_REACH, KEEPER_BALL_REACH, PENALTY_AREA_DEPTH, PENALTY_AREA_WIDTH
+from scripts.core.settings import FIELD, GAME_CLOCK_RATE, MATCH_SECONDS, GRAVITY, GOAL_HEIGHT, GOAL_HALF_HEIGHT, PLAYER_VISUAL_SCALE, PLAYER_CONTACT_DISTANCE, OUTFIELD_BALL_REACH, KEEPER_BALL_REACH, PENALTY_AREA_DEPTH, PENALTY_AREA_WIDTH
 from scripts.match.stamina_system import stamina_capacity
 
 CONTRACT_PATH = PROJECT_ROOT / "godot/data/match_contract.json"
@@ -25,7 +25,7 @@ def contract_text() -> str:
                                   "clock_rate": GAME_CLOCK_RATE, "match_seconds": MATCH_SECONDS,
                                   "stamina_base": stamina_capacity(0.0), "stamina_span": stamina_capacity(1.0) - stamina_capacity(0.0)},
                        "ball_rules": {"gravity": GRAVITY, "goal_height": GOAL_HEIGHT, "goal_half_width": GOAL_HALF_HEIGHT,
-                                      "visual_scale": PLAYER_VISUAL_SCALE, "outfield_reach": OUTFIELD_BALL_REACH, "keeper_reach": KEEPER_BALL_REACH,
+                                      "visual_scale": PLAYER_VISUAL_SCALE, "player_contact_distance": PLAYER_CONTACT_DISTANCE, "outfield_reach": OUTFIELD_BALL_REACH, "keeper_reach": KEEPER_BALL_REACH,
                                       "penalty_depth": PENALTY_AREA_DEPTH, "penalty_width": PENALTY_AREA_WIDTH}}, ensure_ascii=False, indent=2) + "\n"
 
 

@@ -9,6 +9,8 @@ extends RefCounted
 
 var action_command: String = "HOLD_POSITION"
 var movement_command: String = "IDLE"
+var technique_command: String = "IDLE"
+var skill_command: String = "IDLE"
 var action_timer: float = 0.0
 var venue_role: String = "NEUTRAL"
 var z: float = 0.0

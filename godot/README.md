@@ -46,6 +46,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `Match.update_loose_ball` / ボール所有・こぼれ球 | `ball_flight_system.gd` / `ball_boundary_system.gd` / `ball_contact_query.gd` / `ball_possession_system.gd` / `ball_simulation_system.gd` | 弾道/境界/接触候補とボール状態変更。接触の成否・AI・再開は未移行 |
 | `stamina_system.py` / `jump_system.py` / `physical_system.py` | `stamina_rules.gd` / `jump_rules.gd` / `physical_rules.gd` | #126の純粋な計算式のみ（Python参照値と照合）。移動・転倒・接触の状態遷移は未移行 |
 | `player.py` の身体部分（スタミナ更新・ジャンプ・転倒・弾き飛ばし） | `player_body_state.gd` / `player_body_system.gd` | #126。操作列ごとにPython参照と照合。通常接触・スキル・スライディング開始は未移行 |
+| `Match.resolve_player_collisions` | `player_contact_system.gd` | #126。重なり解消とタックル限定の弾き飛ばし・再接触禁止をPython参照と刻みごとに照合。技能で耐える判定とタックル成否は未移行 |
 | `match_session.py` / `match_observation.py` / `match_trace_comparison.py` | `match_kernel.gd` / `match_snapshot.gd` / `match_trace_comparison.gd` | 共通操作・独立観測・差分。通常プレイは未接続処理があれば拒否 |
 | `tests/` / `scripts/tools/godot_team_oracle.py` | `tests/run_tests.gd` / `tests/team_data_tests.gd` | 実Godotで検査。Python側テストは参照fixture生成とラッパーの失敗分岐を検査 |
 
