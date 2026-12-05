@@ -161,6 +161,10 @@ func _apply_set(op: Dictionary, player: PlayerState) -> void:
 				body.toughness_dynamo_timer = value as float
 			"steel":
 				body.steel_heart_timer = value as float
+			"technique":
+				body.technique_command = value as String
+			"skill":
+				body.skill_command = value as String
 			_:
 				body.set(key, value)
 
@@ -180,6 +184,7 @@ func _compare(player: PlayerState, expected: Dictionary, label: String) -> void:
 		"intense": PlayerBodySystem.can_use_intense_action(player), "z": body.z, "vertical_speed": body.vertical_speed, "jump_cooldown": body.jump_cooldown,
 		"ascending": body.jump_ascending, "fallen_timer": body.fallen_timer, "heading_motion": body.heading_motion, "knockback_timer": body.knockback_timer,
 		"knockback_velocity": [body.knockback_velocity.x, body.knockback_velocity.y], "collision_cooldown": body.collision_cooldown,
-		"action": body.action_command, "movement": body.movement_command, "action_timer": body.action_timer}
+		"action": body.action_command, "movement": body.movement_command, "action_timer": body.action_timer,
+		"technique": body.technique_command, "skill": body.skill_command, "technique_timer": body.technique_timer, "skill_timer": body.skill_timer}
 	for key: String in expected:
 		_same(actual[key], expected[key], label + "." + key)

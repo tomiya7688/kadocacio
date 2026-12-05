@@ -50,6 +50,8 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `match_session.py` / `match_observation.py` / `match_trace_comparison.py` | `match_kernel.gd` / `match_snapshot.gd` / `match_trace_comparison.gd` | 共通操作・独立観測・差分。通常プレイは未接続処理があれば拒否 |
 | `tests/` / `scripts/tools/godot_team_oracle.py` | `tests/run_tests.gd` / `tests/team_data_tests.gd` | 実Godotで検査。Python側テストは参照fixture生成とラッパーの失敗分岐を検査 |
 
+**注意（#126時点）**: 身体規則（`stamina_rules` / `jump_rules` / `physical_rules` / `player_body_system`）と接触（`player_contact_system`）は、まだ試合の固定更新へ接続していません。Python参照との照合テストからのみ呼ばれ、通常の試合では選手の `body` は初期値のままです。更新順への接続は、移動AI・タックル成否を移す後続の単位で行います。
+
 `godot/.godot/` は生成キャッシュで非公開。`.gd.uid`はGodotの参照IDとして管理する。異常fixtureは `.gd.txt` で格納し、通常importへ混入させない。負の試験時だけ `user_data/logs/godot/` の一時 `.gd` にコピーして実行し、終了時に片付ける。
 
 ## チーム読込API（Node無し・読み取り専用）

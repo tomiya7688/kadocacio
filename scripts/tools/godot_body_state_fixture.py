@@ -47,9 +47,11 @@ def scenarios() -> list[dict]:
     knock = [{"op": "set", "ratio": 0.9, "action": "PRESS", "movement": "DASH", "collision_cooldown": 0.3, "slide_timer": 0.12,
               "heading_motion": "STANDING", "heading_motion_timer": 0.1}, {"op": "knockback", "dir": [0.6, 0.8], "speed": 30.0}]
     knock += repeat({"op": "tick", **step}, 12) + [{"op": "knockback", "dir": [-1.0, 0.0], "speed": 120.0}] + repeat({"op": "tick", **step}, 12)
+    timed = [{"op": "set", "technique": "SLIDE_TACKLE", "technique_timer": 0.3, "skill": "SKILL_PIVOT_KEEP", "skill_timer": 0.12}]
+    timed += repeat({"op": "tick", **step}, 8)
     venue = [{"op": "set", "ratio": 0.5, "venue": v, "steel": s} for v in ("HOME", "AWAY", "NEUTRAL") for s in (0.0, 1.0)]
     return [{"name": "drain_and_recover", "ops": drain}, {"name": "conserve_and_zero", "ops": conserve},
-            {"name": "jump_and_fall", "ops": jump}, {"name": "knockback_and_timers", "ops": knock}, {"name": "venue", "ops": venue}]
+            {"name": "jump_and_fall", "ops": jump}, {"name": "knockback_and_timers", "ops": knock}, {"name": "venue", "ops": venue}, {"name": "timed_commands", "ops": timed}]
 
 
 # {
@@ -66,7 +68,8 @@ def snapshot(player) -> dict:
             "ascending": player.jump_ascending, "fallen_timer": player.fallen_timer, "heading_motion": player.heading_motion,
             "knockback_timer": player.knockback_timer, "knockback_velocity": [player.knockback_velocity.x, player.knockback_velocity.y],
             "collision_cooldown": player.collision_cooldown, "action": player.action_command.name, "movement": player.movement_command.name,
-            "action_timer": player.action_timer}
+            "action_timer": player.action_timer, "technique": player.technique_command.name,
+            "skill": player.skill_command.name, "technique_timer": player.technique_timer, "skill_timer": player.skill_timer}
 
 
 # {
@@ -78,7 +81,9 @@ def snapshot(player) -> dict:
 def apply_set(player, op: dict) -> None:
     aliases = {"relax": "relax_timer", "dynamo": "toughness_dynamo_timer", "steel": "steel_heart_timer", "venue": "venue_role"}
     for key, value in op.items():
-        if key == "ratio":
+        if key in ("technique", "skill"):
+            setattr(player, key + "_command", PlayerCommand[value])
+        elif key == "ratio":
             player.stamina = value * player.stamina_max
         elif key in ("action", "movement"):
             setattr(player, key + "_command", PlayerCommand[value])

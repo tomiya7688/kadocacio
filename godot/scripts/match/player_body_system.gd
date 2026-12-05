@@ -299,7 +299,7 @@ static func _decay(value: float, dt: float) -> float:
 
 # {
 #   責務: [tick_timers: 身体タイマーを一刻み進め、転倒の回復を処理します]
-#   処理: [1: 衝突・スライド・弾き飛ばし・技能・行動タイマーを減算; 2: スライド終了で転倒を起動; 3: ヘディング動作を終了; 4: 空中・スライド中でなければ転倒を回復]
+#   処理: [1: 衝突・スライド・弾き飛ばし・技能・行動・技・スキルのタイマーを減算し、尽きた技・スキルのコマンドをIDLEへ戻す; 2: スライド終了で転倒を起動; 3: ヘディング動作を終了; 4: 空中・スライド中でなければ転倒を回復]
 #   引数: [player: 選手状態; dt: 経過秒]
 #   戻り値: [void]
 #   副作用: [各タイマーと転倒状態を更新します]
@@ -313,6 +313,13 @@ static func tick_timers(player: PlayerState, dt: float) -> void:
 	body.steel_heart_timer = _decay(body.steel_heart_timer, dt)
 	body.relax_timer = _decay(body.relax_timer, dt)
 	body.action_timer = _decay(body.action_timer, dt)
+	body.technique_timer = _decay(body.technique_timer, dt)
+	body.skill_timer = _decay(body.skill_timer, dt)
+	# 技・スキルのコマンドは残り秒が尽きたらIDLEへ戻し、タックル判定などが残り続けないようにします。
+	if body.technique_timer <= 0.0:
+		body.technique_command = "IDLE"
+	if body.skill_timer <= 0.0:
+		body.skill_command = "IDLE"
 	if body.slide_timer > 0.0:
 		body.slide_timer = _decay(body.slide_timer, dt)
 		if body.slide_timer <= 0.0:

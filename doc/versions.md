@@ -22,6 +22,30 @@ ver num.num.num
 
 ---
 
+ver 0.7.68
+
+レビュー指摘への対応として、技・スキルのコマンドが残り秒の経過でIDLEへ戻るようにし、未接続であることを設計書へ明記
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd、player_body_system.gd
+
+  技・スキルのタイマーを追加し、尽きたらIDLEへ戻します（タックル判定が残り続けない）。
+
+- scripts/tools/godot_body_state_fixture.py、godot/tests/body_state_tests.gd
+
+  技・スキルの解除を含むケースを追加し、Python参照と照合します。
+
+- godot/README.md
+
+  身体規則と接触がまだ試合の固定更新へ未接続であることを明記します。
+
+---
+
 ver 0.7.67
 
 #126 の完了条件「移動・ジャンプ・転倒の状態をスナップショットで観測できる」を満たすため、選手の身体状態を観測へ追加

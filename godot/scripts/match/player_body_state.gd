@@ -1,6 +1,6 @@
 # {
 #   責務: [PlayerBodyState: 一人の選手の身体状態（行動・タイマー・ジャンプ・転倒・弾き飛ばし）を保持します]
-#   フィールド: [action_commandとmovement_command: 現在の行動と移動; action_timer: 行動の拘束秒; venue_role: HOME/AWAY/NEUTRAL; zとvertical_speedとjump_*: 垂直運動; fall_after_landing: 着地後に転倒するか; fallen_timer: 転倒の残り秒; heading_motion: 空文字・STANDING・DIVING・FALLEN; knockback_*: 弾き飛ばし; collision_cooldown等: 各タイマー]
+#   フィールド: [action_commandとmovement_command: 現在の行動と移動; action_timer: 行動の拘束秒; technique_timerとskill_timer: 技・スキルコマンドの残り秒（尽きるとIDLEへ戻る）; venue_role: HOME/AWAY/NEUTRAL; zとvertical_speedとjump_*: 垂直運動; fall_after_landing: 着地後に転倒するか; fallen_timer: 転倒の残り秒; heading_motion: 空文字・STANDING・DIVING・FALLEN; knockback_*: 弾き飛ばし; collision_cooldown等: 各タイマー]
 #   補足: [値のみを持ち、更新規則はPlayerBodySystemが担当します。スキル・キック動作・スライディング開始は未移行です]
 # }
 class_name PlayerBodyState
@@ -12,6 +12,8 @@ var movement_command: String = "IDLE"
 var technique_command: String = "IDLE"
 var skill_command: String = "IDLE"
 var action_timer: float = 0.0
+var technique_timer: float = 0.0
+var skill_timer: float = 0.0
 var venue_role: String = "NEUTRAL"
 var z: float = 0.0
 var vertical_speed: float = 0.0
