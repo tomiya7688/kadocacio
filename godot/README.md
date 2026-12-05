@@ -48,6 +48,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `player.py` の身体部分（スタミナ更新・ジャンプ・転倒・弾き飛ばし） | `player_body_state.gd` / `player_body_system.gd` | #126。操作列ごとにPython参照と照合。通常接触・スキル・スライディング開始は未移行 |
 | `Match.resolve_player_collisions` | `player_contact_system.gd` | #126。重なり解消とタックル限定の弾き飛ばし・再接触禁止をPython参照と刻みごとに照合。技能で耐える判定とタックル成否は未移行 |
 | `Match.begin_kick` / `update_pending_kick` / `choose_pass_outcome` / `choose_shot_outcome` / `player_commands.py` | `pending_kick_system.gd` / `kick_outcome_rules.gd` / `command_specs.gd` / `player_body_system.gd`（キックモーション・行動発行） | #127の第一段。モーション開始から接触時点までの予約と、パス・シュートの結果分類をPython参照と照合。弾道の解放・目標選択・オフサイド判定の本体は未移行 |
+| `Match._release_pass` / `_release_shot` / `_release_clear` / `clear_destination` | `pass_release_system.gd` / `shot_release_system.gd` / `clear_release_system.gd` / `plane_math.gd` | #127の第二段。弾道・結果・種類・集計を200条件でPython参照と照合（スキル分岐なし）。経路評価・目標選択・連携走計画は差し込み口で未移行 |
 | `match_session.py` / `match_observation.py` / `match_trace_comparison.py` | `match_kernel.gd` / `match_snapshot.gd` / `match_trace_comparison.gd` | 共通操作・独立観測・差分。通常プレイは未接続処理があれば拒否 |
 | `tests/` / `scripts/tools/godot_team_oracle.py` | `tests/run_tests.gd` / `tests/team_data_tests.gd` | 実Godotで検査。Python側テストは参照fixture生成とラッパーの失敗分岐を検査 |
 

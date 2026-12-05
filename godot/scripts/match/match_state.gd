@@ -3,7 +3,7 @@
 #   フィールド: [
 #     homeとaway: 両チーム; ball: ボール; clock: 試合時計と演算経過; events: 発生順の通知;
 #     stepとmax_steps: 固定更新回数と上限; pausedとspeed_multiplier: 停止と再生倍率;
-#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒;
+#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒; pass_outcome_countsとshot_outcome_countsとcounterattack_timer: パス・シュート結果の集計とカウンター残り秒;
 #     ball_boundaryとball_contact: 成否処理を待つ検出; foul_countとcard_countとrestart_counts: 反則・カード・再開種別の集計;
 #     knockback_contactsとknockback_pair_cooldownsとphysical_collision_count: 選手同士の弾き飛ばしの再発防止と集計
 #   ]
@@ -29,6 +29,10 @@ var pending_kick: Dictionary = {}
 var ball_boundary: BallBoundaryEvent = null
 var ball_contact: BallContactCandidate = null
 var foul_count: int = 0
+# 種別ごとの集計と、チーム別のカウンター残り秒（キーはHOMEとAWAY）。
+var pass_outcome_counts: Dictionary = {"CLEAN": 0, "WRONG_DIRECTION": 0, "DANGEROUS_LANE": 0, "OVERHIT": 0, "UNDERHIT": 0}
+var shot_outcome_counts: Dictionary = {"ON_TARGET": 0, "WIDE": 0, "POST": 0, "KEEPER_FRIENDLY": 0, "OVER": 0}
+var counterattack_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
 # 次の判断までの待ち秒（キック開始や接触後に設定される）。
 var decision_timer: float = 0.0
 # 選手同士の弾き飛ばし済み接触と再接触禁止の残り秒（キーは並べ替えた二人のID）。

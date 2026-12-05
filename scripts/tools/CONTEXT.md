@@ -53,6 +53,7 @@ Forbidden / avoid:
 - `godot_kick_fixture.py`
 - `godot_match_contract.py`
 - `godot_match_fixture.py`
+- `godot_release_fixture.py`
 - `godot_runner.py`
 - `godot_team_contract.py`
 - `godot_team_oracle.py`

@@ -22,6 +22,36 @@ ver num.num.num
 
 ---
 
+ver 0.7.70
+
+#127 の第二段として、パス・シュート・クリアの解放（弾道・結果・種類・集計）をGodotへ移し、200条件でPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/pass_release_system.gd、shot_release_system.gd、clear_release_system.gd
+
+  接触時点に達したキックでボールを放ちます。結果の抽選・着地点・速度・高さ・曲がり・種類・受け手の行動・判断待ち・集計・通知を、同じ式と乱数順で実装します。スキル分岐（ブラインドフィード・サイン連携・アークカーブ等）、背後の狩人、自信度の更新は未移行でスキルなしとして扱います。
+
+- godot/scripts/match/plane_math.gd
+
+  Vector2は単精度のため、倍精度の平面計算（正規化・回転・補間・コース距離）を配列で提供します。
+
+- godot/tests/release_tests.gd、scripts/tools/godot_release_fixture.py
+
+  パス90・シュート70・クリア40の条件（位置・疲労・守備者・行動・計画先・目標の種類）をPythonと照合します。
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd、player_body_state.gd
+
+  パス・シュート結果の集計、チーム別カウンター残り秒、直近のパス・シュート種類を追加します。
+
+- scripts/tools/godot_runner.py、tests/test_godot_runner.py、godot/README.md
+
+  `test` へ照合を追加し、対応表を更新します。未移行: パス経路評価（evaluate_pass_route）、目標選択（choose_pass_target・カウンター目標）、連携走の計画本体、オフサイド判定の本体、スキル分岐、得点機会とスタミナの優先判断。
+
+---
+
 ver 0.7.69
 
 #127 の第一段として、予約キック（モーション開始から接触時点まで）とパス・シュートの結果分類をGodotへ移し、Python参照と照合
