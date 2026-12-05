@@ -1,0 +1,44 @@
+# {
+#   責務: [PlayerBodyState: 一人の選手の身体状態（行動・タイマー・ジャンプ・転倒・弾き飛ばし）を保持します]
+#   フィールド: [action_commandとmovement_command: 現在の行動と移動; action_timer: 行動の拘束秒; venue_role: HOME/AWAY/NEUTRAL; zとvertical_speedとjump_*: 垂直運動; fall_after_landing: 着地後に転倒するか; fallen_timer: 転倒の残り秒; heading_motion: 空文字・STANDING・DIVING・FALLEN; knockback_*: 弾き飛ばし; collision_cooldown等: 各タイマー]
+#   補足: [値のみを持ち、更新規則はPlayerBodySystemが担当します。スキル・キック動作・スライディング開始は未移行です]
+# }
+class_name PlayerBodyState
+extends RefCounted
+## Runtime body values for #126, separate from rules and rendering Nodes.
+
+var action_command: String = "HOLD_POSITION"
+var movement_command: String = "IDLE"
+var action_timer: float = 0.0
+var venue_role: String = "NEUTRAL"
+var z: float = 0.0
+var vertical_speed: float = 0.0
+var jump_cooldown: float = 0.0
+var jump_ascending: bool = false
+var jump_peak_height: float = 0.0
+var jump_ascent_time: float = 0.0
+var jump_ascent_gravity: float = 320.0
+var fall_after_landing: bool = false
+var fallen_timer: float = 0.0
+var heading_motion: String = ""
+var heading_motion_timer: float = 0.0
+var slide_timer: float = 0.0
+var knockback_timer: float = 0.0
+var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()
+var collision_cooldown: float = 0.0
+var slide_cooldown: float = 0.0
+var relax_timer: float = 0.0
+var toughness_dynamo_timer: float = 0.0
+var steel_heart_timer: float = 0.0
+
+
+# {
+#   責務: [to_payload: 観測用に身体状態を独立したJSON値へ写します]
+#   処理: [1: 垂直・転倒・弾き飛ばし・行動の値を辞書へ詰める]
+#   引数: []
+#   戻り値: [Dictionary: 状態参照を共有しない現在値]
+# }
+func to_payload() -> Dictionary:
+	return {"action_command": action_command, "movement_command": movement_command, "z": z, "vertical_speed": vertical_speed,
+		"jump_cooldown": jump_cooldown, "jump_ascending": jump_ascending, "fallen_timer": fallen_timer, "heading_motion": heading_motion,
+		"knockback_timer": knockback_timer, "knockback_velocity": [knockback_velocity.x, knockback_velocity.y], "collision_cooldown": collision_cooldown}

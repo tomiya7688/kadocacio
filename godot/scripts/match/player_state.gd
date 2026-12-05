@@ -1,6 +1,6 @@
 # {
 #   責務: [PlayerState: 保存用の選手定義から独立した一人の試合内状態を所有します]
-#   フィールド: [definition: 試合用定義; identity: 所属側と番号から作る試合内ID; direction: 攻撃方向; positionとvelocityとtarget: 現在の座標・速度・目標; staminaとstamina_max: 現在残量と最大容量; command: 現在の行動; sent_off: 退場状態; personal_tactic_timerとskillとroam_timer: 判断タイマーと個人倍率; contact_jump_accuracy: 接触候補で使う現在の実効精度。疲労による更新は後続の身体システムが担当します]
+#   フィールド: [definition: 試合用定義; identity: 所属側と番号から作る試合内ID; direction: 攻撃方向; positionとvelocityとtarget: 現在の座標・速度・目標; staminaとstamina_max: 現在残量と最大容量; command: 現在の行動; sent_off: 退場状態; personal_tactic_timerとskillとroam_timer: 判断タイマーと個人倍率; contact_jump_accuracy: 接触候補で使う現在の実効精度; body: 垂直・転倒・弾き飛ばし等の身体状態。疲労の更新はPlayerBodySystemが担当します]
 # }
 class_name PlayerState
 extends RefCounted
@@ -21,6 +21,8 @@ var skill: float
 var roam_timer: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
 var contact_jump_accuracy: float
+# 身体状態（スタミナ以外の移動・ジャンプ・転倒）は別クラスへ分離する。
+var body: PlayerBodyState = PlayerBodyState.new()
 
 
 # {

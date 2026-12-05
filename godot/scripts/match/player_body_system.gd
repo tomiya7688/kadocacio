@@ -1,0 +1,327 @@
+# {
+#   責務: [PlayerBodySystem: 選手のスタミナ消費・疲労倍率・ジャンプ・弾き飛ばし・タイマー更新を行います]
+#   補足: [Pythonのplayer.pyの該当部分と同じ式と順序です。インテリジェンスは疲労で下げません。通常接触では弾き飛ばしを起動せず、呼出側がタックル時だけstart_knockbackを呼びます。スキル系タイマーとキック動作は未移行です]
+# }
+class_name PlayerBodySystem
+extends RefCounted
+## Stamina, fatigue, jump and knockback rules ported from scripts/match/player.py (#126).
+
+const KNOCKBACK_SECONDS: float = 0.42
+const FALL_SECONDS: float = 0.68
+const EMERGENCY_DASH_ACTIONS: Array = ["RECEIVE_PASS", "BLOCK_SHOT", "SAVE", "SKILL_EARLY_READ_SAVE", "SKILL_RELENTLESS_PRESS"]
+const DYNAMO_ACTIONS: Array = ["DRIBBLE", "KEEP_BALL", "SKILL_SPRINT_CARRY", "SKILL_TIGHT_TOUCH"]
+
+
+# {
+#   責務: [stat: 正規化能力を名前で取り出します]
+#   処理: [1: 定義の正規化能力を返す]
+#   引数: [player: 選手状態; key: 能力キー]
+#   戻り値: [float: 0..1の能力]
+# }
+static func stat(player: PlayerState, key: String) -> float:
+	return player.definition.normalized_stats[key] as float
+
+
+# {
+#   責務: [stamina_ratio: 現在のスタミナ残量比を返します]
+#   処理: [1: 容量が正なら割る]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 残量/容量。容量0なら0]
+# }
+static func stamina_ratio(player: PlayerState) -> float:
+	return player.stamina / player.stamina_max if player.stamina_max > 0.0 else 0.0
+
+
+# {
+#   責務: [fatigue_factor: 疲労耐性を加味した性能倍率を返します]
+#   処理: [1: 残量比と耐性から倍率を求める]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 性能倍率]
+# }
+static func fatigue_factor(player: PlayerState) -> float:
+	return StaminaRules.fatigue_multiplier(stamina_ratio(player), stat(player, "FatigueResistance"))
+
+
+# {
+#   責務: [fatigue_error_factor: 疲労による誤差拡大倍率を返します]
+#   処理: [1: 残量比と耐性から求める]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 1.0以上の誤差倍率]
+# }
+static func fatigue_error_factor(player: PlayerState) -> float:
+	return StaminaRules.fatigue_error_multiplier(stamina_ratio(player), stat(player, "FatigueResistance"))
+
+
+# {
+#   責務: [venue_factor: 会場役割とメンタルと鉄心状態から能力倍率を返します]
+#   処理: [1: 鉄心中のAWAYは等倍; 2: それ以外は会場補正]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 会場倍率]
+# }
+static func venue_factor(player: PlayerState) -> float:
+	if player.body.steel_heart_timer > 0.0 and player.body.venue_role == "AWAY":
+		return 1.0
+	return PhysicalRules.venue_ability_factor(player.body.venue_role, stat(player, "Mental"))
+
+
+# {
+#   責務: [effective_stat: 疲労と会場補正を掛けた実効能力を返します]
+#   処理: [1: 二つの倍率を掛け; 2: 0..1へ丸める]
+#   引数: [player: 選手状態; ability: 基準能力]
+#   戻り値: [float: 実効能力]
+# }
+static func effective_stat(player: PlayerState, ability: float) -> float:
+	return clampf(ability * fatigue_factor(player) * venue_factor(player), 0.0, 1.0)
+
+
+# {
+#   責務: [effective_intelligence: 会場補正だけを掛けたインテリジェンスを返します]
+#   処理: [1: 疲労倍率を使わずに会場倍率だけ掛け; 2: 0..1へ丸める]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 実効インテリジェンス。スタミナ切れでも下がらない]
+# }
+static func effective_intelligence(player: PlayerState) -> float:
+	return clampf(stat(player, "Intelligence") * venue_factor(player), 0.0, 1.0)
+
+
+# {
+#   責務: [mistake_error_factor: ミス誤差の倍率を返します]
+#   処理: [1: 実効ミス回避から基本倍率を求め; 2: 疲労誤差倍率を掛ける]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 誤差倍率]
+# }
+static func mistake_error_factor(player: PlayerState) -> float:
+	return (1.30 - effective_stat(player, stat(player, "MistakeAvoidance")) * 0.55) * fatigue_error_factor(player)
+
+
+# {
+#   責務: [spend_stamina: 一回消費のスタミナを引きます]
+#   処理: [1: コマンドの消費に倍率を掛け; 2: 0未満にしない]
+#   引数: [player: 選手状態; command: コマンド名; scale: 倍率]
+#   戻り値: [void]
+#   副作用: [staminaを更新します]
+# }
+static func spend_stamina(player: PlayerState, command: String, scale: float = 1.0) -> void:
+	player.stamina = maxf(0.0, player.stamina - StaminaRules.command_cost(command) * maxf(0.0, scale))
+
+
+# {
+#   責務: [update_stamina: 一刻みぶんのスタミナ消費と回復を適用します]
+#   処理: [1: 毎秒消費を求め; 2: 闘志中の特定行動は軽減; 3: 休息行動中は回復; 4: 弛緩中は消費なしで高回復; 5: 0..容量へ丸める]
+#   引数: [player: 選手状態; dt: 経過秒]
+#   戻り値: [void]
+#   副作用: [staminaを更新します]
+# }
+static func update_stamina(player: PlayerState, dt: float) -> void:
+	var body: PlayerBodyState = player.body
+	var drain: float = StaminaRules.command_drain(body.action_command, body.movement_command)
+	if body.toughness_dynamo_timer > 0.0 and body.action_command in DYNAMO_ACTIONS:
+		drain = maxf(0.0, drain - 0.32)
+	var recovery: float = 0.0
+	if body.movement_command in ["IDLE", "WALK"] and body.action_command in StaminaRules.RECOVERY_ACTIONS:
+		recovery = StaminaRules.recovery_rate(stat(player, "StaminaRecovery")) * (1.0 if body.movement_command == "IDLE" else 0.45)
+	if body.relax_timer > 0.0:
+		drain = 0.0
+		recovery = StaminaRules.recovery_rate(stat(player, "StaminaRecovery")) * 6.0
+	player.stamina = maxf(0.0, minf(player.stamina_max, player.stamina + (recovery - drain) * dt))
+
+
+# {
+#   責務: [reserve_ratio: 温存を始める残量比を返します]
+#   処理: [1: 管理能力から線形に求める]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 温存開始の残量比]
+# }
+static func reserve_ratio(player: PlayerState) -> float:
+	return 0.08 + stat(player, "StaminaManagement") * 0.32
+
+
+# {
+#   責務: [should_conserve: 温存すべき残量かを返します]
+#   処理: [1: 残量比と温存比を比較]
+#   引数: [player: 選手状態]
+#   戻り値: [bool: 温存比以下ならtrue]
+# }
+static func should_conserve(player: PlayerState) -> bool:
+	return stamina_ratio(player) <= reserve_ratio(player)
+
+
+# {
+#   責務: [conservation: 温存の強さを0..1で返します]
+#   処理: [1: 温存比以上なら0; 2: 不足割合と管理能力から求める]
+#   引数: [player: 選手状態]
+#   戻り値: [float: 温存度]
+# }
+static func conservation(player: PlayerState) -> float:
+	var reserve: float = reserve_ratio(player)
+	var ratio: float = stamina_ratio(player)
+	if ratio >= reserve:
+		return 0.0
+	var shortage: float = (reserve - ratio) / maxf(0.01, reserve)
+	return clampf(shortage * (0.45 + stat(player, "StaminaManagement") * 0.55), 0.0, 1.0)
+
+
+# {
+#   責務: [can_use_intense_action: 激しい行動を始められるかを返します]
+#   処理: [1: ゼロスタミナは不可; 2: 温存域外は可; 3: 温存域内は緊急かつ4%超のみ可]
+#   引数: [player: 選手状態; emergency: 緊急時か]
+#   戻り値: [bool: 可否]
+# }
+static func can_use_intense_action(player: PlayerState, emergency: bool = false) -> bool:
+	if player.stamina <= 0.0:
+		return false
+	if not should_conserve(player):
+		return true
+	return emergency and stamina_ratio(player) > 0.04
+
+
+# {
+#   責務: [can_dash: ダッシュできるかを返します]
+#   処理: [1: ゼロスタミナは不可; 2: 温存域外は可; 3: 温存域内は緊急行動か緊急指定かつ4%超のみ可]
+#   引数: [player: 選手状態; action: 現在の行動名（空文字は指定なし）; emergency: 緊急時か]
+#   戻り値: [bool: 可否]
+# }
+static func can_dash(player: PlayerState, action: String = "", emergency: bool = false) -> bool:
+	if player.stamina <= 0.0:
+		return false
+	if not should_conserve(player):
+		return true
+	return (emergency or action in EMERGENCY_DASH_ACTIONS) and stamina_ratio(player) > 0.04
+
+
+# {
+#   責務: [set_movement: 移動コマンドを設定し、ダッシュ不可なら歩きへ落とします]
+#   処理: [1: 移動以外は拒否; 2: ダッシュ不可はWALKへ; 3: 変化があれば反映]
+#   引数: [player: 選手状態; command: IDLE/WALK/DASH; emergency: 緊急時か]
+#   戻り値: [bool: 移動コマンドとして受理したらtrue]
+# }
+static func set_movement(player: PlayerState, command: String, emergency: bool = false) -> bool:
+	if not command in ["IDLE", "WALK", "DASH"]:
+		return false
+	var chosen: String = command
+	if chosen == "DASH" and not can_dash(player, player.body.action_command, emergency):
+		chosen = "WALK"
+	player.body.movement_command = chosen
+	return true
+
+
+# {
+#   責務: [airborne: 空中にいるかを返します]
+#   処理: [1: 高さが0.5を超えるか判定]
+#   引数: [player: 選手状態]
+#   戻り値: [bool: 空中ならtrue]
+# }
+static func airborne(player: PlayerState) -> bool:
+	return player.body.z > 0.5
+
+
+# {
+#   責務: [jump: 能力と疲労から実際のジャンプを開始します]
+#   処理: [1: 空中・クールダウン中は拒否; 2: 実効能力で誤差付きの頂点と時間を決め; 3: 初速・重力・クールダウンを設定]
+#   引数: [player: 選手状態; desired_height: 狙う高さ; rng: 試合専用乱数]
+#   戻り値: [bool: 開始したらtrue]
+#   副作用: [乱数を2回消費し、垂直状態を更新します]
+# }
+static func jump(player: PlayerState, desired_height: float, rng: Object) -> bool:
+	var body: PlayerBodyState = player.body
+	if airborne(player) or body.jump_cooldown > 0.0:
+		return false
+	var plan: Array = JumpRules.execute_plan(desired_height, effective_stat(player, stat(player, "JumpHeight")),
+		effective_stat(player, stat(player, "JumpAccuracy")), effective_stat(player, stat(player, "JumpSpeed")), mistake_error_factor(player), rng)
+	var height: float = plan[0] as float
+	var ascent: float = plan[1] as float
+	var gravity: float = (MatchProtocol.values()["ball_rules"] as Dictionary)["gravity"] as float
+	body.jump_peak_height = height
+	body.jump_ascent_time = ascent
+	body.jump_ascent_gravity = 2.0 * height / maxf(0.01, ascent * ascent)
+	body.vertical_speed = 2.0 * height / maxf(0.01, ascent)
+	body.jump_ascending = true
+	body.jump_cooldown = ascent + pow(2.0 * height / gravity, 0.5) + 0.16
+	return true
+
+
+# {
+#   責務: [update_vertical: 垂直運動を一刻み進め、着地時に転倒を起動します]
+#   処理: [1: クールダウン減算; 2: 上昇中は上昇重力・下降は通常重力で積分; 3: 頂点で固定し下降へ; 4: 着地で停止し、予約があれば転倒]
+#   引数: [player: 選手状態; dt: 経過秒]
+#   戻り値: [void]
+#   副作用: [垂直状態と転倒状態を更新します]
+# }
+static func update_vertical(player: PlayerState, dt: float) -> void:
+	var body: PlayerBodyState = player.body
+	body.jump_cooldown = maxf(0.0, body.jump_cooldown - dt)
+	if not (airborne(player) or body.vertical_speed > 0.0):
+		return
+	var gravity: float = body.jump_ascent_gravity if body.jump_ascending else (MatchProtocol.values()["ball_rules"] as Dictionary)["gravity"] as float
+	var next_speed: float = body.vertical_speed - gravity * dt
+	body.z += (body.vertical_speed + next_speed) * 0.5 * dt
+	body.vertical_speed = next_speed
+	if body.jump_ascending and body.vertical_speed <= 0.0:
+		body.z = body.jump_peak_height
+		body.vertical_speed = 0.0
+		body.jump_ascending = false
+	if body.z <= 0.0:
+		body.z = 0.0
+		body.vertical_speed = 0.0
+		body.jump_ascending = false
+		if body.fall_after_landing:
+			body.heading_motion = "FALLEN"
+			body.fallen_timer = maxf(body.fallen_timer, FALL_SECONDS)
+			body.fall_after_landing = false
+
+
+# {
+#   責務: [start_knockback: タックルなどで弾き飛ばされた状態を開始します]
+#   処理: [1: 弾き飛ばし秒と速度（下限45）を設定; 2: 強制でよろめき行動を設定; 3: 移動をIDLEへ]
+#   引数: [player: 選手状態; direction_x: 方向X; direction_y: 方向Y; speed: 速度]
+#   戻り値: [void]
+#   補足: [通常の接触では呼びません。連続ノックバックの抑止は接触システム側のクールダウンで行います]
+# }
+static func start_knockback(player: PlayerState, direction_x: float, direction_y: float, speed: float) -> void:
+	var body: PlayerBodyState = player.body
+	body.knockback_timer = KNOCKBACK_SECONDS
+	var magnitude: float = maxf(45.0, speed)
+	body.knockback_velocity.set_values(direction_x * magnitude, direction_y * magnitude)
+	body.action_command = "STAGGER"
+	body.action_timer = maxf(body.action_timer, KNOCKBACK_SECONDS)
+	body.movement_command = "IDLE"
+
+
+# {
+#   責務: [_decay: タイマーを一刻み減らします]
+#   処理: [1: 刻みより大きければ減算; 2: それ以外は0]
+#   引数: [value: 現在値; dt: 経過秒]
+#   戻り値: [float: 減算後の値]
+# }
+static func _decay(value: float, dt: float) -> float:
+	return value - dt if value > dt else 0.0
+
+
+# {
+#   責務: [tick_timers: 身体タイマーを一刻み進め、転倒の回復を処理します]
+#   処理: [1: 衝突・スライド・弾き飛ばし・技能・行動タイマーを減算; 2: スライド終了で転倒を起動; 3: ヘディング動作を終了; 4: 空中・スライド中でなければ転倒を回復]
+#   引数: [player: 選手状態; dt: 経過秒]
+#   戻り値: [void]
+#   副作用: [各タイマーと転倒状態を更新します]
+# }
+static func tick_timers(player: PlayerState, dt: float) -> void:
+	var body: PlayerBodyState = player.body
+	body.collision_cooldown = _decay(body.collision_cooldown, dt)
+	body.slide_cooldown = _decay(body.slide_cooldown, dt)
+	body.knockback_timer = _decay(body.knockback_timer, dt)
+	body.toughness_dynamo_timer = _decay(body.toughness_dynamo_timer, dt)
+	body.steel_heart_timer = _decay(body.steel_heart_timer, dt)
+	body.relax_timer = _decay(body.relax_timer, dt)
+	body.action_timer = _decay(body.action_timer, dt)
+	if body.slide_timer > 0.0:
+		body.slide_timer = _decay(body.slide_timer, dt)
+		if body.slide_timer <= 0.0:
+			body.fallen_timer = maxf(body.fallen_timer, 0.24)
+	if body.heading_motion_timer > 0.0:
+		body.heading_motion_timer = _decay(body.heading_motion_timer, dt)
+		if body.heading_motion_timer <= 0.0 and body.heading_motion == "STANDING":
+			body.heading_motion = ""
+	if body.fallen_timer > 0.0 and not airborne(player) and body.slide_timer <= 0.0:
+		body.fallen_timer = _decay(body.fallen_timer, dt)
+		if body.fallen_timer <= 0.0 and body.heading_motion == "FALLEN":
+			body.heading_motion = ""

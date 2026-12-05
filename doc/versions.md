@@ -22,6 +22,36 @@ ver num.num.num
 
 ---
 
+ver 0.7.65
+
+#126 の第二段として、選手の身体状態（スタミナ更新・ジャンプ・着地転倒・弾き飛ばし・タイマー）をGodotへ移し、操作ごとにPythonと照合
+
+追加したファイル
+
+- godot/scripts/match/player_body_state.gd、player_body_system.gd
+
+  身体状態の保持と、スタミナ消費/回復・温存・ダッシュ可否・実効能力・ジャンプ・垂直運動・弾き飛ばし・タイマー更新を分離して実装します。
+
+- godot/tests/body_state_tests.gd
+
+  Pythonの選手を同じ操作列で動かした各操作後の値（約1.6万件）と一致するか検査します。ゼロスタミナ、疲労段階、会場補正、乱数消費順を含みます。
+
+- scripts/tools/godot_body_state_fixture.py
+
+  参照値の生成器です。
+
+変更したファイル
+
+- godot/scripts/match/player_state.gd
+
+  `body` を追加しました（既存の観測・乱数順は変更しません）。
+
+- scripts/tools/godot_runner.py、godot/README.md
+
+  `test` に照合を追加し、対応表を更新します。未移行: 通常接触の判定とクールダウン起動、スキル系タイマー、スライディング開始、キック動作、スナップショットへの身体状態の出力。
+
+---
+
 ver 0.7.64
 
 #126 の第一段として、スタミナ・ジャンプ・フィジカルの純粋な計算式をGodotへ移し、Python参照値と照合

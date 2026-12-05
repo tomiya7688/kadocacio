@@ -209,6 +209,21 @@ def run_body_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_body_state_checks: 選手の身体状態遷移の参照値を生成し実Godotの更新と照合する]
+#   処理: [1: Pythonの選手を操作列で動かしfixtureを生成; 2: 実エンジンでbody_state_tests.gdを実行; 3: 全終了経路で原本保持を確認]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_body_state_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_body_state_fixture import write_body_state_fixture
+
+    fixture, _ = write_body_state_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/body_state_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BODY_STATE_TESTS:",))
+
+
+# {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
 #   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
@@ -229,7 +244,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks):
         status = check(engine, project, timeout)
         if status:
             return status
