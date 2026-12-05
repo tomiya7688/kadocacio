@@ -1,0 +1,54 @@
+"""Godot参照fixture生成器が、Python実装から参照値を実際に生成できることを検査する。"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class GodotFixtureGeneratorTests(unittest.TestCase):
+    """各fixture生成器を実行し、ケースと期待値の形を確認する。"""
+
+    def check(self, writer, section: str) -> list:
+        """fixtureを一時場所へ書き出し、指定区画のケース一覧を返す。"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = writer(Path(directory))
+            path = result[0] if isinstance(result, tuple) else result
+            document = json.loads(Path(path).read_text(encoding="utf-8"))
+        if section not in document:
+            return [document]
+        return document[section]["cases"] if isinstance(document[section], dict) and "cases" in document[section] else document[section]
+
+    def test_release_fixture(self) -> None:
+        from scripts.tools.godot_release_fixture import write_release_fixture
+        cases = self.check(write_release_fixture, "release")
+        self.assertEqual({"pass", "shot", "clear"}, {case["kind"] for case in cases})
+        self.assertTrue(all("expected" in case for case in cases))
+
+    def test_pass_decision_fixture(self) -> None:
+        from scripts.tools.godot_pass_decision_fixture import write_pass_decision_fixture
+        cases = self.check(write_pass_decision_fixture, "pass_decision")
+        self.assertGreaterEqual(len({case["kind"] for case in cases}), 10)
+        self.assertTrue(all("expected" in case for case in cases))
+
+    def test_skill_fixture(self) -> None:
+        from scripts.tools.godot_skill_fixture import write_skill_fixture
+        cases = self.check(write_skill_fixture, "skill")
+        self.assertEqual({"activate", "tick"}, {case["kind"] for case in cases})
+        self.assertTrue(any(case["expected"].get("result") for case in cases if case["kind"] == "activate"))
+
+    def test_kick_contact_body_fixtures(self) -> None:
+        from scripts.tools.godot_body_fixture import write_body_fixture
+        from scripts.tools.godot_body_state_fixture import write_body_state_fixture
+        from scripts.tools.godot_contact_fixture import write_contact_fixture
+        from scripts.tools.godot_kick_fixture import write_kick_fixture
+        for writer, section in (
+            (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
+            (write_contact_fixture, "contact"), (write_kick_fixture, "kick"),
+        ):
+            with self.subTest(section=section):
+                self.assertTrue(self.check(writer, section))
+
+
+if __name__ == "__main__":
+    unittest.main()
