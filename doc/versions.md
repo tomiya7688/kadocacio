@@ -22,6 +22,48 @@ ver num.num.num
 
 ---
 
+ver 0.7.71
+
+Godot移行（#127完了）: パス経路評価・受け手選択・GK配球・オフサイド・知性式を移植し630条件でPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/intelligence_rules.gd
+
+  知覚ぶれ付き効用・行動選択・危険罰則・スライディング/ヘディング効用の式
+
+- godot/scripts/match/pass_decision_system.gd
+
+  経路評価・受け手選択・パス種類・オフサイド判定・ノールック/反撃先・クリア予約
+
+- godot/scripts/match/keeper_distribution_system.gd
+
+  GKの配球先選択・方法選択・スロー・ロングキック解放
+
+- godot/tests/pass_decision_tests.gd
+
+  47,573検査の参照照合
+
+- scripts/tools/godot_pass_decision_fixture.py
+
+  Python実装から参照fixtureを生成
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_pass_decision_checksを追加
+
+- tests/test_godot_runner.py
+
+  新検査を差し替え
+
+- godot/README.md
+
+  対応表を更新
+
+---
+
 ver 0.7.70
 
 #127 の第二段として、パス・シュート・クリアの解放（弾道・結果・種類・集計）をGodotへ移し、200条件でPython参照と照合
