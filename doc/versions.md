@@ -22,6 +22,42 @@ ver num.num.num
 
 ---
 
+ver 0.7.73
+
+Godot移行（#151の差し戻し解消）: 乱数・固定更新・時計の6ファイルへ、宣言の日本語JSON風コメントと処理単位のコメントを追加（挙動は変更なし）
+
+追加したファイル
+
+なし
+
+変更したファイル
+
+- godot/scripts/core/fixed_step_driver.gd
+
+  固定更新の駆動に宣言コメントと処理単位のコメントを追加
+
+- godot/scripts/core/observed_match_random.gd
+
+  観測付き試合乱数に宣言コメントを追加
+
+- godot/scripts/core/python_random_stream.gd
+
+  Python互換の乱数列に宣言コメントを追加
+
+- godot/scripts/core/simulation_coordinate.gd
+
+  座標変換に宣言コメントを追加
+
+- godot/scripts/match/match_clock.gd
+
+  試合時計に宣言コメントを追加
+
+- scripts/tools/match_random_audit.py
+
+  乱数監査ツールに宣言コメントを追加
+
+---
+
 ver 0.7.72
 
 Godot移行（#132基盤）: スキル発動基盤と、パス・シュート解放のスキル分岐・連携走を移植しPython参照と照合
