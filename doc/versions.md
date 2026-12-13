@@ -22,6 +22,56 @@ ver num.num.num
 
 ---
 
+ver 0.7.77
+
+エージェント向け運用文書（作業手順・共通運用手順・使用量削減方針・協働・コーディング規約・ENGINEERING・レビューSkill）を追加し、マージ条件を明記
+
+追加したファイル
+
+- doc/エージェント作業手順.md
+
+  開始・終了手順。必須チェックが成功し有効な指摘への対応が済んだPRは確認を求めずmainへマージする
+
+- doc/エージェント協働.md
+
+  他エージェントへの引継ぎ・指示書の更新
+
+- doc/コーディング規約.md
+
+  コーディング規約（R01〜R20）
+
+- doc/使用量削減方針.md
+
+  使用量の分析・読取と待機の節約
+
+- doc/共通運用手順.md
+
+  レビュー・整形の共通運用
+
+- docs/ENGINEERING.md
+
+  検証コマンド・完了条件・依存方向
+
+- .github/skills/kadocalcio-review/SKILL.md
+
+  検証・レビュー・PR提出のSkill
+
+- .github/copilot-instructions.md
+
+  GitHub Copilot向けの指示
+
+変更したファイル
+
+- AGENTS.md
+
+  運用文書へのリンクを1行追加
+
+- doc/versions.md
+
+  ver 0.7.77 の記録を追加
+
+---
+
 ver 0.7.76
 
 配布物の署名・検証方針（#156）を文書化
