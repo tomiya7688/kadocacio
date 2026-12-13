@@ -22,6 +22,28 @@ ver num.num.num
 
 ---
 
+ver 0.7.76
+
+配布物の署名・検証方針（#156）を文書化
+
+追加したファイル
+
+- doc/配布物の署名方針.md
+
+  Release がない現状、配布ゲート（Artifact Attestation・SHA256SUMS・CI検証）、Windows署名の扱い、未決事項
+
+変更したファイル
+
+- AGENTS.md
+
+  署名方針へのリンクを追加
+
+- doc/versions.md
+
+  ver 0.7.76 の記録を追加
+
+---
+
 ver 0.7.74
 
 Issueを閉じる条件を優先度方針に追記
