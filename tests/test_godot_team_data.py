@@ -80,6 +80,50 @@ class GodotTeamOracleTests(unittest.TestCase):
                 self.assertFalse(oracle.reference_case(invalid, "bad.json")["valid"])
 
     # {
+    #   責務: [test_path_id_equal_to_formal_id_adds_no_legacy_alias: パス由来IDが正式IDと同じ時に旧ID別名を重ねないことを確認します]
+    #   処理: [1: 正式IDを持たない入力をパスから変換します; 2: IDと旧ID一覧が重複なしであることを確認します]
+    #   引数: []
+    #   戻り値: [None: IDや旧ID一覧の相違を試験失敗へ反映します]
+    # }
+    def test_path_id_equal_to_formal_id_adds_no_legacy_alias(self):
+        # 正式IDがパス由来IDと同じ入力では、同じIDを旧IDとして追加しません。
+        result = oracle.reference_case(team_payload(), "case.json")
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["choice"]["id"], "json:case.json")
+        self.assertEqual(result["choice"]["legacy_ids"], [])
+
+    # {
+    #   責務: [test_path_id_in_payload_aliases_is_not_duplicated: パス由来IDが既存の旧ID別名にある時に二重登録しないことを確認します]
+    #   処理: [1: 正式IDと旧ID別名を持つ入力をパスから変換します; 2: 正式IDと旧ID一覧の重複なしを確認します]
+    #   引数: []
+    #   戻り値: [None: IDや旧ID一覧の重複を試験失敗へ反映します]
+    # }
+    def test_path_id_in_payload_aliases_is_not_duplicated(self):
+        # 別名に既にあるパス由来IDは、一覧へもう一度追加しません。
+        payload = team_payload()
+        payload["チームID"] = "team:test"
+        payload["チームID別名"] = ["json:case.json"]
+        result = oracle.reference_case(payload, "case.json")
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["choice"]["id"], "team:test")
+        self.assertEqual(result["choice"]["legacy_ids"], ["json:case.json"])
+
+    # {
+    #   責務: [test_path_id_outside_aliases_is_added_once: パス由来IDが別名にない時に一度だけ旧IDとして追加されることを確認します]
+    #   処理: [1: 正式IDと別名なしの入力をパスから変換します; 2: 旧ID一覧にパス由来IDが1件だけあることを確認します]
+    #   引数: []
+    #   戻り値: [None: 旧ID一覧の欠落や重複を試験失敗へ反映します]
+    # }
+    def test_path_id_outside_aliases_is_added_once(self):
+        # 正式IDとパス由来IDが異なる時だけ、パス由来IDを旧IDとして追加します。
+        payload = team_payload()
+        payload["チームID"] = "team:test"
+        result = oracle.reference_case(payload, "case.json")
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["choice"]["id"], "team:test")
+        self.assertEqual(result["choice"]["legacy_ids"], ["json:case.json"])
+
+    # {
     #   責務: [test_synthetic_cases_cover_legacy_new_formation_and_invalid_inputs: 合成fixtureが能力スケール・自由編成・長文・不正入力を含むことを確認します]
     #   処理: [1: 合成ケースを作ります; 2: 代表条件の期待成否と長文・旧スケールを確認します; 3: 標準JSONへ直列化できることを確認します]
     #   引数: []
