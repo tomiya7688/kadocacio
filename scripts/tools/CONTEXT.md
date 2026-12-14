@@ -58,7 +58,12 @@ Forbidden / avoid:
 - `godot_runner.py`
 - `godot_skill_fixture.py`
 - `godot_team_contract.py`
+- `godot_team_contract_builder.py`
+- `godot_team_contract_repository.py`
 - `godot_team_oracle.py`
+- `godot_team_oracle_repository.py`
+- `godot_team_reference_builder.py`
+- `godot_team_synthetic_cases.py`
 - `godot_ui_contract.py`
 - `issue_priority.py`
 - `league_evaluation_report.py`
