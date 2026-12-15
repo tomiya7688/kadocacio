@@ -1,6 +1,6 @@
 # {
 #   責務: [PlayerState: 保存用の選手定義から独立した一人の試合内状態を所有します]
-#   フィールド: [definition: 試合用定義; identity: 所属側と番号から作る試合内ID; direction: 攻撃方向; positionとvelocityとtarget: 現在の座標・速度・目標; staminaとstamina_max: 現在残量と最大容量; command: 現在の行動; sent_off: 退場状態; personal_tactic_timerとskillとroam_timer: 判断タイマーと個人倍率; contact_jump_accuracy: 接触候補で使う現在の実効精度; body: 垂直・転倒・弾き飛ばし等の身体状態。疲労の更新はPlayerBodySystemが担当します]
+#   フィールド: [confidence: 試合中の自信; definition: 試合用定義; identity: 所属側と番号から作る試合内ID; direction: 攻撃方向; positionとvelocityとtarget: 現在の座標・速度・目標; staminaとstamina_max: 現在残量と最大容量; command: 現在の行動; sent_off: 退場状態; personal_tactic_timerとskillとroam_timer: 判断タイマーと個人倍率; contact_jump_accuracy: 接触候補で使う現在の実効精度; body: 垂直・転倒・弾き飛ばし等の身体状態。疲労の更新はPlayerBodySystemが担当します]
 # }
 class_name PlayerState
 extends RefCounted
@@ -19,6 +19,8 @@ var sent_off: bool = false
 var personal_tactic_timer: float
 var skill: float
 var roam_timer: float
+# 試合中に変化する自信（0..1）。開始時は能力の基準値で、adjust_confidenceで増減します。
+var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
 var contact_jump_accuracy: float
 # 身体状態（スタミナ以外の移動・ジャンプ・転倒）は別クラスへ分離する。
@@ -42,6 +44,7 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 	stamina_max = (rules["stamina_base"] as float) + (player.normalized_stats["MaxStamina"] as float) * (rules["stamina_span"] as float)
 	stamina = stamina_max
 	contact_jump_accuracy = player.normalized_stats["JumpAccuracy"] as float
+	confidence = player.normalized_stats["Confidence"] as float
 	# 初期化の乱数順を維持し、観測や描画用の抽選を加えません。
 	personal_tactic_timer = rng.uniform(1.5, 4.0)
 	skill = rng.uniform(0.88, 1.12)

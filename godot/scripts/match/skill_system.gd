@@ -75,7 +75,7 @@ static func try_activate(state: MatchState, player: PlayerState, skill: String, 
 	var conserve: float = PlayerBodySystem.conservation(player)
 	if conserve > 0.0:
 		situation *= 1.0 - conserve * (0.30 + clampf(stamina_cost / 5.8, 0.0, 1.0) * 0.48)
-	situation *= 0.82 + PlayerBodySystem.stat(player, "Confidence") * 0.36
+	situation *= 0.82 + player.confidence * 0.36
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	if not should_activate(player, skill, intelligence, situation, execution_quality, rng):
 		return false

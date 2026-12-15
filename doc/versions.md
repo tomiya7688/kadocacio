@@ -22,6 +22,56 @@ ver num.num.num
 
 ---
 
+ver 0.7.78
+
+Godot移行（#128の第二段）: キーパーの接触（足元への飛び込み・キャッチ・足元トラップ・パンチング）と保持移行（change_owner）をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/keeper_contact_system.gd
+
+  手の使用可否・ペナルティエリア判定・足元への飛び込み・接触の解決（keeper_saveは未移行）
+
+- godot/tests/keeper_contact_tests.gd
+
+  180条件・12,076検査の参照照合（失敗0）
+
+- scripts/tools/godot_keeper_contact_fixture.py
+
+  Pythonのキーパー接触から参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/ball_possession_system.gd
+
+  change_owner（判断待ち・自信・奪取カウンター・ヘディング解除）を追加
+
+- godot/scripts/match/match_state.gd
+
+  keeper_response_countsを追加
+
+- godot/scripts/match/player_state.gd / player_body_state.gd / player_body_system.gd
+
+  試合中の自信（confidence）・adjust_confidence・heading_purposeを追加
+
+- godot/scripts/match/skill_system.gd
+
+  発動の自信補正を試合中の自信へ変更
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  keeper_contact検査を登録
+
+- doc/versions.md
+
+  ver 0.7.78 の記録を追加
+
+---
+
 ver 0.7.77
 
 エージェント向け運用文書（作業手順・共通運用手順・使用量削減方針・協働・コーディング規約・ENGINEERING・レビューSkill）を追加し、マージ条件を明記
