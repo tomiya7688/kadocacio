@@ -37,14 +37,24 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertEqual({"activate", "tick"}, {case["kind"] for case in cases})
         self.assertTrue(any(case["expected"].get("result") for case in cases if case["kind"] == "activate"))
 
+    def test_slide_identity_rejects_outside_player(self) -> None:
+        from scripts.tools.godot_slide_fixture import identity_of
+        match = type("Match", (), {})()
+        match.home = type("Team", (), {"players": []})()
+        match.away = type("Team", (), {"players": []})()
+        self.assertIsNone(identity_of(match, None))
+        with self.assertRaises(ValueError):
+            identity_of(match, object())
+
     def test_kick_contact_body_fixtures(self) -> None:
         from scripts.tools.godot_body_fixture import write_body_fixture
         from scripts.tools.godot_body_state_fixture import write_body_state_fixture
         from scripts.tools.godot_contact_fixture import write_contact_fixture
         from scripts.tools.godot_kick_fixture import write_kick_fixture
+        from scripts.tools.godot_slide_fixture import write_slide_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
-            (write_contact_fixture, "contact"), (write_kick_fixture, "kick"),
+            (write_contact_fixture, "contact"), (write_kick_fixture, "kick"), (write_slide_fixture, "slide"),
         ):
             with self.subTest(section=section):
                 self.assertTrue(self.check(writer, section))

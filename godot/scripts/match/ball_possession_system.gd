@@ -64,7 +64,9 @@ static func release_knockback(state: MatchState, player: PlayerState, direction_
 	# 他の選手のボールや予約キックを解除しません。
 	if ball.owner != player:
 		return
+	# Pythonのcancel_pending_kickと同じく、予約キックの動作も取り消してから予約を消します。
 	if state.pending_kick.get("player") == player.identity:
+		PlayerBodySystem.cancel_kick_motion(player)
 		state.pending_kick.clear()
 	ball.owner = null
 	ball.last_touch = player
@@ -84,3 +86,5 @@ static func release_knockback(state: MatchState, player: PlayerState, direction_
 	ball.flight_type = "フィジカルこぼれ球"
 	ball.recovery_team = recovery
 	ball.recovery_timer = 1.25 if recovery != null else 0.0
+	# 弾き飛ばし直後は次の判断を0.28秒待ちます（Pythonのdecision_timerと同じ値）。
+	state.decision_timer = 0.28

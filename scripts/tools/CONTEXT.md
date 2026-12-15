@@ -57,6 +57,7 @@ Forbidden / avoid:
 - `godot_release_fixture.py`
 - `godot_runner.py`
 - `godot_skill_fixture.py`
+- `godot_slide_fixture.py`
 - `godot_team_contract.py`
 - `godot_team_oracle.py`
 - `godot_ui_contract.py`
