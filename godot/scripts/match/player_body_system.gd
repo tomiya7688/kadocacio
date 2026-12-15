@@ -125,6 +125,17 @@ static func spend_stamina(player: PlayerState, command: String, scale: float = 1
 
 
 # {
+#   責務: [adjust_confidence: 自信を増減して0..1へ丸めます]
+#   処理: [1: 現在値に加え; 2: 0..1へ丸める]
+#   引数: [player: 選手状態; amount: 増減量]
+#   戻り値: [void]
+#   副作用: [confidenceを更新します]
+# }
+static func adjust_confidence(player: PlayerState, amount: float) -> void:
+	player.confidence = maxf(0.0, minf(1.0, player.confidence + amount))
+
+
+# {
 #   責務: [update_stamina: 一刻みぶんのスタミナ消費と回復を適用します]
 #   処理: [1: 毎秒消費を求め; 2: 闘志中の特定行動は軽減; 3: 休息行動中は回復; 4: 弛緩中は消費なしで高回復; 5: 0..容量へ丸める]
 #   引数: [player: 選手状態; dt: 経過秒]

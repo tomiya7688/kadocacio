@@ -34,6 +34,8 @@ var fall_after_landing: bool = false
 var fallen_timer: float = 0.0
 var heading_motion: String = ""
 var heading_motion_timer: float = 0.0
+# ヘディングの目的（Pythonのheading_purpose）。既定はIDLEです。
+var heading_purpose: String = "IDLE"
 var slide_timer: float = 0.0
 var knockback_timer: float = 0.0
 var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()
