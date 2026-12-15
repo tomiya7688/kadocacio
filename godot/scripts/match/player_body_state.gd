@@ -39,6 +39,13 @@ var knockback_timer: float = 0.0
 var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()
 var collision_cooldown: float = 0.0
 var slide_cooldown: float = 0.0
+# スライディングの全長秒と向き（単位ベクトル）。向きは開始時に目標方向へ更新されます。
+var slide_duration: float = 0.62
+var slide_direction_x: float = 1.0
+var slide_direction_y: float = 0.0
+# この滑りで予約キックを撃ったか、反則確認を済ませたか。開始時に両方とも未済へ戻します。
+var slide_kick_used: bool = false
+var slide_foul_checked: bool = false
 var relax_timer: float = 0.0
 var toughness_dynamo_timer: float = 0.0
 var steel_heart_timer: float = 0.0

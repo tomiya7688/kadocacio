@@ -22,6 +22,44 @@ ver num.num.num
 
 ---
 
+ver 0.7.73
+
+Godot移行（#128の第一段）: スライディング開始と弾き飛ばしによるボール解放をPython参照と照合。解放の食い違い（予約キック動作の取消・判断待ち0.28秒）を修正
+
+追加したファイル
+
+- godot/tests/slide_tests.gd
+
+  滑り開始120条件・解放120条件の参照照合（6,181検査、失敗0）
+
+- scripts/tools/godot_slide_fixture.py
+
+  Pythonのstart_slide・release_ball_from_knockbackから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd
+
+  スライディングの全長・向き・キック済み・反則確認済みを追加
+
+- godot/scripts/match/player_state.gd
+
+  スライディングの初期向きを攻撃方向の横に設定
+
+- godot/scripts/match/player_body_system.gd
+
+  start_slideを追加（拒否条件・向きの単位化・残り秒・クールダウン3.0秒）
+
+- godot/scripts/match/ball_possession_system.gd
+
+  release_knockbackで予約キックの動作を取り消し、判断待ち0.28秒を設定
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  slide検査を登録
+
+---
+
 ver 0.7.72
 
 Godot移行（#132基盤）: スキル発動基盤と、パス・シュート解放のスキル分岐・連携走を移植しPython参照と照合

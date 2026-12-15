@@ -42,9 +42,10 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_body_state_fixture import write_body_state_fixture
         from scripts.tools.godot_contact_fixture import write_contact_fixture
         from scripts.tools.godot_kick_fixture import write_kick_fixture
+        from scripts.tools.godot_slide_fixture import write_slide_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
-            (write_contact_fixture, "contact"), (write_kick_fixture, "kick"),
+            (write_contact_fixture, "contact"), (write_kick_fixture, "kick"), (write_slide_fixture, "slide"),
         ):
             with self.subTest(section=section):
                 self.assertTrue(self.check(writer, section))

@@ -418,6 +418,37 @@ static func slide_active(player: PlayerState) -> bool:
 
 
 # {
+#   責務: [start_slide: 目標へのスライディングを開始できるかを判定し、開始時は向き・残り秒・クールダウンを設定します]
+#   処理: [1: スライド中・クールダウン中・空中・転倒中なら拒否; 2: 目標への向きを単位化し、ほぼ零なら攻撃方向の横へ; 3: 残り秒とクールダウン3.0秒を設定し、予約キックと反則確認を未済へ戻す]
+#   引数: [player: 滑る選手; target_x: 目標の横座標; target_y: 目標の縦座標]
+#   戻り値: [bool: 開始したらtrue。拒否したら状態を変えずfalse]
+#   副作用: [身体状態の残り秒・向き・クールダウン・未済フラグを書き換えます]
+# }
+static func start_slide(player: PlayerState, target_x: float, target_y: float) -> bool:
+	var body: PlayerBodyState = player.body
+	if body.slide_timer > 0.0 or body.slide_cooldown > 0.0 or airborne(player) or body.fallen_timer > 0.0:
+		return false
+	var delta_x: float = target_x - player.position.x
+	var delta_y: float = target_y - player.position.y
+	var length_squared: float = delta_x * delta_x + delta_y * delta_y
+	# 目標が選手の真上に近いときは、攻撃方向へ真横に滑らせます（Pythonと同じ判定）。
+	if length_squared < 0.0001:
+		delta_x = float(player.direction)
+		delta_y = 0.0
+	else:
+		var length: float = sqrt(length_squared)
+		delta_x = delta_x / length
+		delta_y = delta_y / length
+	body.slide_direction_x = delta_x
+	body.slide_direction_y = delta_y
+	body.slide_timer = body.slide_duration
+	body.slide_cooldown = 3.0
+	body.slide_kick_used = false
+	body.slide_foul_checked = false
+	return true
+
+
+# {
 #   責務: [kick_contact_time: キックのモーション開始から接触までの秒数を返します]
 #   処理: [1: キック動作速度と会場補正から基本時間を求め; 2: 疲労で伸ばして1.50秒以内; 3: スライディング中は0.30秒以内]
 #   引数: [player: 選手状態]
