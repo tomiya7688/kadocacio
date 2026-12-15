@@ -35,6 +35,13 @@ var manager_next_review: float = 0.0
 var zone_near: float = 3.0
 var zone_far: float = 7.0
 var tactical_discipline: float = 0.5
+# 監督判断が書き込む交代・戦術の待ち（書き込みは#131、適用はSubstitutionSystem）。
+var substitutions_used: int = 0
+var substituted_out: Array[PlayerState] = []
+var pending_tactic: Variant = null
+var pending_substitution: Variant = null
+var manager_last_change: float = -9999.0
+var manager_tactic_changes: int = 0
 
 
 func _init(source: Dictionary, team_side: String, team_direction: int, rng: ObservedMatchRandom) -> void:
@@ -56,6 +63,22 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 	for index: int in definitions.size():
 		players.append(PlayerState.new(definitions[index], side, index, direction, rng, tactic))
 	assign_zone_ranks()
+
+
+# {
+#   責務: [reset_manager_state: 交代回数・交代待ち・戦術待ち・監督の変更履歴を試合開始時の値へ戻します]
+#   処理: [1: 交代回数と退場済み一覧を空にする; 2: 戦術と交代の待ちをnullにする; 3: 最終変更時刻と戦術変更回数を初期化する]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [substitutions_used・substituted_out・pending_tactic・pending_substitution・manager_last_change・manager_tactic_changesを書き換えます]
+# }
+func reset_manager_state() -> void:
+	substitutions_used = 0
+	substituted_out.clear()
+	pending_tactic = null
+	pending_substitution = null
+	manager_last_change = -9999.0
+	manager_tactic_changes = 0
 
 
 # {

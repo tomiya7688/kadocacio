@@ -30,6 +30,12 @@ var roam: SimulationCoordinate = SimulationCoordinate.new()
 var _tactical_cache_key: Variant = null
 var _tactical_cache_raw_key: Variant = null
 var _tactical_cache_value: Variant = null
+# {
+#   フィールド: [alertness: 相手選手のidentityから警戒度（float）への辞書。初期値は空でPythonのplayer.py 105行と同じ; ai_rethink_timer: 判断を見直すまでの残り秒。初期値は0.0でPythonのplayer.py 193行と同じ]
+#   補足: [交代でalertnessは相手側へ引き継がれ、戦術変更でai_rethink_timerは0.0へ戻ります]
+# }
+var alertness: Dictionary = {}
+var ai_rethink_timer: float = 0.0
 # 試合中に変化する自信（0..1）。開始時は能力の基準値で、adjust_confidenceで増減します。
 var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.

@@ -22,6 +22,60 @@ ver num.num.num
 
 ---
 
+ver 0.7.82
+
+Godot移行（#129の第二段）: セットプレーの配置・移動・開始と交代待ちの適用をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/set_piece_system.gd
+
+  configure_set_piece_positions・move_set_piece_players・start_set_piece・start_goal_line_restart（update_set_piece・キックの実行・反則・審判・スローは未移行）
+
+- godot/scripts/match/substitution_system.gd
+
+  execute_substitutionとapply_pending_manager_changes（待ちを書くreview_manager_teamは#131で未移行）
+
+- godot/tests/set_piece_tests.gd
+
+  168条件の参照照合
+
+- scripts/tools/godot_set_piece_fixture.py
+
+  Pythonのstart_set_pieceなどから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/team_state.gd
+
+  交代回数・退場済み一覧・戦術待ち・交代待ち・監督の変更履歴の項目とreset_manager_stateを追加
+
+- godot/scripts/match/match_setup.gd
+
+  試合開始時にreset_manager_stateを呼ぶ
+
+- scripts/tools/godot_runner.py
+
+  run_set_piece_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_set_piece_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  set_pieceのwriterを追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
 ver 0.7.81
 
 Godot移行（#129の第一段）: 陣形の基準位置（shape_position）と戦術係数・zone_rankをPython参照と照合

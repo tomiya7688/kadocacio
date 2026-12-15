@@ -38,6 +38,7 @@ static func start(state: MatchState, rng: ObservedMatchRandom) -> void:
 	# 構築時の抽選を使い回さず、参照実装と同じ開始時の順序で更新します。
 	for team: TeamState in [state.home, state.away]:
 		team.reset_roster(rng)
+		team.reset_manager_state()
 		team.manager_next_review = 150.0 + rng.uniform(0.0, 90.0)
 		for player: PlayerState in team.players:
 			player.personal_tactic_timer = rng.uniform(1.5, 4.0)
