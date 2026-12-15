@@ -22,6 +22,48 @@ ver num.num.num
 
 ---
 
+ver 0.7.80
+
+Godot移行（#128の第四段）: コーナー局面の生成（arrange_corner_players）・残り秒の進行・反撃先の選択をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/corner_phase_system.gd
+
+  clear_corner_context・centered_offsets・arrange_corner_players・choose_corner_counter_target・tick_corner_phase（configure_set_piece_positions・コーナーキック実行は未移行）
+
+- godot/tests/corner_phase_tests.gd
+
+  150条件の参照照合
+
+- scripts/tools/godot_corner_phase_fixture.py
+
+  Pythonのコーナー局面生成から参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  corner（コーナー状態）とset_piece_targets（目標位置の表）を追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  corner_phase検査を登録
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+- doc/versions.md
+
+  ver 0.7.80 の記録を追加
+
+---
+
 ver 0.7.79
 
 Godot移行（#128の第三段）: 飛来球へのキーパー反応（keeper_save）と読み位置（prepare_keeper_read）をPython参照と照合

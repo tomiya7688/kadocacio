@@ -54,10 +54,12 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_slide_fixture import write_slide_fixture
         from scripts.tools.godot_keeper_contact_fixture import write_keeper_contact_fixture
         from scripts.tools.godot_keeper_save_fixture import write_keeper_save_fixture
+        from scripts.tools.godot_corner_phase_fixture import write_corner_phase_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
             (write_contact_fixture, "contact"), (write_kick_fixture, "kick"), (write_slide_fixture, "slide"),
             (write_keeper_contact_fixture, "keeper"), (write_keeper_save_fixture, "keeper_save"),
+            (write_corner_phase_fixture, "corner_phase"),
         ):
             with self.subTest(section=section):
                 self.assertTrue(self.check(writer, section))
