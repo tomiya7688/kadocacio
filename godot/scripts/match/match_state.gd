@@ -46,4 +46,9 @@ var knockback_contacts: Dictionary = {}
 var knockback_pair_cooldowns: Dictionary = {}
 var physical_collision_count: int = 0
 var card_count: int = 0
+# コーナー局面の状態（Pythonのcorner_*）。キーはattacking・defending・attackers・defenders・counter_players・phase_timer。
+var corner: Dictionary = {"attacking": null, "defending": null, "attackers": [] as Array[PlayerState],
+	"defenders": [] as Array[PlayerState], "counter_players": [] as Array[PlayerState], "phase_timer": 0.0}
+# セットプレーの目標位置（Pythonのset_piece_targets）。キーはPlayerState.identity、値はSimulationCoordinate。
+var set_piece_targets: Dictionary = {}
 var restart_counts: Dictionary = {"THROW_IN": 0, "FREE_KICK": 0, "PENALTY_KICK": 0, "GOAL_KICK": 0, "CORNER_KICK": 0}
