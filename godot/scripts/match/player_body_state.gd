@@ -69,6 +69,10 @@ var simulation_timer: float = 0.0
 var one_trap_shot_timer: float = 0.0
 var super_save_timer: float = 0.0
 var keeper_attack_timer: float = 0.0
+# GKの読み位置（Pythonのkeeper_read_y）、読み済みのシュート通番、読み違いの有無。既定はPythonのPlayer初期化と同じです。
+var keeper_read_y: float = 0.0
+var keeper_read_shot_serial: int = -1
+var keeper_wrong_read: bool = false
 var combination_timer: float = 0.0
 var combination_quality: float = 0.0
 var combination_partner: PlayerState = null

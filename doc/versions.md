@@ -22,6 +22,44 @@ ver num.num.num
 
 ---
 
+ver 0.7.79
+
+Godot移行（#128の第三段）: 飛来球へのキーパー反応（keeper_save）と読み位置（prepare_keeper_read）をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/keeper_save_system.gd
+
+  ball_is_shot・prepare_keeper_read・keeper_save（呼出し元のupdate部分は未移行）
+
+- godot/tests/keeper_save_tests.gd
+
+  180条件の参照照合
+
+- scripts/tools/godot_keeper_save_fixture.py
+
+  Pythonの読み位置とセーブから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd
+
+  keeper_read_y・keeper_read_shot_serial・keeper_wrong_readを追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  keeper_save検査を登録
+
+- doc/versions.md
+
+  ver 0.7.79 の記録を追加
+
+---
+
 ver 0.7.78
 
 Godot移行（#128の第二段）: キーパーの接触（足元への飛び込み・キャッチ・足元トラップ・パンチング）と保持移行（change_owner）をPython参照と照合
