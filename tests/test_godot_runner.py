@@ -141,6 +141,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_keeper_contact_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_keeper_save_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_corner_phase_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_positioning_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_pass_decision_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_skill_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))

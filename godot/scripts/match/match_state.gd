@@ -3,7 +3,7 @@
 #   フィールド: [
 #     homeとaway: 両チーム; ball: ボール; clock: 試合時計と演算経過; events: 発生順の通知;
 #     stepとmax_steps: 固定更新回数と上限; pausedとspeed_multiplier: 停止と再生倍率;
-#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒; pass_outcome_countsとshot_outcome_countsとcounterattack_timer: パス・シュート結果の集計とカウンター残り秒; keeper_response_counts: GK応答（CATCH・PUNCH・TRAP）の集計;
+#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒; pass_outcome_countsとshot_outcome_countsとcounterattack_timerとcatenaccio_timer: パス・シュート結果の集計とカウンター・カテナチオの残り秒; keeper_response_counts: GK応答（CATCH・PUNCH・TRAP）の集計;
 #     ball_boundaryとball_contact: 成否処理を待つ検出; foul_countとcard_countとrestart_counts: 反則・カード・再開種別の集計;
 #     knockback_contactsとknockback_pair_cooldownsとphysical_collision_count: 選手同士の弾き飛ばしの再発防止と集計
 #   ]
@@ -37,6 +37,8 @@ var skill_attempt_counts: Dictionary = {}
 var skill_failure_counts: Dictionary = {}
 var skill_activation_counts: Dictionary = {}
 var counterattack_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
+# カテナチオ（守備固め）の残り秒（キーはHOMEとAWAY）。Pythonのcatenaccio_timerと同じ初期値です。
+var catenaccio_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
 # GKの応答種別ごとの集計（Pythonのkeeper_response_countsと同じキー）。
 var keeper_response_counts: Dictionary = {"CATCH": 0, "PUNCH": 0, "TRAP": 0}
 # 次の判断までの待ち秒（キック開始や接触後に設定される）。

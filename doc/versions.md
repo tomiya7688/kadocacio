@@ -22,6 +22,56 @@ ver num.num.num
 
 ---
 
+ver 0.7.81
+
+Godot移行（#129の第一段）: 陣形の基準位置（shape_position）と戦術係数・zone_rankをPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/positioning_system.gd
+
+  shape_positionとprogress_to_world_x（Pythonの結果キャッシュは持たない。セットプレーの配置・移動・反則・交代・update_set_pieceは未移行）
+
+- godot/tests/positioning_tests.gd
+
+  200条件の参照照合
+
+- scripts/tools/godot_positioning_fixture.py
+
+  Pythonのshape_positionから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/team_state.gd
+
+  zone_near・zone_far・tactical_discipline・戦術係数表・assign_zone_ranks・tactical_settingsを追加
+
+- godot/scripts/match/player_state.gd
+
+  personal_tactic・tactical_loyalty・zone_awareness・position_awareness・zone_rank・roamを追加
+
+- godot/scripts/match/match_state.gd
+
+  catenaccio_timerを追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  positioning検査を登録
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+- doc/versions.md
+
+  ver 0.7.81 の記録を追加
+
+---
+
 ver 0.7.80
 
 Godot移行（#128の第四段）: コーナー局面の生成（arrange_corner_players）・残り秒の進行・反撃先の選択をPython参照と照合
