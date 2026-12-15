@@ -11,6 +11,8 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 - Godot試合境界: `doc/試合境界契約.md`、`scripts/core/match_protocol.py` が正本。`godot_match_contract --write` で定義を導出、`godot_runner test` で公開fixtureの読込/差分を検証。観測再出力は演算互換の証明ではない。
 - Godot試合核: `doc/Godot試合核.md`、`godot/scripts/match/match_kernel.gd` / `core/fixed_step_driver.gd` / `core/python_random_stream.gd`。未接続の通常プレイは時計更新前に拒否。`godot_runner test` で初期状態/固定更新/乱数を実行照合するが全試合互換ではない。
 - Godotボール: `doc/Godotボール物理.md`、`godot/scripts/match/ball_*_system.gd` / `ball_contact_query.gd`。`godot_ball_fixture` と実Godotで弾道/境界/接触候補を照合。未解決の接触/ゴール/場外は次STEPを拒否し、成否と再開は#128/#129へ接続する。疲労補正済み接触ジャンプ精度の更新は#126。
+- 作業手順・マージ条件・レビュー運用: [エージェント作業手順](doc/エージェント作業手順.md)、[共通運用手順](doc/共通運用手順.md)、[使用量削減方針](doc/使用量削減方針.md)、[エージェント協働](doc/エージェント協働.md)
+- 配布物・Releaseの署名と検証: `doc/配布物の署名方針.md`
 - 起動: `run_game.bat` または `.venv\Scripts\python.exe main.py`
 - 作業開始: リモートをfetchしてPRの依存順を確認し、`start_task.bat [ISSUE_NUMBER]`。番号指定時はそのIssue、未指定時は `task_selection.json` の方針で着手可能なopen Issueを1件だけ選び、`context/<issue>/`へTask Capsuleを生成する。
 - Issue一覧本文を広く読まず、`start_task.bat` が選んだ1件と生成されたTask Capsuleから開始する。
@@ -142,3 +144,12 @@ set SDL_VIDEODRIVER=dummy& set SDL_AUDIODRIVER=dummy& set KADOKA_DISABLE_GPU=1& 
 - 当該プロジェクトが意図的にその継承構造を採用し、設計正本に理由・適用範囲を明記している箇所は例外とする。単に既存コードに同じ形があることを例外の根拠にしない。
 - コンパイラ・解析器が入力として扱う言語の継承仕様、サンプル、検証用fixtureと、プロジェクト自身の実装規約を区別する。
 - 新規・変更するプロジェクト所有コードへ適用し、無関係な既存コードの一斉書き換えを要求しない。
+
+## サブエージェントの使い方
+
+- 実装（コード・テスト・スクリプトの作成と修正）は必ずサブエージェントが行う。主担当は設計・依頼文・結果の確認を受け持つ。
+- 担当: `implementer`（haiku、基本）、`implementer-sonnet`（複数ファイル・込み入った不具合）、`implementer-opus`（設計をまたぐ難所。指定を許可済み）。
+- 調査や長い出力の要約は読み取り専用のサブエージェントに分け、結論だけを受け取る。
+- 同じファイルを複数のエージェントに同時に編集させない。サブエージェントから別のサブエージェントを起動しない。
+- 返ってきた結果は、重要な点だけ主担当が原典で確認する。
+

@@ -22,6 +22,138 @@ ver num.num.num
 
 ---
 
+ver 0.7.77
+
+エージェント向け運用文書（作業手順・共通運用手順・使用量削減方針・協働・コーディング規約・ENGINEERING・レビューSkill）を追加し、マージ条件を明記
+
+追加したファイル
+
+- doc/エージェント作業手順.md
+
+  開始・終了手順。必須チェックが成功し有効な指摘への対応が済んだPRは確認を求めずmainへマージする
+
+- doc/エージェント協働.md
+
+  他エージェントへの引継ぎ・指示書の更新
+
+- doc/コーディング規約.md
+
+  コーディング規約（R01〜R20）
+
+- doc/使用量削減方針.md
+
+  使用量の分析・読取と待機の節約
+
+- doc/共通運用手順.md
+
+  レビュー・整形の共通運用
+
+- docs/ENGINEERING.md
+
+  検証コマンド・完了条件・依存方向
+
+- .github/skills/kadocalcio-review/SKILL.md
+
+  検証・レビュー・PR提出のSkill
+
+- .github/copilot-instructions.md
+
+  GitHub Copilot向けの指示
+
+変更したファイル
+
+- AGENTS.md
+
+  運用文書へのリンクを1行追加
+
+- doc/versions.md
+
+  ver 0.7.77 の記録を追加
+
+---
+
+ver 0.7.76
+
+配布物の署名・検証方針（#156）を文書化
+
+追加したファイル
+
+- doc/配布物の署名方針.md
+
+  Release がない現状、配布ゲート（Artifact Attestation・SHA256SUMS・CI検証）、Windows署名の扱い、未決事項
+
+変更したファイル
+
+- AGENTS.md
+
+  署名方針へのリンクを追加
+
+- doc/versions.md
+
+  ver 0.7.76 の記録を追加
+
+---
+
+ver 0.7.75
+
+Godot移行（#151の差し戻し解消）: 乱数・固定更新・時計の6ファイルへ、宣言の日本語JSON風コメントと処理単位のコメントを追加（挙動は変更なし）
+
+追加したファイル
+
+なし
+
+変更したファイル
+
+- godot/scripts/core/fixed_step_driver.gd
+
+  固定更新の駆動に宣言コメントと処理単位のコメントを追加
+
+- godot/scripts/core/observed_match_random.gd
+
+  観測付き試合乱数に宣言コメントを追加
+
+- godot/scripts/core/python_random_stream.gd
+
+  Python互換の乱数列に宣言コメントを追加
+
+- godot/scripts/core/simulation_coordinate.gd
+
+  座標変換に宣言コメントを追加
+
+- godot/scripts/match/match_clock.gd
+
+  試合時計に宣言コメントを追加
+
+- scripts/tools/match_random_audit.py
+
+  乱数監査ツールに宣言コメントを追加
+
+- doc/versions.md
+
+  ver 0.7.75 の記録を追加
+
+---
+
+ver 0.7.74
+
+Issueを閉じる条件を優先度方針に追記
+
+追加したファイル
+
+なし
+
+変更したファイル
+
+- doc/Issue優先度方針.md
+
+  Issueを閉じる条件（受入条件・mainへの取り込み・検証の成功）と、閉じる時の記録、未達時の扱いを追加
+
+- doc/versions.md
+
+  ver 0.7.74 の記録を追加
+
+---
+
 ver 0.7.73
 
 Godot移行（#128の第一段）: スライディング開始と弾き飛ばしによるボール解放をPython参照と照合。解放の食い違い（予約キック動作の取消・判断待ち0.28秒）を修正
