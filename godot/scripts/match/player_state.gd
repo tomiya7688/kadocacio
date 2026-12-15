@@ -1,6 +1,6 @@
 # {
 #   責務: [PlayerState: 保存用の選手定義から独立した一人の試合内状態を所有します]
-#   フィールド: [confidence: 試合中の自信; definition: 試合用定義; identity: 所属側と番号から作る試合内ID; direction: 攻撃方向; positionとvelocityとtarget: 現在の座標・速度・目標; staminaとstamina_max: 現在残量と最大容量; command: 現在の行動; sent_off: 退場状態; personal_tactic_timerとskillとroam_timer: 判断タイマーと個人倍率; contact_jump_accuracy: 接触候補で使う現在の実効精度; body: 垂直・転倒・弾き飛ばし等の身体状態。疲労の更新はPlayerBodySystemが担当します]
+#   フィールド: [confidence: 試合中の自信; definition: 試合用定義; identity: 所属側と番号から作る試合内ID; direction: 攻撃方向; positionとvelocityとtarget: 現在の座標・速度・目標; staminaとstamina_max: 現在残量と最大容量; command: 現在の行動; sent_off: 退場状態; personal_tactic_timerとskillとroam_timer: 判断タイマーと個人倍率; personal_tacticとtactical_loyaltyとzone_awarenessとposition_awarenessとzone_rankとroam: 陣形の基準位置に使う個人戦術・忠実さ・ゾーン認識・位置認識・ゾーン内の相対位置・徘徊のずれ; contact_jump_accuracy: 接触候補で使う現在の実効精度; body: 垂直・転倒・弾き飛ばし等の身体状態。疲労の更新はPlayerBodySystemが担当します]
 # }
 class_name PlayerState
 extends RefCounted
@@ -19,6 +19,17 @@ var sent_off: bool = false
 var personal_tactic_timer: float
 var skill: float
 var roam_timer: float
+# 陣形の基準位置（shape_position）が使う値。初期値はPythonのPlayer初期化と同じです。
+var personal_tactic: String = "BALANCE"
+var tactical_loyalty: float = 0.5
+var zone_awareness: float = 0.5
+var position_awareness: float = 0.5
+var zone_rank: float = 0.0
+var roam: SimulationCoordinate = SimulationCoordinate.new()
+# 戦術係数の選手別キャッシュ（Pythonの_tactical_cache_*と同じ。nullはPythonのNone）。
+var _tactical_cache_key: Variant = null
+var _tactical_cache_raw_key: Variant = null
+var _tactical_cache_value: Variant = null
 # 試合中に変化する自信（0..1）。開始時は能力の基準値で、adjust_confidenceで増減します。
 var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
@@ -30,10 +41,10 @@ var body: PlayerBodyState = PlayerBodyState.new()
 # {
 #   責務: [_init: 定義から満タンの選手状態と初期配置を構成します]
 #   処理: [1: 定義・ID・方向を保持します; 2: 正規化能力から容量と接触精度を設定します; 3: Pythonと同順で初期乱数を取得して配置します]
-#   引数: [player: 試合用選手定義; side: 所属側の識別名; index: 名簿内番号; team_direction: 攻撃方向; rng: 試合専用乱数]
+#   引数: [player: 試合用選手定義; side: 所属側の識別名; index: 名簿内番号; team_direction: 攻撃方向; rng: 試合専用乱数; team_tactic: 生成時のチーム戦術。基本戦術でなければ個人戦術はBALANCEで始まります]
 #   戻り値: [void: 新しい試合内選手を構成します。元のJSONは変更しません]
 # }
-func _init(player: PlayerDefinition, side: String, index: int, team_direction: int, rng: ObservedMatchRandom) -> void:
+func _init(player: PlayerDefinition, side: String, index: int, team_direction: int, rng: ObservedMatchRandom, team_tactic: String = "BALANCE") -> void:
 	# 容量は契約の基準と能力幅から決め、疲労更新を先取りしません。
 	definition = player
 	identity = "%s:%d" % [side, index]
@@ -45,11 +56,29 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 	stamina = stamina_max
 	contact_jump_accuracy = player.normalized_stats["JumpAccuracy"] as float
 	confidence = player.normalized_stats["Confidence"] as float
+	# 忠実さ・ゾーン認識・位置認識は選手のTacticalDisciplineで始まり、個人戦術は基本戦術のときだけチーム戦術と同じです。
+	tactical_loyalty = player.tactical_discipline
+	zone_awareness = player.tactical_discipline
+	position_awareness = player.tactical_discipline
+	personal_tactic = team_tactic if team_tactic in TeamState.BASE_TACTIC_KEYS else "BALANCE"
 	# 初期化の乱数順を維持し、観測や描画用の抽選を加えません。
 	personal_tactic_timer = rng.uniform(1.5, 4.0)
 	skill = rng.uniform(0.88, 1.12)
 	roam_timer = rng.uniform(0.4, 1.8)
 	reset_position(rng)
+
+
+# {
+#   責務: [reset_tactical_cache: 戦術係数の選手別キャッシュを無効にします（Pythonの監督による戦術変更時の初期化と同じ）]
+#   処理: [1: _tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueをnullへ戻す]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [3つのキャッシュ項目を消す。監督AIによる呼び出しは#131で配線する]
+# }
+func reset_tactical_cache() -> void:
+	_tactical_cache_key = null
+	_tactical_cache_raw_key = null
+	_tactical_cache_value = null
 
 
 # {
