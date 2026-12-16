@@ -107,17 +107,17 @@ func apply(payload: Variant) -> bool:
 
 # {
 #   責務: [_step: 一固定時間の時計と接続済み段階の実行を指揮します]
-#   処理: [1: ポーズ・終了と、未解決の接触・変換できない境界（得点）を確認します; 2: 更新上限と必須段階の存在を時計更新前に検査します; 3: 外から置かれた境界を再開へ変換します; 4: 時計と前後半遷移を反映します; 5: 再開準備中はスローイン→セットプレーの順の更新（旧形の準備状態は登録段階）、通常中は各段階を順に呼びます; 6: 段階が出した境界を同じ刻みで再開へ変換します]
+#   処理: [1: ポーズ・終了と、未解決の接触・変換できない境界を確認します; 2: 更新上限と必須段階の存在を時計更新前に検査します; 3: 外から置かれた境界を再開へ変換します; 4: 時計と前後半遷移を反映します; 5: 再開準備中はスローイン→セットプレーの順の更新（旧形の準備状態は登録段階）、通常中は各段階を順に呼びます; 6: 段階が出した境界を同じ刻みで再開へ変換します]
 #   引数: [dt: 操作契約で検証済みの固定秒]
 #   戻り値: [bool: 受理ならtrue。未接続・未解決・上限超過はerrorへ理由を保存してfalse]
-#   補足: [Pythonのupdate_stepの順（時計→throw_in→restart→通常更新）と、update_loose_ball内での場外→再開開始に合わせます。ball_contactの解決器は未配線です]
+#   補足: [Pythonのupdate_stepの順（時計→throw_in→restart→通常更新）と、update_loose_ball内での場外→再開開始に合わせます。得点（GOAL）は場外と同じ位置でGoalSystemが解決し、再開の準備は始めません。ball_contactの解決器は未配線です]
 # }
 func _step(dt: float) -> bool:
 	# 停止は受理しますが、未解決の物理イベントを時計だけで追い越しません。
 	if _state.paused or _state.clock.state == "FULLTIME":
 		return true
 	if _state.ball_contact != null or not BoundaryRestartSystem.can_resolve(_state):
-		error = "unresolved ball contact/boundary: migration resolver required"
+		error = "unresolved ball contact/boundary: migration resolver required"  # ball_contactなど未配線の解決器
 		return false
 	if _state.step >= _state.max_steps:
 		error = "physics step budget exhausted"
@@ -165,7 +165,7 @@ func _step(dt: float) -> bool:
 	elif not banner_active:
 		for stage: String in ["players", "decisions", "ball"]:
 			(_systems[stage] as Callable).call(_state, dt, rng)
-	# 場外はPythonのupdate_loose_ballと同じ刻みで再開の開始へ変換します（得点は残して次の刻みで停止）。
+	# 場外はPythonのupdate_loose_ballと同じ刻みで再開の開始へ変換します（得点もここで解決します）。
 	BoundaryRestartSystem.resolve(_state, rng)
 	return true
 

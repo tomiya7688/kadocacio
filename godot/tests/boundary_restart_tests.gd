@@ -44,7 +44,7 @@ func _run() -> void:
 			_replay_boundary(data["input"] as Dictionary, item, index)
 			index += 1
 		_check_unresolved(data["input"] as Dictionary)
-	print("KADOCALCIO_BOUNDARY_RESTART_TESTS: %d assertions, %d failures; goal and ball_contact resolvers NOT migrated" % [_assertions, _failures])
+	print("KADOCALCIO_BOUNDARY_RESTART_TESTS: %d assertions, %d failures; ball_contact resolver NOT migrated" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
 
@@ -188,8 +188,8 @@ func _replay_boundary(input: Dictionary, item: Dictionary, index: int) -> void:
 
 
 # {
-#   責務: [_check_unresolved: 得点の境界と未解決の接触は、従来どおり核が停止することを確認します]
-#   処理: [1: 得点の境界を置くとSTEPが拒否され状態が変わらない; 2: 接触候補を置いても同様; 3: 変換できる境界を外から置くと次のSTEPの最初に再開へ変換される]
+#   責務: [_check_unresolved: 未解決の接触は、従来どおり核が停止することを確認します（得点はgoal_tests.gdで検査）]
+#   処理: [1: 接触候補を置くとSTEPが拒否される; 2: 外から置かれた境界の変換を確認する; 3: 変換できる境界を外から置くと次のSTEPの最初に再開へ変換される]
 #   引数: [input: 正式試合入力（控え入り）]
 #   戻り値: [void]
 # }
@@ -199,11 +199,6 @@ func _check_unresolved(input: Dictionary) -> void:
 		return
 	var state: MatchState = kernel._state
 	state.clock.banner_timer = 0.0
-	state.ball_boundary = BallBoundaryEvent.new("GOAL", "HOME", 0.0, 0.0)
-	var before: Dictionary = kernel.observe()
-	_same(kernel.apply({"kind": "STEP", "dt": 0.05}), false, "unresolved/goal_rejected")
-	_same(MatchTraceComparison.first_difference(before, kernel.observe()), null, "unresolved/goal_no_progress")
-	state.ball_boundary = null
 	state.ball_contact = BallContactCandidate.new()
 	_same(kernel.apply({"kind": "STEP", "dt": 0.05}), false, "unresolved/contact_rejected")
 	state.ball_contact = null

@@ -61,6 +61,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_throw_in_fixture import write_throw_in_fixture
         from scripts.tools.godot_boundary_restart_fixture import write_boundary_restart_fixture
         from scripts.tools.godot_foul_fixture import write_foul_fixture
+        from scripts.tools.godot_goal_fixture import write_goal_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
             (write_contact_fixture, "contact"), (write_kick_fixture, "kick"), (write_slide_fixture, "slide"),
@@ -71,6 +72,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
             (write_set_piece_kick_fixture, "set_piece_kick"),
             (write_throw_in_fixture, "throw_in"),
             (write_boundary_restart_fixture, "boundary_restart"),
+            (write_goal_fixture, "goal"),
             (write_foul_fixture, "foul"),
         ):
             with self.subTest(section=section):

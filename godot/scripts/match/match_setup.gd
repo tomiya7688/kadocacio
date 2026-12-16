@@ -30,7 +30,7 @@ static func create(input: Dictionary, rng: ObservedMatchRandom) -> MatchState:
 
 # {
 #   責務: [start: 試合開始時の名簿・判断時刻・通知と配置を設定します]
-#   処理: [1: 両名簿と監督・選手の判断タイマーを作り直します; 2: 時計をプレイ状態へ変えて開始通知を追加します; 3: キックオフ位置を再設定します]
+#   処理: [1: 両名簿と監督・選手の判断タイマーを作り直し、得点者の履歴を空にします; 2: 時計をプレイ状態へ変えて開始通知を追加します; 3: キックオフ位置を再設定します]
 #   引数: [state: 初期化済み試合状態; rng: Pythonと同じ順で取得する試合乱数]
 #   戻り値: [void: 開始直後の状態へ更新します]
 # }
@@ -42,6 +42,7 @@ static func start(state: MatchState, rng: ObservedMatchRandom) -> void:
 		team.manager_next_review = 150.0 + rng.uniform(0.0, 90.0)
 		for player: PlayerState in team.players:
 			player.personal_tactic_timer = rng.uniform(1.5, 4.0)
+	state.goal_scorers.clear()
 	state.clock.state = "PLAYING"
 	state.clock.banner = "KICK OFF"
 	state.clock.banner_timer = 2.8

@@ -222,24 +222,22 @@ func _check_preparation(input: Dictionary, item: Dictionary) -> void:
 
 # {
 #   責務: [_check_integration: ボール接続の未解決障壁と観測・保持変更の境界を検査します]
-#   処理: [1: 未解決の境界と接触で次STEPが停止することを確認します; 2: 観測値の編集が実状態へ戻らないことを確認します; 3: 無効接続の拒否とセーブの先行順を検査します; 4: 保持者の解放で予約キックが解除されることを確認します]
+#   処理: [1: 得点の同刻み解決と、未解決の接触で次STEPが停止することを確認します; 2: 観測値の編集が実状態へ戻らないことを確認します; 3: 無効接続の拒否とセーブの先行順を検査します; 4: 保持者の解放で予約キックが解除されることを確認します]
 #   引数: [input: 正式試合入力; item: 検証核の初期ボールケース]
 #   戻り値: [void: 未移行成否の偽進行や所有情報の残留があれば失敗します]
 # }
 func _check_integration(input: Dictionary, item: Dictionary) -> void:
-	# 境界検出だけで得点を確定したり、未解決のまま時計を進めたりしません。
+	# 得点は検出と同じ刻みでGoalSystemが解決します（境界は残らず、得点が一つだけ入る）。
 	var boundary: MatchKernel = _simulation(input, item)
 	var field: Array = MatchProtocol.values()["kernel"]["field"] as Array
 	boundary._state.ball.position.x = (field[0] as float) + (field[2] as float) + 1
-	_expect(boundary.apply({"kind": "STEP", "dt": 0.05}) and boundary._state.ball_boundary != null, "goal queued")
-	var before: Dictionary = boundary.observe()
-	_expect(not boundary.apply({"kind": "STEP", "dt": 0.05}), "unmigrated goal/restart blocks clock")
-	_expect(MatchTraceComparison.first_difference(before, boundary.observe()) == null, "no fake progress after goal")
+	_expect(boundary.apply({"kind": "STEP", "dt": 0.05}), "goal step accepted")
+	_expect(boundary._state.ball_boundary == null and boundary._state.home.score + boundary._state.away.score == 1 and boundary._state.goal_scorers.size() == 1, "goal resolved in the same step")
 	var contact: MatchKernel = _simulation(input, item)
 	contact._state.home.players[1].position.set_values(contact._state.ball.position.x, contact._state.ball.position.y)
 	contact._state.ball.velocity.set_values(0, 0)
 	_expect(contact.apply({"kind": "STEP", "dt": 0.05}) and contact._state.ball_contact != null, "touch queued")
-	before = contact.observe()
+	var before: Dictionary = contact.observe()
 	_expect(not contact.apply({"kind": "STEP", "dt": 0.05}), "unmigrated contact blocks clock")
 	_expect(MatchTraceComparison.first_difference(before, contact.observe()) == null, "no fake progress after touch")
 	var snapshot: Dictionary = contact.observe_ball()
