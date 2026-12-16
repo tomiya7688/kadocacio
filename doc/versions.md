@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.87
+
+Godot移行（#129の配線）: 得点（GOAL境界）の解決をGoalSystem.handle_goalとして移植し、試合カーネルへ配線
+
+追加したファイル
+
+- godot/scripts/match/goal_system.gd
+
+  Pythonのhandle_goalの移植（得点・得点者・自信・イベント・goal_scorers・案内・保留中の監督変更・失点側キックオフの再配置）
+
+- godot/tests/goal_tests.gd
+
+  24条件をPython参照と照合し、核の刻みでの解決も確認
+
+- scripts/tools/godot_goal_fixture.py
+
+  Pythonのhandle_goalから参照fixtureを生成（得点側・最後の接触・得点者の履歴・交代待ち）
+
+変更したファイル
+
+- godot/scripts/match/boundary_restart_system.gd
+
+  can_resolveとresolveにGOALを追加（境界を空にしhandle_goalを呼び、再開の準備は始めない）
+
+- godot/scripts/match/match_state.gd
+
+  goal_scorersを追加
+
+- godot/scripts/match/match_setup.gd
+
+  開始時にgoal_scorersを空にする
+
+- godot/scripts/match/match_kernel.gd
+
+  説明を更新（GOALの解決を反映。ball_contactは未配線のまま）
+
+- godot/tests/boundary_restart_tests.gd
+
+  GOAL停止の確認を外した（goal_tests.gdで検査）
+
+- godot/README.md
+
+  対応表へhandle_goalを追加
+
+- doc/Godot移行.md
+
+  #129の進捗へ得点の配線完了とball_contactの未配線を明記
+
+- scripts/tools/godot_runner.py
+
+  run_goal_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_goal_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  goal fixtureの生成確認を追加
+
+- scripts/tools/CONTEXT.md
+
+  再生成
+
+---
+
 ver 0.7.86
 
 Godot移行（#129の配線）: 境界イベントからの再開開始と、再開準備中の毎刻みの更新を試合カーネルへ配線

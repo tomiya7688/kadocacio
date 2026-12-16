@@ -47,7 +47,8 @@
 - 完了: 陣形の基準位置、セットプレーの開始と準備中の移動、反則とレフェリー、交代・戦術の待ち、`update_set_piece`（PK・FK・ゴールキック・コーナーのキック実行。直接FKの魔術師のプレースキックとコーナーのアークカーブを含む）。
 - 完了（追加）: スローインの開始と実行（`start_throw_in` / `update_throw_in`。`throw_in_system.gd`、168条件を刻みごとにPython参照と照合）。ゴールライン再開の開始は`start_goal_line_restart`、実行は`update_set_piece`で完了済み。
 - 完了（配線）: 試合カーネル（`MatchKernel._step`）が境界イベントを`BoundaryRestartSystem`で再開へ変換します（タッチラインの外は`start_throw_in`、ゴールラインの外は`start_goal_line_restart`でゴールキックかコーナー。Pythonと同じく場外になった刻みのうちに開始）。再開準備中の刻みは、Pythonの`update_step`と同じく時計を止め、`update_throw_in`→`update_set_piece`の順に一つだけ呼んで終えます。キック開始後に`approach`だけ残った`restart`（`type`が空）は準備中と見なしません。24条件（4辺・最後の接触HOME/AWAY/無し）を境界の刻みから再開準備の全刻みまでPython参照と照合しています（`boundary_restart_tests.gd`）。
-- 残り（未配線）: 得点（境界イベント`GOAL`）と、接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
+- 完了（得点）: 境界イベント`GOAL`を`BoundaryRestartSystem.resolve`が`GoalSystem.handle_goal`で解決します（得点・得点者名・自信の増減・イベント・`goal_scorers`の末尾8件・案内「GOAL  略称」2.2秒・保留中の監督変更・失点側のキックオフ再配置。再開の準備は始めません）。24条件（得点側・最後の接触が得点側/失点側/無し・既存の得点者0/3/7/8件・交代待ち）をPython参照と照合しています（`goal_tests.gd`）。
+- 残り（未配線）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
 
 ## 移行時の契約
 

@@ -146,6 +146,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_set_piece_kick_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_throw_in_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_boundary_restart_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_goal_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_foul_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_pass_decision_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_skill_checks", return_value=0))
