@@ -22,6 +22,56 @@ ver num.num.num
 
 ---
 
+ver 0.7.83
+
+Godot移行（#129の第三段）: 反則の宣告とレフェリーの進行をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/foul_system.gd
+
+  foul_is_penalty・call_foul・update_referee（接触から危険度を求める処理とキックの実行は未移行）
+
+- godot/tests/foul_tests.gd
+
+  160条件の反則とレフェリー単独48条件の参照照合
+
+- scripts/tools/godot_foul_fixture.py
+
+  Pythonのcall_foulとupdate_refereeから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  レフェリーの状態（位置・目標・活動・待ち・カード・対象選手）を追加
+
+- godot/scripts/match/player_state.gd
+
+  yellow_cardsを追加
+
+- scripts/tools/godot_runner.py
+
+  run_foul_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_foul_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  foulのwriterを一覧へ追加
+
+- godot/README.md
+
+  対応表へ#129の第三段の行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
 ver 0.7.82
 
 Godot移行（#129の第二段）: セットプレーの配置・移動・開始と交代待ちの適用をPython参照と照合

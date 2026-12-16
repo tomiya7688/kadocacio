@@ -329,6 +329,21 @@ def run_set_piece_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_foul_checks: 反則の宣告とレフェリーの進行の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのcall_foulとupdate_refereeを多数の条件で動かしfixtureを生成; 2: 実エンジンでfoul_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_foul_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_foul_fixture import write_foul_fixture
+
+    fixture, _ = write_foul_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/foul_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_FOUL_TESTS:",))
+
+
+# {
 #   責務: [run_positioning_checks: 陣形の基準位置（shape_position）の参照値を生成し実Godotの演算と照合する]
 #   処理: [1: Pythonのshape_positionなどを多数の条件で動かしfixtureを生成; 2: 実エンジンでpositioning_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -409,7 +424,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_foul_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
         status = check(engine, project, timeout)
         if status:
             return status

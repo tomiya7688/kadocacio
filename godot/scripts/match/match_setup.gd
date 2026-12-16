@@ -51,7 +51,7 @@ static func start(state: MatchState, rng: ObservedMatchRandom) -> void:
 
 # {
 #   責務: [reset_positions: 準備状態を解除して全選手とボールをキックオフへ再配置します]
-#   処理: [1: 再開・予約キック・未解決の検出を解除します; 2: 全選手を初期配置へ戻します; 3: FWを優先して中央に近い保持者を選びます; 4: ボールの飛行を解除して保持を設定します]
+#   処理: [1: 再開・予約キック・未解決の検出・セットプレー目標・コーナー局面・レフェリー動作を解除します; 2: 全選手を初期配置へ戻します; 3: FWを優先して中央に近い保持者を選びます; 4: ボールの飛行を解除して保持を設定します]
 #   引数: [state: 配置を更新する試合状態; kickoff_team: キックオフする側; rng: 徘徊タイマー用の試合乱数]
 #   戻り値: [void: スコアと時計・選手のスタミナは維持します]
 # }
@@ -62,6 +62,12 @@ static func reset_positions(state: MatchState, kickoff_team: TeamState, rng: Obs
 	state.pending_kick.clear()
 	state.ball_boundary = null
 	state.ball_contact = null
+	# セットプレー目標・コーナー局面・レフェリー動作もPythonと同じく解除します（restartの経過秒と停止秒はrestartごと消えます）。
+	state.set_piece_targets.clear()
+	CornerPhaseSystem.clear_corner_context(state)
+	state.referee_active = false
+	state.referee_card = ""
+	state.referee_player = null
 	for team: TeamState in [state.home, state.away]:
 		for player: PlayerState in team.players:
 			player.reset_position(rng)
@@ -90,6 +96,9 @@ static func reset_positions(state: MatchState, kickoff_team: TeamState, rng: Obs
 	owner.position.set_values(center_x - kickoff_team.direction * 12, center_y)
 	# ボールの飛行を解除した後で、キックオフの保持者とオフセットを設定します。
 	owner.command = "KEEP_BALL"
+	state.decision_timer = 0.8
+	PlayerBodySystem.issue_action(owner, "KEEP_BALL", [center_x, center_y], 0.6, true)
+	PlayerBodySystem.set_movement(owner, "IDLE")
 	state.ball.position.set_values(center_x, center_y, 4.0)
 	state.ball.velocity.set_values(0, 0)
 	BallPossessionSystem.reset_flight(state.ball, center_x, center_y)
