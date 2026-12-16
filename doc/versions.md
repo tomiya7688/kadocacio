@@ -22,6 +22,52 @@ ver num.num.num
 
 ---
 
+ver 0.7.85
+
+Godot移行（#129の第五段）: スローインの開始と実行（start_throw_in / update_throw_in）をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/throw_in_system.gd
+
+  start_throw_in（投げ手選び・配置・ボール初期化）とupdate_throw_in（準備待ち・受け手選び・投げ）を移植。状態はstate.throw_in（team・thrower・spot・approach・elapsed・stoppage_timer）へ置く
+
+- godot/tests/throw_in_tests.gd
+
+  168条件のスローインを開始直後と刻みごとにPython参照と照合（set_piece_tests.gdの配置関数を引き継ぐ）
+
+- scripts/tools/godot_throw_in_fixture.py
+
+  Pythonのstart_throw_inとupdate_throw_inから参照fixtureを生成（上下・左右の外、HOME・AWAY、最後の接触者なし、ロングスロー、受け手なしの代替、準備待ち）
+
+変更したファイル
+
+- godot/scripts/match/set_piece_system.gd
+
+  補足の説明をスローイン移行済みへ更新
+
+- godot/README.md
+
+  #129の対応表へスローインを追加
+
+- doc/Godot移行.md
+
+  #129の進捗を完了扱いへ更新（境界イベントからの呼び出しは未配線と明記）
+
+- scripts/tools/godot_runner.py
+
+  run_throw_in_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_throw_in_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  throw_in fixtureの生成確認を追加
+
+---
+
 ver 0.7.84
 
 Godot移行（#129の第四段）: セットプレーのキック実行（update_set_piece）をPython参照と照合
