@@ -50,6 +50,7 @@ Forbidden / avoid:
 - `godot_body_state_fixture.py`
 - `godot_contact_fixture.py`
 - `godot_corner_phase_fixture.py`
+- `godot_foul_fixture.py`
 - `godot_keeper_contact_fixture.py`
 - `godot_keeper_save_fixture.py`
 - `godot_kernel_fixture.py`

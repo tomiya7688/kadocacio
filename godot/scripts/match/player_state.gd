@@ -16,6 +16,8 @@ var stamina: float
 var stamina_max: float
 var command: String = "HOLD_POSITION"
 var sent_off: bool = false
+# イエローカードの枚数（Pythonのyellow_cardsと同じ初期値0）。2枚目でRED扱いになります。
+var yellow_cards: int = 0
 var personal_tactic_timer: float
 var skill: float
 var roam_timer: float
@@ -89,9 +91,10 @@ func reset_tactical_cache() -> void:
 
 # {
 #   責務: [reset_position: 定義の配置比率から再開時の位置と行動を設定します]
-#   処理: [1: 攻撃方向に合わせて配置を反転します; 2: 座標・速度・目標を初期化します; 3: GKまたは通常の行動と徘徊タイマーを設定します]
+#   処理: [1: 攻撃方向に合わせて配置を反転します; 2: 座標・速度・目標を初期化します; 3: Pythonのreset_positionと同じく、ジャンプ・スライド・弾き飛ばし・転倒・スキルのタイマー・連携・戦術キャッシュ・徘徊・判断タイマーを初期値へ戻します; 4: 徘徊タイマーを抽選して行動コマンドを初期化します]
 #   引数: [rng: 徘徊時間を抽選する試合専用乱数]
-#   戻り値: [void: スタミナ残量や選手定義は変更しません]
+#   戻り値: [void: スタミナ残量・選手定義・イエローカード数・退場状態は変更しません（Pythonも変更しません）]
+#   副作用: [bodyの多数のタイマーを0へ戻し、乱数を1回だけ消費します]
 # }
 func reset_position(rng: ObservedMatchRandom) -> void:
 	# 同じ比率の配置を、両側の自陣で利用します。
@@ -103,4 +106,63 @@ func reset_position(rng: ObservedMatchRandom) -> void:
 	velocity.set_values(0, 0)
 	target.set_values(position.x, position.y)
 	command = "GUARD_GOAL" if slot[0] == "GK" else "HOLD_POSITION"
+	# 試合中の身体・スキル状態を再配置後へ持ち越しません（Pythonのreset_positionと同じ項目）。
+	body.z = 0.0
+	body.vertical_speed = 0.0
+	body.jump_cooldown = 0.0
+	body.jump_ascending = false
+	body.jump_peak_height = 0.0
+	body.jump_ascent_time = 0.0
+	body.jump_ascent_gravity = 320.0
+	body.slide_timer = 0.0
+	body.slide_cooldown = 0.0
+	body.slide_direction_x = float(direction)
+	body.slide_direction_y = 0.0
+	body.slide_kick_used = false
+	body.knockback_timer = 0.0
+	body.knockback_velocity.set_values(0, 0)
+	body.heading_motion = ""
+	body.heading_purpose = "IDLE"
+	body.heading_motion_timer = 0.0
+	body.fall_after_landing = false
+	body.fallen_timer = 0.0
+	body.roulette_timer = 0.0
+	body.roulette_success = 0.0
+	body.cruyff_timer = 0.0
+	body.razor_dribble_timer = 0.0
+	body.high_speed_dribble_timer = 0.0
+	body.toughness_dynamo_timer = 0.0
+	body.steel_heart_timer = 0.0
+	body.post_play_timer = 0.0
+	body.shadow_striker_timer = 0.0
+	body.chasing_timer = 0.0
+	body.one_side_cut_timer = 0.0
+	body.relax_timer = 0.0
+	body.tricky_feint_timer = 0.0
+	body.demon_press_timer = 0.0
+	body.simulation_timer = 0.0
+	body.one_trap_shot_timer = 0.0
+	body.super_save_timer = 0.0
+	body.keeper_attack_timer = 0.0
+	ai_rethink_timer = 0.0
+	body.combination_timer = 0.0
+	body.combination_partner = null
+	body.combination_target.set_values(position.x, position.y)
+	body.combination_quality = 0.0
+	reset_tactical_cache()
+	roam.set_values(0, 0)
 	roam_timer = rng.uniform(0.4, 1.8)
+	# コマンド類（Pythonのreset_commands）を初期化します。
+	body.action_command = "GUARD_GOAL" if slot[0] == "GK" else "HOLD_POSITION"
+	body.movement_command = "IDLE"
+	body.technique_command = "IDLE"
+	body.skill_command = "IDLE"
+	body.action_timer = 0.0
+	body.technique_timer = 0.0
+	body.skill_timer = 0.0
+	body.kick_motion_active = false
+	body.kick_motion_elapsed = 0.0
+	body.kick_motion_duration = 0.0
+	body.kick_motion_progress = 0.0
+	body.kick_recovery_timer = 0.0
+	body.command_target.set_values(position.x, position.y)

@@ -48,9 +48,28 @@ var knockback_contacts: Dictionary = {}
 var knockback_pair_cooldowns: Dictionary = {}
 var physical_collision_count: int = 0
 var card_count: int = 0
+# レフェリーの状態（Pythonのreferee_*と同じ初期値。位置は(中央x, 中央y+100)、目標は中央）。
+var referee_position: SimulationCoordinate = _coordinate(1134.0, 882.0)
+var referee_target: SimulationCoordinate = _coordinate(1134.0, 782.0)
+var referee_active: bool = false
+var referee_timer: float = 0.0
+var referee_card: String = ""
+var referee_player: PlayerState = null
 # コーナー局面の状態（Pythonのcorner_*）。キーはattacking・defending・attackers・defenders・counter_players・phase_timer。
 var corner: Dictionary = {"attacking": null, "defending": null, "attackers": [] as Array[PlayerState],
 	"defenders": [] as Array[PlayerState], "counter_players": [] as Array[PlayerState], "phase_timer": 0.0}
 # セットプレーの目標位置（Pythonのset_piece_targets）。キーはPlayerState.identity、値はSimulationCoordinate。
 var set_piece_targets: Dictionary = {}
 var restart_counts: Dictionary = {"THROW_IN": 0, "FREE_KICK": 0, "PENALTY_KICK": 0, "GOAL_KICK": 0, "CORNER_KICK": 0}
+
+
+# {
+#   責務: [_coordinate: 初期値付きの座標オブジェクトを作ります]
+#   処理: [1: 座標を生成してx・yを設定する]
+#   引数: [x: x座標; y: y座標]
+#   戻り値: [SimulationCoordinate: 新しい座標]
+# }
+static func _coordinate(x: float, y: float) -> SimulationCoordinate:
+	var result: SimulationCoordinate = SimulationCoordinate.new()
+	result.set_values(x, y)
+	return result
