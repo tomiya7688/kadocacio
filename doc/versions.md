@@ -22,6 +22,64 @@ ver num.num.num
 
 ---
 
+ver 0.7.86
+
+Godot移行（#129の配線）: 境界イベントからの再開開始と、再開準備中の毎刻みの更新を試合カーネルへ配線
+
+追加したファイル
+
+- godot/scripts/match/boundary_restart_system.gd
+
+  境界イベントの変換（タッチライン外はstart_throw_in、ゴールライン外はstart_goal_line_restart）、準備中の判定、準備中の更新（update_throw_in→update_set_pieceの順）
+
+- godot/tests/boundary_restart_tests.gd
+
+  24条件を核のSTEP経由で境界の刻みから再開準備の全刻みまでPython参照と照合し、得点とball_contactが従来どおり停止することを確認
+
+- scripts/tools/godot_boundary_restart_fixture.py
+
+  Pythonのupdate_loose_ballとupdate_stepから参照fixtureを生成（4辺・最後の接触HOME/AWAY/無し・交代待ち・所持スキル）
+
+変更したファイル
+
+- godot/scripts/match/match_kernel.gd
+
+  _stepで境界を同じ刻みに再開へ変換し、準備中はPythonと同じ順で再開の更新だけを呼ぶ（得点とball_contactは従来どおり停止）
+
+- godot/scripts/match/ball_simulation_system.gd
+
+  準備中の判定を共通化し、キック開始後にapproachだけ残ったrestartでボールが止まり続けないようにした
+
+- godot/scripts/match/throw_in_system.gd
+
+  補足の説明を配線済みへ更新
+
+- godot/README.md
+
+  対応表へ境界からの再開の配線を追加
+
+- doc/Godot移行.md
+
+  #129の進捗へ配線の範囲と未配線（得点・ball_contact）を明記
+
+- scripts/tools/godot_runner.py
+
+  run_boundary_restart_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_boundary_restart_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  boundary_restart fixtureの生成確認を追加
+
+- scripts/tools/CONTEXT.md
+
+  再生成
+
+---
+
 ver 0.7.85
 
 Godot移行（#129の第五段）: スローインの開始と実行（start_throw_in / update_throw_in）をPython参照と照合

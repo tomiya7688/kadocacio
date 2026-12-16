@@ -1,6 +1,6 @@
 # {
 #   責務: [ThrowInSystem: スローインの開始（投げ手選び・配置・ボール初期化）と、準備が整った後のスローの実行を担当します]
-#   補足: [Pythonのstart_throw_in・update_throw_inと同じ式・同じ順序です。状態はstate.throw_in（team・thrower・spot・approach・elapsed・stoppage_timer）へ置き、state.restartは変更しません。境界イベント（ball_boundary）からstart_throw_inを呼ぶ配線と、毎刻みでupdate_throw_inを呼ぶ配線は未配線です（境界の消費が未移行のため）]
+#   補足: [Pythonのstart_throw_in・update_throw_inと同じ式・同じ順序です。状態はstate.throw_in（team・thrower・spot・approach・elapsed・stoppage_timer）へ置き、state.restartは変更しません。境界イベント（ball_boundary）からstart_throw_inを呼ぶ配線と、毎刻みでupdate_throw_inを呼ぶ配線はBoundaryRestartSystemとMatchKernel._stepが行います]
 # }
 class_name ThrowInSystem
 extends RefCounted
