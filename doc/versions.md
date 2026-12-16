@@ -22,6 +22,68 @@ ver num.num.num
 
 ---
 
+ver 0.7.88
+
+Godot移行（#128の第五段）: 空中ジャンプの判断（consider_aerial_jumps）とヘディング・オーバーヘッドの打ち出し（header_ball）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/aerial_system.gd
+
+  consider_aerial_jumps・header_ball・aerial_reading_techniqueの移植（乱数の消費順もPythonと同じ）
+
+- godot/tests/aerial_tests.gd
+
+  420条件を操作ごとにPython参照と照合（選手・ボール・請求通番・インターセプト待ち・集計・イベント・乱数の次値）
+
+- scripts/tools/godot_aerial_fixture.py
+
+  Pythonの実エンジンから空中ジャンプとヘディングの参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_system.gd
+
+  start_heading_motionを追加
+
+- godot/scripts/match/player_body_state.gd
+
+  heading_direction_x・heading_direction_y・last_header_typeを追加
+
+- godot/scripts/match/player_state.gd
+
+  ヘディングの向きの初期化と再配置時の戻しを追加
+
+- godot/scripts/match/match_state.gd
+
+  header_claim_serial・header_intercept_cooldown・header_attempts・header_attempt_countsを追加
+
+- scripts/tools/godot_runner.py
+
+  run_aerial_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_aerial_checksを差し替え対象へ追加
+
+- tests/test_godot_fixtures.py
+
+  aerial参照fixtureの生成検査を追加
+
+- godot/README.md
+
+  対応表へ空中ジャンプとヘディングを追加（接触ループ・try_tackles・スライドのキック・ドリブル・キャリーは未移植）
+
+- doc/Godot移行.md
+
+  #128の進捗節を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
 ver 0.7.87
 
 Godot移行（#129の配線）: 得点（GOAL境界）の解決をGoalSystem.handle_goalとして移植し、試合カーネルへ配線
