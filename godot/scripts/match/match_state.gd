@@ -63,6 +63,11 @@ var corner: Dictionary = {"attacking": null, "defending": null, "attackers": [] 
 	"defenders": [] as Array[PlayerState], "counter_players": [] as Array[PlayerState], "phase_timer": 0.0}
 # セットプレーの目標位置（Pythonのset_piece_targets）。キーはPlayerState.identity、値はSimulationCoordinate。
 var set_piece_targets: Dictionary = {}
+# 空中ジャンプの状態（Pythonのheader_claim_serial・header_intercept_cooldown・header_attempts・header_attempt_counts）。キーはチームのside（HOMEとAWAY）。
+var header_claim_serial: Dictionary = {"HOME": -1, "AWAY": -1}
+var header_intercept_cooldown: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
+var header_attempts: int = 0
+var header_attempt_counts: Dictionary = {"SHOOT": 0, "INTERCEPT": 0, "BLOCK": 0}
 var restart_counts: Dictionary = {"THROW_IN": 0, "FREE_KICK": 0, "PENALTY_KICK": 0, "GOAL_KICK": 0, "CORNER_KICK": 0}
 
 

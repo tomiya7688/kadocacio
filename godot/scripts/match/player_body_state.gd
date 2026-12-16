@@ -36,6 +36,10 @@ var heading_motion: String = ""
 var heading_motion_timer: float = 0.0
 # ヘディングの目的（Pythonのheading_purpose）。既定はIDLEです。
 var heading_purpose: String = "IDLE"
+# ヘディングの向き（単位ベクトル。Pythonのheading_direction）と、直近のヘディング種別（Pythonのlast_header_type）。
+var heading_direction_x: float = 1.0
+var heading_direction_y: float = 0.0
+var last_header_type: String = ""
 var slide_timer: float = 0.0
 var knockback_timer: float = 0.0
 var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()

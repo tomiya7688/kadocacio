@@ -271,6 +271,29 @@ static func jump(player: PlayerState, desired_height: float, rng: Object) -> boo
 
 
 # {
+#   責務: [start_heading_motion: ヘディング（立ち・飛び込み）の動作を始めます（Pythonのstart_heading_motion）]
+#   処理: [1: 目標への向きを単位化し、ほぼ零なら攻撃方向の横へ; 2: 向きを保存; 3: 動作種別と残り秒（飛び込み0.82・立ち0.48）を設定; 4: 飛び込みなら着地後に転倒を予約]
+#   引数: [player: 選手状態; diving: 飛び込みか; target_x: 目標の横座標; target_y: 目標の縦座標]
+#   戻り値: [void]
+#   副作用: [heading_directionとheading_motionとheading_motion_timerとfall_after_landingを更新します]
+# }
+static func start_heading_motion(player: PlayerState, diving: bool, target_x: float, target_y: float) -> void:
+	var body: PlayerBodyState = player.body
+	var dx: float = target_x - player.position.x
+	var dy: float = target_y - player.position.y
+	if dx * dx + dy * dy < 0.0001:
+		body.heading_direction_x = float(player.direction)
+		body.heading_direction_y = 0.0
+	else:
+		var size: float = sqrt(dx * dx + dy * dy)
+		body.heading_direction_x = dx / size
+		body.heading_direction_y = dy / size
+	body.heading_motion = "DIVING" if diving else "STANDING"
+	body.heading_motion_timer = 0.82 if diving else 0.48
+	body.fall_after_landing = diving
+
+
+# {
 #   責務: [update_vertical: 垂直運動を一刻み進め、着地時に転倒を起動します]
 #   処理: [1: クールダウン減算; 2: 上昇中は上昇重力・下降は通常重力で積分; 3: 頂点で固定し下降へ; 4: 着地で停止し、予約があれば転倒]
 #   引数: [player: 選手状態; dt: 経過秒]
