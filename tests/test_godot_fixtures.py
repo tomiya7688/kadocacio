@@ -57,6 +57,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_corner_phase_fixture import write_corner_phase_fixture
         from scripts.tools.godot_positioning_fixture import write_positioning_fixture
         from scripts.tools.godot_set_piece_fixture import write_set_piece_fixture
+        from scripts.tools.godot_set_piece_kick_fixture import write_set_piece_kick_fixture
         from scripts.tools.godot_foul_fixture import write_foul_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
@@ -65,6 +66,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
             (write_corner_phase_fixture, "corner_phase"),
             (write_positioning_fixture, "positioning"),
             (write_set_piece_fixture, "set_piece"),
+            (write_set_piece_kick_fixture, "set_piece_kick"),
             (write_foul_fixture, "foul"),
         ):
             with self.subTest(section=section):
