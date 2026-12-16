@@ -45,7 +45,8 @@
 ## #129 の進捗
 
 - 完了: 陣形の基準位置、セットプレーの開始と準備中の移動、反則とレフェリー、交代・戦術の待ち、`update_set_piece`（PK・FK・ゴールキック・コーナーのキック実行。直接FKの魔術師のプレースキックとコーナーのアークカーブを含む）。
-- 残り: スローインとゴールラインの実行（`start_throw_in` / `update_throw_in`）。
+- 完了（追加）: スローインの開始と実行（`start_throw_in` / `update_throw_in`。`throw_in_system.gd`、168条件を刻みごとにPython参照と照合）。ゴールライン再開の開始は`start_goal_line_restart`、実行は`update_set_piece`で完了済み。
+- 残り（未配線）: 境界イベント（`ball_boundary`）から`start_throw_in`を呼ぶ配線と、毎刻みでの`update_throw_in`の呼び出しは未配線（境界の消費が未移行）。
 
 ## 移行時の契約
 

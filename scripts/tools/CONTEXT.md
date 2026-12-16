@@ -67,6 +67,7 @@ Forbidden / avoid:
 - `godot_slide_fixture.py`
 - `godot_team_contract.py`
 - `godot_team_oracle.py`
+- `godot_throw_in_fixture.py`
 - `godot_ui_contract.py`
 - `issue_priority.py`
 - `league_evaluation_report.py`

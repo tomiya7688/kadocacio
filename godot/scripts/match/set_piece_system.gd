@@ -1,6 +1,6 @@
 # {
 #   責務: [SetPieceSystem: セットプレーの開始（キッカー選び・配置・ボール初期化）と、準備中の選手の移動を担当します]
-#   補足: [Pythonのconfigure_set_piece_positions・move_set_piece_players・start_set_piece・start_goal_line_restartと同じ式・同じ順序です。再開の状態はstate.restart（type・team・spot・taker・elapsed・approach・stoppage_timer）へ置きます。update_set_piece（各キックの開始）は移行済みです。スローインの実行（start_throw_in・update_throw_in）・監督の判断は未移行です（#129の後段・#131）。スローの投げ手はstate.throw_in["thrower"]を参照します]
+#   補足: [Pythonのconfigure_set_piece_positions・move_set_piece_players・start_set_piece・start_goal_line_restartと同じ式・同じ順序です。再開の状態はstate.restart（type・team・spot・taker・elapsed・approach・stoppage_timer）へ置きます。update_set_piece（各キックの開始）は移行済みです。スローインの開始と実行はThrowInSystemへ移行済みです（境界イベントからの呼び出しは未配線）。監督の判断は未移行です（#131）。スローの投げ手はstate.throw_in["thrower"]を参照します]
 # }
 class_name SetPieceSystem
 extends RefCounted
