@@ -48,6 +48,7 @@ Forbidden / avoid:
 - `godot_ball_fixture.py`
 - `godot_body_fixture.py`
 - `godot_body_state_fixture.py`
+- `godot_boundary_restart_fixture.py`
 - `godot_contact_fixture.py`
 - `godot_corner_phase_fixture.py`
 - `godot_foul_fixture.py`

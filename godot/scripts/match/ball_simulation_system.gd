@@ -29,12 +29,12 @@ func connect_contacts(save_resolver: Callable, touch_resolver: Callable) -> bool
 
 # {
 #   責務: [update: 通常プレイの自由ボールだけを進め、未移行の成否は障壁として返す]
-#   処理: [1: 保持中と再開準備中を除外; 2: 飛行後にセーブ候補を処理; 3: 境界を処理; 4: 通常接触を処理]
+#   処理: [1: 保持中と再開準備中（キック開始後にapproachだけ残したrestartは準備中でない）を除外; 2: 飛行後にセーブ候補を処理; 3: 境界を処理; 4: 通常接触を処理]
 #   引数: [state: 演算核が所有する試合状態; dt: 固定更新秒; rng: 接続した成否判定用の乱数]
 #   戻り値: [void: ボールとイベントまたは未解決候補を更新。再開配置は他の更新段階に任せる]
 # }
 func update(state: MatchState, dt: float, rng: ObservedMatchRandom) -> void:
-	if state.ball.owner != null or not state.restart.is_empty() or not state.throw_in.is_empty():
+	if state.ball.owner != null or BoundaryRestartSystem.is_waiting(state):
 		return
 	BallFlightSystem.update(state.ball, dt)
 	var save: BallContactCandidate = BallContactQuery.save_candidate(state)
