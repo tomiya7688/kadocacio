@@ -67,10 +67,8 @@ def make_cases() -> list[dict]:
         players[victim]["pos"] = [x, y]
         # 同じ位置の別選手を作り、キッカー選びの距離が同点になる場合も含める。
         if index % 7 == 0:
-            for name in names:
-                if name.startswith(victim_side) and name != victim:
-                    players[name]["pos"] = [x + rng.choice([0.0, 3.0]), y]
-                    break
+            for name in [other for other in names if other.startswith(victim_side) and other != victim][:1]:
+                players[name]["pos"] = [x + rng.choice([0.0, 3.0]), y]
         cases.append({
             "seed": 9300 + index, "offender": offender, "victim": victim, "dangerousness": rng.choice(DANGER),
             "home_tactic": rng.choice(TACTICS), "away_tactic": rng.choice(TACTICS), "game_time": rng.choice([0.0, 61.5, 640.25, 1800.0]),
