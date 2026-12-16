@@ -125,6 +125,17 @@ static func spend_stamina(player: PlayerState, command: String, scale: float = 1
 
 
 # {
+#   責務: [adjust_confidence: 自信を増減して0..1へ丸めます]
+#   処理: [1: 現在値に加え; 2: 0..1へ丸める]
+#   引数: [player: 選手状態; amount: 増減量]
+#   戻り値: [void]
+#   副作用: [confidenceを更新します]
+# }
+static func adjust_confidence(player: PlayerState, amount: float) -> void:
+	player.confidence = maxf(0.0, minf(1.0, player.confidence + amount))
+
+
+# {
 #   責務: [update_stamina: 一刻みぶんのスタミナ消費と回復を適用します]
 #   処理: [1: 毎秒消費を求め; 2: 闘志中の特定行動は軽減; 3: 休息行動中は回復; 4: 弛緩中は消費なしで高回復; 5: 0..容量へ丸める]
 #   引数: [player: 選手状態; dt: 経過秒]
@@ -257,6 +268,29 @@ static func jump(player: PlayerState, desired_height: float, rng: Object) -> boo
 	body.jump_ascending = true
 	body.jump_cooldown = ascent + pow(2.0 * height / gravity, 0.5) + 0.16
 	return true
+
+
+# {
+#   責務: [start_heading_motion: ヘディング（立ち・飛び込み）の動作を始めます（Pythonのstart_heading_motion）]
+#   処理: [1: 目標への向きを単位化し、ほぼ零なら攻撃方向の横へ; 2: 向きを保存; 3: 動作種別と残り秒（飛び込み0.82・立ち0.48）を設定; 4: 飛び込みなら着地後に転倒を予約]
+#   引数: [player: 選手状態; diving: 飛び込みか; target_x: 目標の横座標; target_y: 目標の縦座標]
+#   戻り値: [void]
+#   副作用: [heading_directionとheading_motionとheading_motion_timerとfall_after_landingを更新します]
+# }
+static func start_heading_motion(player: PlayerState, diving: bool, target_x: float, target_y: float) -> void:
+	var body: PlayerBodyState = player.body
+	var dx: float = target_x - player.position.x
+	var dy: float = target_y - player.position.y
+	if dx * dx + dy * dy < 0.0001:
+		body.heading_direction_x = float(player.direction)
+		body.heading_direction_y = 0.0
+	else:
+		var size: float = sqrt(dx * dx + dy * dy)
+		body.heading_direction_x = dx / size
+		body.heading_direction_y = dy / size
+	body.heading_motion = "DIVING" if diving else "STANDING"
+	body.heading_motion_timer = 0.82 if diving else 0.48
+	body.fall_after_landing = diving
 
 
 # {
@@ -415,6 +449,37 @@ static func use_technique(player: PlayerState, command: String, duration: float 
 # }
 static func slide_active(player: PlayerState) -> bool:
 	return player.body.slide_timer > 0.0
+
+
+# {
+#   責務: [start_slide: 目標へのスライディングを開始できるかを判定し、開始時は向き・残り秒・クールダウンを設定します]
+#   処理: [1: スライド中・クールダウン中・空中・転倒中なら拒否; 2: 目標への向きを単位化し、ほぼ零なら攻撃方向の横へ; 3: 残り秒とクールダウン3.0秒を設定し、予約キックと反則確認を未済へ戻す]
+#   引数: [player: 滑る選手; target_x: 目標の横座標; target_y: 目標の縦座標]
+#   戻り値: [bool: 開始したらtrue。拒否したら状態を変えずfalse]
+#   副作用: [身体状態の残り秒・向き・クールダウン・未済フラグを書き換えます]
+# }
+static func start_slide(player: PlayerState, target_x: float, target_y: float) -> bool:
+	var body: PlayerBodyState = player.body
+	if body.slide_timer > 0.0 or body.slide_cooldown > 0.0 or airborne(player) or body.fallen_timer > 0.0:
+		return false
+	var delta_x: float = target_x - player.position.x
+	var delta_y: float = target_y - player.position.y
+	var length_squared: float = delta_x * delta_x + delta_y * delta_y
+	# 目標が選手の真上に近いときは、攻撃方向へ真横に滑らせます（Pythonと同じ判定）。
+	if length_squared < 0.0001:
+		delta_x = float(player.direction)
+		delta_y = 0.0
+	else:
+		var length: float = sqrt(length_squared)
+		delta_x = delta_x / length
+		delta_y = delta_y / length
+	body.slide_direction_x = delta_x
+	body.slide_direction_y = delta_y
+	body.slide_timer = body.slide_duration
+	body.slide_cooldown = 3.0
+	body.slide_kick_used = false
+	body.slide_foul_checked = false
+	return true
 
 
 # {

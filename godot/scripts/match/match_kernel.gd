@@ -107,24 +107,26 @@ func apply(payload: Variant) -> bool:
 
 # {
 #   責務: [_step: 一固定時間の時計と接続済み段階の実行を指揮します]
-#   処理: [1: ポーズ・終了と未解決の接触境界を確認します; 2: 更新上限と必須段階の存在を時計更新前に検査します; 3: 時計と前後半遷移を反映します; 4: 準備中または通常中の各段階を順に呼びます]
+#   処理: [1: ポーズ・終了と、未解決の接触・変換できない境界を確認します; 2: 更新上限と必須段階の存在を時計更新前に検査します; 3: 外から置かれた境界を再開へ変換します; 4: 時計と前後半遷移を反映します; 5: 再開準備中はスローイン→セットプレーの順の更新（旧形の準備状態は登録段階）、通常中は各段階を順に呼びます; 6: 段階が出した境界を同じ刻みで再開へ変換します]
 #   引数: [dt: 操作契約で検証済みの固定秒]
 #   戻り値: [bool: 受理ならtrue。未接続・未解決・上限超過はerrorへ理由を保存してfalse]
+#   補足: [Pythonのupdate_stepの順（時計→throw_in→restart→通常更新）と、update_loose_ball内での場外→再開開始に合わせます。得点（GOAL）は場外と同じ位置でGoalSystemが解決し、再開の準備は始めません。ball_contactの解決器は未配線です]
 # }
 func _step(dt: float) -> bool:
 	# 停止は受理しますが、未解決の物理イベントを時計だけで追い越しません。
 	if _state.paused or _state.clock.state == "FULLTIME":
 		return true
-	if _state.ball_boundary != null or _state.ball_contact != null:
-		error = "unresolved ball contact/boundary: migration resolver required"
+	if _state.ball_contact != null or not BoundaryRestartSystem.can_resolve(_state):
+		error = "unresolved ball contact/boundary: migration resolver required"  # ball_contactなど未配線の解決器
 		return false
 	if _state.step >= _state.max_steps:
 		error = "physics step budget exhausted"
 		return false
+	var boundary_pending: bool = _state.ball_boundary != null
 	var banner_active: bool = _state.clock.banner_timer > 0
-	var waiting: bool = not _state.restart.is_empty() or not _state.throw_in.is_empty()
+	var waiting: bool = BoundaryRestartSystem.is_waiting(_state)
 	# No clock-only live-play fallback. Later migration units supply these stages.
-	if not banner_active or waiting:
+	if not banner_active or waiting or boundary_pending:
 		for stage: String in ["players", "decisions", "ball"]:
 			if not _systems.has(stage):
 				error = "unimplemented simulation stage: " + stage
@@ -132,6 +134,11 @@ func _step(dt: float) -> bool:
 	rng.purpose = "step"
 	# 試合時計の準備停止と、演算経過・段階の固定更新を区別します。
 	rng.step = _state.step + 1
+	if boundary_pending:
+		# 段階の外から置かれた境界も、この刻みの時計より先に再開へ変換します。
+		BoundaryRestartSystem.resolve(_state, rng)
+		banner_active = _state.clock.banner_timer > 0
+		waiting = BoundaryRestartSystem.is_waiting(_state)
 	var transition: String = _state.clock.advance(dt, waiting)
 	_state.step += 1
 	if banner_active and _state.ball.owner != null:
@@ -149,11 +156,17 @@ func _step(dt: float) -> bool:
 		_state.events.append("試合終了", _state.clock)
 		return true
 	if waiting:
+		# Pythonと同じく、再開準備中はスローイン・セットプレーの更新だけで刻みを終えます。
+		if BoundaryRestartSystem.update(_state, dt, rng):
+			return true
+		# 投げ手やtypeを持たない旧形の準備状態は、従来どおり登録段階で配置だけを進めます。
 		for stage: String in ["players", "decisions", "ball"]:
 			(_systems[stage] as Callable).call(_state, dt, rng)
 	elif not banner_active:
 		for stage: String in ["players", "decisions", "ball"]:
 			(_systems[stage] as Callable).call(_state, dt, rng)
+	# 場外はPythonのupdate_loose_ballと同じ刻みで再開の開始へ変換します（得点もここで解決します）。
+	BoundaryRestartSystem.resolve(_state, rng)
 	return true
 
 

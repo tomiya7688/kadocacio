@@ -3,7 +3,8 @@
 #   フィールド: [
 #     homeとaway: 両チーム; ball: ボール; clock: 試合時計と演算経過; events: 発生順の通知;
 #     stepとmax_steps: 固定更新回数と上限; pausedとspeed_multiplier: 停止と再生倍率;
-#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒; pass_outcome_countsとshot_outcome_countsとcounterattack_timer: パス・シュート結果の集計とカウンター残り秒;
+#     venue_modeとai_rethink_multiplier: 会場区分と判断周期倍率; restartとthrow_in: 再開準備; pending_kick: 予約キック; decision_timer: 次の判断までの待ち秒; pass_outcome_countsとshot_outcome_countsとcounterattack_timerとcatenaccio_timer: パス・シュート結果の集計とカウンター・カテナチオの残り秒; keeper_response_counts: GK応答（CATCH・PUNCH・TRAP）の集計;
+#     goal_scorers: 得点者の履歴（末尾8件）;
 #     ball_boundaryとball_contact: 成否処理を待つ検出; foul_countとcard_countとrestart_counts: 反則・カード・再開種別の集計;
 #     knockback_contactsとknockback_pair_cooldownsとphysical_collision_count: 選手同士の弾き飛ばしの再発防止と集計
 #   ]
@@ -29,6 +30,8 @@ var pending_kick: Dictionary = {}
 var ball_boundary: BallBoundaryEvent = null
 var ball_contact: BallContactCandidate = null
 var foul_count: int = 0
+# 得点者の履歴（Pythonのgoal_scorers）。要素は[分(int), 名前(String)]で、末尾8件に切り詰めます。
+var goal_scorers: Array = []
 # 種別ごとの集計と、チーム別のカウンター残り秒（キーはHOMEとAWAY）。
 var pass_outcome_counts: Dictionary = {"CLEAN": 0, "WRONG_DIRECTION": 0, "DANGEROUS_LANE": 0, "OVERHIT": 0, "UNDERHIT": 0}
 var shot_outcome_counts: Dictionary = {"ON_TARGET": 0, "WIDE": 0, "POST": 0, "KEEPER_FRIENDLY": 0, "OVER": 0}
@@ -37,6 +40,10 @@ var skill_attempt_counts: Dictionary = {}
 var skill_failure_counts: Dictionary = {}
 var skill_activation_counts: Dictionary = {}
 var counterattack_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
+# カテナチオ（守備固め）の残り秒（キーはHOMEとAWAY）。Pythonのcatenaccio_timerと同じ初期値です。
+var catenaccio_timer: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
+# GKの応答種別ごとの集計（Pythonのkeeper_response_countsと同じキー）。
+var keeper_response_counts: Dictionary = {"CATCH": 0, "PUNCH": 0, "TRAP": 0}
 # 次の判断までの待ち秒（キック開始や接触後に設定される）。
 var decision_timer: float = 0.0
 # 選手同士の弾き飛ばし済み接触と再接触禁止の残り秒（キーは並べ替えた二人のID）。
@@ -44,4 +51,33 @@ var knockback_contacts: Dictionary = {}
 var knockback_pair_cooldowns: Dictionary = {}
 var physical_collision_count: int = 0
 var card_count: int = 0
+# レフェリーの状態（Pythonのreferee_*と同じ初期値。位置は(中央x, 中央y+100)、目標は中央）。
+var referee_position: SimulationCoordinate = _coordinate(1134.0, 882.0)
+var referee_target: SimulationCoordinate = _coordinate(1134.0, 782.0)
+var referee_active: bool = false
+var referee_timer: float = 0.0
+var referee_card: String = ""
+var referee_player: PlayerState = null
+# コーナー局面の状態（Pythonのcorner_*）。キーはattacking・defending・attackers・defenders・counter_players・phase_timer。
+var corner: Dictionary = {"attacking": null, "defending": null, "attackers": [] as Array[PlayerState],
+	"defenders": [] as Array[PlayerState], "counter_players": [] as Array[PlayerState], "phase_timer": 0.0}
+# セットプレーの目標位置（Pythonのset_piece_targets）。キーはPlayerState.identity、値はSimulationCoordinate。
+var set_piece_targets: Dictionary = {}
+# 空中ジャンプの状態（Pythonのheader_claim_serial・header_intercept_cooldown・header_attempts・header_attempt_counts）。キーはチームのside（HOMEとAWAY）。
+var header_claim_serial: Dictionary = {"HOME": -1, "AWAY": -1}
+var header_intercept_cooldown: Dictionary = {"HOME": 0.0, "AWAY": 0.0}
+var header_attempts: int = 0
+var header_attempt_counts: Dictionary = {"SHOOT": 0, "INTERCEPT": 0, "BLOCK": 0}
 var restart_counts: Dictionary = {"THROW_IN": 0, "FREE_KICK": 0, "PENALTY_KICK": 0, "GOAL_KICK": 0, "CORNER_KICK": 0}
+
+
+# {
+#   責務: [_coordinate: 初期値付きの座標オブジェクトを作ります]
+#   処理: [1: 座標を生成してx・yを設定する]
+#   引数: [x: x座標; y: y座標]
+#   戻り値: [SimulationCoordinate: 新しい座標]
+# }
+static func _coordinate(x: float, y: float) -> SimulationCoordinate:
+	var result: SimulationCoordinate = SimulationCoordinate.new()
+	result.set_values(x, y)
+	return result

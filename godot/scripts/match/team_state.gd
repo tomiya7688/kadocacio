@@ -2,6 +2,24 @@ class_name TeamState
 extends RefCounted
 ## One match-local roster and totals; team files/definitions are never mutated.
 
+# {
+#   責務: [BASE_TACTICS: 戦術ごとの陣形・守備・判断の係数表を保持します]
+#   補足: [Pythonのscripts/core/settings.pyのTACTICSのうち、基本の五戦術と同じ数値です。NO_INSTRUCTIONとRANDOMの表はtactical_settingsから参照されない（基本戦術以外は選手個人の戦術かBALANCEを使う）ため移していません。labelは日本語の表示名です]
+# }
+const BASE_TACTIC_KEYS: Array[String] = ["ULTRA_ATTACK", "ATTACK", "BALANCE", "DEFEND", "ULTRA_DEFEND"]
+const BASE_TACTICS: Dictionary = {
+	"ULTRA_ATTACK": {"label": "超攻撃的", "speed": 1.08, "press": 1.38, "width": 1.10, "retreat": 0.70, "push": 1.00, "press_trigger": 1.00,
+		"shoot_distance": 245.0, "shot_bias": 1.30, "pass_forward": 0.88, "dribble": 0.38, "bias": 0.035, "freedom": 1.35, "pressers": 3.0, "lateral": 0.62},
+	"ATTACK": {"label": "攻撃的", "speed": 1.04, "press": 1.20, "width": 1.05, "retreat": 0.80, "push": 0.90, "press_trigger": 0.86,
+		"shoot_distance": 225.0, "shot_bias": 1.15, "pass_forward": 0.74, "dribble": 0.31, "bias": 0.018, "freedom": 1.18, "pressers": 2.0, "lateral": 0.56},
+	"BALANCE": {"label": "バランス", "speed": 1.00, "press": 1.00, "width": 1.00, "retreat": 0.90, "push": 0.78, "press_trigger": 0.68,
+		"shoot_distance": 205.0, "shot_bias": 1.00, "pass_forward": 0.62, "dribble": 0.25, "bias": 0.0, "freedom": 1.00, "pressers": 2.0, "lateral": 0.50},
+	"DEFEND": {"label": "防御的", "speed": 0.97, "press": 0.86, "width": 0.95, "retreat": 1.00, "push": 0.65, "press_trigger": 0.50,
+		"shoot_distance": 188.0, "shot_bias": 0.86, "pass_forward": 0.52, "dribble": 0.18, "bias": -0.018, "freedom": 0.84, "pressers": 1.0, "lateral": 0.46},
+	"ULTRA_DEFEND": {"label": "超防御的", "speed": 0.94, "press": 0.72, "width": 0.90, "retreat": 1.08, "push": 0.52, "press_trigger": 0.36,
+		"shoot_distance": 170.0, "shot_bias": 0.72, "pass_forward": 0.42, "dribble": 0.12, "bias": -0.035, "freedom": 0.70, "pressers": 1.0, "lateral": 0.42},
+}
+
 var choice: Dictionary
 var side: String
 var direction: int
@@ -13,6 +31,17 @@ var shots: int = 0
 var possession: float = 0.0
 var tactic: String
 var manager_next_review: float = 0.0
+# 陣形ゾーンの手前と奥（Pythonのzone_nearとzone_far。0..10の目盛り）と、チーム全体の戦術への忠実さ（0..1）。
+var zone_near: float = 3.0
+var zone_far: float = 7.0
+var tactical_discipline: float = 0.5
+# 監督判断が書き込む交代・戦術の待ち（書き込みは#131、適用はSubstitutionSystem）。
+var substitutions_used: int = 0
+var substituted_out: Array[PlayerState] = []
+var pending_tactic: Variant = null
+var pending_substitution: Variant = null
+var manager_last_change: float = -9999.0
+var manager_tactic_changes: int = 0
 
 
 func _init(source: Dictionary, team_side: String, team_direction: int, rng: ObservedMatchRandom) -> void:
@@ -20,6 +49,9 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 	side = team_side
 	direction = team_direction
 	tactic = choice.get("tactic", "BALANCE") as String
+	zone_near = choice.get("zone_near", 3) as float
+	zone_far = choice.get("zone_far", 7) as float
+	tactical_discipline = maxf(0.0, minf(1.0, choice.get("tactical_discipline", 0.5) as float))
 	for record: Dictionary in choice["starters"] as Array:
 		definitions.append(TeamPayloadDecoder.decode_record(record, choice.get("tactical_discipline", 0.5) as float))
 	reset_roster(rng)
@@ -29,4 +61,117 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 	players.clear()
 	bench = (choice.get("bench", []) as Array).duplicate(true)
 	for index: int in definitions.size():
-		players.append(PlayerState.new(definitions[index], side, index, direction, rng))
+		players.append(PlayerState.new(definitions[index], side, index, direction, rng, tactic))
+	assign_zone_ranks()
+
+
+# {
+#   責務: [reset_manager_state: 交代回数・交代待ち・戦術待ち・監督の変更履歴を試合開始時の値へ戻します]
+#   処理: [1: 交代回数と退場済み一覧を空にする; 2: 戦術と交代の待ちをnullにする; 3: 最終変更時刻と戦術変更回数を初期化する]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [substitutions_used・substituted_out・pending_tactic・pending_substitution・manager_last_change・manager_tactic_changesを書き換えます]
+# }
+func reset_manager_state() -> void:
+	substitutions_used = 0
+	substituted_out.clear()
+	pending_tactic = null
+	pending_substitution = null
+	manager_last_change = -9999.0
+	manager_tactic_changes = 0
+
+
+# {
+#   責務: [assign_zone_ranks: 選手ごとの陣形ゾーン内の相対位置（zone_rank）を配置の前後順から決めます]
+#   処理: [1: GK以外の配置x（home_x）の最小と最大を求め; 2: 幅は最小0.001で割る; 3: GKは0、他は（home_x-最小）/幅]
+#   引数: []
+#   戻り値: [void: 各選手のzone_rankを更新します。GK以外が居なければ全員0です。Pythonのassign_zone_ranksと同じです]
+#   副作用: [players内の選手のzone_rankを書き換えます]
+# }
+func assign_zone_ranks() -> void:
+	var minimum: float = INF
+	var maximum: float = -INF
+	var has_outfield: bool = false
+	for player: PlayerState in players:
+		if (player.definition.slot as Array)[0] != "GK":
+			var home_x: float = (player.definition.slot as Array)[1] as float
+			minimum = minf(minimum, home_x)
+			maximum = maxf(maximum, home_x)
+			has_outfield = true
+	if not has_outfield:
+		for player: PlayerState in players:
+			player.zone_rank = 0.0
+		return
+	var span: float = maxf(0.001, maximum - minimum)
+	for player: PlayerState in players:
+		var slot: Array = player.definition.slot as Array
+		player.zone_rank = 0.0 if slot[0] == "GK" else ((slot[1] as float) - minimum) / span
+
+
+# {
+#   責務: [_round_half_even: 偶数丸め（Pythonのround）で整数に丸めます]
+#   処理: [1: 小数部がちょうど0.5なら偶数側へ; 2: それ以外は最も近い整数へ]
+#   引数: [value: 丸める値]
+#   戻り値: [float: 丸めた整数値]
+# }
+static func _round_half_even(value: float) -> float:
+	var lower: float = floorf(value)
+	var fraction: float = value - lower
+	if fraction < 0.5:
+		return lower
+	if fraction > 0.5:
+		return lower + 1.0
+	return lower if fmod(lower, 2.0) == 0.0 else lower + 1.0
+
+
+# {
+#   責務: [_round_half_even_digits2: 小数2桁へ丸めます。Pythonのround(value, 2)と同じく浮動小数の実値を十進に正確に見て偶数丸めします]
+#   処理: [1: "%.2f"書式で文字列にする（実値を正確に丸め、同点は偶数側）; 2: 文字列をfloatに戻す]
+#   引数: [value: 丸める値]
+#   戻り値: [float: 小数2桁に丸めた値（負の微小値は-0.0になり、Pythonと同じ）]
+#   補足: [100倍する方法は二進の半端な値（1.005など）で誤差が出るため使いません]
+# }
+static func _round_half_even_digits2(value: float) -> float:
+	return ("%.2f" % value).to_float()
+
+
+# {
+#   責務: [tactical_settings: チーム戦術と選手個人の忠実さを混ぜた戦術係数の表を、Pythonと同じ選手別キャッシュ付きで返します]
+#   処理: [1: チーム戦術が基本戦術ならその表、そうでなければ選手個人の戦術（基本戦術のとき）かBALANCEを選ぶ; 2: 選手が無ければ選んだ表を返す; 3: 丸め前の鍵が前回と一致し値があればその値を返す; 4: 丸め後（小数2桁）の鍵を作り、丸め前の鍵を保存して、一致し値があればその値を返す; 5: 忠実度（0.18..1.0、RANDOMは0.72以上）で数値項目をBALANCEと混ぜ、pressersは偶数丸めで1以上にする; 6: 丸め後の鍵と値を保存]
+#   引数: [player: 対象の選手（nullなら選んだ表を返す）]
+#   戻り値: [Dictionary: 戦術係数。キャッシュ命中時は同じ辞書を返すので呼び出し側は変更しない]
+#   副作用: [playerの_tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueを更新する]
+# }
+func tactical_settings(player: PlayerState = null) -> Dictionary:
+	var selected: Dictionary
+	if tactic in BASE_TACTIC_KEYS:
+		selected = BASE_TACTICS[tactic] as Dictionary
+	elif player != null and player.personal_tactic in BASE_TACTIC_KEYS:
+		selected = BASE_TACTICS[player.personal_tactic] as Dictionary
+	else:
+		selected = BASE_TACTICS["BALANCE"] as Dictionary
+	if player == null:
+		return selected.duplicate()
+	var raw_key: Array = [tactic, player.personal_tactic, tactical_discipline, player.tactical_loyalty]
+	if player._tactical_cache_raw_key != null and player._tactical_cache_raw_key == raw_key and player._tactical_cache_value != null:
+		return player._tactical_cache_value as Dictionary
+	var cache_key: Array = [tactic, player.personal_tactic, _round_half_even_digits2(tactical_discipline), _round_half_even_digits2(player.tactical_loyalty)]
+	player._tactical_cache_raw_key = raw_key
+	if player._tactical_cache_key != null and player._tactical_cache_key == cache_key and player._tactical_cache_value != null:
+		return player._tactical_cache_value as Dictionary
+	var balance: Dictionary = BASE_TACTICS["BALANCE"] as Dictionary
+	var combined_discipline: float = tactical_discipline * 0.55 + player.tactical_loyalty * 0.45
+	var fidelity: float = 0.18 + combined_discipline * 0.82
+	if tactic == "RANDOM":
+		fidelity = maxf(0.72, fidelity)
+	var mixed: Dictionary = {}
+	for key: String in selected:
+		if key == "label":
+			mixed[key] = selected[key]
+		else:
+			var base_value: float = balance[key] as float
+			mixed[key] = base_value + ((selected[key] as float) - base_value) * fidelity
+	mixed["pressers"] = maxf(1.0, _round_half_even(mixed["pressers"] as float))
+	player._tactical_cache_key = cache_key
+	player._tactical_cache_value = mixed
+	return mixed

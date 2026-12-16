@@ -42,6 +42,19 @@
 | 23 | #142 90試合の実測・プロファイル・性能ゲート | #137, #141 |
 | 24 | #143 Windows配布・旧セーブ確認・Godotへ入口切替 | #138, #139, #140, #141, #142 |
 
+## #128 の進捗
+
+- 完了: 滑り開始、GKの飛び込み・キャッチ・パンチング、GKの読みとセーブ（`keeper_save`）、コーナー局面、空中ジャンプ（`consider_aerial_jumps`）とヘディング・オーバーヘッドの打ち出し（`header_ball`。`aerial_system.gd`、420条件・638,050検査をPython参照と照合）。
+- 未移植: `ball_contact`の接触ループ（`update_loose_ball`の接触部分。`header_ball`の呼出しもここ）、`try_tackles`、スライドのキック、ドリブル、キャリー。`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算も接触ループとあわせて配線します。
+
+## #129 の進捗
+
+- 完了: 陣形の基準位置、セットプレーの開始と準備中の移動、反則とレフェリー、交代・戦術の待ち、`update_set_piece`（PK・FK・ゴールキック・コーナーのキック実行。直接FKの魔術師のプレースキックとコーナーのアークカーブを含む）。
+- 完了（追加）: スローインの開始と実行（`start_throw_in` / `update_throw_in`。`throw_in_system.gd`、168条件を刻みごとにPython参照と照合）。ゴールライン再開の開始は`start_goal_line_restart`、実行は`update_set_piece`で完了済み。
+- 完了（配線）: 試合カーネル（`MatchKernel._step`）が境界イベントを`BoundaryRestartSystem`で再開へ変換します（タッチラインの外は`start_throw_in`、ゴールラインの外は`start_goal_line_restart`でゴールキックかコーナー。Pythonと同じく場外になった刻みのうちに開始）。再開準備中の刻みは、Pythonの`update_step`と同じく時計を止め、`update_throw_in`→`update_set_piece`の順に一つだけ呼んで終えます。キック開始後に`approach`だけ残った`restart`（`type`が空）は準備中と見なしません。24条件（4辺・最後の接触HOME/AWAY/無し）を境界の刻みから再開準備の全刻みまでPython参照と照合しています（`boundary_restart_tests.gd`）。
+- 完了（得点）: 境界イベント`GOAL`を`BoundaryRestartSystem.resolve`が`GoalSystem.handle_goal`で解決します（得点・得点者名・自信の増減・イベント・`goal_scorers`の末尾8件・案内「GOAL  略称」2.2秒・保留中の監督変更・失点側のキックオフ再配置。再開の準備は始めません）。24条件（得点側・最後の接触が得点側/失点側/無し・既存の得点者0/3/7/8件・交代待ち）をPython参照と照合しています（`goal_tests.gd`）。
+- 残り（未配線）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
+
 ## 移行時の契約
 
 - 型付きGDScriptを基本とし、UI/表示と、Nodeの無い試合演算・データモデルを分ける。1クラス1ファイル・1責務を移行先でも守る。

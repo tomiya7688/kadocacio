@@ -142,6 +142,8 @@ func _replay(input: Dictionary, item: Dictionary) -> void:
 		player.body.technique_timer = 0.0
 		player.body.slide_timer = 0.0
 		player.body.kick_motion_active = false
+		# 参照側の準備と同じく、行動の目標点を原点へ揃えます（再配置が目標点を現在位置へ設定するため）。
+		player.body.command_target.set_values(0, 0)
 	var owner: PlayerState = players[item["owner"]] as PlayerState
 	owner.stamina = (item["ratio"] as float) * owner.stamina_max
 	owner.body.slide_timer = item["slide"] as float

@@ -34,11 +34,24 @@ var fall_after_landing: bool = false
 var fallen_timer: float = 0.0
 var heading_motion: String = ""
 var heading_motion_timer: float = 0.0
+# ヘディングの目的（Pythonのheading_purpose）。既定はIDLEです。
+var heading_purpose: String = "IDLE"
+# ヘディングの向き（単位ベクトル。Pythonのheading_direction）と、直近のヘディング種別（Pythonのlast_header_type）。
+var heading_direction_x: float = 1.0
+var heading_direction_y: float = 0.0
+var last_header_type: String = ""
 var slide_timer: float = 0.0
 var knockback_timer: float = 0.0
 var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()
 var collision_cooldown: float = 0.0
 var slide_cooldown: float = 0.0
+# スライディングの全長秒と向き（単位ベクトル）。向きは開始時に目標方向へ更新されます。
+var slide_duration: float = 0.62
+var slide_direction_x: float = 1.0
+var slide_direction_y: float = 0.0
+# この滑りで予約キックを撃ったか、反則確認を済ませたか。開始時に両方とも未済へ戻します。
+var slide_kick_used: bool = false
+var slide_foul_checked: bool = false
 var relax_timer: float = 0.0
 var toughness_dynamo_timer: float = 0.0
 var steel_heart_timer: float = 0.0
@@ -60,6 +73,10 @@ var simulation_timer: float = 0.0
 var one_trap_shot_timer: float = 0.0
 var super_save_timer: float = 0.0
 var keeper_attack_timer: float = 0.0
+# GKの読み位置（Pythonのkeeper_read_y）、読み済みのシュート通番、読み違いの有無。既定はPythonのPlayer初期化と同じです。
+var keeper_read_y: float = 0.0
+var keeper_read_shot_serial: int = -1
+var keeper_wrong_read: bool = false
 var combination_timer: float = 0.0
 var combination_quality: float = 0.0
 var combination_partner: PlayerState = null

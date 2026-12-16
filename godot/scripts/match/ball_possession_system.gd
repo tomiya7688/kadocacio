@@ -64,7 +64,9 @@ static func release_knockback(state: MatchState, player: PlayerState, direction_
 	# 他の選手のボールや予約キックを解除しません。
 	if ball.owner != player:
 		return
+	# Pythonのcancel_pending_kickと同じく、予約キックの動作も取り消してから予約を消します。
 	if state.pending_kick.get("player") == player.identity:
+		PlayerBodySystem.cancel_kick_motion(player)
 		state.pending_kick.clear()
 	ball.owner = null
 	ball.last_touch = player
@@ -84,3 +86,59 @@ static func release_knockback(state: MatchState, player: PlayerState, direction_
 	ball.flight_type = "フィジカルこぼれ球"
 	ball.recovery_team = recovery
 	ball.recovery_timer = 1.25 if recovery != null else 0.0
+	# 弾き飛ばし直後は次の判断を0.28秒待ちます（Pythonのdecision_timerと同じ値）。
+	state.decision_timer = 0.28
+
+
+# {
+#   責務: [change_owner: 選手へボールの保持を移し、判断待ち・自信・奪取カウンター・ヘディング解除まで反映します（Pythonのchange_ownerと同じ順序）]
+#   処理: [1: 別の選手の予約キックを取り消す; 2: 所有・飛行情報・オフセットを設定; 3: 判断待ちを乱数で決め温存で短縮; 4: GK以外で相手ゴール近くなら切り返しを設定; 5: 相手から奪った時は自信を増減し奪取カウンターを試す; 6: ヘディング関連の行動を解除]
+#   引数: [state: 試合状態; player: 新しい保持者; rng: 試合専用乱数; offset: 保持オフセット[x, y]（nullなら攻撃方向に10, 0）]
+#   戻り値: [void]
+#   副作用: [ボール・判断待ち・選手の行動・自信・カウンター残り秒・予約キック・乱数を更新します]
+# }
+static func change_owner(state: MatchState, player: PlayerState, rng: Object, offset: Variant = null) -> void:
+	var ball: BallState = state.ball
+	var previous_owner: PlayerState = ball.owner
+	var players: Dictionary = {}
+	for team: TeamState in [state.home, state.away]:
+		for member: PlayerState in team.players:
+			players[member.identity] = member
+	# 別の選手の予約キックが残っていれば取り消します。
+	if not state.pending_kick.is_empty() and state.pending_kick["player"] != player.identity:
+		PendingKickSystem.cancel(state, players)
+	var control: Array = [player.direction * 10, 0] if offset == null else offset as Array
+	claim(ball, player, control[0] as float, control[1] as float)
+	state.decision_timer = rng.call("uniform", 0.42, 0.9) as float
+	var conservation: float = PlayerBodySystem.conservation(player)
+	if conservation > 0.0:
+		state.decision_timer *= 1.0 - conservation * (0.48 + PlayerBodySystem.stat(player, "StaminaManagement") * 0.28)
+	var field: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
+	var left: float = field[0] as float
+	var top: float = field[1] as float
+	var opponent_goal_x: float = (left + (field[2] as float)) if player.direction == 1 else left
+	var goal_line_distance: float = absf(opponent_goal_x - player.position.x)
+	if not PassDecisionSystem.is_keeper(player) and goal_line_distance < 72.0:
+		var center_y: float = top + floorf((field[3] as float) / 2.0)
+		var inward_y: float = clampf(center_y - player.position.y, -105.0, 105.0)
+		var cutback: Array = [player.position.x - player.direction * (34.0 + (72.0 - goal_line_distance) * 0.34), player.position.y + inward_y * 0.62]
+		player.target.set_values(cutback[0] as float, cutback[1] as float)
+		PlayerBodySystem.issue_action(player, "DRIBBLE", cutback, 0.12, true)
+		state.decision_timer = minf(state.decision_timer, 0.035)
+	if previous_owner != null and PassDecisionSystem.team_of(state, previous_owner) != PassDecisionSystem.team_of(state, player):
+		PlayerBodySystem.adjust_confidence(player, 0.014)
+		PlayerBodySystem.adjust_confidence(previous_owner, -0.010)
+		var counter_quality: float = IntelligenceRules.blended_judgment(
+			PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PassingTechnique")) * 0.52
+			+ PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed")) * 0.48,
+			PlayerBodySystem.effective_intelligence(player), 0.66)
+		if SkillSystem.try_activate(state, player, "奪取カウンター", 0.70, counter_quality, rng, 0.78):
+			state.counterattack_timer[PassDecisionSystem.team_of(state, player).side] = 4.6
+	var body: PlayerBodyState = player.body
+	if body.technique_command == "HEADER" or body.action_command in ["HEADER", "SKILL_AERIAL_HEADER", "BLOCK_SHOT", "INTERCEPT_PASS"]:
+		body.heading_purpose = "IDLE"
+		if body.heading_motion == "STANDING":
+			body.heading_motion = ""
+		body.technique_command = "IDLE"
+		body.technique_timer = 0.0
+		PlayerBodySystem.issue_action(player, "KEEP_BALL", [player.position.x, player.position.y], 0.18, true)

@@ -273,7 +273,187 @@ def run_kick_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
-#   責務: [run_release_checks: パス・シュート・クリアの解放の参照値を生成し実Godotの演算と照合する]
+#   責務: [run_slide_checks: スライディング開始と弾き飛ばしによるボール解放の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの滑り開始と解放を多数の条件で動かしfixtureを生成; 2: 実エンジンでslide_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_slide_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_slide_fixture import write_slide_fixture
+
+    fixture, _ = write_slide_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/slide_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SLIDE_TESTS:",))
+
+
+# {
+#   責務: [run_keeper_contact_checks: GKの足元への飛び込みとボール接触の解決の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのキーパー接触を多数の条件で動かしfixtureを生成; 2: 実エンジンでkeeper_contact_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_keeper_contact_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_keeper_contact_fixture import write_keeper_contact_fixture
+
+    fixture, _ = write_keeper_contact_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/keeper_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_KEEPER_CONTACT_TESTS:",))
+
+
+# {
+#   責務: [run_keeper_save_checks: 飛来球へのGKの反応と読み位置の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのprepare_keeper_readとkeeper_saveを多数の条件で動かしfixtureを生成; 2: 実エンジンでkeeper_save_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_keeper_save_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_keeper_save_fixture import write_keeper_save_fixture
+
+    fixture, _ = write_keeper_save_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/keeper_save_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_KEEPER_SAVE_TESTS:",))
+
+
+# {
+#   責務: [run_corner_phase_checks: コーナー局面の生成・反撃先・残り秒の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのarrange_corner_playersなどを多数の条件で動かしfixtureを生成; 2: 実エンジンでcorner_phase_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_corner_phase_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_corner_phase_fixture import write_corner_phase_fixture
+
+    fixture, _ = write_corner_phase_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/corner_phase_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_CORNER_PHASE_TESTS:",))
+
+
+# {
+#   責務: [run_set_piece_checks: セットプレーの配置・移動・開始と交代待ちの適用の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのstart_set_pieceなどを多数の条件で動かしfixtureを生成; 2: 実エンジンでset_piece_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_set_piece_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_set_piece_fixture import write_set_piece_fixture
+
+    fixture, _ = write_set_piece_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/set_piece_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SET_PIECE_TESTS:",))
+
+
+# {
+#   責務: [run_set_piece_kick_checks: セットプレーのキック実行（update_set_piece）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのupdate_set_pieceを多数の条件で動かしfixtureを生成; 2: 実エンジンでset_piece_kick_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_set_piece_kick_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_set_piece_kick_fixture import write_set_piece_kick_fixture
+
+    fixture, _ = write_set_piece_kick_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/set_piece_kick_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SET_PIECE_KICK_TESTS:",))
+
+
+# {
+#   責務: [run_throw_in_checks: スローインの開始と実行（start_throw_in・update_throw_in）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのstart_throw_inとupdate_throw_inを多数の条件で動かしfixtureを生成; 2: 実エンジンでthrow_in_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_throw_in_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_throw_in_fixture import write_throw_in_fixture
+
+    fixture, _ = write_throw_in_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/throw_in_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_THROW_IN_TESTS:",))
+
+
+# {
+#   責務: [run_boundary_restart_checks: 境界からの再開（場外→再開の開始と再開準備中の毎刻みの更新）の参照値を生成し、実Godotの核の演算と照合する]
+#   処理: [1: Pythonのupdate_loose_ballとupdate_stepを多数の条件で動かしfixtureを生成; 2: 実エンジンでboundary_restart_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_boundary_restart_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_boundary_restart_fixture import write_boundary_restart_fixture
+
+    fixture, _ = write_boundary_restart_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/boundary_restart_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BOUNDARY_RESTART_TESTS:",))
+
+
+# {
+#   責務: [run_aerial_checks: 空中ジャンプの判断とヘディングの打ち出しの参照値を生成し、実Godotの演算と照合する]
+#   処理: [1: Pythonのconsider_aerial_jumpsとheader_ballを多数の条件で動かしfixtureを生成; 2: 実エンジンでaerial_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_aerial_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_aerial_fixture import write_aerial_fixture
+
+    fixture, _ = write_aerial_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/aerial_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_AERIAL_TESTS:",))
+
+
+# {
+#   責務: [run_goal_checks: 得点（GOAL境界の解決とhandle_goal）の参照値を生成し、実Godotの演算と照合する]
+#   処理: [1: Pythonのhandle_goalを得点側・最後の接触・得点者の履歴・交代待ちの多数の条件で動かしfixtureを生成; 2: 実エンジンでgoal_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_goal_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_goal_fixture import write_goal_fixture
+
+    fixture, _ = write_goal_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/goal_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_GOAL_TESTS:",))
+
+
+# {
+#   責務: [run_foul_checks: 反則の宣告とレフェリーの進行の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのcall_foulとupdate_refereeを多数の条件で動かしfixtureを生成; 2: 実エンジンでfoul_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_foul_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_foul_fixture import write_foul_fixture
+
+    fixture, _ = write_foul_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/foul_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_FOUL_TESTS:",))
+
+
+# {
+#   責務: [run_positioning_checks: 陣形の基準位置（shape_position）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのshape_positionなどを多数の条件で動かしfixtureを生成; 2: 実エンジンでpositioning_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_positioning_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_positioning_fixture import write_positioning_fixture
+
+    fixture, _ = write_positioning_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/positioning_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_POSITIONING_TESTS:",))
+
+
+# {
+#   責務: [run_release_checks:パス・シュート・クリアの解放の参照値を生成し実Godotの演算と照合する]
 #   処理: [1: Pythonの解放を多数の条件で動かしfixtureを生成; 2: 実エンジンでrelease_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
 #   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
@@ -338,7 +518,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
         status = check(engine, project, timeout)
         if status:
             return status

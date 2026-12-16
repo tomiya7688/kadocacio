@@ -22,7 +22,7 @@ ver num.num.num
 
 ---
 
-ver 0.7.78
+ver 0.7.89
 
 #125 の stash からチーム data 系（Godot 側の読込・検証・契約）と、その検証ツール・テスト・文書を取り込みました。stamina・jump・movement 系は main の #126（PlayerBodySystem）を正として取り込まず、stash に残しています。
 
@@ -183,6 +183,564 @@ ver 0.7.78
   #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
 
 
+ver 0.7.88
+
+Godot移行（#128の第五段）: 空中ジャンプの判断（consider_aerial_jumps）とヘディング・オーバーヘッドの打ち出し（header_ball）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/aerial_system.gd
+
+  consider_aerial_jumps・header_ball・aerial_reading_techniqueの移植（乱数の消費順もPythonと同じ）
+
+- godot/tests/aerial_tests.gd
+
+  420条件を操作ごとにPython参照と照合（選手・ボール・請求通番・インターセプト待ち・集計・イベント・乱数の次値）
+
+- scripts/tools/godot_aerial_fixture.py
+
+  Pythonの実エンジンから空中ジャンプとヘディングの参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_system.gd
+
+  start_heading_motionを追加
+
+- godot/scripts/match/player_body_state.gd
+
+  heading_direction_x・heading_direction_y・last_header_typeを追加
+
+- godot/scripts/match/player_state.gd
+
+  ヘディングの向きの初期化と再配置時の戻しを追加
+
+- godot/scripts/match/match_state.gd
+
+  header_claim_serial・header_intercept_cooldown・header_attempts・header_attempt_countsを追加
+
+- scripts/tools/godot_runner.py
+
+  run_aerial_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_aerial_checksを差し替え対象へ追加
+
+- tests/test_godot_fixtures.py
+
+  aerial参照fixtureの生成検査を追加
+
+- godot/README.md
+
+  対応表へ空中ジャンプとヘディングを追加（接触ループ・try_tackles・スライドのキック・ドリブル・キャリーは未移植）
+
+- doc/Godot移行.md
+
+  #128の進捗節を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
+ver 0.7.87
+
+Godot移行（#129の配線）: 得点（GOAL境界）の解決をGoalSystem.handle_goalとして移植し、試合カーネルへ配線
+
+追加したファイル
+
+- godot/scripts/match/goal_system.gd
+
+  Pythonのhandle_goalの移植（得点・得点者・自信・イベント・goal_scorers・案内・保留中の監督変更・失点側キックオフの再配置）
+
+- godot/tests/goal_tests.gd
+
+  24条件をPython参照と照合し、核の刻みでの解決も確認
+
+- scripts/tools/godot_goal_fixture.py
+
+  Pythonのhandle_goalから参照fixtureを生成（得点側・最後の接触・得点者の履歴・交代待ち）
+
+変更したファイル
+
+- godot/scripts/match/boundary_restart_system.gd
+
+  can_resolveとresolveにGOALを追加（境界を空にしhandle_goalを呼び、再開の準備は始めない）
+
+- godot/scripts/match/match_state.gd
+
+  goal_scorersを追加
+
+- godot/scripts/match/match_setup.gd
+
+  開始時にgoal_scorersを空にする
+
+- godot/scripts/match/match_kernel.gd
+
+  説明を更新（GOALの解決を反映。ball_contactは未配線のまま）
+
+- godot/tests/boundary_restart_tests.gd
+
+  GOAL停止の確認を外した（goal_tests.gdで検査）
+
+- godot/README.md
+
+  対応表へhandle_goalを追加
+
+- doc/Godot移行.md
+
+  #129の進捗へ得点の配線完了とball_contactの未配線を明記
+
+- scripts/tools/godot_runner.py
+
+  run_goal_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_goal_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  goal fixtureの生成確認を追加
+
+- scripts/tools/CONTEXT.md
+
+  再生成
+
+---
+
+ver 0.7.86
+
+Godot移行（#129の配線）: 境界イベントからの再開開始と、再開準備中の毎刻みの更新を試合カーネルへ配線
+
+追加したファイル
+
+- godot/scripts/match/boundary_restart_system.gd
+
+  境界イベントの変換（タッチライン外はstart_throw_in、ゴールライン外はstart_goal_line_restart）、準備中の判定、準備中の更新（update_throw_in→update_set_pieceの順）
+
+- godot/tests/boundary_restart_tests.gd
+
+  24条件を核のSTEP経由で境界の刻みから再開準備の全刻みまでPython参照と照合し、得点とball_contactが従来どおり停止することを確認
+
+- scripts/tools/godot_boundary_restart_fixture.py
+
+  Pythonのupdate_loose_ballとupdate_stepから参照fixtureを生成（4辺・最後の接触HOME/AWAY/無し・交代待ち・所持スキル）
+
+変更したファイル
+
+- godot/scripts/match/match_kernel.gd
+
+  _stepで境界を同じ刻みに再開へ変換し、準備中はPythonと同じ順で再開の更新だけを呼ぶ（得点とball_contactは従来どおり停止）
+
+- godot/scripts/match/ball_simulation_system.gd
+
+  準備中の判定を共通化し、キック開始後にapproachだけ残ったrestartでボールが止まり続けないようにした
+
+- godot/scripts/match/throw_in_system.gd
+
+  補足の説明を配線済みへ更新
+
+- godot/README.md
+
+  対応表へ境界からの再開の配線を追加
+
+- doc/Godot移行.md
+
+  #129の進捗へ配線の範囲と未配線（得点・ball_contact）を明記
+
+- scripts/tools/godot_runner.py
+
+  run_boundary_restart_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_boundary_restart_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  boundary_restart fixtureの生成確認を追加
+
+- scripts/tools/CONTEXT.md
+
+  再生成
+
+---
+
+ver 0.7.85
+
+Godot移行（#129の第五段）: スローインの開始と実行（start_throw_in / update_throw_in）をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/throw_in_system.gd
+
+  start_throw_in（投げ手選び・配置・ボール初期化）とupdate_throw_in（準備待ち・受け手選び・投げ）を移植。状態はstate.throw_in（team・thrower・spot・approach・elapsed・stoppage_timer）へ置く
+
+- godot/tests/throw_in_tests.gd
+
+  168条件のスローインを開始直後と刻みごとにPython参照と照合（set_piece_tests.gdの配置関数を引き継ぐ）
+
+- scripts/tools/godot_throw_in_fixture.py
+
+  Pythonのstart_throw_inとupdate_throw_inから参照fixtureを生成（上下・左右の外、HOME・AWAY、最後の接触者なし、ロングスロー、受け手なしの代替、準備待ち）
+
+変更したファイル
+
+- godot/scripts/match/set_piece_system.gd
+
+  補足の説明をスローイン移行済みへ更新
+
+- godot/README.md
+
+  #129の対応表へスローインを追加
+
+- doc/Godot移行.md
+
+  #129の進捗を完了扱いへ更新（境界イベントからの呼び出しは未配線と明記）
+
+- scripts/tools/godot_runner.py
+
+  run_throw_in_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_throw_in_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  throw_in fixtureの生成確認を追加
+
+---
+
+ver 0.7.84
+
+Godot移行（#129の第四段）: セットプレーのキック実行（update_set_piece）をPython参照と照合
+
+追加したファイル
+
+- godot/tests/set_piece_kick_tests.gd
+
+  168条件のキック実行を刻みごとにPython参照と照合（set_piece_tests.gdの配置関数を引き継ぐ）
+
+- scripts/tools/godot_set_piece_kick_fixture.py
+
+  Pythonのupdate_set_pieceから参照fixtureを生成（PK・直接FK・間接FK・ゴールキック・コーナー、スキル成立・不成立、受け手なし）
+
+変更したファイル
+
+- godot/scripts/match/set_piece_system.gd
+
+  choose_open_set_piece_targetとupdate_set_pieceを追加
+
+- godot/README.md
+
+  #129の対応表へupdate_set_pieceを追加
+
+- doc/Godot移行.md
+
+  #129の進捗（残りはスローインとゴールラインの実行）を追記
+
+- scripts/tools/godot_runner.py
+
+  run_set_piece_kick_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_set_piece_kick_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  set_piece_kick fixtureの生成確認を追加
+
+---
+
+ver 0.7.83
+
+Godot移行（#129の第三段）: 反則の宣告とレフェリーの進行をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/foul_system.gd
+
+  foul_is_penalty・call_foul・update_referee（接触から危険度を求める処理とキックの実行は未移行）
+
+- godot/tests/foul_tests.gd
+
+  160条件の反則とレフェリー単独48条件の参照照合
+
+- scripts/tools/godot_foul_fixture.py
+
+  Pythonのcall_foulとupdate_refereeから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  レフェリーの状態（位置・目標・活動・待ち・カード・対象選手）を追加
+
+- godot/scripts/match/player_state.gd
+
+  yellow_cardsを追加
+
+- scripts/tools/godot_runner.py
+
+  run_foul_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_foul_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  foulのwriterを一覧へ追加
+
+- godot/README.md
+
+  対応表へ#129の第三段の行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
+ver 0.7.82
+
+Godot移行（#129の第二段）: セットプレーの配置・移動・開始と交代待ちの適用をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/set_piece_system.gd
+
+  configure_set_piece_positions・move_set_piece_players・start_set_piece・start_goal_line_restart（update_set_piece・キックの実行・反則・審判・スローは未移行）
+
+- godot/scripts/match/substitution_system.gd
+
+  execute_substitutionとapply_pending_manager_changes（待ちを書くreview_manager_teamは#131で未移行）
+
+- godot/tests/set_piece_tests.gd
+
+  168条件の参照照合
+
+- scripts/tools/godot_set_piece_fixture.py
+
+  Pythonのstart_set_pieceなどから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/team_state.gd
+
+  交代回数・退場済み一覧・戦術待ち・交代待ち・監督の変更履歴の項目とreset_manager_stateを追加
+
+- godot/scripts/match/match_setup.gd
+
+  試合開始時にreset_manager_stateを呼ぶ
+
+- scripts/tools/godot_runner.py
+
+  run_set_piece_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_set_piece_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  set_pieceのwriterを追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
+ver 0.7.81
+
+Godot移行（#129の第一段）: 陣形の基準位置（shape_position）と戦術係数・zone_rankをPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/positioning_system.gd
+
+  shape_positionとprogress_to_world_x（Pythonの結果キャッシュは持たない。セットプレーの配置・移動・反則・交代・update_set_pieceは未移行）
+
+- godot/tests/positioning_tests.gd
+
+  200条件の参照照合
+
+- scripts/tools/godot_positioning_fixture.py
+
+  Pythonのshape_positionから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/team_state.gd
+
+  zone_near・zone_far・tactical_discipline・戦術係数表・assign_zone_ranks・tactical_settingsを追加
+
+- godot/scripts/match/player_state.gd
+
+  personal_tactic・tactical_loyalty・zone_awareness・position_awareness・zone_rank・roamを追加
+
+- godot/scripts/match/match_state.gd
+
+  catenaccio_timerを追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  positioning検査を登録
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+- doc/versions.md
+
+  ver 0.7.81 の記録を追加
+
+---
+
+ver 0.7.80
+
+Godot移行（#128の第四段）: コーナー局面の生成（arrange_corner_players）・残り秒の進行・反撃先の選択をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/corner_phase_system.gd
+
+  clear_corner_context・centered_offsets・arrange_corner_players・choose_corner_counter_target・tick_corner_phase（configure_set_piece_positions・コーナーキック実行は未移行）
+
+- godot/tests/corner_phase_tests.gd
+
+  150条件の参照照合
+
+- scripts/tools/godot_corner_phase_fixture.py
+
+  Pythonのコーナー局面生成から参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  corner（コーナー状態）とset_piece_targets（目標位置の表）を追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  corner_phase検査を登録
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+- doc/versions.md
+
+  ver 0.7.80 の記録を追加
+
+---
+
+ver 0.7.79
+
+Godot移行（#128の第三段）: 飛来球へのキーパー反応（keeper_save）と読み位置（prepare_keeper_read）をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/keeper_save_system.gd
+
+  ball_is_shot・prepare_keeper_read・keeper_save（呼出し元のupdate部分は未移行）
+
+- godot/tests/keeper_save_tests.gd
+
+  180条件の参照照合
+
+- scripts/tools/godot_keeper_save_fixture.py
+
+  Pythonの読み位置とセーブから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd
+
+  keeper_read_y・keeper_read_shot_serial・keeper_wrong_readを追加
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  keeper_save検査を登録
+
+- doc/versions.md
+
+  ver 0.7.79 の記録を追加
+
+---
+
+ver 0.7.78
+
+Godot移行（#128の第二段）: キーパーの接触（足元への飛び込み・キャッチ・足元トラップ・パンチング）と保持移行（change_owner）をPython参照と照合
+
+追加したファイル
+
+- godot/scripts/match/keeper_contact_system.gd
+
+  手の使用可否・ペナルティエリア判定・足元への飛び込み・接触の解決（keeper_saveは未移行）
+
+- godot/tests/keeper_contact_tests.gd
+
+  180条件・12,076検査の参照照合（失敗0）
+
+- scripts/tools/godot_keeper_contact_fixture.py
+
+  Pythonのキーパー接触から参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/ball_possession_system.gd
+
+  change_owner（判断待ち・自信・奪取カウンター・ヘディング解除）を追加
+
+- godot/scripts/match/match_state.gd
+
+  keeper_response_countsを追加
+
+- godot/scripts/match/player_state.gd / player_body_state.gd / player_body_system.gd
+
+  試合中の自信（confidence）・adjust_confidence・heading_purposeを追加
+
+- godot/scripts/match/skill_system.gd
+
+  発動の自信補正を試合中の自信へ変更
+
+- godot/README.md
+
+  対応表に行を追加
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  keeper_contact検査を登録
+
+- doc/versions.md
+
+  ver 0.7.78 の記録を追加
+
+---
+
 ver 0.7.77
 
 エージェント向け運用文書（作業手順・共通運用手順・使用量削減方針・協働・コーディング規約・ENGINEERING・レビューSkill）を追加し、マージ条件を明記
@@ -312,6 +870,44 @@ Issueを閉じる条件を優先度方針に追記
 - doc/versions.md
 
   ver 0.7.74 の記録を追加
+
+---
+
+ver 0.7.73
+
+Godot移行（#128の第一段）: スライディング開始と弾き飛ばしによるボール解放をPython参照と照合。解放の食い違い（予約キック動作の取消・判断待ち0.28秒）を修正
+
+追加したファイル
+
+- godot/tests/slide_tests.gd
+
+  滑り開始120条件・解放120条件の参照照合（6,181検査、失敗0）
+
+- scripts/tools/godot_slide_fixture.py
+
+  Pythonのstart_slide・release_ball_from_knockbackから参照fixtureを生成
+
+変更したファイル
+
+- godot/scripts/match/player_body_state.gd
+
+  スライディングの全長・向き・キック済み・反則確認済みを追加
+
+- godot/scripts/match/player_state.gd
+
+  スライディングの初期向きを攻撃方向の横に設定
+
+- godot/scripts/match/player_body_system.gd
+
+  start_slideを追加（拒否条件・向きの単位化・残り秒・クールダウン3.0秒）
+
+- godot/scripts/match/ball_possession_system.gd
+
+  release_knockbackで予約キックの動作を取り消し、判断待ち0.28秒を設定
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py / tests/test_godot_fixtures.py
+
+  slide検査を登録
 
 ---
 
