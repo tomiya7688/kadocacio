@@ -1,6 +1,6 @@
 # {
 #   責務: [SetPieceSystem: セットプレーの開始（キッカー選び・配置・ボール初期化）と、準備中の選手の移動を担当します]
-#   補足: [Pythonのconfigure_set_piece_positions・move_set_piece_players・start_set_piece・start_goal_line_restartと同じ式・同じ順序です。再開の状態はstate.restart（type・team・spot・taker・elapsed・approach・stoppage_timer）へ置きます。update_set_piece・各キックの実行・反則・審判・スロー（throw_in）・監督の判断は未移行です（#129の後段・#131）。スローの投げ手はstate.throw_in["thrower"]を参照します]
+#   補足: [Pythonのconfigure_set_piece_positions・move_set_piece_players・start_set_piece・start_goal_line_restartと同じ式・同じ順序です。再開の状態はstate.restart（type・team・spot・taker・elapsed・approach・stoppage_timer）へ置きます。update_set_piece（各キックの開始）は移行済みです。スローインの実行（start_throw_in・update_throw_in）・監督の判断は未移行です（#129の後段・#131）。スローの投げ手はstate.throw_in["thrower"]を参照します]
 # }
 class_name SetPieceSystem
 extends RefCounted
@@ -300,3 +300,139 @@ static func start_goal_line_restart(state: MatchState, rng: ObservedMatchRandom)
 		state.events.append("%sのゴールキック" % defending.choice["short"], state.clock)
 		state.clock.banner = "GOAL KICK"
 		state.clock.banner_timer = 0.72
+
+
+# {
+#   責務: [choose_open_set_piece_target: セットプレーで、味方の中から最も空いている受け手を選びます]
+#   処理: [1: 相手の退場していない選手を集める; 2: キック能力と知性から判断値を求める; 3: 距離内の味方を順に、最寄りの相手との距離・前進量・距離で採点し、知性のぶれを足す; 4: 最高点の受け手を返す（同点は先の候補）]
+#   引数: [state: 試合状態; taker: キッカー; skill: セットプレー技術; maximum_distance: 受け手までの最大距離; rng: 試合乱数]
+#   戻り値: [Variant: 受け手のPlayerStateまたはnull]
+#   副作用: [候補ごとに乱数を1回消費します]
+# }
+static func choose_open_set_piece_target(state: MatchState, taker: PlayerState, skill: float, maximum_distance: float, rng: ObservedMatchRandom) -> Variant:
+	var team: TeamState = PassDecisionSystem.team_of(state, taker)
+	var opponents: Array[PlayerState] = []
+	for side: TeamState in [state.home, state.away]:
+		if side == team:
+			continue
+		for player: PlayerState in side.players:
+			if not player.sent_off:
+				opponents.append(player)
+	var intelligence: float = PlayerBodySystem.effective_intelligence(taker)
+	var decision: float = IntelligenceRules.blended_judgment(skill, intelligence, 0.76)
+	var candidates: Array[PlayerState] = []
+	for player: PlayerState in team.players:
+		if player != taker and not player.sent_off and sqrt(_distance_squared(player, taker.position)) <= maximum_distance:
+			candidates.append(player)
+	var best: Variant = null
+	var best_score: float = -9999.0
+	for candidate: PlayerState in candidates:
+		var distance: float = sqrt(_distance_squared(candidate, taker.position))
+		var openness: float = 150.0
+		if not opponents.is_empty():
+			openness = INF
+			for opponent: PlayerState in opponents:
+				openness = minf(openness, sqrt(_distance_squared(opponent, candidate.position)))
+		var progress: float = (candidate.position.x - taker.position.x) * float(team.direction)
+		var score: float = openness * (0.46 + decision * 0.72) + progress * (0.20 + decision * 0.34) - distance * 0.10
+		score = IntelligenceRules.perceived_utility(score, intelligence, rng, 52.0)
+		if score > best_score:
+			best_score = score
+			best = candidate
+	return best
+
+
+# {
+#   責務: [update_set_piece: 準備の整ったセットプレーのキックを実行します]
+#   処理: [1: 再開の種類・チーム・キッカーのいずれかが空なら何もしない; 2: ボールを再開位置へ置き経過秒を進める; 3: 選手を動かしレフェリーと待ち時間を進める; 4: レフェリー動作中・待ち中・キッカー未到着（接近位置から11超）・準備不足（到着割合0.62未満かつ4.2秒未満）なら戻る; 5: 種類ごとにスキル・コマンド・受け手を決める（FREE_KICKは魔術師のプレースキック、CORNER_KICKはアークカーブを試す）; 6: 受け手が無ければパス候補、味方の最寄りの順に探す; 7: 保持者をキッカーにしてキックを予約し、受け手へ強制のRECEIVE_PASSを発行; 8: 始まれば記録を足し再開状態を空にする]
+#   引数: [state: 試合状態; dt: 経過秒; rng: 試合乱数]
+#   戻り値: [void]
+#   副作用: [ボール・選手・レフェリー・再開状態・目標位置・予約キック・イベント・コーナー局面秒・乱数を更新します]
+# }
+static func update_set_piece(state: MatchState, dt: float, rng: ObservedMatchRandom) -> void:
+	var kind: String = state.restart.get("type", "") as String
+	var team: Variant = state.restart.get("team")
+	var taker_value: Variant = state.restart.get("taker")
+	if kind.is_empty() or team == null or taker_value == null:
+		return
+	var attacking: TeamState = team as TeamState
+	var taker: PlayerState = taker_value as PlayerState
+	var spot: SimulationCoordinate = state.restart["spot"] as SimulationCoordinate
+	state.ball.position.set_values(spot.x, spot.y, 0.0)
+	state.restart["elapsed"] = (state.restart["elapsed"] as float) + dt
+	var readiness: float = move_set_piece_players(state, dt)
+	var referee_busy: bool = FoulSystem.update_referee(state, dt)
+	state.restart["stoppage_timer"] = maxf(0.0, (state.restart["stoppage_timer"] as float) - dt)
+	var approach: SimulationCoordinate = state.restart["approach"] as SimulationCoordinate
+	var taker_ready: bool = sqrt(_distance_squared(taker, approach)) <= 11.0
+	if referee_busy or (state.restart["stoppage_timer"] as float) > 0.0 or not taker_ready:
+		return
+	if readiness < 0.62 and (state.restart["elapsed"] as float) < 4.2:
+		return
+	var field: Dictionary = _field()
+	var skill: float = 0.0
+	var target: Variant = null
+	var kick_command: String = "PASS"
+	var display_command: String = "FREE_KICK"
+	var contact_duration: float = PlayerBodySystem.kick_contact_time(taker) + 0.68
+	if kind == "PENALTY_KICK":
+		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "PenaltyKickSkill"))
+		kick_command = "SHOOT"
+		display_command = "PENALTY_KICK"
+	elif kind == "FREE_KICK":
+		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "FreeKickSkill"))
+		var goal_line: float = (field["right"] as float) if attacking.direction == 1 else (field["left"] as float)
+		var distance_to_goal: float = absf(goal_line - taker.position.x)
+		var direct_quality: float = clampf(1.0 - distance_to_goal / (300.0 + skill * 155.0), 0.0, 1.0)
+		var shot_execution: float = (PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShotAccuracy"))
+			+ PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShootingTechnique")) + skill) / 3.0
+		if distance_to_goal <= 300.0 + skill * 155.0 and SkillSystem.try_activate(state, taker, "魔術師のプレースキック",
+				0.32 + direct_quality * 0.66, shot_execution, rng, contact_duration, true):
+			kick_command = "SHOOT"
+		else:
+			target = choose_open_set_piece_target(state, taker, skill, 260.0 + skill * 180.0, rng)
+		display_command = "FREE_KICK"
+	elif kind == "GOAL_KICK":
+		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "GoalKickSkill"))
+		target = choose_open_set_piece_target(state, taker, skill, 280.0 + skill * 180.0, rng)
+		display_command = "GOAL_KICK"
+	elif kind == "CORNER_KICK":
+		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "CornerKickSkill"))
+		var corner_shooting: float = (PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShotAccuracy"))
+			+ PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShootingTechnique")) + skill) / 3.0
+		if SkillSystem.try_activate(state, taker, "アークカーブ", 0.22 + corner_shooting * 0.48, corner_shooting, rng, contact_duration, true):
+			kick_command = "SHOOT"
+		else:
+			target = choose_open_set_piece_target(state, taker, skill, 690.0 + skill * 150.0, rng)
+		display_command = "CORNER_KICK"
+	if target == null and kick_command != "SHOOT":
+		var chosen: Dictionary = PassDecisionSystem.choose_pass_target(
+			state, taker, attacking.tactical_settings(taker)["pass_forward"] as float, rng)
+		target = chosen["target"]
+	if target == null and kick_command != "SHOOT":
+		var nearest: float = INF
+		for player: PlayerState in attacking.players:
+			if player != taker and not player.sent_off and _distance_squared(player, taker.position) < nearest:
+				nearest = _distance_squared(player, taker.position)
+				target = player
+	BallPossessionSystem.change_owner(state, taker, rng)
+	var started: bool = false
+	if kick_command == "SHOOT":
+		var goal_x: float = (field["right"] as float) + 8.0 if attacking.direction == 1 else (field["left"] as float) - 8.0
+		started = PendingKickSystem.begin(state, taker, "SHOOT", null, [goal_x, field["center_y"] as float], skill, display_command)
+	elif target != null:
+		var receiver: PlayerState = target as PlayerState
+		var pass_command: String = "CROSS" if kind == "CORNER_KICK" else "PASS"
+		started = PendingKickSystem.begin(state, taker, pass_command, receiver, [receiver.position.x, receiver.position.y], skill, display_command)
+		PlayerBodySystem.issue_action(receiver, "RECEIVE_PASS", [receiver.position.x, receiver.position.y], PlayerBodySystem.kick_contact_time(taker) + 0.55, true)
+	if started:
+		var labels: Dictionary = {"FREE_KICK": "フリーキック", "PENALTY_KICK": "ペナルティキック", "GOAL_KICK": "ゴールキック", "CORNER_KICK": "コーナーキック"}
+		state.events.append("%sの%s" % [taker.definition.name, labels[kind] as String], state.clock)
+		if kind == "CORNER_KICK":
+			# コーナーの配置を短く保ち、守備側の接触後に反撃の出口を探せるようにする（Pythonと同じ）。
+			state.corner["phase_timer"] = 9.0
+		state.restart["type"] = ""
+		state.restart["team"] = null
+		state.restart["taker"] = null
+		state.set_piece_targets.clear()
+		state.restart["elapsed"] = 0.0

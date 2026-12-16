@@ -22,6 +22,48 @@ ver num.num.num
 
 ---
 
+ver 0.7.84
+
+Godot移行（#129の第四段）: セットプレーのキック実行（update_set_piece）をPython参照と照合
+
+追加したファイル
+
+- godot/tests/set_piece_kick_tests.gd
+
+  168条件のキック実行を刻みごとにPython参照と照合（set_piece_tests.gdの配置関数を引き継ぐ）
+
+- scripts/tools/godot_set_piece_kick_fixture.py
+
+  Pythonのupdate_set_pieceから参照fixtureを生成（PK・直接FK・間接FK・ゴールキック・コーナー、スキル成立・不成立、受け手なし）
+
+変更したファイル
+
+- godot/scripts/match/set_piece_system.gd
+
+  choose_open_set_piece_targetとupdate_set_pieceを追加
+
+- godot/README.md
+
+  #129の対応表へupdate_set_pieceを追加
+
+- doc/Godot移行.md
+
+  #129の進捗（残りはスローインとゴールラインの実行）を追記
+
+- scripts/tools/godot_runner.py
+
+  run_set_piece_kick_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_set_piece_kick_checksのpatchを追加
+
+- tests/test_godot_fixtures.py
+
+  set_piece_kick fixtureの生成確認を追加
+
+---
+
 ver 0.7.83
 
 Godot移行（#129の第三段）: 反則の宣告とレフェリーの進行をPython参照と照合
