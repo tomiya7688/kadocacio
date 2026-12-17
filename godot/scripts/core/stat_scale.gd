@@ -1,50 +1,101 @@
+# {
+#   責務: [StatScale: Pythonから導出した能力スケールを使い、JSON能力値と内部正規化値を換算します]
+#   フィールド: []
+# }
 class_name StatScale
 extends RefCounted
-## Node-free scale math; editable bounds/defaults/grades come only from Python export.
 
 
+# {
+#   責務: [bounds: チームJSONの換算元スケールを決め、情報がない場合は旧チーム互換を保ちます]
+#   処理: [1: 導出契約から旧範囲とメタデータを読みます; 2: メタデータの上下限を解釈します; 3: 不正な範囲は旧範囲へ戻します]
+#   引数: [payload: 能力スケールのメタデータを含むチームJSON]
+#   戻り値: [Array[float]: 換算元の最小値・最大値の順。情報の欠落や不正値には旧範囲を返します]
+# }
 static func bounds(payload: Dictionary) -> Array[float]:
+	# スケール定数を複製せず、Python正本から導出した契約を参照します。
 	var scale: Dictionary = TeamContract.values()["scale"] as Dictionary
 	var legacy: Array[float] = [scale["legacy_min"] as float, scale["legacy_max"] as float]
 	var metadata: Variant = payload.get(scale["metadata_key"])
 	if not metadata is Dictionary:
 		return legacy
+	# メタデータがある場合、欠けた上下限は現行範囲の値で補います。
 	var current: Dictionary = scale["current"] as Dictionary
 	var low: float = JsonValue.number((metadata as Dictionary).get("最小", current["最小"]), NAN)
 	var high: float = JsonValue.number((metadata as Dictionary).get("最大", current["最大"]), NAN)
+	# 非有限値や逆転・同値の範囲を、換算式へ渡さないようにします。
 	if not is_finite(low) or not is_finite(high) or high <= low:
 		return legacy
 	return [low, high]
 
 
+# {
+#   責務: [current_bounds: 現行能力スケールの上下限を、共有契約から取得します]
+#   処理: [1: 現行メタデータの最小値と最大値を順に取り出します]
+#   引数: []
+#   戻り値: [Array[float]: 現行範囲の最小値・最大値を持つ新しい配列]
+# }
 static func current_bounds() -> Array[float]:
+	# 呼び出し元へ独立した配列を返し、契約内のメタデータを変更させません。
 	var current: Dictionary = (TeamContract.values()["scale"] as Dictionary)["current"] as Dictionary
 	return [current["最小"] as float, current["最大"] as float]
 
 
+# {
+#   責務: [normalize: 現行スケールの能力値を、試合計算に使う0..1へ変換します]
+#   処理: [1: 値を数値へ変換し現行範囲へ制限します; 2: 最小値と範囲幅から正規化します]
+#   引数: [value: 現行スケールでの能力値; fallback: 変換できない入力に使う現行スケールの既定値]
+#   戻り値: [float: 0..1の能力値。NaNの制限方法もPython参照と同じです]
+# }
 static func normalize(value: Variant, fallback: float) -> float:
+	# 入力の変換失敗と範囲外を、参照実装と同じ既定値・制限方法で処理します。
 	var limits: Array[float] = current_bounds()
 	var numeric: float = JsonValue.python_clamp(JsonValue.number(value, fallback), limits[0], limits[1])
+	# 範囲幅が1未満の場合も、Python正本と同じ分母を使います。
 	return (numeric - limits[0]) / maxf(1.0, limits[1] - limits[0])
 
 
+# {
+#   責務: [remap: 旧または指定スケールの能力値を、相対的な強さを保って現行スケールへ換算します]
+#   処理: [1: 不正・非有限の入力を元範囲の最小値へ戻します; 2: 元範囲内の比率を計算します; 3: 現行範囲へ写して偶数丸めします]
+#   引数: [value: 換算前の能力値; source: boundsなどで検証済みの最小値・最大値を持つ2要素配列]
+#   戻り値: [int: 元範囲内の比率を現行範囲へ写した保存用能力値。偶数丸めによる整数化の誤差は生じます]
+# }
 static func remap(value: Variant, source: Array[float]) -> int:
+	# 非有限値は通常の上下限制限へ渡さず、旧データの最低値として扱います。
 	var numeric: float = JsonValue.number(value, source[0])
 	if not is_finite(numeric):
 		numeric = source[0]
+	# 元スケールの位置だけを求めるため、現行範囲の変更でも強さは変えません。
 	var unit: float = (clampf(numeric, source[0], source[1]) - source[0]) / maxf(1.0, source[1] - source[0])
+	# 現行範囲へ写した後の0.5境界は、Pythonと同じ偶数へ丸めます。
 	var current: Array[float] = current_bounds()
 	return JsonValue.round_even(current[0] + clampf(unit, 0.0, 1.0) * (current[1] - current[0]))
 
 
+# {
+#   責務: [percentage: 戦術への忠実さなどの百分率を、能力スケールとは別に正規化します]
+#   処理: [1: 変換した値を0..100へ制限し、100で割ります]
+#   引数: [value: 百分率で表す値; fallback: 変換できない入力の百分率。既定は50]
+#   戻り値: [float: 0..1の割合。能力値の旧スケール換算は行いません]
+# }
 static func percentage(value: Variant, fallback: float = 50.0) -> float:
+	# 忠実さは0..100の独立した指標なので、能力値の上下限を適用しません。
 	return JsonValue.python_clamp(JsonValue.number(value, fallback), 0.0, 100.0) / 100.0
 
 
+# {
+#   責務: [grade: 現行能力値に対応する表示ランクを、Pythonから導出したしきい値で決めます]
+#   処理: [1: 降順のランク表で最初に満たす下限を探します; 2: 該当しない値は最低ランクへ戻します]
+#   引数: [value: 現行スケールの能力値または能力系統の平均値]
+#   戻り値: [String: 該当ランク。しきい値と同じ値は上側のランク、該当なしはE-]
+# }
 static func grade(value: float) -> String:
+	# 契約のランク表は下限の降順なので、最初の一致で分類が決まります。
 	var rows: Array = (TeamContract.values()["scale"] as Dictionary)["grades"] as Array
 	for item: Variant in rows:
 		var row: Dictionary = item as Dictionary
 		if value >= (row["minimum"] as float):
 			return row["rank"] as String
+	# 最低しきい値未満やNaNのように一致しない値も、表示結果を返します。
 	return "E-"
