@@ -92,11 +92,81 @@ def make_cases() -> list[dict]:
             case = base(kind, start + index)
             case.update({"keeper_pos": [rng.uniform(FIELD.left + 40, FIELD.right - 40), rng.uniform(FIELD.top + 100, FIELD.bottom - 100)], "candidate": rng.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])})
             cases.append(case)
+    cases.extend(make_regression_cases())
     for index in range(80):
         cases.append({"kind": "intel", "seed": 1100 + index, "intelligence": rng.random(), "values": [rng.random() for _ in range(8)],
                       "distance": rng.uniform(0, 160), "dt": rng.uniform(0, 0.2), "purpose": rng.choice(["SHOOT", "BLOCK", "OTHER"]),
                       "height": rng.uniform(0, 120), "goal_distance": rng.uniform(0, 600)})
     return cases
+
+
+# {
+#   責務: [regression_layout: 回帰ケース用に全選手を決定的に並べます]
+#   処理: [1: 全員を競技場の左端へ縦に並べる; 2: 指定した選手だけ位置と速度を上書き]
+#   引数: [place: 選手IDから[位置, 速度]]
+#   戻り値: [dict: 選手IDから配置]
+# }
+def regression_layout(place: dict) -> dict:
+    layout = {}
+    for side in ("HOME", "AWAY"):
+        for index in range(11):
+            y = FIELD.top + 60 + index * ((FIELD.bottom - FIELD.top - 120) / 10)
+            x = FIELD.left + (120 if side == "HOME" else 170)
+            layout[f"{side}:{index}"] = {"pos": [x, y], "vel": [0.0, 0.0], "target": [x, y], "action": "HOLD_POSITION", "sent_off": False, "ratio": 1.0}
+    for name, (pos, vel) in place.items():
+        layout[name].update({"pos": list(pos), "target": list(pos), "vel": list(vel)})
+    return layout
+
+
+# {
+#   責務: [make_regression_cases: 受け手に届かないロングパスとゴールライン角への不要な進出を選ばない回帰ケースを作ります]
+#   処理: [1: 射程外の単独候補は選ばない; 2: 届かない速度で離れる遠い味方より近い味方を選ぶ; 3: 角の味方より内側の味方を選ぶ。HOME/AWAYを鏡写しで作る]
+#   引数: []
+#   戻り値: [list: kind=chooseに regression を付けたケース定義]
+# }
+def make_regression_cases() -> list[dict]:
+    cases = []
+    cx, cy = (FIELD.left + FIELD.right) / 2, FIELD.centery
+    for side, sign in (("HOME", 1), ("AWAY", -1)):
+        def at(dx: float, dy: float) -> list[float]:
+            return [cx + sign * dx, cy + dy]
+
+        def corner_at(dx: float, dy: float) -> list[float]:
+            # 攻撃方向のゴールライン側の角を基準に置く
+            goal_x = FIELD.right if sign == 1 else FIELD.left
+            return [goal_x - sign * dx, FIELD.top + dy]
+
+        specs = (
+            ("long_out_of_range", {f"{side}:1": (at(0, 0), (0, 0)), f"{side}:3": (at(400, 0), (0, 0))}, "BALANCE",
+             {"expect_target": None}),
+            ("long_receiver_cannot_reach", {f"{side}:1": (at(0, 0), (0, 0)), f"{side}:2": (at(130, 40), (0, 0)), f"{side}:3": (at(300, -40), (sign * 300, 0))},
+             "BALANCE", {"expect_target": f"{side}:2", "forbid": [f"{side}:3"], "min_receiver_margin": -0.08}),
+        )
+        for tactic in ("BALANCE", "ULTRA_ATTACK"):
+            owner = corner_at(300, 250)
+            specs += ((f"goal_line_corner_{tactic}", {f"{side}:1": (owner, (0, 0)), f"{side}:2": (corner_at(420, 400), (0, 0)), f"{side}:3": (corner_at(15, 15), (0, 0))},
+                       tactic, {"expect_target": f"{side}:2", "forbid": [f"{side}:3"], "min_touchline_margin": 60.0}),)
+        for index, (name, place, tactic, rule) in enumerate(specs):
+            cases.append({"kind": "choose", "seed": 1200 + len(cases), "side": side, "layout": regression_layout(place), "owner_index": 1, "tactic": tactic,
+                          "regression": {"name": name, **rule}})
+    return cases
+
+
+# {
+#   責務: [check_regression: 参照の選択結果が回帰の期待を満たすことを確かめます]
+#   処理: [1: 期待する受け手; 2: 禁止の受け手; 3: 選んだ経路の余裕と外周余白]
+#   引数: [case: ケース; expected: 参照値]
+#   戻り値: [なし。満たさなければAssertionError]
+# }
+def check_regression(case: dict, expected: dict) -> None:
+    rule, route = case["regression"], expected["route"]
+    label = rule["name"] + "@" + case["side"]
+    assert expected["target"] == rule["expect_target"], (label, expected["target"])
+    assert expected["target"] not in rule.get("forbid", []), label
+    if "min_receiver_margin" in rule:
+        assert route is not None and route[3] >= rule["min_receiver_margin"], (label, route)
+    if "min_touchline_margin" in rule:
+        assert route is not None and route[4] >= rule["min_touchline_margin"], (label, route)
 
 
 # {
@@ -188,6 +258,8 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
         expected = {"forward": forward, "target": ids.get(id(target)), "rng_next": match.rng.random(),
                     "route": None if route is None else [[route.destination.x, route.destination.y], route.flight_time, route.interception_risk,
                                                          route.receiver_margin, route.touchline_margin, route.lane_clearance, route.opponent_clearance]}
+        if "regression" in case:
+            check_regression(case, expected)
     elif kind == "pass_ball":
         candidate = players[f"{side}:{case['candidate']}"]
         candidate.sent_off = False

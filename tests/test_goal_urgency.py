@@ -36,6 +36,32 @@ class GoalUrgencyTests(unittest.TestCase):
         self.assertTrue(any(player.movement_command is PlayerCommand.DASH for player in home_runners))
         self.assertTrue(any(player.movement_command is PlayerCommand.DASH for player in away_runners))
 
+    # {
+    #   責務: [test_goal_chance_is_taken_even_with_low_stamina: 得点機会は省スタミナより優先されることを検査する]
+    #   処理: [1: ゴール前中央の保持者以外を遠くへ退避; 2: 満タン・低スタミナ・ゼロで20シードずつ判断; 3: 毎回SHOOTが予約されることを確認]
+    #   引数: []
+    #   戻り値: [None]
+    # }
+    def test_goal_chance_is_taken_even_with_low_stamina(self):
+        choices = discover_team_choices()
+        for ratio in (1.0, 0.05, 0.0):
+            for seed in range(20):
+                match = Match(choices[0], choices[1], "HOME", seed=seed)
+                match.state = "PLAYING"
+                owner = [player for player in match.home.players if not player.is_keeper][2]
+                for index, player in enumerate(match.home.players + match.away.players):
+                    if player is not owner and not player.is_keeper:
+                        player.pos.update(FIELD.left + 100 + index * 3, FIELD.top + 60 + index * 20)
+                owner.pos.update(FIELD.right - 130, FIELD.centery + 20)
+                owner.stamina = owner.stamina_max * ratio
+                match.ball.owner = owner
+                match.ball.pos.update(owner.pos)
+                match.pending_kick = None
+                match.decision_timer = 0.0
+                match.update_owner_decision(0.05)
+                self.assertIsNotNone(match.pending_kick, (ratio, seed))
+                self.assertIs(match.pending_kick.command, PlayerCommand.SHOOT, (ratio, seed))
+
 
 if __name__ == "__main__":
     unittest.main()
