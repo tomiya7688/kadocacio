@@ -54,6 +54,8 @@ var slide_direction_y: float = 0.0
 # この滑りで予約キックを撃ったか、反則確認を済ませたか。開始時に両方とも未済へ戻します。
 var slide_kick_used: bool = false
 var slide_foul_checked: bool = false
+# 直近のスライドキックの種類（Pythonのlast_slide_kick。未実行は空文字）。
+var last_slide_kick: String = ""
 var relax_timer: float = 0.0
 var toughness_dynamo_timer: float = 0.0
 var steel_heart_timer: float = 0.0

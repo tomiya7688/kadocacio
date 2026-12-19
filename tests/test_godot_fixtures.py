@@ -37,6 +37,18 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertEqual({"activate", "tick"}, {case["kind"] for case in cases})
         self.assertTrue(any(case["expected"].get("result") for case in cases if case["kind"] == "activate"))
 
+    def test_tackle_fixture_covers_tackle_and_slide_kick_branches(self) -> None:
+        from scripts.tools.godot_tackle_fixture import write_tackle_fixture
+        cases = self.check(write_tackle_fixture, "tackle")
+        self.assertEqual({"tackle", "slide_kick"}, {case["kind"] for case in cases})
+        events = " ".join(" ".join(case["expected"]["events"]) for case in cases)
+        for text in ("がボール奪取", "スライディングで奪取", "のファウル", "足元へ飛び込みボールを確保", "スライドフィニッシュ！", "スライディングからパス"):
+            self.assertIn(text, events)
+        self.assertTrue(any(case["expected"]["restart"][0] == "PENALTY_KICK" for case in cases))
+        self.assertTrue(any(case["expected"]["skills"]["activation"].get("パワースライド") for case in cases))
+        self.assertTrue(any(case["expected"]["skills"]["failure"] for case in cases))
+        self.assertTrue(any(case["expected"]["slide_attempts"] for case in cases))
+
     def test_ball_contact_fixture_covers_every_outcome(self) -> None:
         from scripts.tools.godot_ball_contact_fixture import OUTCOMES, write_ball_contact_fixture
         cases = self.check(write_ball_contact_fixture, "ball_contact")
