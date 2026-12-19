@@ -12,6 +12,7 @@ from scripts.tools.godot_match_fixture import write_fixture
 from scripts.tools.godot_team_oracle import assert_sources_unchanged
 from scripts.tools.match_contract_input import restore_contract_input
 
+KEEPER_ONLY_SKILLS = (skill_system.SAVING_AURA, skill_system.EARLY_READ_SAVE, skill_system.SWEEPER_KEEPER)
 DEFAULT_OUTPUT = USER_LOG_DIR / "godot/skill"
 TIMERS = ("roulette_timer", "cruyff_timer", "razor_dribble_timer", "high_speed_dribble_timer", "post_play_timer", "shadow_striker_timer", "chasing_timer",
           "one_side_cut_timer", "tricky_feint_timer", "demon_press_timer", "simulation_timer", "one_trap_shot_timer", "super_save_timer", "keeper_attack_timer",
@@ -39,6 +40,25 @@ def make_cases() -> list[dict]:
                       "cooldowns": [rng.choice([0.0, rng.uniform(0, 3)]) for _ in range(5)], "consider": [rng.choice([0.0, rng.uniform(0, 1)]) for _ in range(5)],
                       "timers": {name: rng.choice([0.0, rng.uniform(0, 1.5)]) for name in TIMERS}, "skill_timer": rng.choice([0.0, 0.2, 0.9]),
                       "steps": rng.randint(1, 8), "dt": rng.choice([1 / 60, 0.05, 0.2])})
+    cases.extend(make_keeper_only_cases())
+    return cases
+
+
+# {
+#   責務: [make_keeper_only_cases: GK専用スキルをGKと非GKへ同じ条件で発動させる決定的なケースを作ります]
+#   処理: [1: GK専用スキルごとに、GK（添字0）と非GK3人を割り当てる; 2: 所持はそのスキル1つ・状況と実行は最大・疲労なし・強制判断にして、非GK拒否の差だけを残す]
+#   引数: []
+#   戻り値: [list: 発動ケースの定義（乱数列を使わないため既存ケースの並びを変えない）]
+# }
+def make_keeper_only_cases() -> list[dict]:
+    cases = []
+    index = 0
+    for skill in KEEPER_ONLY_SKILLS:
+        for player in ("HOME:0", "AWAY:0", "HOME:1", "HOME:6", "AWAY:4"):
+            cases.append({"kind": "activate", "seed": 6000 + index, "player": player, "held": [skill], "skill": skill, "situation": 1.0,
+                          "execution": 1.0, "ratio": 1.0, "cooldown": 0.0, "consider": 0.0, "busy": False, "duration": None, "force": True,
+                          "keeper_only": True})
+            index += 1
     return cases
 
 

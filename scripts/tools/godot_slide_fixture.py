@@ -6,7 +6,9 @@ import random
 from pathlib import Path
 
 from scripts.core.paths import USER_LOG_DIR
-from scripts.core.settings import FIELD
+from scripts.core.settings import (
+    FIELD, SLIDE_START_MAX_DISTANCE, SLIDE_START_MIN_DISTANCE, SLIDE_TACKLE_REACH, STANDING_TACKLE_REACH,
+)
 from scripts.core.simulation_geometry import Vec2
 from scripts.match.match_engine import Match
 from scripts.match.player_command import PlayerCommand
@@ -58,6 +60,21 @@ def make_knockback_cases() -> list[dict]:
                       "recovery": ["NONE", "HOME", "AWAY"][index % 3],
                       "direction": [math.cos(angle), math.sin(angle)], "velocity": [rng.uniform(-200, 200), rng.uniform(-150, 150)]})
     return cases
+
+
+# {
+#   責務: [make_band_cases: スライディング開始距離の帯（立ちタックルの届く距離より外・最大距離より内）の境界を含む距離を並べます]
+#   処理: [1: 帯の端・立ちタックルとスライディングの接触距離の前後・離れすぎの距離を並べる; 2: 距離ごとにPython実装の開始条件式（下限<距離<上限）の結果を記録する]
+#   引数: []
+#   戻り値: [dict: 帯の定数と、距離ごとの開始可否]
+# }
+def make_band_cases() -> dict:
+    low, high = SLIDE_START_MIN_DISTANCE, SLIDE_START_MAX_DISTANCE
+    distances = [0.0, STANDING_TACKLE_REACH - 0.01, STANDING_TACKLE_REACH, SLIDE_TACKLE_REACH, low - 0.01, low, low + 0.01,
+                 (low + high) / 2.0, high - 0.01, high, high + 0.01, 100.0]
+    return {"standing_reach": STANDING_TACKLE_REACH, "slide_reach": SLIDE_TACKLE_REACH, "min": low, "max": high,
+            "cases": [{"distance": distance, "in_band": bool(low < distance < high), "farther_than_tackle": bool(distance > STANDING_TACKLE_REACH)}
+                      for distance in distances]}
 
 
 # {
@@ -201,7 +218,7 @@ def write_slide_fixture(output: Path = DEFAULT_OUTPUT) -> tuple[Path, dict[str, 
         home, away, _, _ = restore_contract_input(document["input"])
         slides = [run_slide_case(home, away, case) for case in make_slide_cases()]
         knockbacks = [run_knockback_case(home, away, case) for case in make_knockback_cases()]
-        document["slide"] = {"slides": slides, "knockbacks": knockbacks}
+        document["slide"] = {"slides": slides, "knockbacks": knockbacks, "bands": make_band_cases()}
         path.write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         return path, hashes
     finally:
