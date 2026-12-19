@@ -24,6 +24,69 @@ ver num.num.num
 
 ver 0.7.89
 
+Godot移行（#128の第六段）: ルーズボールの接触解決（update_loose_ballの接触ループ）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/ball_contact_system.gd
+
+  接触ループの移植（ヘディング・受け手のダイレクトボレー／セット＆シュート／ワンタッチリレー・GKのセーブ・トラップ・インターセプト・ブロック・回収・失敗時の触れ直し。乱数の消費順もPythonと同じ）。BallSimulationSystemへ接続するconnect_toを含む
+
+- godot/scripts/match/trap_rules.gd
+
+  trap_success_chance・choose_trap_style・trap_touch_offsetの移植
+
+- godot/tests/ball_contact_tests.gd
+
+  960条件をPython参照と照合（ボール・全選手・集計・判断待ち・イベント・乱数の次値）
+
+- scripts/tools/godot_ball_contact_fixture.py
+
+  Pythonの実エンジンから接触解決の参照fixtureを生成（keeper_saveを外して接触ループだけを動かす）
+
+変更したファイル
+
+- godot/scripts/match/ball_contact_query.gd
+
+  空中判定・到達高さ・ジャンプ精度をPythonと同じ身体状態の高さと実効能力へ変更
+
+- godot/scripts/match/shot_release_system.gd
+
+  Pythonの_release_shotにある自信の加算（+0.008）を追加
+
+- godot/scripts/match/player_body_state.gd
+
+  last_trap_styleを追加
+
+- godot/tests/ball_physics_tests.gd
+
+  接触候補の入力を、身体状態の高さと実効のジャンプ精度で設定するよう変更
+
+- scripts/tools/godot_runner.py
+
+  run_ball_contact_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_ball_contact_checksを差し替え対象へ追加
+
+- tests/test_godot_fixtures.py
+
+  ball_contact参照fixtureの生成検査と、全ての結果分類が通ることの検査を追加
+
+- godot/README.md
+
+  対応表へ接触解決を追加（try_tackles・スライドのキック・ドリブル・キャリーは未移植）
+
+- doc/Godot移行.md
+
+  #128の進捗へ接触解決を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
 #125 の stash からチーム data 系（Godot 側の読込・検証・契約）と、その検証ツール・テスト・文書を取り込みました。stamina・jump・movement 系は main の #126（PlayerBodySystem）を正として取り込まず、stash に残しています。
 
 追加したファイル

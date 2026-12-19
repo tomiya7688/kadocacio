@@ -46,6 +46,7 @@ Forbidden / avoid:
 - `generate_original_league_teams.py`
 - `git_workflow.py`
 - `godot_aerial_fixture.py`
+- `godot_ball_contact_fixture.py`
 - `godot_ball_fixture.py`
 - `godot_body_fixture.py`
 - `godot_body_state_fixture.py`

@@ -40,6 +40,8 @@ var heading_purpose: String = "IDLE"
 var heading_direction_x: float = 1.0
 var heading_direction_y: float = 0.0
 var last_header_type: String = ""
+# 直近のトラップの型（Pythonのlast_trap_style）。表示用で、接触の解決が設定します。
+var last_trap_style: String = ""
 var slide_timer: float = 0.0
 var knockback_timer: float = 0.0
 var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()
