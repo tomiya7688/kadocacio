@@ -47,7 +47,9 @@
 - 完了: 滑り開始、GKの飛び込み・キャッチ・パンチング、GKの読みとセーブ（`keeper_save`）、コーナー局面、空中ジャンプ（`consider_aerial_jumps`）とヘディング・オーバーヘッドの打ち出し（`header_ball`。`aerial_system.gd`、420条件・638,050検査をPython参照と照合）。
 - 完了（#128 ルーズボールの接触解決）: `update_loose_ball`の接触ループ（`for player in nearby`の本体）を`ball_contact_system.gd`の`resolve_touch`へ移植。空中のヘディング（`header_ball`の呼出し）、受け手のダイレクトボレー・セット＆シュート・ワンタッチリレー、GKのセーブ（`resolve_keeper_contact`）、本人のトラップ・敵のインターセプト・ブロック・回収（味方回収の加算を含む）、トラップの型（`trap_rules.gd`）、失敗時の触れ直しを、Pythonと同じ式・乱数順で実装しました。960条件・933,630検査（失敗0）をPython参照と照合しています（`ball_contact_tests.gd`。Python側は`keeper_save`を外して接触ループだけを時間0で動かします）。解決器は`BallContactSystem.connect_to`で`BallSimulationSystem`へ接続できます。
 - 同時に見つけた差の修正: `ShotReleaseSystem.release`にPythonの`_release_shot`の自信加算（+0.008）が無かったため追加しました。`BallContactQuery`は、Pythonの空中判定・高さ・実効ジャンプ精度に合わせ、`position.z`と基準能力ではなく`body.z`と実効能力を使うよう直しました。
-- 未移植: `try_tackles`、スライドのキック、ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です。
+- 完了（#128 タックルとスライドのキック）: `try_tackles`と`choose_slide_kick`を`tackle_system.gd`の`TackleSystem`へ移植しました。保持者へのスライディング開始（`slide_tackle_utility`と`slide_start_probability`）、パワースライド・密着封鎖の発動、スライディングのファウル（`FoulSystem.call_foul`。PKを含む）、GKの足元確保（`KeeperContactSystem.try_keeper_claim_from_dribbler`）、ドリブルの保護と各スキル効果による保持力、片道封鎖・闘争心の補正、奪取（`change_owner`）、奪取後のスライドフィニッシュ・スライディングパスを、Pythonと同じ式と乱数の消費順で実装しました。`behavior_quality`、シュート系スキルの選択（`choose_shot_skill`）と`shoot`も、Godotに無かったため同じ単位で移しました。1,080条件・約97万検査（失敗0）をPython参照（`scripts/tools/godot_tackle_fixture.py`、`tackle_tests.gd`）と全選手・ボール・集計・イベント・乱数の次の値まで1e-9の許容差で照合しています。
+- 同時に足した状態: `MatchState.slide_attempts`（Pythonの`slide_attempts`）と`PlayerBodyState.last_slide_kick`。
+- 未移植: ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続（`try_tackles`の毎刻みの呼出しを含む）、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です。
 
 ## #129 の進捗
 

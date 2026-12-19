@@ -22,6 +22,60 @@ ver num.num.num
 
 ---
 
+ver 0.7.90
+
+Godot移行（#128の第七段）: タックル（try_tackles）とスライドのキック（choose_slide_kick）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/tackle_system.gd
+
+  try_tackles・choose_slide_kick・behavior_quality・choose_shot_skill・shootの移植（スライディング開始・パワースライド・ファウル・GKの足元確保・密着封鎖・片道封鎖・奪取・スライドフィニッシュとスライディングパス。乱数の消費順もPythonと同じ）
+
+- godot/tests/tackle_tests.gd
+
+  1,080条件をPython参照と照合（全選手・ボール・集計・予約キック・再開・イベント・乱数の次の値）
+
+- scripts/tools/godot_tackle_fixture.py
+
+  Pythonの実エンジンからタックルとスライドのキックの参照fixtureを生成（型ごとに偏らせ、全分岐を通す）
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  slide_attemptsを追加
+
+- godot/scripts/match/player_body_state.gd
+
+  last_slide_kickを追加
+
+- scripts/tools/godot_runner.py
+
+  run_tackle_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_tackle_checksの登録とコマンド組み立てを検査
+
+- tests/test_godot_fixtures.py
+
+  タックルfixtureの分岐網羅を検査
+
+- doc/Godot移行.md
+
+  #128のタックルとスライドのキックの進捗を追記
+
+- godot/README.md
+
+  対応表へタックルの行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
 ver 0.7.89
 
 Godot移行（#128の第六段）: ルーズボールの接触解決（update_loose_ballの接触ループ）を移植し、Python参照と照合

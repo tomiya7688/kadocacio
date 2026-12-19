@@ -30,6 +30,8 @@ var pending_kick: Dictionary = {}
 var ball_boundary: BallBoundaryEvent = null
 var ball_contact: BallContactCandidate = null
 var foul_count: int = 0
+# スライディングを始めた回数（Pythonのslide_attempts）。タックルの照合で数えます。
+var slide_attempts: int = 0
 # 得点者の履歴（Pythonのgoal_scorers）。要素は[分(int), 名前(String)]で、末尾8件に切り詰めます。
 var goal_scorers: Array = []
 # 種別ごとの集計と、チーム別のカウンター残り秒（キーはHOMEとAWAY）。
