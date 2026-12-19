@@ -109,17 +109,36 @@ def run_smoke(engine: Path, project: Path, timeout: float, headless: bool) -> in
     ), timeout, ("KADOCALCIO_BOOTSTRAP_READY", "KADOCALCIO_BOOTSTRAP_STOP"))
 
 
+# {
+#   責務: [run_team_checks: チーム関連のGodot検査を、オラクル後の原本検査と合わせて順に実行する]
+#   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ追加の3検査を順に実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、最初の非0終了コードをそのまま返す]
+# }
 def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_team_oracle import assert_sources_unchanged, write_oracle
 
     oracle, fingerprints = write_oracle()
     try:
-        return run_checked(engine_command(
+        status = run_checked(engine_command(
             engine, project, "--headless", "--script", "res://tests/team_data_tests.gd",
             "--", "--oracle", str(oracle),
         ), timeout, ("KADOCALCIO_TEAM_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
+    if status:
+        return status
+    for script, marker in (
+        ("team_payload_validation_tests.gd", "KADOCALCIO_TEAM_VALIDATION_TESTS:"),
+        ("team_payload_decoder_tests.gd", "KADOCALCIO_TEAM_DECODER_TESTS:"),
+        ("team_json_repository_tests.gd", "KADOCALCIO_TEAM_REPOSITORY_TESTS:"),
+    ):
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", f"res://tests/{script}",
+        ), timeout, (marker,))
+        if status:
+            return status
+    return 0
 
 
 def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:

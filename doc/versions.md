@@ -87,6 +87,164 @@ Godot移行（#128の第六段）: ルーズボールの接触解決（update_lo
   context_docsで再生成
 
 ---
+#125 の stash からチーム data 系（Godot 側の読込・検証・契約）と、その検証ツール・テスト・文書を取り込みました。stamina・jump・movement 系は main の #126（PlayerBodySystem）を正として取り込まず、stash に残しています。
+
+追加したファイル
+
+- godot/tests/support/team_oracle_fixture_validator.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/support/team_oracle_fixture_validator.gd.uid
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/support/team_oracle_fixture_validator_tests.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/support/team_oracle_fixture_validator_tests.gd.uid
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_json_repository_tests.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_json_repository_tests.gd.uid
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_payload_decoder_tests.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_payload_decoder_tests.gd.uid
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_payload_validation_tests.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_payload_validation_tests.gd.uid
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_contract_builder.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_contract_repository.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_oracle_repository.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_reference_builder.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_synthetic_cases.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- tests/test_godot_team_contract.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+変更したファイル
+
+- doc/クラス一覧.md
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/core/README.md
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/core/json_value.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/core/stat_scale.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/core/team_contract.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/README.md
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/manager_definition.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/player_definition.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/strict_json_reader.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_catalog.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_data_diagnostic.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_definition.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_json_repository.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_load_result.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_payload_decoder.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/team_payload_validator.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/scripts/data/uniform_decoder.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- godot/tests/team_data_tests.gd
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/CONTEXT.md
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_contract.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- scripts/tools/godot_team_oracle.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
+- tests/test_godot_team_data.py
+
+  #125 の統合で取り込んだ Godot チーム data・契約・検証ツール。
+
 
 ver 0.7.88
 
