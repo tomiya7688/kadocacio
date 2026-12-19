@@ -389,6 +389,21 @@ def run_aerial_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_ball_contact_checks: ルーズボールの接触解決の参照値を生成し、実Godotの演算と照合する]
+#   処理: [1: Pythonのupdate_loose_ballの接触ループを多数の条件で動かしfixtureを生成; 2: 実エンジンでball_contact_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_ball_contact_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
+
+    fixture, _ = write_ball_contact_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/ball_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BALL_CONTACT_TESTS:",))
+
+
+# {
 #   責務: [run_goal_checks: 得点（GOAL境界の解決とhandle_goal）の参照値を生成し、実Godotの演算と照合する]
 #   処理: [1: Pythonのhandle_goalを得点側・最後の接触・得点者の履歴・交代待ちの多数の条件で動かしfixtureを生成; 2: 実エンジンでgoal_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -499,7 +514,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
         status = check(engine, project, timeout)
         if status:
             return status

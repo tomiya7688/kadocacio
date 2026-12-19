@@ -37,6 +37,12 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertEqual({"activate", "tick"}, {case["kind"] for case in cases})
         self.assertTrue(any(case["expected"].get("result") for case in cases if case["kind"] == "activate"))
 
+    def test_ball_contact_fixture_covers_every_outcome(self) -> None:
+        from scripts.tools.godot_ball_contact_fixture import OUTCOMES, write_ball_contact_fixture
+        cases = self.check(write_ball_contact_fixture, "ball_contact")
+        self.assertEqual(set(OUTCOMES), {case["expected"]["outcome"] for case in cases})
+        self.assertTrue(all("rng_next" in case["expected"] for case in cases))
+
     def test_slide_identity_rejects_outside_player(self) -> None:
         from scripts.tools.godot_slide_fixture import identity_of
         match = type("Match", (), {})()
@@ -61,6 +67,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_throw_in_fixture import write_throw_in_fixture
         from scripts.tools.godot_boundary_restart_fixture import write_boundary_restart_fixture
         from scripts.tools.godot_aerial_fixture import write_aerial_fixture
+        from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
         from scripts.tools.godot_foul_fixture import write_foul_fixture
         from scripts.tools.godot_goal_fixture import write_goal_fixture
         for writer, section in (
@@ -74,6 +81,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
             (write_throw_in_fixture, "throw_in"),
             (write_boundary_restart_fixture, "boundary_restart"),
             (write_aerial_fixture, "aerial"),
+            (write_ball_contact_fixture, "ball_contact"),
             (write_goal_fixture, "goal"),
             (write_foul_fixture, "foul"),
         ):

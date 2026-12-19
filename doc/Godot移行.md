@@ -45,7 +45,9 @@
 ## #128 の進捗
 
 - 完了: 滑り開始、GKの飛び込み・キャッチ・パンチング、GKの読みとセーブ（`keeper_save`）、コーナー局面、空中ジャンプ（`consider_aerial_jumps`）とヘディング・オーバーヘッドの打ち出し（`header_ball`。`aerial_system.gd`、420条件・638,050検査をPython参照と照合）。
-- 未移植: `ball_contact`の接触ループ（`update_loose_ball`の接触部分。`header_ball`の呼出しもここ）、`try_tackles`、スライドのキック、ドリブル、キャリー。`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算も接触ループとあわせて配線します。
+- 完了（#128 ルーズボールの接触解決）: `update_loose_ball`の接触ループ（`for player in nearby`の本体）を`ball_contact_system.gd`の`resolve_touch`へ移植。空中のヘディング（`header_ball`の呼出し）、受け手のダイレクトボレー・セット＆シュート・ワンタッチリレー、GKのセーブ（`resolve_keeper_contact`）、本人のトラップ・敵のインターセプト・ブロック・回収（味方回収の加算を含む）、トラップの型（`trap_rules.gd`）、失敗時の触れ直しを、Pythonと同じ式・乱数順で実装しました。960条件・933,630検査（失敗0）をPython参照と照合しています（`ball_contact_tests.gd`。Python側は`keeper_save`を外して接触ループだけを時間0で動かします）。解決器は`BallContactSystem.connect_to`で`BallSimulationSystem`へ接続できます。
+- 同時に見つけた差の修正: `ShotReleaseSystem.release`にPythonの`_release_shot`の自信加算（+0.008）が無かったため追加しました。`BallContactQuery`は、Pythonの空中判定・高さ・実効ジャンプ精度に合わせ、`position.z`と基準能力ではなく`body.z`と実効能力を使うよう直しました。
+- 未移植: `try_tackles`、スライドのキック、ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です。
 
 ## #129 の進捗
 
