@@ -68,6 +68,17 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertEqual(set(OUTCOMES), {case["expected"]["outcome"] for case in cases})
         self.assertTrue(all("rng_next" in case["expected"] for case in cases))
 
+    def test_loose_ball_fixture_covers_every_branch(self) -> None:
+        from scripts.tools.godot_loose_ball_fixture import MODES, write_loose_ball_fixture
+        cases = self.check(write_loose_ball_fixture, "loose_ball")
+        self.assertEqual(set(MODES), {case["mode"] for case in cases})
+        outcomes = {case["expected"]["outcome"] for case in cases}
+        self.assertTrue({"FLYING", "OWNED", "GOAL", "POST", "THROW_IN", "GOAL_KICK", "CORNER_KICK"} <= outcomes)
+        texts = " ".join(text for case in cases for text in case["expected"]["events"])
+        self.assertIn("ゴールの外", texts)
+        self.assertIn("バーの上", texts)
+        self.assertTrue(all("rng_next" in case["expected"] and case["expected"]["steps"] for case in cases))
+
     def test_slide_identity_rejects_outside_player(self) -> None:
         from scripts.tools.godot_slide_fixture import identity_of
         match = type("Match", (), {})()

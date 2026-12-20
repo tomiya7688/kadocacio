@@ -149,6 +149,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_boundary_restart_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_aerial_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ball_contact_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_loose_ball_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_goal_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_foul_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_pass_decision_checks", return_value=0))

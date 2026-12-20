@@ -13,7 +13,7 @@ var _steps: Array = []
 
 # {
 #   責務: [default_steps: Pythonのupdate_stepの順に並べた処理一覧を返します]
-#   処理: [1: 順に タイマー減算・manager_ai・保持加算・保持停滞・動的状態・縦移動・移動・タックル・衝突・切り返し・保持者の判断・予約キック・ルーズボール・空中ジャンプを並べる; 2: 未移植はcallを空のCallableにして移行Issueを付ける]
+#   処理: [1: 順に タイマー減算・manager_ai・保持加算・保持停滞・動的状態・縦移動・移動・タックル・衝突・切り返し・保持者の判断・予約キック・ルーズボール・空中ジャンプを並べる; 2: 未移植はcallを空のCallableにして移行Issueを付ける; 3: ルーズボールは接触の解決器を接続したLooseBallSystemの呼出し]
 #   引数: []
 #   戻り値: [Array: {name, stage, call, issue}の配列。callが無効な項目が未配線]
 # }
@@ -33,7 +33,7 @@ static func default_steps() -> Array:
 		_step("update_owner_decision", "decisions", Callable(MatchTickSchedule, "_owner_decision"), ""),
 		# 予約キックの解放（蹴り出しの適用）は未移植です。updateは結果を返すだけで適用先がありません。
 		_step("update_pending_kick", "decisions", Callable(), "#128"),
-		_step("update_loose_ball", "ball", Callable(), "#128"),
+		_step("update_loose_ball", "ball", Callable(LooseBallSystem.shared(), "update"), ""),
 		_step("consider_aerial_jumps", "ball", Callable(MatchTickSchedule, "_aerial_jumps"), ""),
 	]
 

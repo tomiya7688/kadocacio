@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.94
+
+Godot移行（#128）: ルーズボール更新（update_loose_ball）の毎刻み配線を追加
+
+追加したファイル
+
+- godot/scripts/match/loose_ball_system.gd
+
+  接触の解決器を接続したボール更新と境界の再開変換をまとめ、毎刻みの段階から呼べるようにしたLooseBallSystem
+
+- godot/scripts/match/loose_ball_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/tests/loose_ball_tests.gd
+
+  update_loose_ball全体の結果をPython参照と刻みごとに照合するテスト
+
+- godot/tests/loose_ball_tests.gd.uid
+
+  Godotのスクリプト識別子
+
+- scripts/tools/godot_loose_ball_fixture.py
+
+  飛行・場外・得点・セーブ・接触の多数の条件でPythonのupdate_loose_ballを動かす参照値の生成器
+
+変更したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_loose_ballを未配線から配線済みへ変更
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  未配線の一覧からupdate_loose_ballを外す
+
+- scripts/tools/godot_runner.py
+
+  run_loose_ball_checksを追加し、実行する検査の一覧へ登録
+
+- tests/test_godot_fixtures.py
+
+  ルーズボール参照値生成器の全条件・全結果を確認するテストを追加
+
+- tests/test_godot_runner.py
+
+  executeの検査一覧へrun_loose_ball_checksを加える
+
+- scripts/tools/CONTEXT.md
+
+  生成器の一覧を再生成
+
+- godot/README.md
+
+  update_loose_ballの対応表を更新
+
+- doc/Godot移行.md
+
+  #128のルーズボール配線の進捗を追記
+
+- doc/versions.md
+
+  ver 0.7.94を追記
+
+---
+
 ver 0.7.93
 
 Godot移行（#128・#129）: 予約キックの適用とオフサイドのフリーキック開始を追加

@@ -59,6 +59,7 @@ Forbidden / avoid:
 - `godot_keeper_save_fixture.py`
 - `godot_kernel_fixture.py`
 - `godot_kick_fixture.py`
+- `godot_loose_ball_fixture.py`
 - `godot_match_contract.py`
 - `godot_match_fixture.py`
 - `godot_owner_decision_fixture.py`
