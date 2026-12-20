@@ -573,6 +573,21 @@ def run_skill_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_movement_checks: 移動系（保持の停滞・動的状態・縦移動・選手の移動と攻守のオフボール判断）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの実エンジンで移動系を多数の条件で動かしfixtureを生成; 2: 実エンジンでmovement_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_movement_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_movement_fixture import write_movement_fixture
+
+    fixture, _ = write_movement_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/movement_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_MOVEMENT_TESTS:",))
+
+
+# {
 #   責務: [run_tick_schedule_checks: 毎刻みの配線の呼出し順と未配線の拒否を実Godotで検査する]
 #   処理: [1: 参照fixtureなしで match_tick_schedule_tests.gd を実行（順序と拒否の検査で、試合全体のPython照合ではない）]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -582,6 +597,18 @@ def run_tick_schedule_checks(engine: Path, project: Path, timeout: float) -> int
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/match_tick_schedule_tests.gd",
     ), timeout, ("KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS:",))
+
+
+# {
+#   責務: [run_venue_role_checks: 会場役割（HOME・AWAY・NEUTRAL）のチーム・全選手への写しと交代の引継ぎを実Godotで検査する]
+#   処理: [1: 参照fixtureなしで venue_role_tests.gd を実行（Pythonの会場分岐と交代規則の照合で、試合全体のPython照合ではない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_venue_role_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/venue_role_tests.gd",
+    ), timeout, ("KADOCALCIO_VENUE_ROLE_TESTS:",))
 
 
 # {
@@ -605,7 +632,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_tick_schedule_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_tick_schedule_checks, run_venue_role_checks):
         status = check(engine, project, timeout)
         if status:
             return status
