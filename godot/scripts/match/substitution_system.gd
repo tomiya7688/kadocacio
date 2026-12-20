@@ -24,10 +24,10 @@ static func _tactic_label(tactic: String) -> String:
 
 # {
 #   責務: [execute_substitution: 控えの一人を、場の選手と入れ替えます]
-#   処理: [1: 交代3回以上・場に居ない・退場済み・控えに居ないなら拒否; 2: 控えの記録を複製して退場する選手の配置と盤面位置を引き継ぎ; 3: 新しい選手を乱数付きで作り同じ番号の席へ入れる; 4: 位置・目標・指示目標を写す; 5: 控えから外し退場済み一覧・回数を更新; 6: ゾーン順位を再割当; 7: 全選手のalertnessから退く選手の項目を取り出し、相手側の選手だけ入る選手へ移す; 8: ボールの保持・最終接触・狙い先を付け替え; 9: 記録を追加]
+#   処理: [1: 交代3回以上・場に居ない・退場済み・控えに居ないなら拒否; 2: 控えの記録を複製して退場する選手の配置と盤面位置を引き継ぎ; 3: 新しい選手を乱数付きで作り同じ番号の席へ入れる; 4: 位置・目標・指示目標を写す; 5: 控えから外し退場済み一覧・回数を更新; 6: ゾーン順位を再割当; 7: 全選手のalertnessから退く選手の項目を取り出し、相手側の選手だけ入る選手へ移す; 8: ボールの保持・最終接触・狙い先を付け替え; 9: 移動の共有キャッシュ（陣形・サポート・プレス順）を空にする; 10: 記録を追加]
 #   引数: [state: 試合状態; team: 交代するチーム; outgoing: 下がる選手; reserve: 控えの記録; rng: 試合乱数]
 #   戻り値: [bool: 交代したらtrue]
-#   副作用: [team.players・bench・substituted_out・substitutions_usedと全選手のalertness、ボール・イベント記録を更新し、新しい選手の初期化で乱数を消費します。選手の識別名は席ごとの名前なので同じです]
+#   副作用: [team.players・bench・substituted_out・substitutions_usedと全選手のalertness、ボール・移動の共有キャッシュ・イベント記録を更新し、新しい選手の初期化で乱数を消費します。選手の識別名は席ごとの名前なので同じです]
 # }
 static func execute_substitution(state: MatchState, team: TeamState, outgoing: PlayerState, reserve: Dictionary, rng: ObservedMatchRandom) -> bool:
 	var seat: int = team.players.find(outgoing)
@@ -48,7 +48,8 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	(record["raw"] as Dictionary)["PositionY"] = outgoing.definition.position_y
 	var definition: PlayerDefinition = TeamPayloadDecoder.decode_record(record, team.tactical_discipline)
 	var incoming: PlayerState = PlayerState.new(definition, team.side, seat, team.direction, rng, team.tactic)
-	incoming.body.venue_role = outgoing.body.venue_role
+	# 入る選手の会場役割は退場者ではなくチームの値を写します（Pythonのincoming.venue_role = team.venue_roleと同じ）。
+	incoming.body.venue_role = team.venue_role
 	incoming.position.set_values(outgoing.position.x, outgoing.position.y)
 	incoming.target.set_values(outgoing.target.x, outgoing.target.y)
 	incoming.body.command_target.set_values(outgoing.body.command_target.x, outgoing.body.command_target.y)
@@ -71,6 +72,8 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 		state.ball.last_touch = incoming
 	if state.ball.intended == outgoing:
 		state.ball.intended = incoming
+	# Pythonと同じく、陣形・サポート・プレス順の共有キャッシュを空にします（#130）。
+	MovementSystem.clear_shared_caches(state)
 	state.events.append("%s交代 %s→%s" % [team.choice["short"], outgoing.definition.name, definition.name], state.clock)
 	return true
 

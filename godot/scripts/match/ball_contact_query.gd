@@ -59,7 +59,7 @@ static func save_candidate(state: MatchState) -> BallContactCandidate:
 	var distance: float = pow(keeper.position.x - ball.position.x, 2) + pow(keeper.position.y - ball.position.y, 2)
 	# Conservative gate includes guardian activation range; the actual save/skill
 	# resolver, not this geometry query, must determine the final hand radius.
-	if distance >= pow(50 * scale, 2) or ball.position.z > keeper.position.z + 88 * scale:
+	if distance >= pow(50 * scale, 2) or ball.position.z > keeper.body.z + 88 * scale:
 		return null
 	var candidate: BallContactCandidate = BallContactCandidate.new()
 	candidate.player = keeper
@@ -92,13 +92,13 @@ static func touches(state: MatchState) -> Array[BallContactCandidate]:
 				continue
 			var legal: bool = hands_legal(state, player)
 			# 手・空中・地上の到達条件を分け、回収優先側だけ半径を追加します。
-			var airborne: bool = player.position.z > 0.5
-			var radius: float = (rules["keeper_reach"] as float) if legal else (11 + player.contact_jump_accuracy * 9) * scale if airborne else (rules["outfield_reach"] as float)
+			var airborne: bool = PlayerBodySystem.airborne(player)
+			var radius: float = (rules["keeper_reach"] as float) if legal else (11 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpAccuracy")) * 9) * scale if airborne else (rules["outfield_reach"] as float)
 			var recovery: bool = ball.recovery_timer > 0 and ball.recovery_team == team
 			if recovery:
 				radius += 5 * scale
 			var distance: float = pow(player.position.x - ball.position.x, 2) + pow(player.position.y - ball.position.y, 2)
-			var reach: float = player.position.z + (72 if airborne else 55) * scale if legal else player.position.z + 54 * scale if airborne else 24 * scale
+			var reach: float = player.body.z + (72 if airborne else 55) * scale if legal else player.body.z + 54 * scale if airborne else 24 * scale
 			if sqrt(distance) > radius or ball.position.z > reach:
 				continue
 			if legal and "シュート" in ball.flight_type and ball.velocity.x * ball.velocity.x + ball.velocity.y * ball.velocity.y >= 170 * 170:

@@ -1,6 +1,6 @@
 # {
 #   責務: [PlayerBodyState: 一人の選手の身体状態（行動・タイマー・ジャンプ・転倒・弾き飛ばし）を保持します]
-#   フィールド: [action_commandとmovement_command: 現在の行動と移動; action_timer: 行動の拘束秒; technique_timerとskill_timer: 技・スキルコマンドの残り秒（尽きるとIDLEへ戻る）; command_target: 行動の目標点; kick_motion_*とkick_recovery_timer: キックモーションの進行と事後硬直; last_pass_typeとlast_shot_type: 直近のパス・シュートの種類; venue_role: HOME/AWAY/NEUTRAL; zとvertical_speedとjump_*: 垂直運動; fall_after_landing: 着地後に転倒するか; fallen_timer: 転倒の残り秒; heading_motion: 空文字・STANDING・DIVING・FALLEN; knockback_*: 弾き飛ばし; collision_cooldown等: 各タイマー]
+#   フィールド: [action_commandとmovement_command: 現在の行動と移動; action_timer: 行動の拘束秒; technique_timerとskill_timer: 技・スキルコマンドの残り秒（尽きるとIDLEへ戻る）; command_target: 行動の目標点; kick_motion_*とkick_recovery_timer: キックモーションの進行と事後硬直; last_pass_typeとlast_shot_type: 直近のパス・シュートの種類; venue_role: HOME/AWAY/NEUTRAL; zとvertical_speedとjump_*: 垂直運動; fall_after_landing: 着地後に転倒するか; fallen_timer: 転倒の残り秒; heading_motion: 空文字・STANDING・DIVING・FALLEN; knockback_*: 弾き飛ばし; roulette_direction・cruyff_direction・tricky_feint_direction: ルーレット・ヒール反転・幻惑ステップの向き（保持者の判断が使う）; collision_cooldown等: 各タイマー]
 #   補足: [値のみを持ち、更新規則はPlayerBodySystemが担当します。スキルの効果本体・スライディング開始は各システムが担当します。スキルの再使用待ちと効果タイマーはここに保持します]
 # }
 class_name PlayerBodyState
@@ -40,6 +40,8 @@ var heading_purpose: String = "IDLE"
 var heading_direction_x: float = 1.0
 var heading_direction_y: float = 0.0
 var last_header_type: String = ""
+# 直近のトラップの型（Pythonのlast_trap_style）。表示用で、接触の解決が設定します。
+var last_trap_style: String = ""
 var slide_timer: float = 0.0
 var knockback_timer: float = 0.0
 var knockback_velocity: SimulationCoordinate = SimulationCoordinate.new()
@@ -52,6 +54,8 @@ var slide_direction_y: float = 0.0
 # この滑りで予約キックを撃ったか、反則確認を済ませたか。開始時に両方とも未済へ戻します。
 var slide_kick_used: bool = false
 var slide_foul_checked: bool = false
+# 直近のスライドキックの種類（Pythonのlast_slide_kick。未実行は空文字）。
+var last_slide_kick: String = ""
 var relax_timer: float = 0.0
 var toughness_dynamo_timer: float = 0.0
 var steel_heart_timer: float = 0.0
@@ -59,6 +63,9 @@ var steel_heart_timer: float = 0.0
 var skill_cooldowns: Dictionary = {}
 var skill_consider_cooldowns: Dictionary = {}
 var roulette_timer: float = 0.0
+var roulette_direction: SimulationCoordinate = SimulationCoordinate.new()
+var cruyff_direction: SimulationCoordinate = SimulationCoordinate.new()
+var tricky_feint_direction: SimulationCoordinate = SimulationCoordinate.new()
 var roulette_success: float = 0.0
 var cruyff_timer: float = 0.0
 var razor_dribble_timer: float = 0.0

@@ -37,6 +37,68 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertEqual({"activate", "tick"}, {case["kind"] for case in cases})
         self.assertTrue(any(case["expected"].get("result") for case in cases if case["kind"] == "activate"))
 
+    def test_tackle_fixture_covers_tackle_and_slide_kick_branches(self) -> None:
+        from scripts.tools.godot_tackle_fixture import write_tackle_fixture
+        cases = self.check(write_tackle_fixture, "tackle")
+        self.assertEqual({"tackle", "slide_kick"}, {case["kind"] for case in cases})
+        events = " ".join(" ".join(case["expected"]["events"]) for case in cases)
+        for text in ("がボール奪取", "スライディングで奪取", "のファウル", "足元へ飛び込みボールを確保", "スライドフィニッシュ！", "スライディングからパス"):
+            self.assertIn(text, events)
+        self.assertTrue(any(case["expected"]["restart"][0] == "PENALTY_KICK" for case in cases))
+        self.assertTrue(any(case["expected"]["skills"]["activation"].get("パワースライド") for case in cases))
+        self.assertTrue(any(case["expected"]["skills"]["failure"] for case in cases))
+        self.assertTrue(any(case["expected"]["slide_attempts"] for case in cases))
+
+    def test_owner_decision_fixture_covers_decision_carry_and_cutback_branches(self) -> None:
+        from scripts.tools.godot_owner_decision_fixture import write_owner_decision_fixture
+        cases = self.check(write_owner_decision_fixture, "owner_decision")
+        self.assertEqual({"owner_decision", "carry", "cutback"}, {case["kind"] for case in cases})
+        commands = {case["expected"]["pending"][1] for case in cases}
+        self.assertTrue({"SHOOT", "PASS", "THROUGH_PASS", "CROSS", "CLEAR", "KEEPER_PUNT"} <= commands)
+        carried = {case["outcome"][2][0] for case in cases if case["kind"] == "carry" and case["outcome"][2]}
+        self.assertTrue({"DRIBBLE", "SKILL_ILLUSION_STEP", "SKILL_HEEL_REVERSE_TURN", "SKILL_PIVOT_KEEP", "SKILL_TIGHT_TOUCH"} <= carried)
+        activated = {skill for case in cases for skill in case["expected"]["skills"]["activation"]}
+        self.assertTrue({"フューチャーリード", "ラストチャンス砲", "キャリーショット", "ブラインドフィード"} <= activated)
+        self.assertTrue(any(case["expected"]["skills"]["failure"] for case in cases))
+        self.assertTrue(any(case["begun"] for case in cases))
+
+    # {
+    #   責務: [移動系fixtureの生成器が全種別・全分岐（保持者の有無・相手配置の指定・順位表・キャッシュ・交代・予約キック）を通ることを確認します]
+    #   処理: [1: 生成して種別を確認; 2: 各条件の両側が出ることを確認; 3: 重みの小さいスキルの試行が出ることを確認]
+    #   引数: []
+    #   戻り値: [None: 失敗時は例外]
+    # }
+    def test_movement_fixture_covers_every_kind_and_branch(self) -> None:
+        from scripts.tools.godot_movement_fixture import ACTIONS_BY_KIND, write_movement_fixture
+        cases = self.check(write_movement_fixture, "movement")
+        self.assertEqual(set(ACTIONS_BY_KIND), {case["kind"] for case in cases})
+        self.assertEqual({True, False}, {case["owner"] is None for case in cases})
+        self.assertEqual({True, False}, {case["cache"] for case in cases if case["kind"] == "support_context"})
+        ranks = [case["outcome"]["rank"] for case in cases if case["kind"] == "defensive"]
+        self.assertEqual({True, False}, {rank is None for rank in ranks})
+        self.assertTrue(any(case["executed"] for case in cases) and any(case["begun"] for case in cases))
+        chains = [holder for case in cases if case["kind"] == "stagnation" for holder, _, _ in case["chain"]]
+        self.assertTrue(None in chains and any(chains))
+        attempted = {skill for case in cases for skill in case["expected"]["skills"]["attempt"]}
+        self.assertTrue({"クールダウン休息", "不屈の心", "スピンターン", "空白カバー"} <= attempted)
+
+    def test_ball_contact_fixture_covers_every_outcome(self) -> None:
+        from scripts.tools.godot_ball_contact_fixture import OUTCOMES, write_ball_contact_fixture
+        cases = self.check(write_ball_contact_fixture, "ball_contact")
+        self.assertEqual(set(OUTCOMES), {case["expected"]["outcome"] for case in cases})
+        self.assertTrue(all("rng_next" in case["expected"] for case in cases))
+
+    def test_loose_ball_fixture_covers_every_branch(self) -> None:
+        from scripts.tools.godot_loose_ball_fixture import MODES, write_loose_ball_fixture
+        cases = self.check(write_loose_ball_fixture, "loose_ball")
+        self.assertEqual(set(MODES), {case["mode"] for case in cases})
+        outcomes = {case["expected"]["outcome"] for case in cases}
+        self.assertTrue({"FLYING", "OWNED", "GOAL", "POST", "THROW_IN", "GOAL_KICK", "CORNER_KICK"} <= outcomes)
+        texts = " ".join(text for case in cases for text in case["expected"]["events"])
+        self.assertIn("ゴールの外", texts)
+        self.assertIn("バーの上", texts)
+        self.assertTrue(all("rng_next" in case["expected"] and case["expected"]["steps"] for case in cases))
+
     def test_slide_identity_rejects_outside_player(self) -> None:
         from scripts.tools.godot_slide_fixture import identity_of
         match = type("Match", (), {})()
@@ -61,8 +123,10 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_throw_in_fixture import write_throw_in_fixture
         from scripts.tools.godot_boundary_restart_fixture import write_boundary_restart_fixture
         from scripts.tools.godot_aerial_fixture import write_aerial_fixture
+        from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
         from scripts.tools.godot_foul_fixture import write_foul_fixture
         from scripts.tools.godot_goal_fixture import write_goal_fixture
+        from scripts.tools.godot_manager_fixture import write_manager_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
             (write_contact_fixture, "contact"), (write_kick_fixture, "kick"), (write_slide_fixture, "slide"),
@@ -74,8 +138,10 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
             (write_throw_in_fixture, "throw_in"),
             (write_boundary_restart_fixture, "boundary_restart"),
             (write_aerial_fixture, "aerial"),
+            (write_ball_contact_fixture, "ball_contact"),
             (write_goal_fixture, "goal"),
             (write_foul_fixture, "foul"),
+            (write_manager_fixture, "manager"),
         ):
             with self.subTest(section=section):
                 self.assertTrue(self.check(writer, section))

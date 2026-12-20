@@ -24,8 +24,34 @@ static func create(input: Dictionary, rng: ObservedMatchRandom) -> MatchState:
 	state.ai_rethink_multiplier = settings["ai_rethink_multiplier"] as float
 	state.home = TeamState.new(teams["home"] as Dictionary, "HOME", 1, rng)
 	state.away = TeamState.new(teams["away"] as Dictionary, "AWAY", -1, rng)
+	apply_venue_roles(state)
 	reset_positions(state, state.home, rng)
 	return state
+
+
+# {
+#   責務: [apply_venue_roles: 会場区分から両チームの会場役割を決め、所属する全選手の身体状態へ写します]
+#   処理: [1: 会場区分が未知ならHOMEとして state.venue_mode へ書く（Pythonの既定と同じ）; 2: HOMEならhome=HOME・away=AWAY、AWAYならhome=AWAY・away=HOME、それ以外は両方NEUTRAL; 3: 両チームの全選手の body.venue_role をチームの値へ写す]
+#   引数: [state: 両チームを持つ試合状態]
+#   戻り値: [void]
+#   副作用: [state.venue_mode・両チームのvenue_role・全選手のbody.venue_roleを書き換えます。乱数は使いません]
+#   補足: [Pythonのmatch_engineのvenue_mode分岐と同じ規則です。試合の開始時の再設定（reset_roster）も同じ値を写します]
+# }
+static func apply_venue_roles(state: MatchState) -> void:
+	if not ["HOME", "AWAY", "NEUTRAL"].has(state.venue_mode):
+		state.venue_mode = "HOME"
+	if state.venue_mode == "HOME":
+		state.home.venue_role = "HOME"
+		state.away.venue_role = "AWAY"
+	elif state.venue_mode == "AWAY":
+		state.home.venue_role = "AWAY"
+		state.away.venue_role = "HOME"
+	else:
+		state.home.venue_role = "NEUTRAL"
+		state.away.venue_role = "NEUTRAL"
+	for team: TeamState in [state.home, state.away]:
+		for player: PlayerState in team.players:
+			player.body.venue_role = team.venue_role
 
 
 # {

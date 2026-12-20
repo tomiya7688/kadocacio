@@ -408,6 +408,36 @@ def run_aerial_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_ball_contact_checks: ルーズボールの接触解決の参照値を生成し、実Godotの演算と照合する]
+#   処理: [1: Pythonのupdate_loose_ballの接触ループを多数の条件で動かしfixtureを生成; 2: 実エンジンでball_contact_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_ball_contact_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
+
+    fixture, _ = write_ball_contact_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/ball_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BALL_CONTACT_TESTS:",))
+
+
+# {
+#   責務: [run_loose_ball_checks: ルーズボール更新全体（update_loose_ball）の参照値を生成し、実Godotの演算と照合する]
+#   処理: [1: Pythonのupdate_loose_ballを飛行・場外・得点・セーブ・接触の多数の条件で動かしfixtureを生成; 2: 実エンジンでloose_ball_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_loose_ball_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_loose_ball_fixture import write_loose_ball_fixture
+
+    fixture, _ = write_loose_ball_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/loose_ball_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_LOOSE_BALL_TESTS:",))
+
+
+# {
 #   責務: [run_goal_checks: 得点（GOAL境界の解決とhandle_goal）の参照値を生成し、実Godotの演算と照合する]
 #   処理: [1: Pythonのhandle_goalを得点側・最後の接触・得点者の履歴・交代待ちの多数の条件で動かしfixtureを生成; 2: 実エンジンでgoal_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -468,6 +498,51 @@ def run_release_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_pending_kick_checks: 予約キックの適用（パス・オフサイド・パント・シュート・クリア・取消し）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの実エンジンで予約キックを多数の条件で動かしfixtureを生成; 2: 実エンジンでpending_kick_apply_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_pending_kick_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_pending_kick_fixture import write_pending_kick_fixture
+
+    fixture, _ = write_pending_kick_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/pending_kick_apply_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PENDING_KICK_TESTS:",))
+
+
+# {
+#   責務: [run_tackle_checks: タックルとスライドのキックの参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonのタックルとスライドのキックを多数の条件で動かしfixtureを生成; 2: 実エンジンでtackle_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_tackle_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_tackle_fixture import write_tackle_fixture
+
+    fixture, _ = write_tackle_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/tackle_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_TACKLE_TESTS:",))
+
+
+# {
+#   責務: [run_owner_decision_checks: 保持者の判断・キャリーのスキル選択・切り返しの参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの保持者の判断を多数の条件で動かしfixtureを生成; 2: 実エンジンでowner_decision_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_owner_decision_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_owner_decision_fixture import write_owner_decision_fixture
+
+    fixture, _ = write_owner_decision_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/owner_decision_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_OWNER_DECISION_TESTS:",))
+
+
+# {
 #   責務: [run_pass_decision_checks: パス経路評価・受け手選択・GK配球・知性式の参照値を生成し実Godotの演算と照合する]
 #   処理: [1: Pythonの意思決定を多数の条件で動かしfixtureを生成; 2: 実エンジンでpass_decision_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -498,6 +573,60 @@ def run_skill_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_movement_checks: 移動系（保持の停滞・動的状態・縦移動・選手の移動と攻守のオフボール判断）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの実エンジンで移動系を多数の条件で動かしfixtureを生成; 2: 実エンジンでmovement_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_movement_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_movement_fixture import write_movement_fixture
+
+    fixture, _ = write_movement_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/movement_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_MOVEMENT_TESTS:",))
+
+
+# {
+#   責務: [run_tick_schedule_checks: 毎刻みの配線の呼出し順と未配線の拒否を実Godotで検査する]
+#   処理: [1: 参照fixtureなしで match_tick_schedule_tests.gd を実行（順序と拒否の検査で、試合全体のPython照合ではない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_tick_schedule_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_tick_schedule_tests.gd",
+    ), timeout, ("KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS:",))
+
+
+# {
+#   責務: [run_venue_role_checks: 会場役割（HOME・AWAY・NEUTRAL）のチーム・全選手への写しと交代の引継ぎを実Godotで検査する]
+#   処理: [1: 参照fixtureなしで venue_role_tests.gd を実行（Pythonの会場分岐と交代規則の照合で、試合全体のPython照合ではない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_venue_role_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/venue_role_tests.gd",
+    ), timeout, ("KADOCALCIO_VENUE_ROLE_TESTS:",))
+
+
+# {
+#   責務: [run_manager_ai_checks: 監督AI（見直し間隔・戦術の目標と選択・交代の評価・待ちの書込み）の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの実エンジンで監督AIを多数の条件で動かしfixtureを生成; 2: 実エンジンでmanager_ai_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_manager_ai_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_manager_fixture import write_manager_fixture
+
+    fixture, _ = write_manager_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/manager_ai_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_MANAGER_AI_TESTS:",))
+
+
+# {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
 #   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
@@ -518,7 +647,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pass_decision_checks, run_skill_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_tick_schedule_checks, run_venue_role_checks, run_manager_ai_checks):
         status = check(engine, project, timeout)
         if status:
             return status

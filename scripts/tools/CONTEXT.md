@@ -46,6 +46,7 @@ Forbidden / avoid:
 - `generate_original_league_teams.py`
 - `git_workflow.py`
 - `godot_aerial_fixture.py`
+- `godot_ball_contact_fixture.py`
 - `godot_ball_fixture.py`
 - `godot_body_fixture.py`
 - `godot_body_state_fixture.py`
@@ -58,9 +59,14 @@ Forbidden / avoid:
 - `godot_keeper_save_fixture.py`
 - `godot_kernel_fixture.py`
 - `godot_kick_fixture.py`
+- `godot_loose_ball_fixture.py`
+- `godot_manager_fixture.py`
 - `godot_match_contract.py`
 - `godot_match_fixture.py`
+- `godot_movement_fixture.py`
+- `godot_owner_decision_fixture.py`
 - `godot_pass_decision_fixture.py`
+- `godot_pending_kick_fixture.py`
 - `godot_positioning_fixture.py`
 - `godot_release_fixture.py`
 - `godot_runner.py`
@@ -68,6 +74,7 @@ Forbidden / avoid:
 - `godot_set_piece_kick_fixture.py`
 - `godot_skill_fixture.py`
 - `godot_slide_fixture.py`
+- `godot_tackle_fixture.py`
 - `godot_team_contract.py`
 - `godot_team_contract_builder.py`
 - `godot_team_contract_repository.py`
