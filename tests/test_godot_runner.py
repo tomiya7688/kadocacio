@@ -137,6 +137,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_contact_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_kick_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_release_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_pending_kick_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_slide_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_keeper_contact_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_keeper_save_checks", return_value=0))
@@ -228,6 +229,13 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/tackle_tests.gd", command)
         self.assertEqual(("KADOCALCIO_TACKLE_TESTS:",), markers)
+
+    def test_pending_kick_checks_run_the_pending_kick_script_with_the_fixture(self):
+        with patch("scripts.tools.godot_pending_kick_fixture.write_pending_kick_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_pending_kick_checks(Path("engine"), Path("project"), 5), 3)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/pending_kick_apply_tests.gd", command)
+        self.assertEqual(("KADOCALCIO_PENDING_KICK_TESTS:",), markers)
 
     def test_owner_decision_checks_run_the_owner_decision_script_with_the_fixture(self):
         with patch("scripts.tools.godot_owner_decision_fixture.write_owner_decision_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
