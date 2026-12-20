@@ -13,7 +13,7 @@ var _steps: Array = []
 
 # {
 #   責務: [default_steps: Pythonのupdate_stepの順に並べた処理一覧を返します]
-#   処理: [1: 順に タイマー減算・manager_ai・保持加算・保持停滞・動的状態・縦移動・移動・タックル・衝突・切り返し・保持者の判断・予約キック・ルーズボール・空中ジャンプを並べる; 2: 未移植はcallを空のCallableにして移行Issueを付ける; 3: ルーズボールは接触の解決器を接続したLooseBallSystemの呼出し]
+#   処理: [1: 順に タイマー減算・manager_ai・保持加算・保持停滞・動的状態・縦移動・移動・タックル・衝突・切り返し・保持者の判断・予約キック・ルーズボール・空中ジャンプを並べる; 2: 未移植はcallを空のCallableにして移行Issueを付ける; 3: ルーズボールは接触の解決器を接続したLooseBallSystemの呼出し; 4: 保持停滞・動的状態・縦移動はDynamicStateSystem、移動はMovementSystem（#130）]
 #   引数: []
 #   戻り値: [Array: {name, stage, call, issue}の配列。callが無効な項目が未配線]
 # }
@@ -22,11 +22,10 @@ static func default_steps() -> Array:
 		_step("tick_timers", "players", Callable(MatchTickSchedule, "_tick_timers"), ""),
 		_step("update_manager_ai", "players", Callable(), "#131"),
 		_step("add_possession", "players", Callable(MatchTickSchedule, "_add_possession"), ""),
-		# 保持の停滞は基準位置・基準保持者の欄がMatchStateに無く、未移植です。
-		_step("update_possession_stagnation", "players", Callable(), "#128"),
-		_step("update_dynamic_player_states", "players", Callable(), "#130"),
-		_step("update_vertical_motion", "players", Callable(), "#130"),
-		_step("update_player_movement", "players", Callable(), "#130"),
+		_step("update_possession_stagnation", "players", Callable(DynamicStateSystem, "update_possession_stagnation"), ""),
+		_step("update_dynamic_player_states", "players", Callable(DynamicStateSystem, "update_dynamic_player_states"), ""),
+		_step("update_vertical_motion", "players", Callable(DynamicStateSystem, "update_vertical_motion"), ""),
+		_step("update_player_movement", "players", Callable(MovementSystem, "update_player_movement"), ""),
 		_step("try_tackles", "players", Callable(MatchTickSchedule, "_try_tackles"), ""),
 		_step("resolve_player_collisions", "players", Callable(MatchTickSchedule, "_resolve_collisions"), ""),
 		_step("enforce_goal_line_cutback", "players", Callable(MatchTickSchedule, "_enforce_cutback"), ""),
@@ -50,7 +49,6 @@ static func unwired(steps: Array) -> Array:
 		var step: Dictionary = item as Dictionary
 		if not (step["call"] as Callable).is_valid():
 			result.append({"name": step["name"], "issue": step["issue"]})
-	# catenaccio_cooldownの減算はMatchStateに欄が無く、tick_timersに含まれません。
 	return result
 
 
@@ -106,16 +104,17 @@ func _run_stage(state: MatchState, dt: float, rng: Object, stage: String) -> voi
 
 # {
 #   責務: [_tick_timers: Pythonのupdate_stepの冒頭と同じ式で時計系タイマーを減算します]
-#   処理: [1: コーナー局面の残り秒; 2: 各チームのヘディング奪取待ち・カテナチオ・カウンターの残り秒を0未満にせず減算; 3: 再接触禁止の残り秒]
+#   処理: [1: コーナー局面の残り秒; 2: 各チームのヘディング奪取待ち・カテナチオ・カテナチオの再検討・カウンターの残り秒を0未満にせず減算（Pythonと同じ順）; 3: 再接触禁止の残り秒]
 #   引数: [state: 試合状態; dt: 経過秒; _rng: 未使用]
 #   戻り値: [void]
-#   副作用: [corner・header_intercept_cooldown・catenaccio_timer・counterattack_timer・knockback_pair_cooldownsを更新します]
+#   副作用: [corner・header_intercept_cooldown・catenaccio_timer・catenaccio_cooldown・counterattack_timer・knockback_pair_cooldownsを更新します]
 # }
 static func _tick_timers(state: MatchState, dt: float, _rng: Object) -> void:
 	CornerPhaseSystem.tick_corner_phase(state, dt)
 	for side: String in ["HOME", "AWAY"]:
 		state.header_intercept_cooldown[side] = maxf(0.0, (state.header_intercept_cooldown[side] as float) - dt)
 		state.catenaccio_timer[side] = maxf(0.0, (state.catenaccio_timer[side] as float) - dt)
+		state.catenaccio_cooldown[side] = maxf(0.0, (state.catenaccio_cooldown[side] as float) - dt)
 		state.counterattack_timer[side] = maxf(0.0, (state.counterattack_timer[side] as float) - dt)
 	PlayerContactSystem.tick_cooldowns(state, dt)
 

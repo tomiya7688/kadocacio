@@ -62,6 +62,26 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertTrue(any(case["expected"]["skills"]["failure"] for case in cases))
         self.assertTrue(any(case["begun"] for case in cases))
 
+    # {
+    #   責務: [移動系fixtureの生成器が全種別・全分岐（保持者の有無・相手配置の指定・順位表・キャッシュ・交代・予約キック）を通ることを確認します]
+    #   処理: [1: 生成して種別を確認; 2: 各条件の両側が出ることを確認; 3: 重みの小さいスキルの試行が出ることを確認]
+    #   引数: []
+    #   戻り値: [None: 失敗時は例外]
+    # }
+    def test_movement_fixture_covers_every_kind_and_branch(self) -> None:
+        from scripts.tools.godot_movement_fixture import ACTIONS_BY_KIND, write_movement_fixture
+        cases = self.check(write_movement_fixture, "movement")
+        self.assertEqual(set(ACTIONS_BY_KIND), {case["kind"] for case in cases})
+        self.assertEqual({True, False}, {case["owner"] is None for case in cases})
+        self.assertEqual({True, False}, {case["cache"] for case in cases if case["kind"] == "support_context"})
+        ranks = [case["outcome"]["rank"] for case in cases if case["kind"] == "defensive"]
+        self.assertEqual({True, False}, {rank is None for rank in ranks})
+        self.assertTrue(any(case["executed"] for case in cases) and any(case["begun"] for case in cases))
+        chains = [holder for case in cases if case["kind"] == "stagnation" for holder, _, _ in case["chain"]]
+        self.assertTrue(None in chains and any(chains))
+        attempted = {skill for case in cases for skill in case["expected"]["skills"]["attempt"]}
+        self.assertTrue({"クールダウン休息", "不屈の心", "スピンターン", "空白カバー"} <= attempted)
+
     def test_ball_contact_fixture_covers_every_outcome(self) -> None:
         from scripts.tools.godot_ball_contact_fixture import OUTCOMES, write_ball_contact_fixture
         cases = self.check(write_ball_contact_fixture, "ball_contact")

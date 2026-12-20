@@ -22,6 +22,118 @@ ver num.num.num
 
 ---
 
+ver 0.7.95
+
+Godot移行（#130）: 移動系（保持停滞・動的状態・縦移動・選手の移動・攻守のオフボール判断）を移植してplayers段階へ配線
+
+Godot移行（#130の付随）: 会場役割（venue_role）をPythonと一致させました。試合開始時に会場区分から両チームの役割を決め、全選手へ写し、交代で入る選手はチームの値を引き継ぎます。
+
+追加したファイル
+
+- godot/scripts/match/dynamic_state_system.gd
+
+  保持停滞・縦運動・動的状態（個人戦術・気分・警戒度）のDynamicStateSystem
+
+- godot/scripts/match/movement_system.gd
+
+  選手の移動（update_player_movement）と共有キャッシュのMovementSystem
+
+- godot/scripts/match/off_ball_system.gd
+
+  攻撃側のオフボール判断（判断キャッシュ・サポート順位・ラン選択）のOffBallSystem
+
+- godot/scripts/match/defensive_action_system.gd
+
+  守備行動とパスカットの狙いのDefensiveActionSystem
+
+- godot/scripts/match/dynamic_state_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/scripts/match/movement_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/scripts/match/off_ball_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/scripts/match/defensive_action_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/tests/movement_tests.gd
+
+  移動系をPython参照と照合する検査
+
+- godot/tests/movement_tests.gd.uid
+
+  Godotのスクリプト識別子
+
+- scripts/tools/godot_movement_fixture.py
+
+  移動系の参照値を実Pythonエンジンで作る生成器
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  カテナチオ再発動待ち・動的状態の残り秒・保持の基準・共有キャッシュの欄を追加
+
+- godot/scripts/match/player_state.gd
+
+  攻撃性・徘徊の目標・判断キャッシュの欄を追加
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  保持停滞・動的状態・縦移動・移動をplayers段階へ配線し、カテナチオ再発動待ちを減算
+
+- godot/scripts/match/substitution_system.gd
+
+  交代で共有キャッシュを空にする
+
+- godot/scripts/match/set_piece_system.gd
+
+  陣形位置を共有キャッシュ経由にする
+
+- godot/scripts/match/throw_in_system.gd
+
+  陣形位置を共有キャッシュ経由にする
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  移動系の配線とmanager_aiの未配線を検査
+
+- scripts/tools/godot_runner.py
+
+  移動系の検査を実行対象へ追加
+
+- tests/test_godot_runner.py
+
+  移動系の検査の実行を確認
+
+- tests/test_godot_fixtures.py
+
+  移動系fixtureの生成器の分岐を確認
+
+- godot/README.md
+
+  移動系の対応表を追加
+
+- doc/Godot移行.md
+
+  #130の進捗を追加
+
+- doc/versions.md
+
+  0.7.95を追加（会場役割の一致を含む）
+
+- scripts/tools/CONTEXT.md
+
+  生成器の追加を反映して再生成
+
+---
+
 ver 0.7.94
 
 Godot移行（#128）: ルーズボール更新（update_loose_ball）の毎刻み配線を追加

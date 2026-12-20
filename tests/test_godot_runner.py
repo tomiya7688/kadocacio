@@ -156,6 +156,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_skill_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tackle_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_owner_decision_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_movement_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))
                 smoke = stack.enter_context(patch.object(runner, "run_smoke", return_value=0))
@@ -244,6 +246,14 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/owner_decision_tests.gd", command)
         self.assertEqual(("KADOCALCIO_OWNER_DECISION_TESTS:",), markers)
+
+    def test_movement_checks_run_the_movement_script_with_the_fixture(self):
+        with patch("scripts.tools.godot_movement_fixture.write_movement_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_movement_checks(Path("engine"), Path("project"), 5), 3)
+        command, _, markers = checked.call_args.args
+        self.assertIn("res://tests/movement_tests.gd", command)
+        self.assertIn("fixture.json", command)
+        self.assertEqual(markers, ("KADOCALCIO_MOVEMENT_TESTS:",))
 
     def test_tick_schedule_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:

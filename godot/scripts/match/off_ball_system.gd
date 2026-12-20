@@ -1,0 +1,462 @@
+# {
+#   責務: [OffBallSystem: ボールを持たない選手の攻撃側の判断（サポート・三角形・マーク外し・オーバーラップ・斜めのラン・空いた場所へのラン・ゴール前の待機と関連スキル）と、判断の間引き・ゴール付近の切迫度を扱います]
+#   補足: [Pythonのscripts/match/match_engine.pyのgoal_event_urgency・cached_off_ball_decision・attacking_support_context・support_location_value・spread_attacking_target・choose_attacking_run・most_alert_opponentと同じ式・順序・乱数消費順です。Pythonのgoal_event_urgencyの移動中キャッシュは、同じ刻みの中でボールが動かないため再計算と同じ値になり、持ちません]
+# }
+class_name OffBallSystem
+extends RefCounted
+## Off-ball attacking decisions ported from Match.choose_attacking_run (#130).
+
+const GOAL_HALF_HEIGHT: float = 76.0
+const OVERLOAD: String = "オーバーロード"
+const BACKLINE_HUNTER: String = "背後の狩人"
+const SUPPORT_COMMANDS: Array[String] = ["SUPPORT", "TRIANGLE_SUPPORT", "CREATE_PASS_LANE"]
+const INTENSE_RUNS: Array[String] = ["LOSE_MARK", "OVERLAP", "DIAGONAL_RUN", "RUN_INTO_SPACE"]
+
+
+# {
+#   責務: [_clamp: Pythonのclamp（max(下限, min(上限, 値))）と同じ丸めを行います]
+#   処理: [1: 上限と値の小さい方を取り; 2: 下限との大きい方を返す]
+#   引数: [value: 値; low: 下限; high: 上限]
+#   戻り値: [float: 丸めた値]
+# }
+static func _clamp(value: float, low: float, high: float) -> float:
+	return maxf(low, minf(high, value))
+
+
+# {
+#   責務: [field: 競技場の端と中央を返します]
+#   処理: [1: 契約のfieldから左・上・右・下・中央x・中央y（Pythonの整数の中央）を作る]
+#   引数: []
+#   戻り値: [Array: [left, top, right, bottom, centerx, centery, height]]
+# }
+static func field() -> Array:
+	var rect: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
+	var left: float = rect[0] as float
+	var top: float = rect[1] as float
+	var width: float = rect[2] as float
+	var height: float = rect[3] as float
+	return [left, top, left + width, top + height, left + floorf(width / 2.0), top + floorf(height / 2.0), height]
+
+
+# {
+#   責務: [role: 選手の配置上の役割（GK・DF・MF・FW）を返します]
+#   処理: [1: 配置の先頭要素を返す]
+#   引数: [player: 選手]
+#   戻り値: [String: 役割]
+# }
+static func role(player: PlayerState) -> String:
+	return (player.definition.slot as Array)[0] as String
+
+
+# {
+#   責務: [distance: 二人の選手の距離を返します]
+#   処理: [1: 位置の差の長さ]
+#   引数: [a: 選手; b: 選手]
+#   戻り値: [float: 距離]
+# }
+static func distance(a: PlayerState, b: PlayerState) -> float:
+	return PlaneMath.distance(PlaneMath.point_of(a.position), PlaneMath.point_of(b.position))
+
+
+# {
+#   責務: [distance_squared: 選手の位置から点までの距離の二乗を返します（Pythonのdistance_squared_to）]
+#   処理: [1: 差の内積]
+#   引数: [player: 選手; point: 点[x,y]]
+#   戻り値: [float: 距離の二乗]
+# }
+static func distance_squared(player: PlayerState, point: Array) -> float:
+	var delta: Array = PlaneMath.sub(PlaneMath.point_of(player.position), point)
+	return PlaneMath.dot(delta, delta)
+
+
+# {
+#   責務: [stable_sort: 鍵の小さい順に安定して並べます（Pythonのsortedと同じく同値は元の順）]
+#   処理: [1: [鍵, 元の順, 値]を作り; 2: 鍵・元の順で並べ; 3: 値だけを返す]
+#   引数: [items: 並べる値; keys: 各値の鍵（同じ長さ）]
+#   戻り値: [Array: 並べた値]
+# }
+static func stable_sort(items: Array, keys: Array) -> Array:
+	var rows: Array = []
+	for index: int in items.size():
+		rows.append([keys[index] as float, index, items[index]])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as float) < (b[0] as float) or ((a[0] as float) == (b[0] as float) and (a[1] as int) < (b[1] as int)))
+	var result: Array = []
+	for row: Array in rows:
+		result.append(row[2])
+	return result
+
+
+# {
+#   責務: [lerp_point: pygameのVector2.lerpと同じ式（a*(1-t)+b*t）で二点を補間します]
+#   処理: [1: 各軸でa*(1-t)+b*tを求める]
+#   引数: [a: 始点[x,y]; b: 終点[x,y]; t: 割合]
+#   戻り値: [Array: 補間点[x,y]]
+#   補足: [PlaneMath.lerp_pointのa+(b-a)*tとは丸めが異なるため、Pythonと一致させる箇所ではこちらを使います]
+# }
+static func lerp_point(a: Array, b: Array, t: float) -> Array:
+	return [(a[0] as float) * (1.0 - t) + (b[0] as float) * t, (a[1] as float) * (1.0 - t) + (b[1] as float) * t]
+
+
+# {
+#   責務: [goal_event_urgency: 点の周り（省略時はボール）の攻撃側と守備側のゴールの切迫度を返します]
+#   処理: [1: 中央からの横ずれで中央度を求め; 2: 相手ゴールと自ゴールへの近さに中央度を掛け; 3: 保持者がいなくボールが動いていれば向きに応じて加点; 4: 選手を指定したら到達しやすさを掛け; 5: 加点を足して0..1へ丸める]
+#   引数: [state: 試合状態; team: チーム; point: 点[x,y]（nullならボール）; player: 選手（nullなら到達しやすさを掛けない）]
+#   戻り値: [Array: [攻撃の切迫度, 守備の切迫度]]
+#   補足: [スタミナに依存しません。乱数は使いません]
+# }
+static func goal_event_urgency(state: MatchState, team: TeamState, point: Variant = null, player: PlayerState = null) -> Array:
+	var f: Array = field()
+	var at: Array = [state.ball.position.x, state.ball.position.y] if point == null else point as Array
+	var own_goal_x: float = (f[0] as float) if team.direction == 1 else (f[2] as float)
+	var opponent_goal_x: float = (f[2] as float) if team.direction == 1 else (f[0] as float)
+	var lateral: float = absf((at[1] as float) - (f[5] as float))
+	var centrality: float = _clamp(1.0 - maxf(0.0, lateral - GOAL_HALF_HEIGHT * 0.55) / 235.0, 0.0, 1.0)
+	var attacking: float = _clamp(1.0 - absf((at[0] as float) - opponent_goal_x) / 490.0, 0.0, 1.0) * centrality
+	var defending: float = _clamp(1.0 - absf((at[0] as float) - own_goal_x) / 490.0, 0.0, 1.0) * centrality
+	var attack_bonus: float = 0.0
+	var defense_bonus: float = 0.0
+	var vx: float = state.ball.velocity.x
+	var vy: float = state.ball.velocity.y
+	if state.ball.owner == null and vx * vx + vy * vy > 1.0:
+		attack_bonus = 0.10 if vx * team.direction > 0 else 0.0
+		defense_bonus = 0.14 if vx * team.direction < 0 else 0.0
+	if player != null:
+		var reachable: float = _clamp(1.10 - PlaneMath.distance(PlaneMath.point_of(player.position), at) / 660.0, 0.12, 1.0)
+		attacking *= reachable
+		defending *= reachable
+	return [_clamp(attacking + attack_bonus, 0.0, 1.0), _clamp(defending + defense_bonus, 0.0, 1.0)]
+
+
+# {
+#   責務: [cached_off_ball_decision: 戦術的な再判断を間引き、同じ保持者のうちは前回の判断を使い回します]
+#   処理: [1: 前回の文脈の保持者（2番目の要素）が同じで再判断の残り秒が正なら前回の行動・目標・移動を返す; 2: それ以外は判断を呼び、文脈と結果を保存; 3: 再判断の残り秒を知性が高いほど短く（判断周期倍率を掛けて）設定]
+#   引数: [state: 試合状態; player: 選手; context: [種別, 保持者のインスタンスID（選手同士の参照の循環を避けるため。交代で入れ替わった別の物とは一致しない）, 付加値]; chooser: 判断を返す呼出し（[行動, 目標[x,y], 移動]）]
+#   戻り値: [Array: [行動, 目標[x,y]（複製）, 移動]]
+#   副作用: [ai_decision_context・ai_cached_*・ai_rethink_timerを更新します。判断を呼んだ時はその乱数消費が起きます]
+# }
+static func cached_off_ball_decision(state: MatchState, player: PlayerState, context: Array, chooser: Callable) -> Array:
+	var previous: Variant = player.ai_decision_context
+	var same_owner: bool = previous != null and (previous as Array).size() > 1 and context.size() > 1 and (previous as Array)[1] == context[1]
+	if player.ai_rethink_timer > 0.0 and same_owner:
+		return [player.ai_cached_action, [player.ai_cached_target.x, player.ai_cached_target.y], player.ai_cached_locomotion]
+	var decided: Array = chooser.call() as Array
+	var target: Array = decided[1] as Array
+	player.ai_decision_context = context
+	player.ai_cached_action = decided[0] as String
+	player.ai_cached_target.set_values(target[0] as float, target[1] as float)
+	player.ai_cached_locomotion = decided[2] as String
+	player.ai_rethink_timer = (0.12 + (1.0 - PlayerBodySystem.effective_intelligence(player)) * 0.16) * state.ai_rethink_multiplier
+	return [decided[0], [target[0], target[1]], decided[2]]
+
+
+# {
+#   責務: [attacking_support_context: 選手のサポートの優先順位と、保持者付近の味方の混雑を返します]
+#   処理: [1: 共有キャッシュに（チーム, 保持者）があればそれを使う; 2: 保持者・GK・退場者を除く味方を、保持者との距離・サポートの質・役割・横位置で安定して並べる; 3: 順位（含まれなければ人数）と、保持者から165未満の人数から混雑を求める; 4: キャッシュがあれば保存]
+#   引数: [state: 試合状態; player: 選手; owner: 保持者]
+#   戻り値: [Array: [順位(int), 混雑(float)]]
+#   副作用: [support_context_cacheを更新します]
+# }
+static func attacking_support_context(state: MatchState, player: PlayerState, owner: PlayerState) -> Array:
+	var team: TeamState = PassDecisionSystem.team_of(state, player)
+	var key: String = team.side + "|" + owner.identity
+	if state.support_context_cache != null and (state.support_context_cache as Dictionary).has(key):
+		var cached: Array = (state.support_context_cache as Dictionary)[key] as Array
+		var ranks: Dictionary = cached[0] as Dictionary
+		return [ranks.get(player.identity, ranks.size()) as int, cached[1] as float]
+	var teammates: Array = []
+	var keys: Array = []
+	var owner_point: Array = PlaneMath.point_of(owner.position)
+	for teammate: PlayerState in team.players:
+		if teammate == owner or PassDecisionSystem.is_keeper(teammate) or teammate.sent_off:
+			continue
+		var role_bonus: float = 18.0 if role(teammate) == "MF" else (8.0 if role(teammate) == "DF" else 0.0)
+		teammates.append(teammate)
+		keys.append(PlaneMath.distance(PlaneMath.point_of(teammate.position), owner_point) * 0.62
+			- TackleSystem.behavior_quality(teammate, "support", "PassingTechnique") * 92.0
+			- role_bonus + teammate.definition.position_x * 0.001)
+	var ranked: Array = stable_sort(teammates, keys)
+	var rank: int = ranked.find(player)
+	if rank < 0:
+		rank = ranked.size()
+	var nearby: int = 0
+	for teammate: PlayerState in teammates:
+		if PlaneMath.distance(PlaneMath.point_of(teammate.position), owner_point) < 165.0:
+			nearby += 1
+	var congestion: float = _clamp((nearby - 2) / 5.0, 0.0, 1.0)
+	if state.support_context_cache != null:
+		var table: Dictionary = {}
+		for index: int in ranked.size():
+			table[(ranked[index] as PlayerState).identity] = index
+		(state.support_context_cache as Dictionary)[key] = [table, congestion]
+	return [rank, congestion]
+
+
+# {
+#   責務: [support_location_value: 提案されたサポート位置へこの選手を加える限界効用と、味方の占有度を返します]
+#   処理: [1: 本人・保持者・退場者を除く味方の現在位置と目標から占有度と最寄り距離を求める（サポート系の行動中は目標の主張を1.18倍）; 2: 位置に近い相手6人の最短距離とパスコースの最短距離を求める; 3: 空き具合・相手との間隔・コースの空きから価値を作り、占有度を知性に応じて引く]
+#   引数: [state: 試合状態; player: 選手; owner: 保持者; target: 候補位置[x,y]]
+#   戻り値: [Array: [価値(-1.15..0.72), 占有度]]
+# }
+static func support_location_value(state: MatchState, player: PlayerState, owner: PlayerState, target: Array) -> Array:
+	var occupancy: float = 0.0
+	var nearest_friend: float = 240.0
+	for teammate: PlayerState in PassDecisionSystem.team_of(state, player).players:
+		if teammate == player or teammate == owner or teammate.sent_off:
+			continue
+		var current_distance: float = PlaneMath.distance(PlaneMath.point_of(teammate.position), target)
+		var target_distance: float = PlaneMath.distance(PlaneMath.point_of(teammate.target), target)
+		nearest_friend = minf(nearest_friend, minf(current_distance, target_distance))
+		var current_claim: float = _clamp((100.0 - current_distance) / 70.0, 0.0, 1.0)
+		var moving_claim: float = _clamp((92.0 - target_distance) / 64.0, 0.0, 1.0)
+		if teammate.body.action_command in SUPPORT_COMMANDS:
+			moving_claim *= 1.18
+		occupancy += maxf(current_claim, moving_claim * 0.88)
+	var nearby: Array = nearest_opponents(state, player, target, 6)
+	var opponent_clearance: float = 180.0
+	var lane_clearance: float = 150.0
+	var owner_point: Array = PlaneMath.point_of(owner.position)
+	for index: int in nearby.size():
+		var opponent: PlayerState = nearby[index] as PlayerState
+		var gap: float = PlaneMath.distance(PlaneMath.point_of(opponent.position), target)
+		var lane: float = PlaneMath.lane_distance(PlaneMath.point_of(opponent.position), owner_point, target)
+		opponent_clearance = gap if index == 0 else minf(opponent_clearance, gap)
+		lane_clearance = lane if index == 0 else minf(lane_clearance, lane)
+	var availability: float = _clamp((nearest_friend - 42.0) / 115.0, 0.0, 1.0)
+	var value: float = 0.16 + availability * 0.30
+	value += _clamp(opponent_clearance / 180.0, 0.0, 1.0) * 0.15
+	value += _clamp(lane_clearance / 125.0, 0.0, 1.0) * 0.13
+	value -= occupancy * (0.30 + PlayerBodySystem.effective_intelligence(player) * 0.20)
+	return [_clamp(value, -1.15, 0.72), occupancy]
+
+
+# {
+#   責務: [nearest_opponents: 点に近い順（距離の二乗、同値は名簿順）に退場していない相手を指定人数まで返します]
+#   処理: [1: 相手を集め; 2: 安定して並べ; 3: 先頭から切り出す]
+#   引数: [state: 試合状態; player: 基準の選手（その相手を集める）; point: 点[x,y]; count: 人数]
+#   戻り値: [Array: 相手選手]
+# }
+static func nearest_opponents(state: MatchState, player: PlayerState, point: Array, count: int) -> Array:
+	var opponents: Array = []
+	var keys: Array = []
+	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
+		opponents.append(opponent)
+		keys.append(distance_squared(opponent, point))
+	return stable_sort(opponents, keys).slice(0, count)
+
+
+# {
+#   責務: [nearest_opponent_to: 選手に最も近い（距離の二乗、同値は名簿順の先）退場していない相手を返します]
+#   処理: [1: 相手を順に調べ、より近い時だけ置き換える]
+#   引数: [state: 試合状態; player: 選手]
+#   戻り値: [PlayerState: 最も近い相手（いなければnull）]
+# }
+static func nearest_opponent_to(state: MatchState, player: PlayerState) -> PlayerState:
+	var best: PlayerState = null
+	var best_value: float = 0.0
+	var point: Array = PlaneMath.point_of(player.position)
+	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
+		var value: float = distance_squared(opponent, point)
+		if best == null or value < best_value:
+			best = opponent
+			best_value = value
+	return best
+
+
+# {
+#   責務: [spread_attacking_target: 停滞した保持や混雑の時に幅を保ち、味方と重なる攻撃目標を押し離します]
+#   処理: [1: 停滞と混雑から広げる必要度を求める; 2: 順位2以上なら横位置に応じたレーンへ寄せ、前後の役割で保持者の前後へ寄せる; 3: 本人・保持者・退場者以外の味方が最小間隔より近ければ押し返しを足す（ほぼ同位置なら上下へ）; 4: 押し返しを知性に応じて加え、場内へ丸める]
+#   引数: [state: 試合状態; player: 選手; owner: 保持者; target: 目標[x,y]; support_rank: サポート順位; congestion: 混雑]
+#   戻り値: [Array: 調整した目標[x,y]]
+# }
+static func spread_attacking_target(state: MatchState, player: PlayerState, owner: PlayerState, target: Array, support_rank: int, congestion: float) -> Array:
+	var f: Array = field()
+	var stagnation: float = _clamp((state.possession_stagnation - 1.2) / 4.8, 0.0, 1.0)
+	var spread_need: float = maxf(congestion, stagnation)
+	var rx: float = target[0] as float
+	var ry: float = target[1] as float
+	var grid_x: int = player.definition.position_x
+	if support_rank >= 2 and spread_need > 0.0:
+		var width_ratio: float = _clamp((grid_x - 1) / 14.0, 0.0, 1.0)
+		var width_lane: float = (f[1] as float) + 42.0 + width_ratio * ((f[6] as float) - 84.0)
+		ry += (width_lane - ry) * (0.34 + spread_need * 0.46)
+		var lane_role: int = (grid_x + support_rank) % 3
+		var longitudinal: float = ([-84.0, 72.0, 132.0] as Array)[lane_role] as float
+		var desired_x: float = owner.position.x + player.direction * longitudinal
+		rx += (desired_x - rx) * (0.24 + spread_need * 0.36)
+	var push_x: float = 0.0
+	var push_y: float = 0.0
+	var minimum: float = 78.0 if support_rank < 2 else 112.0
+	for teammate: PlayerState in PassDecisionSystem.team_of(state, player).players:
+		if teammate == player or teammate == owner or teammate.sent_off:
+			continue
+		var dx: float = rx - teammate.position.x
+		var dy: float = ry - teammate.position.y
+		var gap: float = sqrt(dx * dx + dy * dy)
+		if gap < minimum:
+			var ux: float
+			var uy: float
+			if gap < 0.01:
+				ux = 0.0
+				uy = -1.0 if (grid_x + support_rank) % 2 != 0 else 1.0
+			else:
+				ux = dx / gap
+				uy = dy / gap
+			push_x += ux * (minimum - gap)
+			push_y += uy * (minimum - gap)
+	var scale: float = 0.34 + PlayerBodySystem.effective_intelligence(player) * 0.30
+	rx += push_x * scale
+	ry += push_y * scale
+	return [_clamp(rx, (f[0] as float) + 20.0, (f[2] as float) - 20.0), _clamp(ry, (f[1] as float) + 20.0, (f[3] as float) - 20.0)]
+
+
+# {
+#   責務: [most_alert_opponent: 警戒度・距離・味方のマークの重複から、マークすべき相手を返します]
+#   処理: [1: 退場していない相手ごとに、警戒度×1.18から距離の罰と、同じ相手をマーク中の味方の数の罰を引く; 2: 最大（同値は先）を返す。相手がいなければ代わりの選手]
+#   引数: [state: 試合状態; player: 選手; fallback: 相手がいない時の選手]
+#   戻り値: [PlayerState: マークする相手]
+# }
+static func most_alert_opponent(state: MatchState, player: PlayerState, fallback: PlayerState) -> PlayerState:
+	var best: PlayerState = null
+	var best_value: float = 0.0
+	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
+	var team: TeamState = PassDecisionSystem.team_of(state, player)
+	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
+		var marked: int = 0
+		for teammate: PlayerState in team.players:
+			if teammate != player and teammate.body.action_command == "MARK" \
+					and PlaneMath.distance(PlaneMath.point_of(teammate.body.command_target), PlaneMath.point_of(opponent.position)) < 72.0:
+				marked += 1
+		var value: float = (player.alertness.get(opponent.identity, 0.50) as float) * 1.18 \
+			- _clamp(distance(player, opponent) / 900.0, 0.0, 0.72) - marked * (0.20 + intelligence * 0.20)
+		if best == null or value > best_value:
+			best = opponent
+			best_value = value
+	return fallback if best == null else best
+
+
+# {
+#   責務: [choose_attacking_run: 味方が保持している時の、ボールを持たない選手の動き（行動・目標・移動）を選びます]
+#   処理: [1: 進行度・ゴールの切迫度・温存・サポート順位と混雑・停滞を求め、サポートと三角形の候補位置と限界効用を作る; 2: 背後の狩人（FW・MFで進行度0.54以上）を試し、成功なら最寄りの相手の背後へダッシュ; 3: オーバーロードを検討できれば空いた場所の数的優位を数え、1以上なら試して成功なら歩いて向かう; 4: 7つの行動の質と効用を作り、役割・限界効用・重複の再配分・切迫度・ボールとの横ずれ・温存で調整して選ぶ; 5: 行動ごとの目標を作り、質が低いほど徘徊を足して幅と間隔を調整; 6: 激しい行動はダッシュできればDASH、他はWALK]
+#   引数: [state: 試合状態; player: 選手; shape: 陣形の基準位置[x,y]; owner: 保持者; rng: 試合専用乱数]
+#   戻り値: [Array: [行動, 目標[x,y], 移動]]
+#   副作用: [スキルの検討・発動・スタミナ・集計・shadow_striker_timer・support_context_cacheを更新し、乱数を消費します]
+# }
+static func choose_attacking_run(state: MatchState, player: PlayerState, shape: Array, owner: PlayerState, rng: Object) -> Array:
+	var f: Array = field()
+	var team: TeamState = PassDecisionSystem.team_of(state, player)
+	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
+	var conservation: float = PlayerBodySystem.conservation(player)
+	var attacking_progress: float = _clamp(PassDecisionSystem.team_progress(team.direction, player.position.x), 0.0, 1.0)
+	var owner_point: Array = PlaneMath.point_of(owner.position)
+	var goal_urgency: float = goal_event_urgency(state, team, owner_point, player)[0] as float
+	var effective_conservation: float = conservation * (1.0 - goal_urgency * 0.92)
+	var support: Array = attacking_support_context(state, player, owner)
+	var support_rank: int = support[0] as int
+	var friendly_congestion: float = support[1] as float
+	var stale_possession: float = _clamp((state.possession_stagnation - 1.2) / 4.8, 0.0, 1.0)
+	var grid_x: int = player.definition.position_x
+	var side: float = -1.0 if grid_x <= 8 else 1.0
+	if support_rank == 1:
+		side *= -1.0
+	var support_radius: float = 58.0 if support_rank == 0 else 92.0 + mini(4, support_rank) * 12
+	var support_target: Array = [owner.position.x + -player.direction * support_radius, owner.position.y + side * (54 + mini(3, support_rank) * 18)]
+	var triangle_radius: float = 82.0 if support_rank <= 1 else 116.0 + mini(4, support_rank) * 10
+	var triangle_target: Array = [owner.position.x + -player.direction * triangle_radius, owner.position.y + side * (96 + mini(3, support_rank) * 16)]
+	var support_value: Array = support_location_value(state, player, owner, support_target)
+	var triangle_value: Array = support_location_value(state, player, owner, triangle_target)
+	var player_role: String = role(player)
+	if CarrySkillRules.can_consider_skill(player, BACKLINE_HUNTER) and player_role in ["FW", "MF"] and attacking_progress >= 0.54:
+		var marker: PlayerState = nearest_opponent_to(state, player)
+		var behind: Array = [marker.position.x + player.direction * (38.0 + PlayerBodySystem.behavior(player, "goal_poaching") * 48.0), marker.position.y + 0.0]
+		var shadow_situation: float = _clamp((attacking_progress - 0.48) * 1.5, 0.0, 1.0)
+		shadow_situation += _clamp((110.0 - distance(player, marker)) / 220.0, 0.0, 0.34)
+		var shadow_execution: float = TackleSystem.behavior_quality(player, "lose_mark", "ShootingTechnique")
+		if SkillSystem.try_activate(state, player, BACKLINE_HUNTER, shadow_situation, shadow_execution, rng, 1.15):
+			behind[1] = (behind[1] as float) + (-1.0 if grid_x <= 8 else 1.0) * 34.0
+			player.body.shadow_striker_timer = 3.0
+			behind[0] = _clamp(behind[0] as float, (f[0] as float) + 20.0, (f[2] as float) - 20.0)
+			behind[1] = _clamp(behind[1] as float, (f[1] as float) + 24.0, (f[3] as float) - 24.0)
+			return ["SKILL_BACKLINE_HUNTER", behind, "DASH"]
+	var numerical_target: Array = shape
+	var number_edge: int = -1
+	if CarrySkillRules.can_consider_skill(player, OVERLOAD):
+		numerical_target = CarrySkillRules.open_space_target(state, player, shape, 82.0, rng)
+		var friends: int = 0
+		for teammate: PlayerState in team.players:
+			if teammate != player and not teammate.sent_off and PlaneMath.distance(PlaneMath.point_of(teammate.position), numerical_target) < 150.0:
+				friends += 1
+		var foes: int = 0
+		for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
+			if PlaneMath.distance(PlaneMath.point_of(opponent.position), numerical_target) < 150.0:
+				foes += 1
+		number_edge = friends - foes
+	if number_edge >= 1:
+		var numerical_execution: float = TackleSystem.behavior_quality(player, "support", "PassingTechnique")
+		if SkillSystem.try_activate(state, player, OVERLOAD, 0.38 + mini(3, number_edge) * 0.16, numerical_execution, rng, 1.05):
+			return ["SKILL_OVERLOAD", numerical_target, "WALK"]
+	var qualities: Dictionary = {
+		"SUPPORT": TackleSystem.behavior_quality(player, "support", "PassingTechnique"),
+		"TRIANGLE_SUPPORT": TackleSystem.behavior_quality(player, "triangle", "PassingTechnique"),
+		"LOSE_MARK": TackleSystem.behavior_quality(player, "lose_mark", "DashSpeed"),
+		"OVERLAP": TackleSystem.behavior_quality(player, "overlap", "DashSpeed"),
+		"DIAGONAL_RUN": TackleSystem.behavior_quality(player, "diagonal_run", "DashSpeed"),
+		"RUN_INTO_SPACE": TackleSystem.behavior_quality(player, "run_into_space", "DashSpeed"),
+		"WAIT_IN_FRONT_OF_GOAL": TackleSystem.behavior_quality(player, "goal_poaching", "ShootingTechnique"),
+	}
+	var utilities: Dictionary = {}
+	for command: String in qualities:
+		utilities[command] = 0.18 + (qualities[command] as float) * 0.76
+	if player_role == "DF":
+		utilities["SUPPORT"] += 0.16
+		utilities["OVERLAP"] -= 0.10
+		utilities["WAIT_IN_FRONT_OF_GOAL"] -= 0.42
+	elif player_role == "FW":
+		utilities["WAIT_IN_FRONT_OF_GOAL"] += 0.22
+		utilities["RUN_INTO_SPACE"] += 0.14
+	utilities["SUPPORT"] += support_value[0] as float
+	utilities["TRIANGLE_SUPPORT"] += triangle_value[0] as float
+	var duplicate_pressure: float = maxf(support_value[1] as float, triangle_value[1] as float)
+	var redistribute: float = _clamp(duplicate_pressure * 0.34 + friendly_congestion * 0.20 + stale_possession * 0.30, 0.0, 0.78)
+	utilities["RUN_INTO_SPACE"] += redistribute * 0.46
+	utilities["DIAGONAL_RUN"] += redistribute * 0.38
+	utilities["LOSE_MARK"] += redistribute * 0.28
+	if player_role in ["MF", "DF"]:
+		utilities["OVERLAP"] += redistribute * 0.22
+	if goal_urgency > 0.0:
+		utilities["RUN_INTO_SPACE"] += goal_urgency * (0.28 + intelligence * 0.20)
+		utilities["LOSE_MARK"] += goal_urgency * 0.24
+		utilities["WAIT_IN_FRONT_OF_GOAL"] += goal_urgency * 0.26
+		utilities["SUPPORT"] += goal_urgency * 0.12
+	if absf((shape[1] as float) - state.ball.position.y) > 145.0:
+		utilities["DIAGONAL_RUN"] += 0.12
+		utilities["RUN_INTO_SPACE"] += 0.08
+	for command: String in INTENSE_RUNS:
+		utilities[command] -= effective_conservation * 0.48
+	utilities["SUPPORT"] += effective_conservation * 0.18
+	utilities["TRIANGLE_SUPPORT"] += effective_conservation * 0.20
+	var chosen: String = IntelligenceRules.choose_utility_action(utilities, intelligence, rng)
+	var quality: float = qualities[chosen] as float
+	var target: Array
+	if chosen == "SUPPORT":
+		target = support_target
+	elif chosen == "TRIANGLE_SUPPORT":
+		target = triangle_target
+	elif chosen == "LOSE_MARK":
+		var marker: PlayerState = nearest_opponent_to(state, player)
+		var escape: Array = PlaneMath.safe_normalize(PlaneMath.sub(PlaneMath.point_of(player.position), PlaneMath.point_of(marker.position)))
+		var reach: float = 48.0 + quality * 58.0
+		target = [(shape[0] as float) + (escape[0] as float) * reach + player.direction * 34, (shape[1] as float) + (escape[1] as float) * reach + 0.0]
+	elif chosen == "OVERLAP":
+		var overlap_x: float = maxf(shape[0] as float, owner.position.x + 88.0) if player.direction == 1 else minf(shape[0] as float, owner.position.x - 88.0)
+		target = [overlap_x, shape[1] as float]
+	elif chosen == "DIAGONAL_RUN":
+		target = [player.position.x + player.direction * 112, player.position.y + side * -104.0]
+	elif chosen == "RUN_INTO_SPACE":
+		target = CarrySkillRules.open_space_target(state, player, shape, 112.0, rng)
+	else:
+		var goal_x: float = (f[2] as float) if player.direction == 1 else (f[0] as float)
+		target = [goal_x - player.direction * (76.0 + (1.0 - quality) * 58.0), (f[5] as float) + side * 72.0]
+	target = [(target[0] as float) + player.roam.x * (1.0 - quality) * 0.22, (target[1] as float) + player.roam.y * (1.0 - quality) * 0.22]
+	target = spread_attacking_target(state, player, owner, target, support_rank, friendly_congestion)
+	var locomotion: String = "DASH" if chosen in INTENSE_RUNS and PlayerBodySystem.can_dash(player, chosen, goal_urgency > 0.48) else "WALK"
+	return [chosen, target, locomotion]

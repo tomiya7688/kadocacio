@@ -80,8 +80,9 @@ func _run() -> void:
 	var unwired_names: Array[String] = []
 	for item: Variant in MatchTickSchedule.unwired(MatchTickSchedule.default_steps()):
 		unwired_names.append((item as Dictionary)["name"] as String)
-	_expect(unwired_names == ["update_manager_ai", "update_possession_stagnation", "update_dynamic_player_states", "update_vertical_motion",
-		"update_player_movement", "update_pending_kick"], "unwired list: " + str(unwired_names))
+	# 移動系（保持停滞・動的状態・縦移動・移動）は#130で配線済み。監督AI（#131）と予約キックの解放（#128）だけが残ります。
+	_expect(unwired_names == ["update_manager_ai", "update_pending_kick"], "unwired list: " + str(unwired_names))
+	_check_movement_wiring()
 	var probes: Array = _probe_steps([])
 	_expect(MatchTickSchedule.unwired(probes).is_empty(), "probe steps are all wired")
 	var probe_kernel: MatchKernel = MatchKernel.new()
@@ -116,6 +117,7 @@ func _check_timers() -> void:
 	var state: MatchState = MatchState.new()
 	state.header_intercept_cooldown = {"HOME": 18.0, "AWAY": 0.02}
 	state.catenaccio_timer = {"HOME": 5.0, "AWAY": 0.0}
+	state.catenaccio_cooldown = {"HOME": 0.02, "AWAY": 14.0}
 	state.counterattack_timer = {"HOME": 0.04, "AWAY": 3.8}
 	state.knockback_pair_cooldowns = {"a|b": 1.6, "c|d": 0.05}
 	state.corner["phase_timer"] = 9.0
@@ -123,6 +125,27 @@ func _check_timers() -> void:
 	_expect(is_equal_approx(state.header_intercept_cooldown["HOME"] as float, 17.95), "header cooldown HOME")
 	_expect(is_zero_approx(state.header_intercept_cooldown["AWAY"] as float), "header cooldown floors at 0")
 	_expect(is_equal_approx(state.catenaccio_timer["HOME"] as float, 4.95) and is_zero_approx(state.catenaccio_timer["AWAY"] as float), "catenaccio timer")
+	_expect(is_zero_approx(state.catenaccio_cooldown["HOME"] as float) and is_equal_approx(state.catenaccio_cooldown["AWAY"] as float, 13.95), "catenaccio cooldown")
 	_expect(is_zero_approx(state.counterattack_timer["HOME"] as float) and is_equal_approx(state.counterattack_timer["AWAY"] as float, 3.75), "counterattack timer")
 	_expect(state.knockback_pair_cooldowns.has("a|b") and not state.knockback_pair_cooldowns.has("c|d"), "pair cooldown expiry")
 	_expect(is_equal_approx(state.corner["phase_timer"] as float, 8.95), "corner phase timer")
+
+
+# {
+#   責務: [_check_movement_wiring: 移動系の4段階が移植先の関数へ配線され、監督AIは未配線のまま登録が拒否されることを確かめます]
+#   処理: [1: 既定の一覧から4段階の呼出し先の関数名を確認; 2: 監督AIが未配線であることを確認]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_movement_wiring() -> void:
+	var expected: Dictionary = {"update_possession_stagnation": "update_possession_stagnation", "update_dynamic_player_states": "update_dynamic_player_states",
+		"update_vertical_motion": "update_vertical_motion", "update_player_movement": "update_player_movement"}
+	for item: Variant in MatchTickSchedule.default_steps():
+		var step: Dictionary = item as Dictionary
+		if expected.has(step["name"]):
+			var call: Callable = step["call"] as Callable
+			var ok: bool = call.is_valid() and call.get_method() == (expected[step["name"]] as String) and (step["stage"] as String) == "players"
+			_expect(ok, "wired: " + (step["name"] as String))
+		if step["name"] == "update_manager_ai":
+			var unwired_ai: bool = not (step["call"] as Callable).is_valid() and (step["issue"] as String) == "#131"
+			_expect(unwired_ai, "manager AI stays unwired (#131)")
