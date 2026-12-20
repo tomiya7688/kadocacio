@@ -1,7 +1,7 @@
 """PreToolUse フック: 実装はサブエージェントに任せる方針を強制する。
   1) 主担当(agent_id なし)がソースコードを Edit / Write / NotebookEdit するのを拒否する
   2) Agent / Task の呼び出しで、使うモデルが決まらないものを拒否する
-  3) Agent / Task の呼び出しで、モデル別の累計上限(haiku 70 / sonnet 25 / opus 5)に達したものを拒否する
+  3) Agent / Task の呼び出しで、モデル別の割合上限(haiku 70% / sonnet 25% / opus 5%)を超えるものを拒否する（haiku は拒否しない）
 拒否は permissionDecision "deny" の JSON を返す。通す時と例外・不正な入力は、何も出力せず終了コード0。
 """
 
@@ -13,8 +13,8 @@ import tempfile
 
 EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 AGENT_TOOLS = ("Agent", "Task")
-# モデル別の呼び出し上限(プロジェクト全体の累計)
-BUDGET_LIMITS = {"haiku": 70, "sonnet": 25, "opus": 5}
+# モデル別の割合上限(プロジェクト全体の累計に対する、呼び出し後の割合。目安)
+BUDGET_SHARES = {"haiku": 0.70, "sonnet": 0.25, "opus": 0.05}
 # 累計ファイルが無い時の初期値(これまでの実使用回数)
 BUDGET_BASE = {"haiku": 8, "sonnet": 20, "opus": 2}
 # 累計を保存するファイル。環境変数では変えられない（迂回防止）
@@ -207,7 +207,7 @@ def budget_model(subagent_type, model):
     # 明示された model が無い implementer は既定の haiku として数える
     if subagent_type == "implementer" and not text:
         return "haiku"
-    for name in BUDGET_LIMITS:
+    for name in BUDGET_SHARES:
         if name in text:
             return name
     return None
@@ -228,7 +228,7 @@ def load_budget(path):
     if not isinstance(stored, dict):
         raise ValueError("累計ファイルの形式が不正です")
     counts = dict(BUDGET_BASE)
-    for name in BUDGET_LIMITS:
+    for name in BUDGET_SHARES:
         if name in stored:
             counts[name] = int(stored[name])
     return counts
@@ -259,8 +259,8 @@ def save_budget(path, counts):
 
 
 # {
-#   "責務": {"check_budget": "規則3(モデル別の累計上限)を判定し、通す場合は累計を1増やす"},
-#   "処理": ["数えないモデルは通す", "累計を読む（存在しない時は基準値）", "累計が読めなければ拒否する", "上限に達していれば拒否する", "上限未満なら累計を1増やして保存し通す", "保存に失敗したら通す"],
+#   "責務": {"check_budget": "規則3(モデル別の割合上限)を判定し、通す場合は累計を1増やす"},
+#   "処理": ["数えないモデルは通す", "累計を読む（存在しない時は基準値）", "累計が読めなければ拒否する", "呼び出し後の割合 (used+1)/(total+1) を求める", "haiku は割合を超えても通す", "sonnet・opus は割合が上限を超えれば拒否する", "通す場合は累計を1増やして保存する", "保存に失敗したら通す"],
 #   "引数": {"tool_input": "ツールの入力"},
 #   "戻り値": {"reason": "拒否する場合は理由、通す場合は None"}
 # }
@@ -275,10 +275,14 @@ def check_budget(tool_input):
         return BUDGET_READ_REASON
     try:
         used = counts[model]
-        limit = BUDGET_LIMITS[model]
-        if used >= limit:
+        # 合計は全モデルの累計。呼び出しを通した後の割合で判定する
+        total = sum(counts[name] for name in BUDGET_SHARES)
+        share = (used + 1) / (total + 1)
+        target = BUDGET_SHARES[model]
+        # haiku は既定の安いモデルのため、割合の超過があっても拒否しない
+        if model != "haiku" and share > target:
             return (
-                f"[delegate_impl] 上限到達: {model} {used}/{limit}。"
+                f"[delegate_impl] 割合超過: {model} の呼び出しを通すと割合が {share:.0%} になり、目安 {target:.0%} を超えます。"
                 "haiku で実施してください（基本は haiku）。"
             )
         counts[model] = used + 1
