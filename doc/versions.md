@@ -22,6 +22,30 @@ ver num.num.num
 
 ---
 
+ver 0.7.97
+
+Godot移行（#128）: 予約キックの解放（update_pending_kick）をPendingKickApplySystem.updateへ配線し、未配線を0件にしました
+
+変更したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_pending_kickを移植済みのPendingKickApplySystem.updateへ配線（decisions段階、Pythonの順どおり）。未配線の一覧は空になりました
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  既定の登録が成功することと未配線が0件であることを検査し、update_pending_kickだけ未配線にした場合の拒否と名前、配線先（PendingKickApplySystem.update・decisions段階）を検査
+
+検証
+
+- 単体: KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS 51件、KADOCALCIO_LOOSE_BALL_TESTS 1,433,451件、KADOCALCIO_PENDING_KICK_TESTS 14,029件、いずれも失敗0
+- Godot全体のテストは終了コード0、ERROR・FAILなし
+- pytest tests/test_godot_runner.py は21件通過
+
+補足
+
+- 全ての処理が配線されたため、既定の一覧は登録を通るようになりました。試合全体のPython照合は、試合の入口を切り替える#143までは行いません
+
 ver 0.7.96
 
 Godot移行（#131）: 監督AI（見直し間隔・戦術の目標と選択・交代の評価・待ちの書込み）を移植し、update_manager_aiをplayers段階へ配線

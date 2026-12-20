@@ -30,8 +30,8 @@ static func default_steps() -> Array:
 		_step("resolve_player_collisions", "players", Callable(MatchTickSchedule, "_resolve_collisions"), ""),
 		_step("enforce_goal_line_cutback", "players", Callable(MatchTickSchedule, "_enforce_cutback"), ""),
 		_step("update_owner_decision", "decisions", Callable(MatchTickSchedule, "_owner_decision"), ""),
-		# 予約キックの解放（蹴り出しの適用）は未移植です。updateは結果を返すだけで適用先がありません。
-		_step("update_pending_kick", "decisions", Callable(), "#128"),
+		# 予約キックは PendingKickApplySystem.update で進め、解放まで適用します（Python の update_pending_kick）。
+		_step("update_pending_kick", "decisions", Callable(PendingKickApplySystem, "update"), ""),
 		_step("update_loose_ball", "ball", Callable(LooseBallSystem.shared(), "update"), ""),
 		_step("consider_aerial_jumps", "ball", Callable(MatchTickSchedule, "_aerial_jumps"), ""),
 	]

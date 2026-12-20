@@ -65,7 +65,7 @@ func _probe_steps(skip: Array[String]) -> Array:
 
 # {
 #   責務: [_run: 順序・拒否・既定の未配線・タイマー減算を検査して終了します]
-#   処理: [1: 既定の一覧の名前順がPython順と一致; 2: 既定では未配線が残り登録が拒否される; 3: 全てプローブの一覧は登録でき、段階順に呼ばれる; 4: 一つ欠けると拒否; 5: タイマー減算の値; 6: 再開準備中はdecisionsとballを呼ばない]
+#   処理: [1: 既定の一覧の名前順がPython順と一致; 2: 既定は未配線0件で登録でき、未配線を一つ残すと登録が拒否され名前が残る; 3: 全てプローブの一覧は登録でき、段階順に呼ばれる; 4: 一つ欠けると拒否; 5: タイマー減算の値; 6: 再開準備中はdecisionsとballを呼ばない]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -75,14 +75,18 @@ func _run() -> void:
 		names.append((item as Dictionary)["name"] as String)
 	_expect(names == PYTHON_ORDER, "default order matches Python update_step")
 	var kernel: MatchKernel = MatchKernel.new()
-	_expect(not MatchTickSchedule.register(kernel), "default schedule rejected while steps are unwired")
-	_expect(kernel.error == "unwired simulation steps: update_pending_kick", "rejection names the unwired steps: " + kernel.error)
+	_expect(MatchTickSchedule.register(kernel), "default schedule registers when fully wired: " + kernel.error)
+	_expect(kernel.error.is_empty(), "default registration leaves no error: " + kernel.error)
 	var unwired_names: Array[String] = []
 	for item: Variant in MatchTickSchedule.unwired(MatchTickSchedule.default_steps()):
 		unwired_names.append((item as Dictionary)["name"] as String)
-	# 移動系（保持停滞・動的状態・縦移動・移動）は#130、監督AIは#131で配線済み。予約キックの解放（#128）だけが残ります。
-	_expect(unwired_names == ["update_pending_kick"], "unwired list: " + str(unwired_names))
+	# 移動系（保持停滞・動的状態・縦移動・移動）は#130、監督AIは#131、予約キックの解放は#128で配線済みのため、未配線は0件です。
+	_expect(unwired_names.is_empty(), "unwired list is empty: " + str(unwired_names))
+	var rejected: MatchKernel = MatchKernel.new()
+	_expect(not MatchTickSchedule.register(rejected, _probe_steps(["update_pending_kick"])), "schedule rejected while update_pending_kick is unwired")
+	_expect(rejected.error == "unwired simulation steps: update_pending_kick", "rejection names the unwired steps: " + rejected.error)
 	_check_movement_wiring()
+	_check_pending_kick_wiring()
 	var probes: Array = _probe_steps([])
 	_expect(MatchTickSchedule.unwired(probes).is_empty(), "probe steps are all wired")
 	var probe_kernel: MatchKernel = MatchKernel.new()
@@ -146,3 +150,20 @@ func _check_movement_wiring() -> void:
 			var call: Callable = step["call"] as Callable
 			var ok: bool = call.is_valid() and call.get_method() == (expected[step["name"]] as String) and (step["stage"] as String) == "players"
 			_expect(ok, "wired: " + (step["name"] as String))
+
+
+# {
+#   責務: [_check_pending_kick_wiring: 予約キックの解放が、decisions段階でPendingKickApplySystem.updateへ配線されているか確かめます]
+#   処理: [1: 既定の一覧からupdate_pending_kickを探す; 2: 呼出し先の関数名と段階を確認する]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_pending_kick_wiring() -> void:
+	for item: Variant in MatchTickSchedule.default_steps():
+		var step: Dictionary = item as Dictionary
+		if step["name"] == "update_pending_kick":
+			var call: Callable = step["call"] as Callable
+			var ok: bool = call.is_valid() and call.get_method() == "update" and (step["stage"] as String) == "decisions"
+			_expect(ok, "wired: update_pending_kick to PendingKickApplySystem.update in decisions")
+			return
+	_expect(false, "update_pending_kick is listed in default steps")
