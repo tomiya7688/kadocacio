@@ -51,6 +51,14 @@
 - 同時に足した状態: `MatchState.slide_attempts`（Pythonの`slide_attempts`）と`PlayerBodyState.last_slide_kick`。
 - 未移植: ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続（`try_tackles`の毎刻みの呼出しを含む）、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です。
 
+## #128 ドリブルとキャリー（保持者の判断）
+
+- 完了: `update_owner_decision`を`owner_decision_system.gd`の`OwnerDecisionSystem.update_owner`へ、`choose_owner_carry_skill`・`open_space_target`・`shot_lane_quality`・`enforce_goal_line_cutback`・`can_consider_skill`を`carry_skill_rules.gd`の`CarrySkillRules`へ移植しました。ボールの追従（ヒール反転・タイトタッチ・ルーレットの保持位置、GKの抱え持ち）、予約キック中の停止、ワンタッチシュート、GKの配球、コーナー守備のクリア、判断待ちの圧力・ゴール前・停滞による短縮、ラストチャンス砲・フューチャーリード・キャリーショット・ハーフウェイ砲・キャノンミドル・ブラインドフィード、シュート・パス・ドリブルの効用補正と選択を、Pythonと同じ式・順序・乱数消費で移しました。スキルの発動は`SkillSystem`の実スキルで判定し、何もしない代替は使っていません。
+- 照合: 1,584条件（保持者の判断1,200、キャリーのスキル選択240、ゴールライン際の切り返し144）・約276万検査・失敗0をPython参照と照合しています（`owner_decision_tests.gd`。全選手・ボール・請求通番・クールダウン・集計・予約キック・イベント・乱数の次の値を1e-9で比較）。
+- 同時に見つけた差の修正: `PassDecisionSystem.choose_pass_target`が、Pythonの現在の自信（`owner.confidence`）ではなく能力の基準値を前進の重みに使っていたため直しました。
+- 同時に足した状態: `MatchState.possession_stagnation`と、`PlayerBodyState`の`roulette_direction`・`cruyff_direction`・`tricky_feint_direction`。
+- 未配線: `OwnerDecisionSystem.update`は`MatchKernel.register_system("decisions", ...)`へ渡せる形ですが、毎刻みの`decisions`段階には接続していません。`possession_stagnation`の毎刻みの更新（`update_possession_stagnation`）、`choose_owner_carry_skill`と`enforce_goal_line_cutback`の呼出し元（`update_player_movement`）も未移植です。ボールを持たない選手の動き（`attacking_support_context`・`support_location_value`・`defensive_intercept_target`）は保持者の判断から呼ばれないため、今回は移していません。
+
 ## #129 の進捗
 
 - 完了: 陣形の基準位置、セットプレーの開始と準備中の移動、反則とレフェリー、交代・戦術の待ち、`update_set_piece`（PK・FK・ゴールキック・コーナーのキック実行。直接FKの魔術師のプレースキックとコーナーのアークカーブを含む）。

@@ -59,6 +59,9 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 	direction = team_direction
 	# スライディングの初期向きは攻撃方向の横（Pythonの初期化と同じ）です。
 	body.slide_direction_x = float(team_direction)
+	body.roulette_direction.set_values(float(team_direction), 0.0)
+	body.cruyff_direction.set_values(-float(team_direction), 0.0)
+	body.tricky_feint_direction.set_values(float(team_direction), 0.0)
 	body.heading_direction_x = float(team_direction)
 	var rules: Dictionary = MatchProtocol.values()["kernel"] as Dictionary
 	stamina_max = (rules["stamina_base"] as float) + (player.normalized_stats["MaxStamina"] as float) * (rules["stamina_span"] as float)
@@ -130,6 +133,9 @@ func reset_position(rng: ObservedMatchRandom) -> void:
 	body.fall_after_landing = false
 	body.fallen_timer = 0.0
 	body.roulette_timer = 0.0
+	body.roulette_direction.set_values(float(direction), 0.0)
+	body.cruyff_direction.set_values(-float(direction), 0.0)
+	body.tricky_feint_direction.set_values(float(direction), 0.0)
 	body.roulette_success = 0.0
 	body.cruyff_timer = 0.0
 	body.razor_dribble_timer = 0.0
