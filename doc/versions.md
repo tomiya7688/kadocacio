@@ -22,6 +22,48 @@ ver num.num.num
 
 ---
 
+ver 0.7.93
+
+Godot移行（#128・#129）: 予約キックの適用とオフサイドのフリーキック開始を追加
+
+追加したファイル
+
+- godot/scripts/match/pending_kick_apply_system.gd
+
+  接触時点に達した予約を、パス・オフサイド再開・GKパント・シュート・クリアへ振り分けるPendingKickApplySystem
+
+- godot/tests/pending_kick_apply_tests.gd
+
+  適用の結果をPython参照と照合するテスト
+
+- scripts/tools/godot_pending_kick_fixture.py
+
+  Python実エンジンで予約キックの各分岐を動かして参照値を作る
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_pending_kick_checksを追加し、testの検査列へ登録
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録と実行のテストを追加
+
+- godot/README.md
+
+  対応表へ予約キックの適用を追記
+
+- doc/Godot移行.md
+
+  #128の進捗と配線の未了の記述を更新
+
+- doc/versions.md
+
+  ver 0.7.93を追記
+
+---
+
 ver 0.7.92
 
 Godot移行（#128の配線）: Pythonのupdate_stepの順で、移植済みの処理をカーネルの段階へ登録する仕組みを追加

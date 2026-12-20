@@ -63,6 +63,7 @@ Forbidden / avoid:
 - `godot_match_fixture.py`
 - `godot_owner_decision_fixture.py`
 - `godot_pass_decision_fixture.py`
+- `godot_pending_kick_fixture.py`
 - `godot_positioning_fixture.py`
 - `godot_release_fixture.py`
 - `godot_runner.py`
