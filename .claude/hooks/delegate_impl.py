@@ -1,6 +1,7 @@
 """PreToolUse フック: 実装はサブエージェントに任せる方針を強制する。
   1) 主担当(agent_id なし)がソースコードを Edit / Write / NotebookEdit するのを拒否する
   2) Agent / Task の呼び出しで、使うモデルが決まらないものを拒否する
+  3) Agent / Task の呼び出しで、モデル別の累計上限(haiku 70 / sonnet 25 / opus 5)に達したものを拒否する
 拒否は permissionDecision "deny" の JSON を返す。通す時と例外・不正な入力は、何も出力せず終了コード0。
 """
 
@@ -12,6 +13,14 @@ import tempfile
 
 EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 AGENT_TOOLS = ("Agent", "Task")
+# モデル別の呼び出し上限(プロジェクト全体の累計)
+BUDGET_LIMITS = {"haiku": 70, "sonnet": 25, "opus": 5}
+# 累計ファイルが無い時の初期値(これまでの実使用回数)
+BUDGET_BASE = {"haiku": 8, "sonnet": 20, "opus": 2}
+# 累計を保存するファイル。環境変数では変えられない（迂回防止）
+BUDGET_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "user_data", "agent_budget.json"
+)
 SOURCE_EXTENSIONS = tuple(
     ".py .gd .js .jsx .ts .tsx .mjs .cjs .cs .cpp .cc .c .h .hpp .rs .go .java .kt .swift .rb .php "
     ".lua .sh .ps1 .psm1 .bat .cmd .html .css .scss .vue .svelte .sql .shader .glsl .gdshader .ipynb".split()
@@ -28,6 +37,7 @@ EDIT_REASON = (
     "Bash などで回り込んで書かないでください。"
     '呼び出し例: Agent(subagent_type="implementer", description="…", prompt="対象ファイル: … / 変更内容: … / 検証コマンド: …")'
 )
+BUDGET_READ_REASON = "[delegate_impl] 累計ファイルが読めません。user_data/agent_budget.json を確認してください。"
 AGENT_REASON = (
     "[delegate_impl] サブエージェントのモデルが指定されていません。model を指定して呼び直してください。"
     '基本は "haiku"、高度な作業は "sonnet" か "opus" です。'
@@ -183,6 +193,103 @@ def check_agent(data, tool_input):
 
 
 # {
+#   "責務": {"budget_model": "呼び出しを数えるモデル名を決める"},
+#   "処理": ["implementer-sonnet は sonnet、implementer-opus は opus とする", "implementer で model が未指定なら haiku とする（既定が haiku のため）", "それ以外は model の文字列に含まれるモデル名を使う", "当てはまらなければ None"],
+#   "引数": {"subagent_type": "サブエージェントの型", "model": "呼び出しで指定されたモデル"},
+#   "戻り値": {"name": "haiku / sonnet / opus のいずれか。数えない場合は None"}
+# }
+def budget_model(subagent_type, model):
+    if subagent_type == "implementer-sonnet":
+        return "sonnet"
+    if subagent_type == "implementer-opus":
+        return "opus"
+    text = str(model or "").lower()
+    # 明示された model が無い implementer は既定の haiku として数える
+    if subagent_type == "implementer" and not text:
+        return "haiku"
+    for name in BUDGET_LIMITS:
+        if name in text:
+            return name
+    return None
+
+
+# {
+#   "責務": {"load_budget": "モデル別の累計を読む"},
+#   "処理": ["ファイルが無ければ基準値を返す", "JSON の辞書として読む", "足りないモデルは基準値で補う"],
+#   "引数": {"path": "累計ファイルのパス"},
+#   "戻り値": {"counts": "モデル名から累計回数への辞書"},
+#   "エラー": "読めない・JSON として不正な場合は例外を送出する(呼び出し側で通す)"
+# }
+def load_budget(path):
+    if not os.path.exists(path):
+        return dict(BUDGET_BASE)
+    with open(path, encoding="utf-8") as handle:
+        stored = json.load(handle)
+    if not isinstance(stored, dict):
+        raise ValueError("累計ファイルの形式が不正です")
+    counts = dict(BUDGET_BASE)
+    for name in BUDGET_LIMITS:
+        if name in stored:
+            counts[name] = int(stored[name])
+    return counts
+
+
+# {
+#   "責務": {"save_budget": "モデル別の累計を原子的に保存する"},
+#   "処理": ["保存先のフォルダを作る", "同じフォルダに一時ファイルを書いて fsync する", "os.replace で置き換える"],
+#   "引数": {"path": "累計ファイルのパス", "counts": "モデル名から累計回数への辞書"},
+#   "戻り値": {},
+#   "副作用": {"file": "累計ファイルを置き換える"},
+#   "エラー": "書けない場合は例外を送出する(一時ファイルは削除する)"
+# }
+def save_budget(path, counts):
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, temp_path = tempfile.mkstemp(dir=folder, prefix=".agent_budget-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(counts, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, path)
+    except Exception:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        raise
+
+
+# {
+#   "責務": {"check_budget": "規則3(モデル別の累計上限)を判定し、通す場合は累計を1増やす"},
+#   "処理": ["数えないモデルは通す", "累計を読む（存在しない時は基準値）", "累計が読めなければ拒否する", "上限に達していれば拒否する", "上限未満なら累計を1増やして保存し通す", "保存に失敗したら通す"],
+#   "引数": {"tool_input": "ツールの入力"},
+#   "戻り値": {"reason": "拒否する場合は理由、通す場合は None"}
+# }
+def check_budget(tool_input):
+    model = budget_model(tool_input.get("subagent_type"), tool_input.get("model"))
+    if model is None:
+        return None
+    try:
+        counts = load_budget(BUDGET_FILE)
+    except (OSError, ValueError, TypeError):
+        # 壊れた・読めない累計では上限を確かめられないため通さない
+        return BUDGET_READ_REASON
+    try:
+        used = counts[model]
+        limit = BUDGET_LIMITS[model]
+        if used >= limit:
+            return (
+                f"[delegate_impl] 上限到達: {model} {used}/{limit}。"
+                "haiku で実施してください（基本は haiku）。"
+            )
+        counts[model] = used + 1
+        save_budget(BUDGET_FILE, counts)
+    except Exception:
+        # 累計の保存に失敗しても作業を止めない
+        return None
+    return None
+
+
+# {
 #   "責務": {"main": "フックの入力を読み、拒否する場合だけ JSON を出力する"},
 #   "処理": ["利用者の逃げ道の環境変数を確認する", "利用者側に同じフックがあれば任せる", "stdin を UTF-8 の JSON として読む", "ツールに応じた規則で判定する", "拒否の理由があれば出力する"],
 #   "引数": {},
@@ -206,7 +313,7 @@ def main():
     if tool in EDIT_TOOLS:
         reason = check_edit(data, tool_input)
     elif tool in AGENT_TOOLS:
-        reason = check_agent(data, tool_input)
+        reason = check_agent(data, tool_input) or check_budget(tool_input)
 
     if reason:
         output = {
