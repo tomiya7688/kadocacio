@@ -126,6 +126,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
         from scripts.tools.godot_foul_fixture import write_foul_fixture
         from scripts.tools.godot_goal_fixture import write_goal_fixture
+        from scripts.tools.godot_manager_fixture import write_manager_fixture
         for writer, section in (
             (write_body_fixture, "body"), (write_body_state_fixture, "body_state"),
             (write_contact_fixture, "contact"), (write_kick_fixture, "kick"), (write_slide_fixture, "slide"),
@@ -140,6 +141,7 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
             (write_ball_contact_fixture, "ball_contact"),
             (write_goal_fixture, "goal"),
             (write_foul_fixture, "foul"),
+            (write_manager_fixture, "manager"),
         ):
             with self.subTest(section=section):
                 self.assertTrue(self.check(writer, section))

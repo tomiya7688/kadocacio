@@ -20,7 +20,7 @@ var _steps: Array = []
 static func default_steps() -> Array:
 	return [
 		_step("tick_timers", "players", Callable(MatchTickSchedule, "_tick_timers"), ""),
-		_step("update_manager_ai", "players", Callable(), "#131"),
+		_step("update_manager_ai", "players", Callable(ManagerAiSystem, "update"), ""),
 		_step("add_possession", "players", Callable(MatchTickSchedule, "_add_possession"), ""),
 		_step("update_possession_stagnation", "players", Callable(DynamicStateSystem, "update_possession_stagnation"), ""),
 		_step("update_dynamic_player_states", "players", Callable(DynamicStateSystem, "update_dynamic_player_states"), ""),

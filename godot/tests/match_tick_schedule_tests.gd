@@ -76,12 +76,12 @@ func _run() -> void:
 	_expect(names == PYTHON_ORDER, "default order matches Python update_step")
 	var kernel: MatchKernel = MatchKernel.new()
 	_expect(not MatchTickSchedule.register(kernel), "default schedule rejected while steps are unwired")
-	_expect(kernel.error.begins_with("unwired simulation steps: update_manager_ai"), "rejection names the unwired steps: " + kernel.error)
+	_expect(kernel.error == "unwired simulation steps: update_pending_kick", "rejection names the unwired steps: " + kernel.error)
 	var unwired_names: Array[String] = []
 	for item: Variant in MatchTickSchedule.unwired(MatchTickSchedule.default_steps()):
 		unwired_names.append((item as Dictionary)["name"] as String)
-	# 移動系（保持停滞・動的状態・縦移動・移動）は#130で配線済み。監督AI（#131）と予約キックの解放（#128）だけが残ります。
-	_expect(unwired_names == ["update_manager_ai", "update_pending_kick"], "unwired list: " + str(unwired_names))
+	# 移動系（保持停滞・動的状態・縦移動・移動）は#130、監督AIは#131で配線済み。予約キックの解放（#128）だけが残ります。
+	_expect(unwired_names == ["update_pending_kick"], "unwired list: " + str(unwired_names))
 	_check_movement_wiring()
 	var probes: Array = _probe_steps([])
 	_expect(MatchTickSchedule.unwired(probes).is_empty(), "probe steps are all wired")
@@ -132,20 +132,17 @@ func _check_timers() -> void:
 
 
 # {
-#   責務: [_check_movement_wiring: 移動系の4段階が移植先の関数へ配線され、監督AIは未配線のまま登録が拒否されることを確かめます]
-#   処理: [1: 既定の一覧から4段階の呼出し先の関数名を確認; 2: 監督AIが未配線であることを確認]
+#   責務: [_check_movement_wiring: 移動系の4段階と監督AIが移植先の関数へ配線されていることを確かめます]
+#   処理: [1: 既定の一覧から4段階の呼出し先の関数名を確認; 2: 監督AIがManagerAiSystem.updateへplayers段階で配線されていることを確認]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_movement_wiring() -> void:
 	var expected: Dictionary = {"update_possession_stagnation": "update_possession_stagnation", "update_dynamic_player_states": "update_dynamic_player_states",
-		"update_vertical_motion": "update_vertical_motion", "update_player_movement": "update_player_movement"}
+		"update_vertical_motion": "update_vertical_motion", "update_player_movement": "update_player_movement", "update_manager_ai": "update"}
 	for item: Variant in MatchTickSchedule.default_steps():
 		var step: Dictionary = item as Dictionary
 		if expected.has(step["name"]):
 			var call: Callable = step["call"] as Callable
 			var ok: bool = call.is_valid() and call.get_method() == (expected[step["name"]] as String) and (step["stage"] as String) == "players"
 			_expect(ok, "wired: " + (step["name"] as String))
-		if step["name"] == "update_manager_ai":
-			var unwired_ai: bool = not (step["call"] as Callable).is_valid() and (step["issue"] as String) == "#131"
-			_expect(unwired_ai, "manager AI stays unwired (#131)")
