@@ -22,6 +22,68 @@ ver num.num.num
 
 ---
 
+ver 0.7.96
+
+Godot移行（#131）: 監督AI（見直し間隔・戦術の目標と選択・交代の評価・待ちの書込み）を移植し、update_manager_aiをplayers段階へ配線
+
+追加したファイル
+
+- godot/scripts/match/manager_profile.gd
+
+  監督の名前と三能力を持つManagerProfile（Pythonのstr.strip()と同じ空白判定）
+
+- godot/scripts/match/manager_decision_rules.gd
+
+  見直し間隔・戦術の目標・戦術の選択・交代の疲労しきい値の式
+
+- godot/scripts/match/manager_ai_system.gd
+
+  update_manager_ai・review_manager_team・role_rating・bench_role_ratingの移植
+
+- godot/tests/manager_ai_tests.gd
+
+  判断式の単体と監督AI全体を誤差1e-9で照合する検査
+
+- scripts/tools/godot_manager_fixture.py
+
+  実Pythonエンジンで監督AIを多数の条件から動かし参照値を作るfixture
+
+変更したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_manager_aiをManagerAiSystem.updateへ配線（未配線は予約キックの解放のみ）
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  未配線の一覧と配線先の検査を更新
+
+- scripts/tools/godot_runner.py
+
+  run_manager_ai_checksを追加し検査の末尾へ登録
+
+- tests/test_godot_runner.py
+
+  検査の一覧へrun_manager_ai_checksを追加
+
+- tests/test_godot_fixtures.py
+
+  監督AIのfixtureの検査を追加
+
+- doc/Godot移行.md
+
+  #131の進捗を追加
+
+- godot/README.md
+
+  対応表へ監督AIを追加
+
+- scripts/tools/CONTEXT.md
+
+  再生成
+
+---
+
 ver 0.7.95
 
 Godot移行（#130）: 移動系（保持停滞・動的状態・縦移動・選手の移動・攻守のオフボール判断）を移植してplayers段階へ配線
