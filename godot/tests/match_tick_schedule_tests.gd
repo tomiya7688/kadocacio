@@ -81,7 +81,7 @@ func _run() -> void:
 	for item: Variant in MatchTickSchedule.unwired(MatchTickSchedule.default_steps()):
 		unwired_names.append((item as Dictionary)["name"] as String)
 	_expect(unwired_names == ["update_manager_ai", "update_possession_stagnation", "update_dynamic_player_states", "update_vertical_motion",
-		"update_player_movement", "update_pending_kick", "update_loose_ball"], "unwired list: " + str(unwired_names))
+		"update_player_movement", "update_pending_kick"], "unwired list: " + str(unwired_names))
 	var probes: Array = _probe_steps([])
 	_expect(MatchTickSchedule.unwired(probes).is_empty(), "probe steps are all wired")
 	var probe_kernel: MatchKernel = MatchKernel.new()
