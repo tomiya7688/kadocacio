@@ -49,6 +49,19 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertTrue(any(case["expected"]["skills"]["failure"] for case in cases))
         self.assertTrue(any(case["expected"]["slide_attempts"] for case in cases))
 
+    def test_owner_decision_fixture_covers_decision_carry_and_cutback_branches(self) -> None:
+        from scripts.tools.godot_owner_decision_fixture import write_owner_decision_fixture
+        cases = self.check(write_owner_decision_fixture, "owner_decision")
+        self.assertEqual({"owner_decision", "carry", "cutback"}, {case["kind"] for case in cases})
+        commands = {case["expected"]["pending"][1] for case in cases}
+        self.assertTrue({"SHOOT", "PASS", "THROUGH_PASS", "CROSS", "CLEAR", "KEEPER_PUNT"} <= commands)
+        carried = {case["outcome"][2][0] for case in cases if case["kind"] == "carry" and case["outcome"][2]}
+        self.assertTrue({"DRIBBLE", "SKILL_ILLUSION_STEP", "SKILL_HEEL_REVERSE_TURN", "SKILL_PIVOT_KEEP", "SKILL_TIGHT_TOUCH"} <= carried)
+        activated = {skill for case in cases for skill in case["expected"]["skills"]["activation"]}
+        self.assertTrue({"フューチャーリード", "ラストチャンス砲", "キャリーショット", "ブラインドフィード"} <= activated)
+        self.assertTrue(any(case["expected"]["skills"]["failure"] for case in cases))
+        self.assertTrue(any(case["begun"] for case in cases))
+
     def test_ball_contact_fixture_covers_every_outcome(self) -> None:
         from scripts.tools.godot_ball_contact_fixture import OUTCOMES, write_ball_contact_fixture
         cases = self.check(write_ball_contact_fixture, "ball_contact")

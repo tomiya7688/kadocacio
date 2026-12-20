@@ -153,6 +153,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_pass_decision_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_skill_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tackle_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_owner_decision_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))
                 smoke = stack.enter_context(patch.object(runner, "run_smoke", return_value=0))
                 self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, False), test_status or negative_status)
@@ -226,6 +227,13 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/tackle_tests.gd", command)
         self.assertEqual(("KADOCALCIO_TACKLE_TESTS:",), markers)
+
+    def test_owner_decision_checks_run_the_owner_decision_script_with_the_fixture(self):
+        with patch("scripts.tools.godot_owner_decision_fixture.write_owner_decision_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_owner_decision_checks(Path("engine"), Path("project"), 5), 3)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/owner_decision_tests.gd", command)
+        self.assertEqual(("KADOCALCIO_OWNER_DECISION_TESTS:",), markers)
 
     def test_timeout_bounds(self):
         self.assertEqual(runner.positive_timeout("0.5"), 0.5)

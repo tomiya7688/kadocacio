@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.91
+
+Godot移行（#128の第八段）: 保持者の判断（update_owner_decision）とキャリーのスキル選択（choose_owner_carry_skill）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/owner_decision_system.gd
+
+  update_owner_decisionの移植（ボールの追従・GKの配球・コーナーのクリア・スキルシュート・シュート/パス/ドリブルの効用選択）
+
+- godot/scripts/match/carry_skill_rules.gd
+
+  choose_owner_carry_skill・open_space_target・shot_lane_quality・enforce_goal_line_cutback・can_consider_skillの移植
+
+- godot/tests/owner_decision_tests.gd
+
+  1,584条件をPython参照と照合（全選手・ボール・予約キック・集計・イベント・乱数の次の値）
+
+- scripts/tools/godot_owner_decision_fixture.py
+
+  Pythonの実エンジンから保持者の判断・キャリー選択・切り返しの参照fixtureを生成（型ごとに偏らせ、全分岐を通す）
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  possession_stagnationを追加
+
+- godot/scripts/match/player_body_state.gd
+
+  roulette_direction・cruyff_direction・tricky_feint_directionを追加
+
+- godot/scripts/match/player_state.gd
+
+  上の向きの初期値と再配置時の復元を追加
+
+- godot/scripts/match/pass_decision_system.gd
+
+  choose_pass_targetの前進の重みを、能力の基準値から現在の自信（owner.confidence）へ修正
+
+- scripts/tools/godot_runner.py
+
+  run_owner_decision_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_owner_decision_checksの登録とコマンド組み立てを検査
+
+- tests/test_godot_fixtures.py
+
+  保持者の判断fixtureの分岐網羅を検査
+
+- doc/Godot移行.md
+
+  #128の保持者の判断の進捗を追記
+
+- godot/README.md
+
+  対応表へ保持者の判断の行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
 ver 0.7.90
 
 Godot移行（#128の第七段）: タックル（try_tackles）とスライドのキック（choose_slide_kick）を移植し、Python参照と照合
