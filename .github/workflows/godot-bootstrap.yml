@@ -56,7 +56,7 @@ jobs:
           if ($IsLinux) { chmod +x $binaryPath }
           "GODOT_BIN=$binaryPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Real-engine typed checks, assertions and headless lifecycle
-        run: python -m scripts.tools.godot_runner test
+        run: python -m scripts.tools.godot_runner test --timeout 250
       - name: Windowed lifecycle (Windows)
         if: runner.os == 'Windows'
         run: python -m scripts.tools.godot_runner smoke
