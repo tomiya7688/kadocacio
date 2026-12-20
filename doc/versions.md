@@ -22,6 +22,44 @@ ver num.num.num
 
 ---
 
+ver 0.7.92
+
+Godot移行（#128の配線）: Pythonのupdate_stepの順で、移植済みの処理をカーネルの段階へ登録する仕組みを追加
+
+追加したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_stepの順の処理一覧と、未配線の列挙・全て揃うまで登録を拒否する登録処理、時計系タイマーの減算
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  呼出し順（プローブ）と未配線の拒否の検査。試合全体のPython照合ではありません
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_tick_schedule_checksを追加し、testの検査列へ登録
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録と実行のテストを追加
+
+- godot/README.md
+
+  対応表へ配線の状態を追記
+
+- doc/Godot移行.md
+
+  #128の進捗へ配線の状態を追記
+
+- doc/versions.md
+
+  ver 0.7.92を追記
+
+---
+
 ver 0.7.91
 
 Godot移行（#128の第八段）: 保持者の判断（update_owner_decision）とキャリーのスキル選択（choose_owner_carry_skill）を移植し、Python参照と照合
