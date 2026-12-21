@@ -126,6 +126,29 @@ def regression_layout(place: dict) -> dict:
 
 
 # {
+#   責務: [corner_regression_layout: 攻撃方向に対して対称な角付近の配置を作ります]
+#   処理: [1: 他の選手を遠方へ配置; 2: 守備2人をゴールライン付近へ配置]
+#   引数: [place: 攻撃選手の配置; side: 攻撃側; sign: 攻撃方向; lower: 下側の角か]
+#   戻り値: [dict: 選手IDから配置]
+# }
+def corner_regression_layout(place: dict, side: str, sign: int, lower: bool) -> dict:
+    layout = regression_layout(place)
+    goal_x = FIELD.right if sign == 1 else FIELD.left
+    other = "AWAY" if side == "HOME" else "HOME"
+    for index in range(11):
+        x = goal_x - sign * (800 + index * 15)
+        y = FIELD.bottom - 100 - index * 100 if lower else FIELD.top + 100 + index * 100
+        for team in (side, other):
+            name = f"{team}:{index}"
+            if name not in place:
+                layout[name].update({"pos": [x, y], "target": [x, y]})
+    for index in (0, 1):
+        pos = [goal_x - sign * (5 + index * 5), FIELD.centery + index * 50]
+        layout[f"{other}:{index}"].update({"pos": pos, "target": list(pos)})
+    return layout
+
+
+# {
 #   責務: [make_regression_cases: 受け手に届かないロングパスとゴールライン角への不要な進出を選ばない回帰ケースを作ります]
 #   処理: [1: 射程外の単独候補は選ばない; 2: 届かない速度で離れる遠い味方より近い味方を選ぶ; 3: 角の味方より内側の味方を選ぶ。HOME/AWAYを鏡写しで作る]
 #   引数: []
@@ -147,13 +170,13 @@ def make_regression_cases() -> list[dict]:
         # {
         #   責務: [corner_at: 攻撃側ゴールラインの角を基準に座標を返します]
         #   処理: [1: 攻撃方向に応じてゴールラインから距離を引く]
-        #   引数: [dx: ゴールラインからの距離; dy: タッチラインからの距離]
+        #   引数: [dx: ゴールラインからの距離; dy: タッチラインからの距離; lower: 下側の角を使うか]
         #   戻り値: [list: 座標]
         # }
-        def corner_at(dx: float, dy: float) -> list[float]:
+        def corner_at(dx: float, dy: float, lower: bool) -> list[float]:
             # 攻撃方向のゴールライン側の角を基準に置く
             goal_x = FIELD.right if sign == 1 else FIELD.left
-            return [goal_x - sign * dx, FIELD.top + dy]
+            return [goal_x - sign * dx, FIELD.bottom - dy if lower else FIELD.top + dy]
 
         specs = (
             (
@@ -178,30 +201,31 @@ def make_regression_cases() -> list[dict]:
             ),
         )
         for tactic in ("BALANCE", "ULTRA_ATTACK"):
-            owner = corner_at(300, 250)
-            specs += (
-                (
-                    f"goal_line_corner_{tactic}",
-                    {
-                        f"{side}:1": (owner, (0, 0)),
-                        f"{side}:2": (corner_at(420, 400), (0, 0)),
-                        f"{side}:3": (corner_at(15, 15), (0, 0)),
-                    },
-                    tactic,
-                    {
-                        "expect_target": f"{side}:2",
-                        "forbid": [f"{side}:3"],
-                        "min_touchline_margin": 60.0,
-                    },
-                ),
-            )
+            for lower in (False, True):
+                owner = corner_at(240, 210, lower)
+                specs += (
+                    (
+                        f"goal_line_corner_{tactic}_{'lower' if lower else 'upper'}",
+                        {
+                            f"{side}:1": (owner, (0, 0)),
+                            f"{side}:2": (corner_at(60, 300, lower), (0, 0)),
+                            f"{side}:3": (corner_at(15, 15, lower), (0, 0)),
+                        },
+                        tactic,
+                        {
+                            "expect_target": f"{side}:2",
+                            "forbid": [f"{side}:3"],
+                            "min_touchline_margin": 60.0,
+                        },
+                    ),
+                )
         for index, (name, place, tactic, rule) in enumerate(specs):
             cases.append(
                 {
                     "kind": "choose",
                     "seed": 1200 + len(cases),
                     "side": side,
-                    "layout": regression_layout(place),
+                    "layout": corner_regression_layout(place, side, sign, "lower" in name) if name.startswith("goal_line_corner") else regression_layout(place),
                     "owner_index": 1,
                     "tactic": tactic,
                     "regression": {"name": name, **rule},
