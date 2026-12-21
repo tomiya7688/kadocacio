@@ -83,17 +83,19 @@ class KeeperOnlySkillTests(unittest.TestCase):
 
     def test_keeper_is_not_rejected_by_the_keeper_gate(self):
         keeper = self.match.home.keeper
-        activated = 0
         for skill in (SAVING_AURA, EARLY_READ_SAVE, SWEEPER_KEEPER):
-            for _ in range(40):
-                keeper.skills = frozenset([skill])
-                keeper.skill_command = PlayerCommand.IDLE
-                keeper.skill_timer = 0.0
-                keeper.stamina = keeper.stamina_max
-                if self.match.try_activate_player_skill(keeper, skill, 1.0, 1.0, None, True):
-                    activated += 1
-                    break
-        self.assertGreater(activated, 0)
+            with self.subTest(skill=skill):
+                # スキルごとに40回試行し、1回でも発動すれば、そのスキルの判定を成功とする。
+                activated = False
+                for _ in range(40):
+                    keeper.skills = frozenset([skill])
+                    keeper.skill_command = PlayerCommand.IDLE
+                    keeper.skill_timer = 0.0
+                    keeper.stamina = keeper.stamina_max
+                    if self.match.try_activate_player_skill(keeper, skill, 1.0, 1.0, None, True):
+                        activated = True
+                        break
+                self.assertTrue(activated, f"{skill} が40回の試行で一度も発動しなかった")
 
 
 if __name__ == "__main__":
