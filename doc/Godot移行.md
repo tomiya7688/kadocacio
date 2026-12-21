@@ -54,7 +54,7 @@
 
 - 完了（#128 タックルとスライドのキック）: `try_tackles`と`choose_slide_kick`を`tackle_system.gd`の`TackleSystem`へ移植しました。保持者へのスライディング開始（`slide_tackle_utility`と`slide_start_probability`）、パワースライド・密着封鎖の発動、スライディングのファウル（`FoulSystem.call_foul`。PKを含む）、GKの足元確保（`KeeperContactSystem.try_keeper_claim_from_dribbler`）、ドリブルの保護と各スキル効果による保持力、片道封鎖・闘争心の補正、奪取（`change_owner`）、奪取後のスライドフィニッシュ・スライディングパスを、Pythonと同じ式と乱数の消費順で実装しました。`behavior_quality`、シュート系スキルの選択（`choose_shot_skill`）と`shoot`も、Godotに無かったため同じ単位で移しました。1,080条件・約97万検査（失敗0）をPython参照（`scripts/tools/godot_tackle_fixture.py`、`tackle_tests.gd`）と全選手・ボール・集計・イベント・乱数の次の値まで1e-9の許容差で照合しています。
 - 同時に足した状態: `MatchState.slide_attempts`（Pythonの`slide_attempts`）と`PlayerBodyState.last_slide_kick`。
-- 未移植: ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続（`try_tackles`の毎刻みの呼出しを含む）、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です。
+- 配線済み（ver 0.7.97時点の確認）: `try_tackles`・`consider_aerial_jumps`・`header_intercept_cooldown`の減算は`match_tick_schedule.gd`の毎刻みの一覧に接続済みです。ドリブル・キャリーの判断は`update_owner_decision`として`decisions`段階へ接続済みです。
 
 ## #128 ドリブルとキャリー（保持者の判断）
 
@@ -62,7 +62,7 @@
 - 照合: 1,584条件（保持者の判断1,200、キャリーのスキル選択240、ゴールライン際の切り返し144）・約276万検査・失敗0をPython参照と照合しています（`owner_decision_tests.gd`。全選手・ボール・請求通番・クールダウン・集計・予約キック・イベント・乱数の次の値を1e-9で比較）。
 - 同時に見つけた差の修正: `PassDecisionSystem.choose_pass_target`が、Pythonの現在の自信（`owner.confidence`）ではなく能力の基準値を前進の重みに使っていたため直しました。
 - 同時に足した状態: `MatchState.possession_stagnation`と、`PlayerBodyState`の`roulette_direction`・`cruyff_direction`・`tricky_feint_direction`。
-- 未配線: `OwnerDecisionSystem.update`は`MatchKernel.register_system("decisions", ...)`へ渡せる形ですが、毎刻みの`decisions`段階には接続していません。`possession_stagnation`の毎刻みの更新（`update_possession_stagnation`）、`choose_owner_carry_skill`と`enforce_goal_line_cutback`の呼出し元（`update_player_movement`）も未移植です。ボールを持たない選手の動き（`attacking_support_context`・`support_location_value`・`defensive_intercept_target`）は保持者の判断から呼ばれないため、今回は移していません。
+- 配線済み（ver 0.7.97時点の確認）: `OwnerDecisionSystem.update_owner`は`decisions`段階へ、`update_possession_stagnation`・`enforce_goal_line_cutback`は毎刻みの一覧へ接続済みです。この記述は配線前の旧い状態のままでした。
 
 ## #129 の進捗
 
@@ -70,7 +70,7 @@
 - 完了（追加）: スローインの開始と実行（`start_throw_in` / `update_throw_in`。`throw_in_system.gd`、168条件を刻みごとにPython参照と照合）。ゴールライン再開の開始は`start_goal_line_restart`、実行は`update_set_piece`で完了済み。
 - 完了（配線）: 試合カーネル（`MatchKernel._step`）が境界イベントを`BoundaryRestartSystem`で再開へ変換します（タッチラインの外は`start_throw_in`、ゴールラインの外は`start_goal_line_restart`でゴールキックかコーナー。Pythonと同じく場外になった刻みのうちに開始）。再開準備中の刻みは、Pythonの`update_step`と同じく時計を止め、`update_throw_in`→`update_set_piece`の順に一つだけ呼んで終えます。キック開始後に`approach`だけ残った`restart`（`type`が空）は準備中と見なしません。24条件（4辺・最後の接触HOME/AWAY/無し）を境界の刻みから再開準備の全刻みまでPython参照と照合しています（`boundary_restart_tests.gd`）。
 - 完了（得点）: 境界イベント`GOAL`を`BoundaryRestartSystem.resolve`が`GoalSystem.handle_goal`で解決します（得点・得点者名・自信の増減・イベント・`goal_scorers`の末尾8件・案内「GOAL  略称」2.2秒・保留中の監督変更・失点側のキックオフ再配置。再開の準備は始めません）。24条件（得点側・最後の接触が得点側/失点側/無し・既存の得点者0/3/7/8件・交代待ち）をPython参照と照合しています（`goal_tests.gd`）。
-- 残り（未配線）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
+- 残り（確認事項）: カーネルは`ball_contact`が残る刻みで停止する安全装置を持ちます。接触の解決は`LooseBallSystem`（`ball`段階）が行うため、解決後にこの停止が起きないかは、試合全体の検証で確かめる必要があります（未確認）。
 
 ## #130 の進捗
 
