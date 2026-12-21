@@ -225,7 +225,11 @@ def make_regression_cases() -> list[dict]:
                     "kind": "choose",
                     "seed": 1200 + len(cases),
                     "side": side,
-                    "layout": corner_regression_layout(place, side, sign, "lower" in name) if name.startswith("goal_line_corner") else regression_layout(place),
+                    "layout": corner_regression_layout(
+                        place, side, sign, "lower" in name
+                    )
+                    if name.startswith("goal_line_corner")
+                    else regression_layout(place),
                     "owner_index": 1,
                     "tactic": tactic,
                     "regression": {"name": name, **rule},
