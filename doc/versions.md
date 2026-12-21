@@ -22,6 +22,39 @@ ver num.num.num
 
 ---
 
+ver 0.7.98
+
+Godot移行（#130）: 既定の刻み表を登録したGodotの試合演算核で、キックオフから試合終了まで通しで進む実行スモークを追加しました
+
+追加したファイル
+
+- godot/tests/match_full_run_tests.gd
+
+  公開チーム2つで既定の刻み表を登録し、FULLTIMEまで拒否なく進むこと・時計・イベント・得点・同一seedの決定性を検査
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_full_run_checksを追加し、godot_runner testの刻み表の検査の直後に実行。通し試合2回（約60秒）が既定の--timeout 60で切れないよう、上限秒の下限を240秒にしました
+
+- tests/test_godot_runner.py
+
+  run_full_run_checksのコマンドとマーカー、全検査の実行順への組込みを検査
+
+- doc/Godot移行.md / godot/README.md
+
+  通し試合スモークの記載と、配線済みになった旧「未配線」記述の注記
+
+検証
+
+- 単体: KADOCALCIO_MATCH_FULL_RUN_TESTS 11件通過・失敗0（12,016刻み、2-1、イベント67件、2試合で約60秒）、KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS 51件・失敗0
+- pytest tests/test_godot_runner.py は追加分を含め15件通過。残り14件の失敗はmainでも同じ既存の失敗（このクラウド環境のPython 3.13でのpatch解決）
+
+補足
+
+- 試合全体のPython照合ではありません。試合内容の分布の比較は#142（90試合の実測）と#143で行います
+
 ver 0.7.97
 
 Godot移行（#128）: 予約キックの解放（update_pending_kick）をPendingKickApplySystem.updateへ配線し、未配線を0件にしました
