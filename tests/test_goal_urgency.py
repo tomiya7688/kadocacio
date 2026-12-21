@@ -8,6 +8,10 @@ from scripts.core.settings import FIELD
 from scripts.team.team_data import discover_team_choices
 
 
+# {
+#   責務: [GoalUrgencyTests: ゴール付近の判断がスタミナ低下時も維持されることを検査します]
+#   フィールド: [match: テスト用の試合]
+# }
 class GoalUrgencyTests(unittest.TestCase):
     def setUp(self):
         choices = discover_team_choices()
