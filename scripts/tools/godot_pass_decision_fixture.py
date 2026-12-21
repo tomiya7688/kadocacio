@@ -112,7 +112,14 @@ def regression_layout(place: dict) -> dict:
         for index in range(11):
             y = FIELD.top + 60 + index * ((FIELD.bottom - FIELD.top - 120) / 10)
             x = FIELD.left + (120 if side == "HOME" else 170)
-            layout[f"{side}:{index}"] = {"pos": [x, y], "vel": [0.0, 0.0], "target": [x, y], "action": "HOLD_POSITION", "sent_off": False, "ratio": 1.0}
+            layout[f"{side}:{index}"] = {
+                "pos": [x, y],
+                "vel": [0.0, 0.0],
+                "target": [x, y],
+                "action": "HOLD_POSITION",
+                "sent_off": False,
+                "ratio": 1.0,
+            }
     for name, (pos, vel) in place.items():
         layout[name].update({"pos": list(pos), "target": list(pos), "vel": list(vel)})
     return layout
@@ -128,27 +135,78 @@ def make_regression_cases() -> list[dict]:
     cases = []
     cx, cy = (FIELD.left + FIELD.right) / 2, FIELD.centery
     for side, sign in (("HOME", 1), ("AWAY", -1)):
+        # {
+        #   責務: [at: 攻撃方向に合わせた座標を返します]
+        #   処理: [1: 横方向を反転して中央座標へ加算]
+        #   引数: [dx: 横方向; dy: 縦方向]
+        #   戻り値: [list: 座標]
+        # }
         def at(dx: float, dy: float) -> list[float]:
             return [cx + sign * dx, cy + dy]
 
+        # {
+        #   責務: [corner_at: 攻撃側ゴールラインの角を基準に座標を返します]
+        #   処理: [1: 攻撃方向に応じてゴールラインから距離を引く]
+        #   引数: [dx: ゴールラインからの距離; dy: タッチラインからの距離]
+        #   戻り値: [list: 座標]
+        # }
         def corner_at(dx: float, dy: float) -> list[float]:
             # 攻撃方向のゴールライン側の角を基準に置く
             goal_x = FIELD.right if sign == 1 else FIELD.left
             return [goal_x - sign * dx, FIELD.top + dy]
 
         specs = (
-            ("long_out_of_range", {f"{side}:1": (at(0, 0), (0, 0)), f"{side}:3": (at(400, 0), (0, 0))}, "BALANCE",
-             {"expect_target": None}),
-            ("long_receiver_cannot_reach", {f"{side}:1": (at(0, 0), (0, 0)), f"{side}:2": (at(130, 40), (0, 0)), f"{side}:3": (at(300, -40), (sign * 300, 0))},
-             "BALANCE", {"expect_target": f"{side}:2", "forbid": [f"{side}:3"], "min_receiver_margin": -0.08}),
+            (
+                "long_out_of_range",
+                {f"{side}:1": (at(0, 0), (0, 0)), f"{side}:3": (at(400, 0), (0, 0))},
+                "BALANCE",
+                {"expect_target": None},
+            ),
+            (
+                "long_receiver_cannot_reach",
+                {
+                    f"{side}:1": (at(0, 0), (0, 0)),
+                    f"{side}:2": (at(130, 40), (0, 0)),
+                    f"{side}:3": (at(300, -40), (sign * 300, 0)),
+                },
+                "BALANCE",
+                {
+                    "expect_target": f"{side}:2",
+                    "forbid": [f"{side}:3"],
+                    "min_receiver_margin": -0.08,
+                },
+            ),
         )
         for tactic in ("BALANCE", "ULTRA_ATTACK"):
             owner = corner_at(300, 250)
-            specs += ((f"goal_line_corner_{tactic}", {f"{side}:1": (owner, (0, 0)), f"{side}:2": (corner_at(420, 400), (0, 0)), f"{side}:3": (corner_at(15, 15), (0, 0))},
-                       tactic, {"expect_target": f"{side}:2", "forbid": [f"{side}:3"], "min_touchline_margin": 60.0}),)
+            specs += (
+                (
+                    f"goal_line_corner_{tactic}",
+                    {
+                        f"{side}:1": (owner, (0, 0)),
+                        f"{side}:2": (corner_at(420, 400), (0, 0)),
+                        f"{side}:3": (corner_at(15, 15), (0, 0)),
+                    },
+                    tactic,
+                    {
+                        "expect_target": f"{side}:2",
+                        "forbid": [f"{side}:3"],
+                        "min_touchline_margin": 60.0,
+                    },
+                ),
+            )
         for index, (name, place, tactic, rule) in enumerate(specs):
-            cases.append({"kind": "choose", "seed": 1200 + len(cases), "side": side, "layout": regression_layout(place), "owner_index": 1, "tactic": tactic,
-                          "regression": {"name": name, **rule}})
+            cases.append(
+                {
+                    "kind": "choose",
+                    "seed": 1200 + len(cases),
+                    "side": side,
+                    "layout": regression_layout(place),
+                    "owner_index": 1,
+                    "tactic": tactic,
+                    "regression": {"name": name, **rule},
+                }
+            )
     return cases
 
 
@@ -164,9 +222,15 @@ def check_regression(case: dict, expected: dict) -> None:
     assert expected["target"] == rule["expect_target"], (label, expected["target"])
     assert expected["target"] not in rule.get("forbid", []), label
     if "min_receiver_margin" in rule:
-        assert route is not None and route[3] >= rule["min_receiver_margin"], (label, route)
+        assert route is not None and route[3] >= rule["min_receiver_margin"], (
+            label,
+            route,
+        )
     if "min_touchline_margin" in rule:
-        assert route is not None and route[4] >= rule["min_touchline_margin"], (label, route)
+        assert route is not None and route[4] >= rule["min_touchline_margin"], (
+            label,
+            route,
+        )
 
 
 # {

@@ -48,10 +48,14 @@ class GoalUrgencyTests(unittest.TestCase):
             for seed in range(20):
                 match = Match(choices[0], choices[1], "HOME", seed=seed)
                 match.state = "PLAYING"
-                owner = [player for player in match.home.players if not player.is_keeper][2]
+                owner = [
+                    player for player in match.home.players if not player.is_keeper
+                ][2]
                 for index, player in enumerate(match.home.players + match.away.players):
                     if player is not owner and not player.is_keeper:
-                        player.pos.update(FIELD.left + 100 + index * 3, FIELD.top + 60 + index * 20)
+                        player.pos.update(
+                            FIELD.left + 100 + index * 3, FIELD.top + 60 + index * 20
+                        )
                 owner.pos.update(FIELD.right - 130, FIELD.centery + 20)
                 owner.stamina = owner.stamina_max * ratio
                 match.ball.owner = owner
@@ -60,7 +64,9 @@ class GoalUrgencyTests(unittest.TestCase):
                 match.decision_timer = 0.0
                 match.update_owner_decision(0.05)
                 self.assertIsNotNone(match.pending_kick, (ratio, seed))
-                self.assertIs(match.pending_kick.command, PlayerCommand.SHOOT, (ratio, seed))
+                self.assertIs(
+                    match.pending_kick.command, PlayerCommand.SHOOT, (ratio, seed)
+                )
 
 
 if __name__ == "__main__":
