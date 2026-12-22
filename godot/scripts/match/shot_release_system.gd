@@ -39,10 +39,10 @@ static func keeper_of(team: TeamState) -> PlayerState:
 
 # {
 #   責務: [release: シュートを放ちます]
-#   処理: [1: 守備側GKの位置から空いている側を決め; 2: 読みの当否を抽選し狙いの隅を決め; 3: 結果を抽選して狙い・高さを決め; 4: 速度・種類・高さ・曲がりを抽選して設定; 5: 騙し度と集計を更新し通知する]
+#   処理: [1: 守備側GKの位置から空いている側を決め; 2: 読みの当否を抽選し狙いの隅を決め; 3: 結果を抽選して狙い・高さを決め; 4: 速度・種類・高さ・曲がりを抽選して設定; 5: 騙し度と集計を更新し、自信を0.008上げて通知する]
 #   引数: [state: 試合状態; owner: 蹴る選手; set_piece_skill: セットプレー技術; rng: 試合専用乱数]
 #   戻り値: [void]
-#   副作用: [ボール・シュート結果の集計・チームのシュート数・選手の直近シュート種類・通知・乱数を更新します]
+#   副作用: [ボール・シュート結果の集計・チームのシュート数・選手の直近シュート種類・自信・通知・乱数を更新します]
 # }
 static func release(state: MatchState, owner: PlayerState, set_piece_skill: float, rng: Object) -> void:
 	var rules: Dictionary = MatchProtocol.values()
@@ -191,4 +191,6 @@ static func release(state: MatchState, owner: PlayerState, set_piece_skill: floa
 	ball.shot_serial += 1
 	state.shot_outcome_counts[outcome] = (state.shot_outcome_counts[outcome] as int) + 1
 	team.shots += 1
+	# Pythonの_release_shotと同じく、シュートを放った選手の自信を少し上げます。
+	PlayerBodySystem.adjust_confidence(owner, 0.008)
 	state.events.append("%sの%s！" % [owner.definition.name, shot_type], state.clock)

@@ -38,6 +38,16 @@ var _tactical_cache_value: Variant = null
 # }
 var alertness: Dictionary = {}
 var ai_rethink_timer: float = 0.0
+# {
+#   フィールド: [aggressiveness: 積極性（初期値0.50、動的状態の更新で変化）; roam_target: 徘徊のずれの目標; ai_decision_context: 前回のオフボール判断の文脈（[種別, 保持者のインスタンスID, 付加値]。nullは未判断）; ai_cached_action・ai_cached_target・ai_cached_locomotion: 前回のオフボール判断の行動・目標・移動]
+#   補足: [初期値はPythonのplayer.pyと同じです。reset_positionでroam_targetとai_decision_contextを戻します]
+# }
+var aggressiveness: float = 0.50
+var roam_target: SimulationCoordinate = SimulationCoordinate.new()
+var ai_decision_context: Variant = null
+var ai_cached_action: String = "HOLD_POSITION"
+var ai_cached_target: SimulationCoordinate = SimulationCoordinate.new()
+var ai_cached_locomotion: String = "WALK"
 # 試合中に変化する自信（0..1）。開始時は能力の基準値で、adjust_confidenceで増減します。
 var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
@@ -59,6 +69,9 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 	direction = team_direction
 	# スライディングの初期向きは攻撃方向の横（Pythonの初期化と同じ）です。
 	body.slide_direction_x = float(team_direction)
+	body.roulette_direction.set_values(float(team_direction), 0.0)
+	body.cruyff_direction.set_values(-float(team_direction), 0.0)
+	body.tricky_feint_direction.set_values(float(team_direction), 0.0)
 	body.heading_direction_x = float(team_direction)
 	var rules: Dictionary = MatchProtocol.values()["kernel"] as Dictionary
 	stamina_max = (rules["stamina_base"] as float) + (player.normalized_stats["MaxStamina"] as float) * (rules["stamina_span"] as float)
@@ -130,6 +143,9 @@ func reset_position(rng: ObservedMatchRandom) -> void:
 	body.fall_after_landing = false
 	body.fallen_timer = 0.0
 	body.roulette_timer = 0.0
+	body.roulette_direction.set_values(float(direction), 0.0)
+	body.cruyff_direction.set_values(-float(direction), 0.0)
+	body.tricky_feint_direction.set_values(float(direction), 0.0)
 	body.roulette_success = 0.0
 	body.cruyff_timer = 0.0
 	body.razor_dribble_timer = 0.0
@@ -148,12 +164,14 @@ func reset_position(rng: ObservedMatchRandom) -> void:
 	body.super_save_timer = 0.0
 	body.keeper_attack_timer = 0.0
 	ai_rethink_timer = 0.0
+	ai_decision_context = null
 	body.combination_timer = 0.0
 	body.combination_partner = null
 	body.combination_target.set_values(position.x, position.y)
 	body.combination_quality = 0.0
 	reset_tactical_cache()
 	roam.set_values(0, 0)
+	roam_target.set_values(0, 0)
 	roam_timer = rng.uniform(0.4, 1.8)
 	# コマンド類（Pythonのreset_commands）を初期化します。
 	body.action_command = "GUARD_GOAL" if slot[0] == "GK" else "HOLD_POSITION"

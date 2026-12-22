@@ -69,7 +69,8 @@ static func configure_set_piece_positions(state: MatchState, restart_type: Strin
 		for player: PlayerState in team.players:
 			if player.sent_off:
 				continue
-			state.set_piece_targets[player.identity] = PositioningSystem.shape_position(state, player, team == attacking)
+			# Pythonと同じく、移動の共有キャッシュがあれば陣形位置はそれを使います（#130）。
+			state.set_piece_targets[player.identity] = MovementSystem.shape_coordinate(state, player, team == attacking)
 
 	var approach_x: float = -float(attacking.direction) * (APPROACH_DISTANCE.get(restart_type, 24.0) as float)
 	var approach_y: float = 0.0

@@ -20,6 +20,12 @@ const BASE_TACTICS: Dictionary = {
 		"shoot_distance": 170.0, "shot_bias": 0.72, "pass_forward": 0.42, "dribble": 0.12, "bias": -0.035, "freedom": 0.70, "pressers": 1.0, "lateral": 0.42},
 }
 
+# {
+#   責務: [venue_role: チームの会場役割（HOME・AWAY・NEUTRAL）を保持し、所属選手の身体状態へ写します]
+#   フィールド: [venue_role: 既定はNEUTRAL。試合開始時にMatchSetup.apply_venue_rolesが会場区分から設定します]
+#   補足: [Pythonのteam.venue_roleと同じ値です。交代で入る選手も、退場者ではなくこの値を引き継ぎます]
+# }
+var venue_role: String = "NEUTRAL"
 var choice: Dictionary
 var side: String
 var direction: int
@@ -61,7 +67,10 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 	players.clear()
 	bench = (choice.get("bench", []) as Array).duplicate(true)
 	for index: int in definitions.size():
-		players.append(PlayerState.new(definitions[index], side, index, direction, rng, tactic))
+		var player: PlayerState = PlayerState.new(definitions[index], side, index, direction, rng, tactic)
+		# 生成直後に、所属チームの会場役割を選手の身体状態へ写します（Pythonのplayer.venue_role = team.venue_roleと同じ）。
+		player.body.venue_role = venue_role
+		players.append(player)
 	assign_zone_ranks()
 
 

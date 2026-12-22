@@ -95,6 +95,9 @@ func _configured(input: Dictionary, item: Dictionary) -> MatchKernel:
 		player.velocity.set_values(vel[0] as float, vel[1] as float)
 		player.sent_off = data["sent_off"] as bool
 		player.contact_jump_accuracy = data["contact_jump_accuracy"] as float
+		# 接触候補は身体状態の高さと実効のジャンプ精度を使うため、観測値と同じ実効値になる基準能力を設定します。
+		player.body.z = pos[2] as float
+		player.definition.normalized_stats["JumpAccuracy"] = (data["contact_jump_accuracy"] as float) / (PlayerBodySystem.fatigue_factor(player) * PlayerBodySystem.venue_factor(player))
 	var initial: Dictionary = item["initial"]["ball"] as Dictionary
 	var ball: BallState = kernel._state.ball
 	for key: String in initial:
