@@ -22,6 +22,43 @@ ver num.num.num
 
 ---
 
+ver 0.7.99
+
+Godot移行（#130）: 全能力値がGodotの試合演算で参照されているかの対応表と回帰検査を追加しました
+
+追加したファイル
+
+- scripts/tools/godot_stat_usage.py
+
+  チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godot/Pythonの参照ファイルの対応表を生成・検査（--write / --check）
+
+- tests/test_godot_stat_usage.py
+
+  Godotで未参照の主キーが0件であること、旧キーの分類、表と生成結果の一致、合成入力での未参照検出を検査
+
+- doc/Godot能力値対応表.md
+
+  ツールが生成する能力キーと参照ファイルの対応表
+
+変更したファイル
+
+- doc/Godot移行.md / godot/README.md
+
+  #130の進捗と移行表へ対応表を記載
+
+- doc/クラス一覧.md / scripts/tools/CONTEXT.md
+
+  StatRowの登録と、生成物の再生成
+
+検証
+
+- pytest tests/test_godot_stat_usage.py tests/test_godot_team_contract.py: 12件通過。godot_stat_usage --check: PASS（Godotで未参照の主キー0件）
+- 静的解析一式（run_all）: 本変更に起因する失敗なし（upd-commanderはこのクラウド環境に開発用依存が無いため未実行）
+
+補足
+
+- 参照の有無を確かめる静的な検査です。作用の強さの一致は関数ごとの照合（各*_tests.gd）に任せます
+
 ver 0.7.98
 
 Godot移行（#130）: 既定の刻み表を登録したGodotの試合演算核で、キックオフから試合終了まで通しで進む実行スモークを追加しました
