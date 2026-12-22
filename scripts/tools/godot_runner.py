@@ -599,14 +599,14 @@ def run_tick_schedule_checks(engine: Path, project: Path, timeout: float) -> int
     ), timeout, ("KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS:",))
 
 
-# 通し試合の検査は試合を2回回すため約60秒かかる。遅い環境でも収まるよう、既定の--timeout(60秒)より長い下限を設ける。
-FULL_RUN_MIN_TIMEOUT = 240.0
+# 通し試合の検査は実測約300秒（2026-12-23、単独実行）かかる。遅い環境でも収まるよう、既定の--timeout(60秒)より長い下限を設ける。
+FULL_RUN_MIN_TIMEOUT = 600.0
 
 
 # {
 #   責務: [run_full_run_checks: 既定の刻み表を登録した試合を、キックオフからFULLTIMEまで通しで進められるかを実Godotで検査する]
-#   処理: [1: 参照fixtureなしで match_full_run_tests.gd を実行（拒否・終了・決定性の検査で、試合全体のPython照合ではない）; 2: 上限秒は max(timeout, FULL_RUN_MIN_TIMEOUT) とし、通し試合2回分（約60秒）が時間切れにならないようにする]
-#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒（下限240秒未満なら240秒に引き上げる）]
+#   処理: [1: 参照fixtureなしで match_full_run_tests.gd を実行（拒否・終了・決定性の検査で、試合全体のPython照合ではない）; 2: 上限秒は max(timeout, FULL_RUN_MIN_TIMEOUT) とし、通し試合の実測約300秒（2026-12-23、単独実行）が時間切れにならないようにする]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒（下限600秒未満なら600秒に引き上げる）]
 #   戻り値: [int: 一致0、拒否・終了条件の不成立やエンジン失敗は非0]
 # }
 def run_full_run_checks(engine: Path, project: Path, timeout: float) -> int:
@@ -673,8 +673,8 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
 
 def positive_timeout(value: str) -> float:
     timeout = float(value)
-    if not 0 < timeout <= 300:
-        raise argparse.ArgumentTypeError("timeout must be in (0, 300] seconds")
+    if not 0 < timeout <= 900:
+        raise argparse.ArgumentTypeError("timeout must be in (0, 900] seconds")
     return timeout
 
 

@@ -269,15 +269,15 @@ class GodotRunnerTests(unittest.TestCase):
             self.assertEqual(runner.run_full_run_checks(Path("engine"), Path("project"), 5), 3)
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/match_full_run_tests.gd", command)
-        self.assertEqual(240.0, timeout)
+        self.assertEqual(600.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_FULL_RUN_TESTS:",), markers)
         with patch.object(runner, "run_checked", return_value=0) as checked:
-            runner.run_full_run_checks(Path("engine"), Path("project"), 280)
-        self.assertEqual(280, checked.call_args.args[1])
+            runner.run_full_run_checks(Path("engine"), Path("project"), 700)
+        self.assertEqual(700, checked.call_args.args[1])
 
     def test_timeout_bounds(self):
         self.assertEqual(runner.positive_timeout("0.5"), 0.5)
-        for value in ("0", "-1", "301", "inf", "nan"):
+        for value in ("0", "-1", "901", "inf", "nan"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 runner.positive_timeout(value)
 
