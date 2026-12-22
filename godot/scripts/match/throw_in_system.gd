@@ -72,7 +72,8 @@ static func start_throw_in(state: MatchState, rng: ObservedMatchRandom) -> void:
 	for team: TeamState in [state.home, state.away]:
 		for player: PlayerState in team.players:
 			if not player.sent_off:
-				state.set_piece_targets[player.identity] = PositioningSystem.shape_position(state, player, team == receiving_team)
+				# Pythonと同じく、移動の共有キャッシュがあれば陣形位置はそれを使います（#130）。
+				state.set_piece_targets[player.identity] = MovementSystem.shape_coordinate(state, player, team == receiving_team)
 	state.set_piece_targets[thrower.identity] = SetPieceSystem._point(inside.x, inside.y)
 	var receivers: Array[PlayerState] = []
 	for player: PlayerState in receiving_team.players:

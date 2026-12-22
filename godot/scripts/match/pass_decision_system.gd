@@ -237,7 +237,7 @@ static func choose_pass_target(state: MatchState, owner: PlayerState, tactical_p
 			candidates.append(player)
 	if candidates.is_empty():
 		return {"target": null, "route": {}}
-	var forward_weight: float = tactical_pass_forward * (0.82 + PlayerBodySystem.stat(owner, "Confidence") * 0.36)
+	var forward_weight: float = tactical_pass_forward * (0.82 + owner.confidence * 0.36)
 	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassPower")))
 	var passing: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique"))
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)

@@ -22,8 +22,605 @@ ver num.num.num
 
 ---
 
+ver 0.7.99
+
+Godot移行（#130）: 全能力値がGodotの試合演算で参照されているかの対応表と回帰検査を追加しました
+
+追加したファイル
+
+- scripts/tools/godot_stat_usage.py
+
+  チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godot/Pythonの参照ファイルの対応表を生成・検査（--write / --check）
+
+- tests/test_godot_stat_usage.py
+
+  Godotで未参照の主キーが0件であること、旧キーの分類、表と生成結果の一致、合成入力での未参照検出を検査
+
+- doc/Godot能力値対応表.md
+
+  ツールが生成する能力キーと参照ファイルの対応表
+
+変更したファイル
+
+- doc/Godot移行.md / godot/README.md
+
+  #130の進捗と移行表へ対応表を記載
+
+- doc/クラス一覧.md / scripts/tools/CONTEXT.md
+
+  StatRowの登録と、生成物の再生成
+
+検証
+
+- pytest tests/test_godot_stat_usage.py tests/test_godot_team_contract.py: 12件通過。godot_stat_usage --check: PASS（Godotで未参照の主キー0件）
+- 静的解析一式（run_all）: 本変更に起因する失敗なし（upd-commanderはこのクラウド環境に開発用依存が無いため未実行）
+
+補足
+
+- 参照の有無を確かめる静的な検査です。作用の強さの一致は関数ごとの照合（各*_tests.gd）に任せます
+
+ver 0.7.98
+
+Godot移行（#130）: 既定の刻み表を登録したGodotの試合演算核で、キックオフから試合終了まで通しで進む実行スモークを追加しました
+
+追加したファイル
+
+- godot/tests/match_full_run_tests.gd
+
+  公開チーム2つで既定の刻み表を登録し、FULLTIMEまで拒否なく進むこと・時計・イベント・得点・同一seedの決定性を検査
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_full_run_checksを追加し、godot_runner testの刻み表の検査の直後に実行。通し試合2回（約60秒）が既定の--timeout 60で切れないよう、上限秒の下限を240秒にしました
+
+- tests/test_godot_runner.py
+
+  run_full_run_checksのコマンドとマーカー、全検査の実行順への組込みを検査
+
+- doc/Godot移行.md / godot/README.md
+
+  通し試合スモークの記載と、配線済みになった旧「未配線」記述の注記
+
+検証
+
+- 単体: KADOCALCIO_MATCH_FULL_RUN_TESTS 11件通過・失敗0（12,016刻み、2-1、イベント67件、2試合で約60秒）、KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS 51件・失敗0
+- pytest tests/test_godot_runner.py は追加分を含め15件通過。残り14件の失敗はmainでも同じ既存の失敗（このクラウド環境のPython 3.13でのpatch解決）
+
+補足
+
+- 試合全体のPython照合ではありません。試合内容の分布の比較は#142（90試合の実測）と#143で行います
+
+ver 0.7.97
+
+Godot移行（#128）: 予約キックの解放（update_pending_kick）をPendingKickApplySystem.updateへ配線し、未配線を0件にしました
+
+変更したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_pending_kickを移植済みのPendingKickApplySystem.updateへ配線（decisions段階、Pythonの順どおり）。未配線の一覧は空になりました
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  既定の登録が成功することと未配線が0件であることを検査し、update_pending_kickだけ未配線にした場合の拒否と名前、配線先（PendingKickApplySystem.update・decisions段階）を検査
+
+検証
+
+- 単体: KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS 51件、KADOCALCIO_LOOSE_BALL_TESTS 1,433,451件、KADOCALCIO_PENDING_KICK_TESTS 14,029件、いずれも失敗0
+- Godot全体のテストは終了コード0、ERROR・FAILなし
+- pytest tests/test_godot_runner.py は21件通過
+
+補足
+
+- 全ての処理が配線されたため、既定の一覧は登録を通るようになりました。試合全体のPython照合は、試合の入口を切り替える#143までは行いません
+
+ver 0.7.96
+
+Godot移行（#131）: 監督AI（見直し間隔・戦術の目標と選択・交代の評価・待ちの書込み）を移植し、update_manager_aiをplayers段階へ配線
+
+追加したファイル
+
+- godot/scripts/match/manager_profile.gd
+
+  監督の名前と三能力を持つManagerProfile（Pythonのstr.strip()と同じ空白判定）
+
+- godot/scripts/match/manager_decision_rules.gd
+
+  見直し間隔・戦術の目標・戦術の選択・交代の疲労しきい値の式
+
+- godot/scripts/match/manager_ai_system.gd
+
+  update_manager_ai・review_manager_team・role_rating・bench_role_ratingの移植
+
+- godot/tests/manager_ai_tests.gd
+
+  判断式の単体と監督AI全体を誤差1e-9で照合する検査
+
+- scripts/tools/godot_manager_fixture.py
+
+  実Pythonエンジンで監督AIを多数の条件から動かし参照値を作るfixture
+
+変更したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_manager_aiをManagerAiSystem.updateへ配線（未配線は予約キックの解放のみ）
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  未配線の一覧と配線先の検査を更新
+
+- scripts/tools/godot_runner.py
+
+  run_manager_ai_checksを追加し検査の末尾へ登録
+
+- tests/test_godot_runner.py
+
+  検査の一覧へrun_manager_ai_checksを追加
+
+- tests/test_godot_fixtures.py
+
+  監督AIのfixtureの検査を追加
+
+- doc/Godot移行.md
+
+  #131の進捗を追加
+
+- godot/README.md
+
+  対応表へ監督AIを追加
+
+- scripts/tools/CONTEXT.md
+
+  再生成
+
+---
+
+ver 0.7.95
+
+Godot移行（#130）: 移動系（保持停滞・動的状態・縦移動・選手の移動・攻守のオフボール判断）を移植してplayers段階へ配線
+
+Godot移行（#130の付随）: 会場役割（venue_role）をPythonと一致させました。試合開始時に会場区分から両チームの役割を決め、全選手へ写し、交代で入る選手はチームの値を引き継ぎます。
+
+追加したファイル
+
+- godot/scripts/match/dynamic_state_system.gd
+
+  保持停滞・縦運動・動的状態（個人戦術・気分・警戒度）のDynamicStateSystem
+
+- godot/scripts/match/movement_system.gd
+
+  選手の移動（update_player_movement）と共有キャッシュのMovementSystem
+
+- godot/scripts/match/off_ball_system.gd
+
+  攻撃側のオフボール判断（判断キャッシュ・サポート順位・ラン選択）のOffBallSystem
+
+- godot/scripts/match/defensive_action_system.gd
+
+  守備行動とパスカットの狙いのDefensiveActionSystem
+
+- godot/scripts/match/dynamic_state_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/scripts/match/movement_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/scripts/match/off_ball_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/scripts/match/defensive_action_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/tests/movement_tests.gd
+
+  移動系をPython参照と照合する検査
+
+- godot/tests/movement_tests.gd.uid
+
+  Godotのスクリプト識別子
+
+- scripts/tools/godot_movement_fixture.py
+
+  移動系の参照値を実Pythonエンジンで作る生成器
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  カテナチオ再発動待ち・動的状態の残り秒・保持の基準・共有キャッシュの欄を追加
+
+- godot/scripts/match/player_state.gd
+
+  攻撃性・徘徊の目標・判断キャッシュの欄を追加
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  保持停滞・動的状態・縦移動・移動をplayers段階へ配線し、カテナチオ再発動待ちを減算
+
+- godot/scripts/match/substitution_system.gd
+
+  交代で共有キャッシュを空にする
+
+- godot/scripts/match/set_piece_system.gd
+
+  陣形位置を共有キャッシュ経由にする
+
+- godot/scripts/match/throw_in_system.gd
+
+  陣形位置を共有キャッシュ経由にする
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  移動系の配線とmanager_aiの未配線を検査
+
+- scripts/tools/godot_runner.py
+
+  移動系の検査を実行対象へ追加
+
+- tests/test_godot_runner.py
+
+  移動系の検査の実行を確認
+
+- tests/test_godot_fixtures.py
+
+  移動系fixtureの生成器の分岐を確認
+
+- godot/README.md
+
+  移動系の対応表を追加
+
+- doc/Godot移行.md
+
+  #130の進捗を追加
+
+- doc/versions.md
+
+  0.7.95を追加（会場役割の一致を含む）
+
+- scripts/tools/CONTEXT.md
+
+  生成器の追加を反映して再生成
+
+---
+
+ver 0.7.94
+
+Godot移行（#128）: ルーズボール更新（update_loose_ball）の毎刻み配線を追加
+
+追加したファイル
+
+- godot/scripts/match/loose_ball_system.gd
+
+  接触の解決器を接続したボール更新と境界の再開変換をまとめ、毎刻みの段階から呼べるようにしたLooseBallSystem
+
+- godot/scripts/match/loose_ball_system.gd.uid
+
+  Godotのスクリプト識別子
+
+- godot/tests/loose_ball_tests.gd
+
+  update_loose_ball全体の結果をPython参照と刻みごとに照合するテスト
+
+- godot/tests/loose_ball_tests.gd.uid
+
+  Godotのスクリプト識別子
+
+- scripts/tools/godot_loose_ball_fixture.py
+
+  飛行・場外・得点・セーブ・接触の多数の条件でPythonのupdate_loose_ballを動かす参照値の生成器
+
+変更したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_loose_ballを未配線から配線済みへ変更
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  未配線の一覧からupdate_loose_ballを外す
+
+- scripts/tools/godot_runner.py
+
+  run_loose_ball_checksを追加し、実行する検査の一覧へ登録
+
+- tests/test_godot_fixtures.py
+
+  ルーズボール参照値生成器の全条件・全結果を確認するテストを追加
+
+- tests/test_godot_runner.py
+
+  executeの検査一覧へrun_loose_ball_checksを加える
+
+- scripts/tools/CONTEXT.md
+
+  生成器の一覧を再生成
+
+- godot/README.md
+
+  update_loose_ballの対応表を更新
+
+- doc/Godot移行.md
+
+  #128のルーズボール配線の進捗を追記
+
+- doc/versions.md
+
+  ver 0.7.94を追記
+
+---
+
+ver 0.7.93
+
+Godot移行（#128・#129）: 予約キックの適用とオフサイドのフリーキック開始を追加
+
+追加したファイル
+
+- godot/scripts/match/pending_kick_apply_system.gd
+
+  接触時点に達した予約を、パス・オフサイド再開・GKパント・シュート・クリアへ振り分けるPendingKickApplySystem
+
+- godot/tests/pending_kick_apply_tests.gd
+
+  適用の結果をPython参照と照合するテスト
+
+- scripts/tools/godot_pending_kick_fixture.py
+
+  Python実エンジンで予約キックの各分岐を動かして参照値を作る
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_pending_kick_checksを追加し、testの検査列へ登録
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録と実行のテストを追加
+
+- godot/README.md
+
+  対応表へ予約キックの適用を追記
+
+- doc/Godot移行.md
+
+  #128の進捗と配線の未了の記述を更新
+
+- doc/versions.md
+
+  ver 0.7.93を追記
+
+---
+
+ver 0.7.92
+
+Godot移行（#128の配線）: Pythonのupdate_stepの順で、移植済みの処理をカーネルの段階へ登録する仕組みを追加
+
+追加したファイル
+
+- godot/scripts/match/match_tick_schedule.gd
+
+  update_stepの順の処理一覧と、未配線の列挙・全て揃うまで登録を拒否する登録処理、時計系タイマーの減算
+
+- godot/tests/match_tick_schedule_tests.gd
+
+  呼出し順（プローブ）と未配線の拒否の検査。試合全体のPython照合ではありません
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_tick_schedule_checksを追加し、testの検査列へ登録
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録と実行のテストを追加
+
+- godot/README.md
+
+  対応表へ配線の状態を追記
+
+- doc/Godot移行.md
+
+  #128の進捗へ配線の状態を追記
+
+- doc/versions.md
+
+  ver 0.7.92を追記
+
+---
+
+ver 0.7.91
+
+Godot移行（#128の第八段）: 保持者の判断（update_owner_decision）とキャリーのスキル選択（choose_owner_carry_skill）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/owner_decision_system.gd
+
+  update_owner_decisionの移植（ボールの追従・GKの配球・コーナーのクリア・スキルシュート・シュート/パス/ドリブルの効用選択）
+
+- godot/scripts/match/carry_skill_rules.gd
+
+  choose_owner_carry_skill・open_space_target・shot_lane_quality・enforce_goal_line_cutback・can_consider_skillの移植
+
+- godot/tests/owner_decision_tests.gd
+
+  1,584条件をPython参照と照合（全選手・ボール・予約キック・集計・イベント・乱数の次の値）
+
+- scripts/tools/godot_owner_decision_fixture.py
+
+  Pythonの実エンジンから保持者の判断・キャリー選択・切り返しの参照fixtureを生成（型ごとに偏らせ、全分岐を通す）
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  possession_stagnationを追加
+
+- godot/scripts/match/player_body_state.gd
+
+  roulette_direction・cruyff_direction・tricky_feint_directionを追加
+
+- godot/scripts/match/player_state.gd
+
+  上の向きの初期値と再配置時の復元を追加
+
+- godot/scripts/match/pass_decision_system.gd
+
+  choose_pass_targetの前進の重みを、能力の基準値から現在の自信（owner.confidence）へ修正
+
+- scripts/tools/godot_runner.py
+
+  run_owner_decision_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_owner_decision_checksの登録とコマンド組み立てを検査
+
+- tests/test_godot_fixtures.py
+
+  保持者の判断fixtureの分岐網羅を検査
+
+- doc/Godot移行.md
+
+  #128の保持者の判断の進捗を追記
+
+- godot/README.md
+
+  対応表へ保持者の判断の行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
+ver 0.7.90
+
+Godot移行（#128の第七段）: タックル（try_tackles）とスライドのキック（choose_slide_kick）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/tackle_system.gd
+
+  try_tackles・choose_slide_kick・behavior_quality・choose_shot_skill・shootの移植（スライディング開始・パワースライド・ファウル・GKの足元確保・密着封鎖・片道封鎖・奪取・スライドフィニッシュとスライディングパス。乱数の消費順もPythonと同じ）
+
+- godot/tests/tackle_tests.gd
+
+  1,080条件をPython参照と照合（全選手・ボール・集計・予約キック・再開・イベント・乱数の次の値）
+
+- scripts/tools/godot_tackle_fixture.py
+
+  Pythonの実エンジンからタックルとスライドのキックの参照fixtureを生成（型ごとに偏らせ、全分岐を通す）
+
+変更したファイル
+
+- godot/scripts/match/match_state.gd
+
+  slide_attemptsを追加
+
+- godot/scripts/match/player_body_state.gd
+
+  last_slide_kickを追加
+
+- scripts/tools/godot_runner.py
+
+  run_tackle_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_tackle_checksの登録とコマンド組み立てを検査
+
+- tests/test_godot_fixtures.py
+
+  タックルfixtureの分岐網羅を検査
+
+- doc/Godot移行.md
+
+  #128のタックルとスライドのキックの進捗を追記
+
+- godot/README.md
+
+  対応表へタックルの行を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
+
 ver 0.7.89
 
+Godot移行（#128の第六段）: ルーズボールの接触解決（update_loose_ballの接触ループ）を移植し、Python参照と照合
+
+追加したファイル
+
+- godot/scripts/match/ball_contact_system.gd
+
+  接触ループの移植（ヘディング・受け手のダイレクトボレー／セット＆シュート／ワンタッチリレー・GKのセーブ・トラップ・インターセプト・ブロック・回収・失敗時の触れ直し。乱数の消費順もPythonと同じ）。BallSimulationSystemへ接続するconnect_toを含む
+
+- godot/scripts/match/trap_rules.gd
+
+  trap_success_chance・choose_trap_style・trap_touch_offsetの移植
+
+- godot/tests/ball_contact_tests.gd
+
+  960条件をPython参照と照合（ボール・全選手・集計・判断待ち・イベント・乱数の次値）
+
+- scripts/tools/godot_ball_contact_fixture.py
+
+  Pythonの実エンジンから接触解決の参照fixtureを生成（keeper_saveを外して接触ループだけを動かす）
+
+変更したファイル
+
+- godot/scripts/match/ball_contact_query.gd
+
+  空中判定・到達高さ・ジャンプ精度をPythonと同じ身体状態の高さと実効能力へ変更
+
+- godot/scripts/match/shot_release_system.gd
+
+  Pythonの_release_shotにある自信の加算（+0.008）を追加
+
+- godot/scripts/match/player_body_state.gd
+
+  last_trap_styleを追加
+
+- godot/tests/ball_physics_tests.gd
+
+  接触候補の入力を、身体状態の高さと実効のジャンプ精度で設定するよう変更
+
+- scripts/tools/godot_runner.py
+
+  run_ball_contact_checksを追加し、testの照合列へ入れた
+
+- tests/test_godot_runner.py
+
+  run_ball_contact_checksを差し替え対象へ追加
+
+- tests/test_godot_fixtures.py
+
+  ball_contact参照fixtureの生成検査と、全ての結果分類が通ることの検査を追加
+
+- godot/README.md
+
+  対応表へ接触解決を追加（try_tackles・スライドのキック・ドリブル・キャリーは未移植）
+
+- doc/Godot移行.md
+
+  #128の進捗へ接触解決を追加
+
+- scripts/tools/CONTEXT.md
+
+  context_docsで再生成
+
+---
 #125 の stash からチーム data 系（Godot 側の読込・検証・契約）と、その検証ツール・テスト・文書を取り込みました。stamina・jump・movement 系は main の #126（PlayerBodySystem）を正として取り込まず、stash に残しています。
 
 追加したファイル
