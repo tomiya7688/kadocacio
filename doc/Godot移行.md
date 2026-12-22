@@ -82,6 +82,8 @@
 - 解消済み: 交代で入る選手の`venue_role`はチームの値を引き継ぎます（Pythonと一致）。試合開始時に会場区分から両チームの役割を決め、全選手へ写します（`match_setup.gd`の`apply_venue_roles`、検査は`venue_role_tests.gd`の216件）。
 - 実行スモーク（ver 0.7.98）: `godot/tests/match_full_run_tests.gd`が、公開チーム（`teams/kadoka_original_A`のAOBA UNITEDとLOAD SPIn、中立会場、seed 20260101）で`MatchKernel`へ既定の刻み表を登録し、0.05秒刻みでキックオフからFULLTIMEまで通しで進めます。途中で一度も拒否されないこと、ハーフタイムと試合終了のイベント、試合時計が5400秒に達すること、得点が0以上の整数であること、同じseedの2回で得点・イベント列（文と順序）・刻み数が一致することを検査します（例: 12,016刻み・2-1・イベント67件、1試合約30秒）。`godot_runner test`の`run_full_run_checks`から刻み表の検査の直後に実行します。試合全体のPython照合（オラクル）ではなく、得点数や試合内容がPython版と同じ分布になることは未確認です。
 
+- 能力値の対応表（ver 0.7.99）: `scripts/tools/godot_stat_usage.py`が、チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godotの試合演算（`godot/scripts/match`・`godot/scripts/core`）とPython版の参照ファイルを[`Godot能力値対応表.md`](Godot能力値対応表.md)へ書き出します。旧キー（Kick・Speed・Stamina・Technique・Jump・Physical）は読込時に主キーへ変換されるため、対応する主キーを表に書きます。`tests/test_godot_stat_usage.py`が、Godotで未参照の主キーが0件であること・表が生成結果と一致することを回帰として検査します。参照の有無を文字列で確かめる静的な検査であり、能力値の作用の強さがPython版と同じかは関数ごとの照合（各`*_tests.gd`）に任せます。
+
 ## #131 の進捗
 
 - 完了（#131 監督AI）: Pythonの`manager_system.py`（`review_interval`・`tactic_target`・`choose_tactic`・`substitution_fatigue_threshold`）を`manager_decision_rules.gd`へ、`ManagerProfile`と`match_engine.manager_profile`を`manager_profile.gd`へ、`update_manager_ai`・`review_manager_team`・`role_rating`・`bench_role_rating`を`manager_ai_system.gd`へ移植しました。乱数は試合の一本をPythonと同じ順で消費します。待ちの適用（戦術の切替・交代の実行）は既存の`SubstitutionSystem.apply_pending_manager_changes`を流用し、二重に書いていません。`team_progress`は`PassDecisionSystem.team_progress`が既にあります。
