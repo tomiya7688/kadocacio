@@ -1,5 +1,6 @@
 # {
 #   責務: [PlayerBodySystem: 選手のスタミナ消費・疲労倍率・ジャンプ・弾き飛ばし・タイマー更新を行います]
+#   フィールド: [インスタンス状態なし。距離・時間の定数とタイマー名を共有し、選手の状態はPlayerStateに保持する]
 #   補足: [Pythonのplayer.pyの該当部分と同じ式と順序です。インテリジェンスは疲労で下げません。通常接触では弾き飛ばしを起動せず、呼出側がタックル時だけstart_knockbackを呼びます。スキル系タイマーとキック動作は未移行です]
 # }
 class_name PlayerBodySystem
@@ -10,6 +11,12 @@ const KNOCKBACK_SECONDS: float = 0.42
 const FALL_SECONDS: float = 0.68
 const EMERGENCY_DASH_ACTIONS: Array = ["RECEIVE_PASS", "BLOCK_SHOT", "SAVE", "SKILL_EARLY_READ_SAVE", "SKILL_RELENTLESS_PRESS"]
 const DYNAMO_ACTIONS: Array = ["DRIBBLE", "KEEP_BALL", "SKILL_SPRINT_CARRY", "SKILL_TIGHT_TOUCH"]
+# スライディングを開始できる距離の帯（Pythonのsettings.pyと同じ値。立ちタックルの届く距離より外から始められます）。
+const SLIDE_VISUAL_SCALE: float = 0.72
+const STANDING_TACKLE_REACH: float = 17.0 * SLIDE_VISUAL_SCALE
+const SLIDE_TACKLE_REACH: float = 23.0 * SLIDE_VISUAL_SCALE
+const SLIDE_START_MIN_DISTANCE: float = 28.0 * SLIDE_VISUAL_SCALE
+const SLIDE_START_MAX_DISTANCE: float = 72.0 * SLIDE_VISUAL_SCALE
 
 
 # スキル効果の残り秒を持つ身体状態の項目名（刻みごとに減らします）。
@@ -449,6 +456,16 @@ static func use_technique(player: PlayerState, command: String, duration: float 
 # }
 static func slide_active(player: PlayerState) -> bool:
 	return player.body.slide_timer > 0.0
+
+
+# {
+#   責務: [slide_distance_in_band: 保持者までの距離がスライディングを開始できる帯の内側かを返します]
+#   処理: [1: 下限より大きく上限より小さい時だけtrue（Pythonのtry_tacklesの条件式と同じ。帯の下限は立ちタックルの届く距離より外です）]
+#   引数: [distance: 守備側から保持者までの距離]
+#   戻り値: [bool: 帯の内側ならtrue]
+# }
+static func slide_distance_in_band(distance: float) -> bool:
+	return SLIDE_START_MIN_DISTANCE < distance and distance < SLIDE_START_MAX_DISTANCE
 
 
 # {

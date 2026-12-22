@@ -12,10 +12,29 @@ from scripts.tools.godot_match_fixture import write_fixture
 from scripts.tools.godot_team_oracle import assert_sources_unchanged
 from scripts.tools.match_contract_input import restore_contract_input
 
+KEEPER_ONLY_SKILLS = (
+    skill_system.SAVING_AURA,
+    skill_system.EARLY_READ_SAVE,
+    skill_system.SWEEPER_KEEPER,
+)
 DEFAULT_OUTPUT = USER_LOG_DIR / "godot/skill"
-TIMERS = ("roulette_timer", "cruyff_timer", "razor_dribble_timer", "high_speed_dribble_timer", "post_play_timer", "shadow_striker_timer", "chasing_timer",
-          "one_side_cut_timer", "tricky_feint_timer", "demon_press_timer", "simulation_timer", "one_trap_shot_timer", "super_save_timer", "keeper_attack_timer",
-          "combination_timer")
+TIMERS = (
+    "roulette_timer",
+    "cruyff_timer",
+    "razor_dribble_timer",
+    "high_speed_dribble_timer",
+    "post_play_timer",
+    "shadow_striker_timer",
+    "chasing_timer",
+    "one_side_cut_timer",
+    "tricky_feint_timer",
+    "demon_press_timer",
+    "simulation_timer",
+    "one_trap_shot_timer",
+    "super_save_timer",
+    "keeper_attack_timer",
+    "combination_timer",
+)
 
 
 # {
@@ -29,16 +48,88 @@ def make_cases() -> list[dict]:
     cases = []
     for index in range(900):
         held = rng.sample(list(skill_system.ALL_SKILLS), rng.randint(1, 10))
-        skill = rng.choice(held) if held and rng.random() < 0.95 else rng.choice(list(skill_system.ALL_SKILLS))
-        cases.append({"kind": "activate", "seed": 5000 + index, "player": f"{rng.choice(['HOME', 'AWAY'])}:{rng.choice([0, 1, 3, 6, 9])}", "held": held, "skill": skill,
-                      "situation": rng.uniform(0.7, 1.0) if rng.random() < 0.7 else rng.random(), "execution": rng.uniform(0.5, 1.0) if rng.random() < 0.7 else rng.random(), "ratio": rng.choice([1.0, 1.0, 0.5, 0.12, 0.02]),
-                      "cooldown": rng.choice([0.0, 0.0, 0.0, 2.0]), "consider": rng.choice([0.0, 0.0, 0.0, 0.0, 0.3]), "busy": rng.random() < 0.05,
-                      "duration": rng.choice([None, None, 0.4, 1.2]), "force": rng.random() < 0.2})
+        skill = (
+            rng.choice(held)
+            if held and rng.random() < 0.95
+            else rng.choice(list(skill_system.ALL_SKILLS))
+        )
+        cases.append(
+            {
+                "kind": "activate",
+                "seed": 5000 + index,
+                "player": f"{rng.choice(['HOME', 'AWAY'])}:{rng.choice([0, 1, 3, 6, 9])}",
+                "held": held,
+                "skill": skill,
+                "situation": rng.uniform(0.7, 1.0)
+                if rng.random() < 0.7
+                else rng.random(),
+                "execution": rng.uniform(0.5, 1.0)
+                if rng.random() < 0.7
+                else rng.random(),
+                "ratio": rng.choice([1.0, 1.0, 0.5, 0.12, 0.02]),
+                "cooldown": rng.choice([0.0, 0.0, 0.0, 2.0]),
+                "consider": rng.choice([0.0, 0.0, 0.0, 0.0, 0.3]),
+                "busy": rng.random() < 0.05,
+                "duration": rng.choice([None, None, 0.4, 1.2]),
+                "force": rng.random() < 0.2,
+            }
+        )
     for index in range(60):
-        cases.append({"kind": "tick", "player": f"HOME:{rng.choice([1, 4])}", "held": rng.sample(list(skill_system.ALL_SKILLS), 5),
-                      "cooldowns": [rng.choice([0.0, rng.uniform(0, 3)]) for _ in range(5)], "consider": [rng.choice([0.0, rng.uniform(0, 1)]) for _ in range(5)],
-                      "timers": {name: rng.choice([0.0, rng.uniform(0, 1.5)]) for name in TIMERS}, "skill_timer": rng.choice([0.0, 0.2, 0.9]),
-                      "steps": rng.randint(1, 8), "dt": rng.choice([1 / 60, 0.05, 0.2])})
+        cases.append(
+            {
+                "kind": "tick",
+                "player": f"HOME:{rng.choice([1, 4])}",
+                "held": rng.sample(list(skill_system.ALL_SKILLS), 5),
+                "cooldowns": [rng.choice([0.0, rng.uniform(0, 3)]) for _ in range(5)],
+                "consider": [rng.choice([0.0, rng.uniform(0, 1)]) for _ in range(5)],
+                "timers": {
+                    name: rng.choice([0.0, rng.uniform(0, 1.5)]) for name in TIMERS
+                },
+                "skill_timer": rng.choice([0.0, 0.2, 0.9]),
+                "steps": rng.randint(1, 8),
+                "dt": rng.choice([1 / 60, 0.05, 0.2]),
+            }
+        )
+    cases.extend(make_keeper_only_cases())
+    return cases
+
+
+# {
+#   責務: [make_keeper_only_cases: GK専用スキルをGKと非GKへ同じ条件で発動させる決定的なケースを作ります]
+#   処理: [1: GK専用スキルごとに、GKと選手一覧の指定位置を割り当てる; 2: 所持はそのスキル1つ・状況と実行は最大・疲労なし・強制判断にする]
+#   引数: []
+#   戻り値: [list: 発動ケースの定義（乱数列を使わないため既存ケースの並びを変えない）]
+# }
+def make_keeper_only_cases() -> list[dict]:
+    cases = []
+    index = 0
+    for skill in KEEPER_ONLY_SKILLS:
+        for player in (
+            "HOME:GK",
+            "AWAY:GK",
+            "HOME:OUTFIELD0",
+            "HOME:OUTFIELD1",
+            "AWAY:OUTFIELD0",
+        ):
+            cases.append(
+                {
+                    "kind": "activate",
+                    "seed": 6000 + index,
+                    "player": player,
+                    "held": [skill],
+                    "skill": skill,
+                    "situation": 1.0,
+                    "execution": 1.0,
+                    "ratio": 1.0,
+                    "cooldown": 0.0,
+                    "consider": 0.0,
+                    "busy": False,
+                    "duration": None,
+                    "force": True,
+                    "keeper_only": True,
+                }
+            )
+            index += 1
     return cases
 
 
@@ -51,8 +142,22 @@ def make_cases() -> list[dict]:
 def run_case(home: dict, away: dict, case: dict) -> dict:
     match = Match(home, away, "NEUTRAL", seed=41)
     match.start_new()
-    players = {side + ":" + str(i): p for side, team in (("HOME", match.home), ("AWAY", match.away)) for i, p in enumerate(team.players)}
+    players = {
+        side + ":" + str(i): p
+        for side, team in (("HOME", match.home), ("AWAY", match.away))
+        for i, p in enumerate(team.players)
+    }
+    players.update({"HOME:GK": match.home.keeper, "AWAY:GK": match.away.keeper})
+    for side, team in (("HOME", match.home), ("AWAY", match.away)):
+        for index, outfield in enumerate(p for p in team.players if not p.is_keeper):
+            players[f"{side}:OUTFIELD{index}"] = outfield
     player = players[case["player"]]
+    identity = next(
+        key
+        for key, value in players.items()
+        if value is player and key.split(":")[1].isdigit()
+    )
+    case = {**case, "player": identity}
     player.skills = frozenset(case["held"])
     player.skill_cooldowns = {skill: 0.0 for skill in case["held"]}
     player.skill_consider_cooldowns = {skill: 0.0 for skill in case["held"]}
@@ -60,9 +165,15 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
     player._active_skill_consider_cooldowns.clear()
     player.skill_command, player.skill_timer = PlayerCommand.IDLE, 0.0
     player.technique_command = PlayerCommand.IDLE
-    match.skill_attempt_counts, match.skill_failure_counts, match.skill_activation_counts = {}, {}, {}
+    (
+        match.skill_attempt_counts,
+        match.skill_failure_counts,
+        match.skill_activation_counts,
+    ) = {}, {}, {}
     if case["kind"] == "tick":
-        for skill, cooldown, consider in zip(case["held"], case["cooldowns"], case["consider"]):
+        for skill, cooldown, consider in zip(
+            case["held"], case["cooldowns"], case["consider"]
+        ):
             player.skill_cooldowns[skill] = cooldown
             player.skill_consider_cooldowns[skill] = consider
             if cooldown > 0.0:
@@ -76,8 +187,13 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
             player.skill_command = PlayerCommand.SKILL_SPIN_TURN
         for _ in range(case["steps"]):
             player.tick_commands(case["dt"])
-        expected = {"timers": {name: getattr(player, name) for name in TIMERS}, "skill_timer": player.skill_timer, "skill_command": player.skill_command.name,
-                    "cooldowns": dict(player.skill_cooldowns), "consider": dict(player.skill_consider_cooldowns)}
+        expected = {
+            "timers": {name: getattr(player, name) for name in TIMERS},
+            "skill_timer": player.skill_timer,
+            "skill_command": player.skill_command.name,
+            "cooldowns": dict(player.skill_cooldowns),
+            "consider": dict(player.skill_consider_cooldowns),
+        }
         return {**case, "expected": expected}
     player.stamina = case["ratio"] * player.stamina_max
     if case["cooldown"] > 0.0 and case["skill"] in player.skill_cooldowns:
@@ -87,10 +203,26 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
     if case["busy"]:
         player.skill_command, player.skill_timer = PlayerCommand.SKILL_SPIN_TURN, 0.5
     match.rng = random.Random(case["seed"])
-    result = match.try_activate_player_skill(player, case["skill"], case["situation"], case["execution"], case["duration"], case["force"])
-    expected = {"result": result, "skill_command": player.skill_command.name, "skill_timer": player.skill_timer, "stamina": player.stamina,
-                "cooldowns": dict(player.skill_cooldowns), "consider": dict(player.skill_consider_cooldowns), "attempts": dict(match.skill_attempt_counts),
-                "failures": dict(match.skill_failure_counts), "activations": dict(match.skill_activation_counts), "rng_next": match.rng.random()}
+    result = match.try_activate_player_skill(
+        player,
+        case["skill"],
+        case["situation"],
+        case["execution"],
+        case["duration"],
+        case["force"],
+    )
+    expected = {
+        "result": result,
+        "skill_command": player.skill_command.name,
+        "skill_timer": player.skill_timer,
+        "stamina": player.stamina,
+        "cooldowns": dict(player.skill_cooldowns),
+        "consider": dict(player.skill_consider_cooldowns),
+        "attempts": dict(match.skill_attempt_counts),
+        "failures": dict(match.skill_failure_counts),
+        "activations": dict(match.skill_activation_counts),
+        "rng_next": match.rng.random(),
+    }
     return {**case, "expected": expected}
 
 
@@ -105,10 +237,20 @@ def write_skill_fixture(output: Path = DEFAULT_OUTPUT) -> tuple[Path, dict[str, 
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         home, away, _, _ = restore_contract_input(document["input"])
-        document["skill"] = {"cases": [run_case(home, away, case) for case in make_cases()],
-                             "table": {name: [skill_system.SKILL_COMMAND[name].name, skill_system.SKILL_COOLDOWN[name], skill_system.SKILL_ACTIVATION_WEIGHT[name]]
-                                       for name in skill_system.ALL_SKILLS}}
-        path.write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        document["skill"] = {
+            "cases": [run_case(home, away, case) for case in make_cases()],
+            "table": {
+                name: [
+                    skill_system.SKILL_COMMAND[name].name,
+                    skill_system.SKILL_COOLDOWN[name],
+                    skill_system.SKILL_ACTIVATION_WEIGHT[name],
+                ]
+                for name in skill_system.ALL_SKILLS
+            },
+        }
+        path.write_text(
+            json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8"
+        )
         return path, hashes
     finally:
         assert_sources_unchanged(hashes)
