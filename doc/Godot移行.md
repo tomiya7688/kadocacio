@@ -44,17 +44,17 @@
 
 ## #128 の進捗
 
-- 完了（予約キックの適用）: `pending_kick_apply_system.gd`（`PendingKickApplySystem`）が、Pythonの`update_pending_kick`の後半と`start_offside_free_kick`（#129）を移しました。接触時点に達した予約を、パス系（オフサイドなら受け手の位置から`FREE_KICK`を始め、「(受け手名)のオフサイド」を記録し案内「FREE KICK」0.72秒）・GKパント・シュート・クリアの既存の解放へ振り分けます。パス成功・パスのオフサイド・パント・シュート・クリア・保持者変更による取消しを、実エンジンの186条件でPython参照と照合しました（`pending_kick_apply_tests.gd`、誤差1e-9）。毎刻みの`players`段階への登録は未配線です。
+- 完了（予約キックの適用）: `pending_kick_apply_system.gd`（`PendingKickApplySystem`）が、Pythonの`update_pending_kick`の後半と`start_offside_free_kick`（#129）を移しました。接触時点に達した予約を、パス系（オフサイドなら受け手の位置から`FREE_KICK`を始め、「(受け手名)のオフサイド」を記録し案内「FREE KICK」0.72秒）・GKパント・シュート・クリアの既存の解放へ振り分けます。パス成功・パスのオフサイド・パント・シュート・クリア・保持者変更による取消しを、実エンジンの186条件でPython参照と照合しました（`pending_kick_apply_tests.gd`、誤差1e-9）。毎刻みの登録は後に`decisions`段階へ配線済みです（ver 0.7.97）。
 - 完了: 滑り開始、GKの飛び込み・キャッチ・パンチング、GKの読みとセーブ（`keeper_save`）、コーナー局面、空中ジャンプ（`consider_aerial_jumps`）とヘディング・オーバーヘッドの打ち出し（`header_ball`。`aerial_system.gd`、420条件・638,050検査をPython参照と照合）。
 - 完了（#128 ルーズボールの接触解決）: `update_loose_ball`の接触ループ（`for player in nearby`の本体）を`ball_contact_system.gd`の`resolve_touch`へ移植。空中のヘディング（`header_ball`の呼出し）、受け手のダイレクトボレー・セット＆シュート・ワンタッチリレー、GKのセーブ（`resolve_keeper_contact`）、本人のトラップ・敵のインターセプト・ブロック・回収（味方回収の加算を含む）、トラップの型（`trap_rules.gd`）、失敗時の触れ直しを、Pythonと同じ式・乱数順で実装しました。960条件・933,630検査（失敗0）をPython参照と照合しています（`ball_contact_tests.gd`。Python側は`keeper_save`を外して接触ループだけを時間0で動かします）。解決器は`BallContactSystem.connect_to`で`BallSimulationSystem`へ接続できます。
 - 同時に見つけた差の修正: `ShotReleaseSystem.release`にPythonの`_release_shot`の自信加算（+0.008）が無かったため追加しました。`BallContactQuery`は、Pythonの空中判定・高さ・実効ジャンプ精度に合わせ、`position.z`と基準能力ではなく`body.z`と実効能力を使うよう直しました。
 - 完了（#128 ルーズボール更新の配線）: `update_loose_ball`全体を`loose_ball_system.gd`（`LooseBallSystem.update`）として毎刻みの`ball`段階へ配線しました。Pythonの処理を飛行（曲がり・ナックル・バウンド・転がり・空中抵抗）、再取得待ち・回収側の減算、GKセーブ、場外・得点・ポスト・枠外通知、接触ループの順に既存の移植と1つずつ突き合わせ、不一致は見つかりませんでした。不足していたのは、解決器の接続と、境界を同じ刻みで再開へ変換する呼出しの配線です。720条件・最大5刻み・1,433,451検査（失敗0）をPython参照と照合しています（`loose_ball_tests.gd`。`keeper_save`は実物）。
 - 配線（#128 予約キックの刻み）: `update_pending_kick`を`PendingKickApplySystem.update`へ`decisions`段階で配線し、未配線は0件になりました（ver 0.7.97）。
-- 配線（#128 毎刻みの段階）: `match_tick_schedule.gd`（`MatchTickSchedule`）が、Pythonの`update_step`の順（タイマー減算→manager_ai→保持加算→保持停滞→動的状態→縦移動→移動→タックル→衝突→切り返し→保持者の判断→予約キック→ルーズボール→空中ジャンプ）の一覧を持ち、移植済みの処理だけを`players`・`decisions`・`ball`へ割り当てます。移植済み: 監督AI（`update_manager_ai`、#131）、ルーズボール（`update_loose_ball`）、タイマー減算（コーナー・ヘディング奪取待ち・カテナチオとその再発動待ち・カウンター・再接触禁止）、保持加算、保持停滞、動的状態、縦移動、移動（#130）、`try_tackles`、衝突、切り返し、保持者の判断、`consider_aerial_jumps`。未配線の段階: `update_pending_kick`（適用は`PendingKickApplySystem`で移植済み。刻みの段階への登録は未配線）。`update_loose_ball`は`LooseBallSystem`（`BallContactSystem`接続済みの`BallSimulationSystem`＋境界の再開変換）として配線済みです。一つでも残る間は`register`が全段階の登録を拒否し、空の関数で埋めません。`match_tick_schedule_tests.gd`は呼出し順と拒否だけの検査で、試合全体のPython照合ではありません。
+- 配線（#128 毎刻みの段階）: `match_tick_schedule.gd`（`MatchTickSchedule`）が、Pythonの`update_step`の順（タイマー減算→manager_ai→保持加算→保持停滞→動的状態→縦移動→移動→タックル→衝突→切り返し→保持者の判断→予約キック→ルーズボール→空中ジャンプ）の一覧を持ち、移植済みの処理だけを`players`・`decisions`・`ball`へ割り当てます。移植済み: 監督AI（`update_manager_ai`、#131）、ルーズボール（`update_loose_ball`）、タイマー減算（コーナー・ヘディング奪取待ち・カテナチオとその再発動待ち・カウンター・再接触禁止）、保持加算、保持停滞、動的状態、縦移動、移動（#130）、`try_tackles`、衝突、切り返し、保持者の判断、`consider_aerial_jumps`。未配線の段階はありません（`update_pending_kick`は ver 0.7.97 で`decisions`段階へ配線）。`update_loose_ball`は`LooseBallSystem`（`BallContactSystem`接続済みの`BallSimulationSystem`＋境界の再開変換）として配線済みです。未配線が一つでも残る場合は`register`が全段階の登録を拒否し、空の関数で埋めません。`match_tick_schedule_tests.gd`は呼出し順と拒否だけの検査で、試合全体のPython照合ではありません。
 
 - 完了（#128 タックルとスライドのキック）: `try_tackles`と`choose_slide_kick`を`tackle_system.gd`の`TackleSystem`へ移植しました。保持者へのスライディング開始（`slide_tackle_utility`と`slide_start_probability`）、パワースライド・密着封鎖の発動、スライディングのファウル（`FoulSystem.call_foul`。PKを含む）、GKの足元確保（`KeeperContactSystem.try_keeper_claim_from_dribbler`）、ドリブルの保護と各スキル効果による保持力、片道封鎖・闘争心の補正、奪取（`change_owner`）、奪取後のスライドフィニッシュ・スライディングパスを、Pythonと同じ式と乱数の消費順で実装しました。`behavior_quality`、シュート系スキルの選択（`choose_shot_skill`）と`shoot`も、Godotに無かったため同じ単位で移しました。1,080条件・約97万検査（失敗0）をPython参照（`scripts/tools/godot_tackle_fixture.py`、`tackle_tests.gd`）と全選手・ボール・集計・イベント・乱数の次の値まで1e-9の許容差で照合しています。
 - 同時に足した状態: `MatchState.slide_attempts`（Pythonの`slide_attempts`）と`PlayerBodyState.last_slide_kick`。
-- 未移植: ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続（`try_tackles`の毎刻みの呼出しを含む）、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です。
+- 未移植: ドリブル、キャリー。試合の通常更新（`players`・`decisions`・`ball`の段階）への本番の接続（`try_tackles`の毎刻みの呼出しを含む）、`consider_aerial_jumps`の毎刻みの呼出しと`header_intercept_cooldown`の減算は未配線です（いずれも後に`MatchTickSchedule`で配線済み）。
 
 ## #128 ドリブルとキャリー（保持者の判断）
 
@@ -62,7 +62,7 @@
 - 照合: 1,584条件（保持者の判断1,200、キャリーのスキル選択240、ゴールライン際の切り返し144）・約276万検査・失敗0をPython参照と照合しています（`owner_decision_tests.gd`。全選手・ボール・請求通番・クールダウン・集計・予約キック・イベント・乱数の次の値を1e-9で比較）。
 - 同時に見つけた差の修正: `PassDecisionSystem.choose_pass_target`が、Pythonの現在の自信（`owner.confidence`）ではなく能力の基準値を前進の重みに使っていたため直しました。
 - 同時に足した状態: `MatchState.possession_stagnation`と、`PlayerBodyState`の`roulette_direction`・`cruyff_direction`・`tricky_feint_direction`。
-- 未配線: `OwnerDecisionSystem.update`は`MatchKernel.register_system("decisions", ...)`へ渡せる形ですが、毎刻みの`decisions`段階には接続していません。`possession_stagnation`の毎刻みの更新（`update_possession_stagnation`）、`choose_owner_carry_skill`と`enforce_goal_line_cutback`の呼出し元（`update_player_movement`）も未移植です。ボールを持たない選手の動き（`attacking_support_context`・`support_location_value`・`defensive_intercept_target`）は保持者の判断から呼ばれないため、今回は移していません。
+- 未配線（当時。後に`MatchTickSchedule`の`decisions`段階へ配線済み）: `OwnerDecisionSystem.update`は`MatchKernel.register_system("decisions", ...)`へ渡せる形ですが、毎刻みの`decisions`段階には接続していません。`possession_stagnation`の毎刻みの更新（`update_possession_stagnation`）、`choose_owner_carry_skill`と`enforce_goal_line_cutback`の呼出し元（`update_player_movement`）も未移植です。ボールを持たない選手の動き（`attacking_support_context`・`support_location_value`・`defensive_intercept_target`）は保持者の判断から呼ばれないため、今回は移していません。
 
 ## #129 の進捗
 
@@ -70,7 +70,7 @@
 - 完了（追加）: スローインの開始と実行（`start_throw_in` / `update_throw_in`。`throw_in_system.gd`、168条件を刻みごとにPython参照と照合）。ゴールライン再開の開始は`start_goal_line_restart`、実行は`update_set_piece`で完了済み。
 - 完了（配線）: 試合カーネル（`MatchKernel._step`）が境界イベントを`BoundaryRestartSystem`で再開へ変換します（タッチラインの外は`start_throw_in`、ゴールラインの外は`start_goal_line_restart`でゴールキックかコーナー。Pythonと同じく場外になった刻みのうちに開始）。再開準備中の刻みは、Pythonの`update_step`と同じく時計を止め、`update_throw_in`→`update_set_piece`の順に一つだけ呼んで終えます。キック開始後に`approach`だけ残った`restart`（`type`が空）は準備中と見なしません。24条件（4辺・最後の接触HOME/AWAY/無し）を境界の刻みから再開準備の全刻みまでPython参照と照合しています（`boundary_restart_tests.gd`）。
 - 完了（得点）: 境界イベント`GOAL`を`BoundaryRestartSystem.resolve`が`GoalSystem.handle_goal`で解決します（得点・得点者名・自信の増減・イベント・`goal_scorers`の末尾8件・案内「GOAL  略称」2.2秒・保留中の監督変更・失点側のキックオフ再配置。再開の準備は始めません）。24条件（得点側・最後の接触が得点側/失点側/無し・既存の得点者0/3/7/8件・交代待ち）をPython参照と照合しています（`goal_tests.gd`）。
-- 残り（未配線）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
+- 残り（当時）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。後に`LooseBallSystem`が`BallContactSystem`を接続したため、既定の刻み表では接触候補を同じ刻みで解決します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
 
 ## #130 の進捗
 
@@ -80,6 +80,9 @@
 - 照合: `scripts/tools/godot_movement_fixture.py`が実Pythonエンジンで384条件（攻撃・守備・保持者・GK・オフサイド位置・サポート・ラン・プレス・マンマーク・インターセプト・スタミナ低下・交代後・予約キック・空中・連携・カテナチオ・カウンター・重みの小さいスキルの強制保持）を作り、`movement_tests.gd`が850,931検査を誤差1e-9で照合します（失敗0）。
 - 配線: `match_tick_schedule.gd`の`players`段階へPythonの順（保持停滞→動的状態→縦移動→移動）で割り当てました。`update_manager_ai`（#131）と`update_pending_kick`の段階が未配線のため、`register`は引き続き拒否します。試合全体のPython照合（オラクル）はまだ作れず、順序と状態の検査と関数ごとの照合に限ります。
 - 解消済み: 交代で入る選手の`venue_role`はチームの値を引き継ぎます（Pythonと一致）。試合開始時に会場区分から両チームの役割を決め、全選手へ写します（`match_setup.gd`の`apply_venue_roles`、検査は`venue_role_tests.gd`の216件）。
+- 実行スモーク（ver 0.7.98）: `godot/tests/match_full_run_tests.gd`が、公開チーム（`teams/kadoka_original_A`のAOBA UNITEDとLOAD SPIn、中立会場、seed 20260101）で`MatchKernel`へ既定の刻み表を登録し、0.05秒刻みでキックオフからFULLTIMEまで通しで進めます。途中で一度も拒否されないこと、ハーフタイムと試合終了のイベント、試合時計が5400秒に達すること、得点が0以上の整数であること、同じseedの2回で得点・イベント列（文と順序）・刻み数が一致することを検査します（例: 12,016刻み・2-1・イベント67件、1試合約30秒）。`godot_runner test`の`run_full_run_checks`から刻み表の検査の直後に実行します。試合全体のPython照合（オラクル）ではなく、得点数や試合内容がPython版と同じ分布になることは未確認です。
+
+- 能力値の対応表（ver 0.7.99）: `scripts/tools/godot_stat_usage.py`が、チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godotの試合演算（`godot/scripts/match`・`godot/scripts/core`）とPython版の参照ファイルを[`Godot能力値対応表.md`](Godot能力値対応表.md)へ書き出します。旧キー（Kick・Speed・Stamina・Technique・Jump・Physical）は読込時に主キーへ変換されるため、対応する主キーを表に書きます。`tests/test_godot_stat_usage.py`が、Godotで未参照の主キーが0件であること・表が生成結果と一致することを回帰として検査します。参照の有無を文字列で確かめる静的な検査であり、能力値の作用の強さがPython版と同じかは関数ごとの照合（各`*_tests.gd`）に任せます。
 
 ## #131 の進捗
 

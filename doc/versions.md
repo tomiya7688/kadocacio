@@ -22,6 +22,76 @@ ver num.num.num
 
 ---
 
+ver 0.7.99
+
+Godot移行（#130）: 全能力値がGodotの試合演算で参照されているかの対応表と回帰検査を追加しました
+
+追加したファイル
+
+- scripts/tools/godot_stat_usage.py
+
+  チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godot/Pythonの参照ファイルの対応表を生成・検査（--write / --check）
+
+- tests/test_godot_stat_usage.py
+
+  Godotで未参照の主キーが0件であること、旧キーの分類、表と生成結果の一致、合成入力での未参照検出を検査
+
+- doc/Godot能力値対応表.md
+
+  ツールが生成する能力キーと参照ファイルの対応表
+
+変更したファイル
+
+- doc/Godot移行.md / godot/README.md
+
+  #130の進捗と移行表へ対応表を記載
+
+- doc/クラス一覧.md / scripts/tools/CONTEXT.md
+
+  StatRowの登録と、生成物の再生成
+
+検証
+
+- pytest tests/test_godot_stat_usage.py tests/test_godot_team_contract.py: 12件通過。godot_stat_usage --check: PASS（Godotで未参照の主キー0件）
+- 静的解析一式（run_all）: 本変更に起因する失敗なし（upd-commanderはこのクラウド環境に開発用依存が無いため未実行）
+
+補足
+
+- 参照の有無を確かめる静的な検査です。作用の強さの一致は関数ごとの照合（各*_tests.gd）に任せます
+
+ver 0.7.98
+
+Godot移行（#130）: 既定の刻み表を登録したGodotの試合演算核で、キックオフから試合終了まで通しで進む実行スモークを追加しました
+
+追加したファイル
+
+- godot/tests/match_full_run_tests.gd
+
+  公開チーム2つで既定の刻み表を登録し、FULLTIMEまで拒否なく進むこと・時計・イベント・得点・同一seedの決定性を検査
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  run_full_run_checksを追加し、godot_runner testの刻み表の検査の直後に実行。通し試合2回（約60秒）が既定の--timeout 60で切れないよう、上限秒の下限を240秒にしました
+
+- tests/test_godot_runner.py
+
+  run_full_run_checksのコマンドとマーカー、全検査の実行順への組込みを検査
+
+- doc/Godot移行.md / godot/README.md
+
+  通し試合スモークの記載と、配線済みになった旧「未配線」記述の注記
+
+検証
+
+- 単体: KADOCALCIO_MATCH_FULL_RUN_TESTS 11件通過・失敗0（12,016刻み、2-1、イベント67件、2試合で約60秒）、KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS 51件・失敗0
+- pytest tests/test_godot_runner.py は追加分を含め15件通過。残り14件の失敗はmainでも同じ既存の失敗（このクラウド環境のPython 3.13でのpatch解決）
+
+補足
+
+- 試合全体のPython照合ではありません。試合内容の分布の比較は#142（90試合の実測）と#143で行います
+
 ver 0.7.97
 
 Godot移行（#128）: 予約キックの解放（update_pending_kick）をPendingKickApplySystem.updateへ配線し、未配線を0件にしました
