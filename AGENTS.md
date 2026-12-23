@@ -14,6 +14,7 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 - 作業手順・マージ条件・レビュー運用: [エージェント作業手順](doc/エージェント作業手順.md)、[共通運用手順](doc/共通運用手順.md)、[使用量削減方針](doc/使用量削減方針.md)、[エージェント協働](doc/エージェント協働.md)
 - 配布物・Releaseの署名と検証: `doc/配布物の署名方針.md`
 - 開発者ツールの対応範囲（shell・JSON・GUI専用の一覧）: [開発者ツール対応表](doc/開発者ツール対応表.md)
+- 開発者CLIの`--json`・終了コード・dry-run契約: [開発者CLI契約](doc/開発者CLI契約.md)
 - 起動: `run_game.bat` または `.venv\Scripts\python.exe main.py`
 - 作業開始: リモートをfetchしてPRの依存順を確認し、`start_task.bat [ISSUE_NUMBER]`。番号指定時はそのIssue、未指定時は `task_selection.json` の方針で着手可能なopen Issueを1件だけ選び、`context/<issue>/`へTask Capsuleを生成する。
 - Issue一覧本文を広く読まず、`start_task.bat` が選んだ1件と生成されたTask Capsuleから開始する。

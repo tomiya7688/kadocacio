@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import json
+import os
 from pathlib import Path
+
+# team_data経由で読むpygameの起動文がJSONの標準出力を壊さないよう、importより前に抑止する。
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from scripts.core.paths import PROJECT_ROOT
 from scripts.core.stat_scale import (
@@ -16,6 +19,11 @@ from scripts.core.stat_scale import (
 )
 from scripts.team.team_data import PLAYER_STAT_CANONICAL_KEYS
 from scripts.team.team_editor_data import STAT_FIELDS
+from scripts.tools.cli_atomic_write import atomic_write_text
+from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_parser import ContractArgumentParser
+from scripts.tools.cli_progress import CliProgress
+from scripts.tools.cli_runner import run_mutation
 
 
 MANAGER_STAT_FIELDS = ("戦術変更への積極性", "選手交代への積極性", "インテリジェンス")
@@ -57,36 +65,73 @@ def migrate_payload(payload: dict) -> tuple[dict, bool]:
     return payload, changed
 
 
-def migrate_directory(root: Path, *, dry_run: bool = False) -> tuple[int, int]:
+# {
+#   責務: [migrate_directory: フォルダ内のチームJSONの能力値スケールを変換する]
+#   処理: [1: 名前順に読み込む; 2: オブジェクト以外を読み飛ばす; 3: 変換が必要なら記録し、dry-runでなければ原子的に書く]
+#   引数: [root: 対象フォルダ; dry_run: 書かずに計画だけ作る; progress: 任意の処理位置と対象の記録]
+#   戻り値: [tuple: 調べた件数と変更件数。不正なJSONはValueError]
+# }
+def migrate_directory(root: Path, *, dry_run: bool = False, progress: CliProgress | None = None) -> tuple[int, int]:
+    progress = progress or CliProgress()
     examined = 0
     changed_count = 0
     for path in sorted(root.rglob("*.json"), key=lambda item: item.as_posix().casefold()):
         examined += 1
+        progress.current = path
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(payload, dict):
+            progress.skipped.append(path)
             continue
         payload, changed = migrate_payload(payload)
         if not changed:
             continue
         changed_count += 1
         if not dry_run:
-            path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        progress.changed.append(path)
     return examined, changed_count
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="チームJSONの能力値スケールを現在設定へ変換します")
+# {
+#   責務: [build_parser: 能力値スケール移行の引数を定義する]
+#   処理: [1: 共通引数を持つ解析器を作る; 2: 対象フォルダの引数を加える]
+#   引数: []
+#   戻り値: [ContractArgumentParser: 解析器]
+# }
+def build_parser() -> ContractArgumentParser:
+    parser = ContractArgumentParser(
+        "migrate stat-scale", description="チームJSONの能力値スケールを現在設定へ変換します"
+    )
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT / "teams", help="変換対象フォルダ")
-    parser.add_argument("--dry-run", action="store_true", help="ファイルを書き換えず対象数だけ確認")
     return parser
 
 
-def main() -> None:
-    args = build_parser().parse_args()
-    examined, changed = migrate_directory(args.root.resolve(), dry_run=args.dry_run)
-    mode = "確認" if args.dry_run else "変換"
-    print(f"{mode}完了: {examined}ファイル中 {changed}ファイル")
+# {
+#   責務: [main: 能力値スケール移行を共通契約で実行する]
+#   処理: [1: 引数を解析; 2: 対象フォルダ不在を警告にして移行を実行; 3: 結果を出力する]
+#   引数: [argv: 引数列。Noneならsys.argv]
+#   戻り値: [int: 終了コード]
+# }
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    # {
+    #   責務: [operation: 移行を実行して要約を作る]
+    #   処理: [1: 対象フォルダを解決; 2: 移行を実行; 3: 件数と警告を返す]
+    #   引数: [progress: 処理位置と対象の記録]
+    #   戻り値: [tuple: 要約・説明・警告]
+    # }
+    def operation(progress: CliProgress):
+        root = args.root.resolve()
+        warnings = (
+            [] if root.is_dir() else [CliIssue("argument", str(root), "missing-root", "対象フォルダがありません")]
+        )
+        examined, changed = migrate_directory(root, dry_run=args.dry_run, progress=progress)
+        mode = "確認" if args.dry_run else "変換"
+        return {"examined": examined}, f"{mode}完了: {examined}ファイル中 {changed}ファイル", warnings
+
+    return run_mutation("migrate stat-scale", args, operation)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
