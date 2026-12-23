@@ -103,6 +103,7 @@ Forbidden / avoid:
 - `match_contract_trace.py`
 - `match_random_audit.py`
 - `match_repro_check.py`
+- `match_repro_files.py`
 - `match_repro_input.py`
 - `migrate_stat_scale.py`
 - `migrate_team_ids.py`
