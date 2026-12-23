@@ -37,6 +37,28 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         self.assertEqual({"activate", "tick"}, {case["kind"] for case in cases})
         self.assertTrue(any(case["expected"].get("result") for case in cases if case["kind"] == "activate"))
 
+    def test_skill_fixture_covers_refusal_reasons_probability_and_aliases(self) -> None:
+        from scripts.match.skill_system import ALL_SKILLS, LEGACY_SKILL_ALIASES
+        from scripts.tools.godot_skill_fixture import write_skill_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            path, _ = write_skill_fixture(Path(directory))
+            section = json.loads(Path(path).read_text(encoding="utf-8"))["skill"]
+        reasons = {"未保有", "クールダウン中", "連続発動の検討間隔", "実行中", "スタミナ不足", "判定失敗", "GK専用スキルの非GK"}
+        self.assertEqual(reasons, set(section["refusal_counts"]))
+        self.assertTrue(all(count >= 1 for count in section["refusal_counts"].values()))
+        refused = [case for case in section["cases"] if "reason" in case]
+        self.assertEqual(sum(section["refusal_counts"].values()), len(refused))
+        self.assertTrue(all(case["expected"]["result"] is False for case in refused))
+        # 各却下理由には、その条件だけを外して発動する対照ケースが1つずつあることを確かめる。
+        controls = {case["control_for"]: case for case in section["cases"] if "control_for" in case}
+        self.assertEqual(reasons, set(controls))
+        self.assertTrue(all(case["expected"]["result"] is True for case in controls.values()))
+        refusal_by_reason = {case["reason"]: case for case in refused}
+        self.assertTrue(all(controls[reason]["seed"] == refusal_by_reason[reason]["seed"] for reason in reasons))
+        self.assertEqual(section["aliases"], LEGACY_SKILL_ALIASES)
+        self.assertEqual(len(section["probability"]), 18)
+        self.assertEqual(set(section["probability"][0]["weighted"]), set(ALL_SKILLS))
+
     def test_tackle_fixture_covers_tackle_and_slide_kick_branches(self) -> None:
         from scripts.tools.godot_tackle_fixture import write_tackle_fixture
         cases = self.check(write_tackle_fixture, "tackle")
