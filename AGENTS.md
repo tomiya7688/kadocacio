@@ -70,7 +70,7 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 | AI効用・判断差 | `scripts/match/intelligence_system.py` | `test_intelligence_scaling.py`, `test_ai_planning.py` |
 | コマンド | `scripts/match/player_commands.py` | AI/パス系テスト |
 | スタミナ、技術、ジャンプ、フィジカル | 各`scripts/match/*_system.py` | 同名・近接機能のテスト |
-| 監督 | `scripts/match/manager_system.py`＋`match_engine.py` | `test_manager_system.py` |
+| 監督 | `scripts/match/manager_system.py`＋`match_engine.py`（Godot: `godot/scripts/match/manager_ai_system.gd`・`manager_decision_rules.gd`・`substitution_system.gd`） | `test_manager_system.py`, `godot/tests/manager_ai_tests.gd` |
 | チーム読込・旧キー互換 | `scripts/team/team_data.py` | `test_stat_scale.py`, `test_flexible_formations.py` |
 | チームエディタ | `scripts/team/team_editor.py`, `team_editor_data.py` | `test_team_file_organization.py`, `test_team_editor_tuner_scope.py` |
 | ユニフォームデータ・エディタ | `scripts/team/uniform_data.py`, `uniform_editor.py`, `uniforms/` | `test_uniforms.py` |
