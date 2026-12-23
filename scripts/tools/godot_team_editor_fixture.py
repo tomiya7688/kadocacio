@@ -66,16 +66,35 @@ def player(number: object, identifier: str, x: object, y: object, role: str = "M
 def base_team() -> dict:
     # 正常ケースの基準を一箇所に置き、変異ケースはこの複製から作ります。
     starters = [
-        (8, 11, "GK"), (2, 8, "DF"), (6, 8, "DF"), (10, 8, "DF"), (14, 8, "DF"),
-        (2, 5, "MF"), (6, 5, "MF"), (10, 5, "MF"), (14, 5, "MF"), (5, 2, "FW"), (11, 2, "FW"),
+        (8, 11, "GK"),
+        (2, 8, "DF"),
+        (6, 8, "DF"),
+        (10, 8, "DF"),
+        (14, 8, "DF"),
+        (2, 5, "MF"),
+        (6, 5, "MF"),
+        (10, 5, "MF"),
+        (14, 5, "MF"),
+        (5, 2, "FW"),
+        (11, 2, "FW"),
     ]
     players = [player(index + 1, f"P{index + 1}", x, y, role) for index, (x, y, role) in enumerate(starters)]
     players.extend(player(12 + index, f"B{index + 1}", 0, 0, "控え") for index in range(3))
     info = {
-        "チーム名": "テストチーム", "チームの略称": "TST", "チーム紹介": "紹介文", "監督名": "監督",
-        "戦術変更への積極性": "2063", "選手交代への積極性": "2063", "インテリジェンス": "2979",
-        "チームカラー": "#D84442", "戦術": "バランス", "ゾーン手前": "3", "ゾーン奥": "7",
-        "戦術への忠実さ": "50", "ホームコート": "テストホーム", "ユニフォーム": default_uniform(),
+        "チーム名": "テストチーム",
+        "チームの略称": "TST",
+        "チーム紹介": "紹介文",
+        "監督名": "監督",
+        "戦術変更への積極性": "2063",
+        "選手交代への積極性": "2063",
+        "インテリジェンス": "2979",
+        "チームカラー": "#D84442",
+        "戦術": "バランス",
+        "ゾーン手前": "3",
+        "ゾーン奥": "7",
+        "戦術への忠実さ": "50",
+        "ホームコート": "テストホーム",
+        "ユニフォーム": default_uniform(),
     }
     return {
         "能力値スケール": editor.current_scale_metadata(),
@@ -140,100 +159,194 @@ def normalize_cases() -> list[tuple[str, object]]:
         ("english_keys", english_keys(base_team())),
         ("legacy_scale", mutated(lambda team: (remove_metadata(team), scale_stats(team, "700")))),
         ("legacy_stat_strings", mutated(lambda team: (remove_metadata(team), scale_stats(team, "50")))),
-        ("custom_bounds", mutated(lambda team: (
-            team.__setitem__(editor.STAT_SCALE_METADATA_KEY, {"最小": 10, "最大": 90}),
-            scale_stats(team, "50"),
-        ))),
+        (
+            "custom_bounds",
+            mutated(
+                lambda team: (
+                    team.__setitem__(editor.STAT_SCALE_METADATA_KEY, {"最小": 10, "最大": 90}),
+                    scale_stats(team, "50"),
+                )
+            ),
+        ),
         ("inverted_bounds", mutated(lambda team: team.__setitem__(editor.STAT_SCALE_METADATA_KEY, {"最小": 90, "最大": 10}))),
         ("bounds_text", mutated(lambda team: team.__setitem__(editor.STAT_SCALE_METADATA_KEY, {"最小": "abc", "最大": 10}))),
         ("bounds_missing_max", mutated(lambda team: team.__setitem__(editor.STAT_SCALE_METADATA_KEY, {"最小": 100}))),
         ("missing_team_keys", mutated(lambda team: (team["チーム情報"].pop("チームの略称"), team["チーム情報"].pop("戦術")))),
         ("missing_player_keys", mutated(lambda team: (team["選手一覧"][2].pop("名前"), team["選手一覧"][3].pop("スキル")))),
-        ("type_mismatch", mutated(lambda team: (
-            set_player(team, 1, "背番号", "abc"),
-            team["チーム情報"].__setitem__("ゾーン手前", "x"),
-            team["チーム情報"].__setitem__("戦術への忠実さ", True),
-            set_player(team, 2, "パスの上手さ", "NaN"),
-            set_player(team, 3, "シュート力", "inf"),
-            set_player(team, 4, "パス力", ""),
-            set_player(team, 5, "ドリブルの上手さ", True),
-            set_player(team, 6, "ゴールストップ力", None),
-            set_player(team, 7, "ジャンプの高さ", "1_000"),
-            set_player(team, 8, "メンタル", "５００"),
-            set_player(team, 9, "自信", "  2500  "),
-        ))),
-        ("duplicates", mutated(lambda team: (
-            set_player(team, 1, "選手ID", "P1"),
-            set_player(team, 2, "背番号", 1),
-            set_player(team, 3, "選手ID", " P2 "),
-            set_player(team, 4, "ポジションX", 2),
-            set_player(team, 4, "ポジションY", 8),
-            set_player(team, 5, "ポジションX", 2),
-            set_player(team, 5, "ポジションY", 8),
-        ))),
-        ("int_and_text_ids", mutated(lambda team: (
-            set_player(team, 0, "選手ID", 7),
-            set_player(team, 1, "選手ID", "7"),
-        ))),
-        ("ranges", mutated(lambda team: (
-            set_player(team, 1, "シュート力", "6000"),
-            set_player(team, 2, "戦術への忠実さ", "101"),
-            set_player(team, 3, "背番号", 1000),
-            set_player(team, 4, "ポジションX", 16),
-            set_player(team, 5, "ポジションY", 12),
-            set_player(team, 6, "ポジションX", 3.5),
-            set_player(team, 7, "背番号", 0),
-        ))),
+        (
+            "type_mismatch",
+            mutated(
+                lambda team: (
+                    set_player(team, 1, "背番号", "abc"),
+                    team["チーム情報"].__setitem__("ゾーン手前", "x"),
+                    team["チーム情報"].__setitem__("戦術への忠実さ", True),
+                    set_player(team, 2, "パスの上手さ", "NaN"),
+                    set_player(team, 3, "シュート力", "inf"),
+                    set_player(team, 4, "パス力", ""),
+                    set_player(team, 5, "ドリブルの上手さ", True),
+                    set_player(team, 6, "ゴールストップ力", None),
+                    set_player(team, 7, "ジャンプの高さ", "1_000"),
+                    set_player(team, 8, "メンタル", "５００"),
+                    set_player(team, 9, "自信", "  2500  "),
+                )
+            ),
+        ),
+        (
+            "duplicates",
+            mutated(
+                lambda team: (
+                    set_player(team, 1, "選手ID", "P1"),
+                    set_player(team, 2, "背番号", 1),
+                    set_player(team, 3, "選手ID", " P2 "),
+                    set_player(team, 4, "ポジションX", 2),
+                    set_player(team, 4, "ポジションY", 8),
+                    set_player(team, 5, "ポジションX", 2),
+                    set_player(team, 5, "ポジションY", 8),
+                )
+            ),
+        ),
+        (
+            "int_and_text_ids",
+            mutated(
+                lambda team: (
+                    set_player(team, 0, "選手ID", 7),
+                    set_player(team, 1, "選手ID", "7"),
+                )
+            ),
+        ),
+        (
+            "ranges",
+            mutated(
+                lambda team: (
+                    set_player(team, 1, "シュート力", "6000"),
+                    set_player(team, 2, "戦術への忠実さ", "101"),
+                    set_player(team, 3, "背番号", 1000),
+                    set_player(team, 4, "ポジションX", 16),
+                    set_player(team, 5, "ポジションY", 12),
+                    set_player(team, 6, "ポジションX", 3.5),
+                    set_player(team, 7, "背番号", 0),
+                )
+            ),
+        ),
         ("no_goalkeeper", mutated(lambda team: set_player(team, 0, "ポジションY", 5))),
         ("six_starters", mutated(lambda team: [set_player(team, index, "ポジションY", 0) for index in range(6, 11)])),
-        ("twelve_starters", mutated(lambda team: (
-            set_player(team, 11, "ポジションX", 3),
-            set_player(team, 11, "ポジションY", 1),
-        ))),
-        ("unknown_skills", mutated(lambda team: set_player(
-            team, 1, "スキル", ["未知A", "ヘディングシュート", "未知B", "未知C", "未知D", "ヘディングシュート"],
-        ))),
+        (
+            "twelve_starters",
+            mutated(
+                lambda team: (
+                    set_player(team, 11, "ポジションX", 3),
+                    set_player(team, 11, "ポジションY", 1),
+                )
+            ),
+        ),
+        (
+            "unknown_skills",
+            mutated(
+                lambda team: set_player(
+                    team,
+                    1,
+                    "スキル",
+                    ["未知A", "ヘディングシュート", "未知B", "未知C", "未知D", "ヘディングシュート"],
+                )
+            ),
+        ),
         ("skills_not_list", mutated(lambda team: set_player(team, 1, "スキル", "abc"))),
         ("players_not_list", {**base_team(), "選手一覧": "x"}),
         ("info_not_dict", {**base_team(), "チーム情報": []}),
-        ("tactic_color_invalid", mutated(lambda team: (
-            team["チーム情報"].__setitem__("戦術", "謎"),
-            team["チーム情報"].__setitem__("チームカラー", "#GGGGGG"),
-        ))),
+        (
+            "tactic_color_invalid",
+            mutated(
+                lambda team: (
+                    team["チーム情報"].__setitem__("戦術", "謎"),
+                    team["チーム情報"].__setitem__("チームカラー", "#GGGGGG"),
+                )
+            ),
+        ),
         ("color_with_newline", mutated(lambda team: team["チーム情報"].__setitem__("チームカラー", "#AABBCC\n"))),
-        ("whitespace_names", mutated(lambda team: (
-            team["チーム情報"].__setitem__("チーム名", "\u3000"),
-            set_player(team, 2, "名前", " \u00a0名\u3000"),
-            set_player(team, 3, "名前", "\u001c"),
-        ))),
-        ("empty_and_spaced_id", mutated(lambda team: (set_player(team, 1, "選手ID", "   "), set_player(team, 2, "選手ID", "")))),
-        ("falsy_values", mutated(lambda team: (
-            set_player(team, 1, "名前", ""),
-            team["チーム情報"].__setitem__("チーム名", 0),
-            set_player(team, 2, "背番号", False),
-        ))),
-        ("zone_order", mutated(lambda team: (
-            team["チーム情報"].__setitem__("ゾーン手前", "8"),
-            team["チーム情報"].__setitem__("ゾーン奥", "2"),
-        ))),
-        ("manager_nan", mutated(lambda team: (
-            team["チーム情報"].__setitem__("インテリジェンス", "nan"),
-            team["チーム情報"].__setitem__("戦術変更への積極性", "1e3"),
-        ))),
-        ("tuner_targets", mutated(lambda team: team.__setitem__(
-            "チームチューナー", {"基準値ステータス": {"シュート力": "50", "パス力": "abc", "スタミナ最大値": None}},
-        ))),
-        ("uniform_invalid", mutated(lambda team: team["チーム情報"].__setitem__(
-            "ユニフォーム", {"パーツ": {"胸": [["P"]], "左腕": "x"}},
-        ))),
-        ("uniform_lowercase", mutated(lambda team: team["チーム情報"].__setitem__(
-            "ユニフォーム", {"パーツ": {"胸": [["p", "#aabbcc", "x", "#aabbcc\n", "s", 5]] * 6}},
-        ))),
-        ("description_alias", mutated(lambda team: (
-            team["チーム情報"].pop("チーム紹介"),
-            team["チーム情報"].__setitem__("description", "説明"),
-        ))),
-        ("skill_alias", mutated(lambda team: set_player(team, 1, "スキル", ["ヘディングシュート", "ヘディングシュート", "ナックルシュート"]))),
+        (
+            "whitespace_names",
+            mutated(
+                lambda team: (
+                    team["チーム情報"].__setitem__("チーム名", "\u3000"),
+                    set_player(team, 2, "名前", " \u00a0名\u3000"),
+                    set_player(team, 3, "名前", "\u001c"),
+                )
+            ),
+        ),
+        (
+            "empty_and_spaced_id",
+            mutated(lambda team: (set_player(team, 1, "選手ID", "   "), set_player(team, 2, "選手ID", ""))),
+        ),
+        (
+            "falsy_values",
+            mutated(
+                lambda team: (
+                    set_player(team, 1, "名前", ""),
+                    team["チーム情報"].__setitem__("チーム名", 0),
+                    set_player(team, 2, "背番号", False),
+                )
+            ),
+        ),
+        (
+            "zone_order",
+            mutated(
+                lambda team: (
+                    team["チーム情報"].__setitem__("ゾーン手前", "8"),
+                    team["チーム情報"].__setitem__("ゾーン奥", "2"),
+                )
+            ),
+        ),
+        (
+            "manager_nan",
+            mutated(
+                lambda team: (
+                    team["チーム情報"].__setitem__("インテリジェンス", "nan"),
+                    team["チーム情報"].__setitem__("戦術変更への積極性", "1e3"),
+                )
+            ),
+        ),
+        (
+            "tuner_targets",
+            mutated(
+                lambda team: team.__setitem__(
+                    "チームチューナー",
+                    {"基準値ステータス": {"シュート力": "50", "パス力": "abc", "スタミナ最大値": None}},
+                )
+            ),
+        ),
+        (
+            "uniform_invalid",
+            mutated(
+                lambda team: team["チーム情報"].__setitem__(
+                    "ユニフォーム",
+                    {"パーツ": {"胸": [["P"]], "左腕": "x"}},
+                )
+            ),
+        ),
+        (
+            "uniform_lowercase",
+            mutated(
+                lambda team: team["チーム情報"].__setitem__(
+                    "ユニフォーム",
+                    {"パーツ": {"胸": [["p", "#aabbcc", "x", "#aabbcc\n", "s", 5]] * 6}},
+                )
+            ),
+        ),
+        (
+            "description_alias",
+            mutated(
+                lambda team: (
+                    team["チーム情報"].pop("チーム紹介"),
+                    team["チーム情報"].__setitem__("description", "説明"),
+                )
+            ),
+        ),
+        (
+            "skill_alias",
+            mutated(
+                lambda team: set_player(team, 1, "スキル", ["ヘディングシュート", "ヘディングシュート", "ナックルシュート"])
+            ),
+        ),
         ("player_type_unknown", mutated(lambda team: set_player(team, 1, "プレイヤータイプ", "未知"))),
         ("keeper_text_11_with_float", mutated(lambda team: set_player(team, 0, "ポジションY", 11.0))),
     ]
@@ -322,12 +435,14 @@ def formation_cases() -> list[dict]:
         for formation in FORMATION_CASES:
             payload = {"選手一覧": deepcopy(players)}
             editor.apply_formation(payload, formation)
-            rows.append({
-                "name": f"{input_name}:{formation}",
-                "formation": formation,
-                "input": roundtrip(players),
-                "output": roundtrip(payload["選手一覧"]),
-            })
+            rows.append(
+                {
+                    "name": f"{input_name}:{formation}",
+                    "formation": formation,
+                    "input": roundtrip(players),
+                    "output": roundtrip(payload["選手一覧"]),
+                }
+            )
     return rows
 
 
@@ -340,8 +455,22 @@ def formation_cases() -> list[dict]:
 def filename_cases() -> list[dict]:
     # 偽値や空白だけの入力を含め、既定名へ戻る経路を確かめます。
     values: list[object] = [
-        "テスト", "a/b\\c:d*?", " .x. ", "..", "", "   ", "<>|\"", "名前\t改行", "x" * 60,
-        0, None, False, 12, "  .  ", "東京 FC", "\u3000",
+        "テスト",
+        "a/b\\c:d*?",
+        " .x. ",
+        "..",
+        "",
+        "   ",
+        '<>|"',
+        "名前\t改行",
+        "x" * 60,
+        0,
+        None,
+        False,
+        12,
+        "  .  ",
+        "東京 FC",
+        "\u3000",
     ]
     return [{"input": roundtrip(value), "output": editor.safe_team_filename(value)} for value in values]
 
@@ -355,9 +484,27 @@ def filename_cases() -> list[dict]:
 def folder_cases() -> list[dict]:
     # 例外は文言まで記録し、Godot側の拒否理由が同じであることも確かめます。
     values: list[object] = [
-        "", "  ", "a/b", "a\\b", "/a/", ".", "..", "a/../b", "a//b", " / ", "CON:x",
-        "a" * 60, "a/ .b/ ", "日本 語/x", "b" * 47 + " ", None, 0, "x/" + "y" * 50,
-        " \u3000a\u3000 ", "a/ /b", "a/.",
+        "",
+        "  ",
+        "a/b",
+        "a\\b",
+        "/a/",
+        ".",
+        "..",
+        "a/../b",
+        "a//b",
+        " / ",
+        "CON:x",
+        "a" * 60,
+        "a/ .b/ ",
+        "日本 語/x",
+        "b" * 47 + " ",
+        None,
+        0,
+        "x/" + "y" * 50,
+        " \u3000a\u3000 ",
+        "a/ /b",
+        "a/.",
     ]
     rows: list[dict] = []
     for value in values:
@@ -389,12 +536,14 @@ def uniform_cases() -> list[dict]:
     rows: list[dict] = []
     for name, value in inputs:
         raw = roundtrip(value)
-        rows.append({
-            "name": name,
-            "input": raw,
-            "normalized": roundtrip(normalize_uniform(deepcopy(raw))),
-            "issues": validate_uniform(deepcopy(raw)),
-        })
+        rows.append(
+            {
+                "name": name,
+                "input": raw,
+                "normalized": roundtrip(normalize_uniform(deepcopy(raw))),
+                "issues": validate_uniform(deepcopy(raw)),
+            }
+        )
     return rows
 
 
@@ -408,14 +557,34 @@ def known_differences() -> dict:
     # Godotは11と11.0を区別できないため、11.0の入力では「11として扱った結果」をGodotの期待値にします。
     # 差が実在することは、Godot検査でも両方の値が異なることを確かめます。
     text_rows = [
-        {"name": "float_integer_11", "input": 11.0, "python": str(11.0), "godot": "11",
-         "reason": "Godotは11と11.0を同じ実数として読むため、整数値の実数は整数の表記になります"},
-        {"name": "negative_zero", "input": -0.0, "python": str(-0.0), "godot": "0",
-         "reason": "Godotの整数表記では負のゼロの符号が残りません"},
-        {"name": "float_1e16", "input": 1e16, "python": str(1e16), "godot": "10000000000000000.0",
-         "reason": "Python は1e16以上を指数表記にしますが、Godotの実数表記は指数表記にしません"},
-        {"name": "list_value", "input": ["a"], "python": str(["a"]), "godot": '["a"]',
-         "reason": "Pythonの配列表記と、Godotの配列表記は異なります"},
+        {
+            "name": "float_integer_11",
+            "input": 11.0,
+            "python": str(11.0),
+            "godot": "11",
+            "reason": "Godotは11と11.0を同じ実数として読むため、整数値の実数は整数の表記になります",
+        },
+        {
+            "name": "negative_zero",
+            "input": -0.0,
+            "python": str(-0.0),
+            "godot": "0",
+            "reason": "Godotの整数表記では負のゼロの符号が残りません",
+        },
+        {
+            "name": "float_1e16",
+            "input": 1e16,
+            "python": str(1e16),
+            "godot": "10000000000000000.0",
+            "reason": "Python は1e16以上を指数表記にしますが、Godotの実数表記は指数表記にしません",
+        },
+        {
+            "name": "list_value",
+            "input": ["a"],
+            "python": str(["a"]),
+            "godot": '["a"]',
+            "reason": "Pythonの配列表記と、Godotの配列表記は異なります",
+        },
     ]
     full = base_team()["選手一覧"]
     # 実在するGKの配置Yを8へ移し、11を持つ選手を一人だけにして、11と11.0の解釈の差が結果に出るようにします。

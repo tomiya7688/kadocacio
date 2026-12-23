@@ -28,9 +28,7 @@ def build() -> dict:
         "team_fields": list(TEAM_FIELDS),
         "player_required_fields": list(PLAYER_REQUIRED_FIELDS),
         "stat_fields": list(STAT_FIELDS),
-        "formation_templates": {
-            name: [[x, y] for x, y in points] for name, points in FORMATION_TEMPLATES.items()
-        },
+        "formation_templates": {name: [[x, y] for x, y in points] for name, points in FORMATION_TEMPLATES.items()},
     }
 
 
