@@ -157,6 +157,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_tackle_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_owner_decision_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_movement_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_intelligence_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
@@ -256,6 +257,20 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("res://tests/movement_tests.gd", command)
         self.assertIn("fixture.json", command)
         self.assertEqual(markers, ("KADOCALCIO_MOVEMENT_TESTS:",))
+
+    # {
+    #   責務: [指標検査の起動引数とfixtureの受け渡しを確認する]
+    #   処理: [1: fixture生成と起動を置換; 2: スクリプト名・fixture・マーカー・終了コードを検査]
+    #   引数: []
+    #   戻り値: [None: 不一致は試験失敗]
+    # }
+    def test_intelligence_checks_run_the_intelligence_script_with_the_fixture(self):
+        with patch("scripts.tools.godot_intelligence_fixture.write_intelligence_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_intelligence_checks(Path("engine"), Path("project"), 5), 3)
+        command, _, markers = checked.call_args.args
+        self.assertIn("res://tests/intelligence_tests.gd", command)
+        self.assertIn("fixture.json", command)
+        self.assertEqual(markers, ("KADOCALCIO_INTELLIGENCE_TESTS:",))
 
     def test_tick_schedule_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:

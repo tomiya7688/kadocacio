@@ -22,7 +22,7 @@ ver num.num.num
 
 ---
 
-ver 0.7.102
+ver 0.7.104
 
 PR #102で失われた回帰テストを main のAPIに合わせて回収し、seed・AI評価・チューナーの確認を強めました。
 
@@ -37,6 +37,32 @@ PR #102で失われた回帰テストを main のAPIに合わせて回収し、s
 - tests/test_league_simulation_session.py
 - tests/test_match_event_history.py
 - doc/versions.md
+
+---
+
+ver 0.7.102
+
+Godot移行（#130）: 知性による判断差と密集抑制を、Python参照と照合する指標と回帰検査で確認できるようにしました
+
+追加したファイル
+
+- scripts/tools/godot_intelligence_fixture.py
+
+  判断の正解数・危険罰則・混雑と押し離しの参照値をPython実装から生成
+
+- godot/tests/intelligence_tests.gd
+
+  参照値との一致と、知性・人数に対する方向性を実Godotで検査
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  上記の検査を全件検査に追加
+
+- doc/Godot移行.md / doc/クラス一覧.md / scripts/tools/CONTEXT.md / godot/README.md / doc/versions.md
+
+  #130の指標・クラス・作業地図・変更履歴を更新
 
 ---
 
