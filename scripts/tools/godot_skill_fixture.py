@@ -5,6 +5,8 @@ import random
 from pathlib import Path
 
 from scripts.core.paths import USER_LOG_DIR
+from collections import Counter
+
 from scripts.match import skill_system
 from scripts.match.match_engine import Match
 from scripts.match.player_command import PlayerCommand
@@ -134,6 +136,82 @@ def make_keeper_only_cases() -> list[dict]:
 
 
 # {
+#   責務: [make_refusal_cases: 効果が発生しない各理由（未保有・クールダウン・連続発動・実行中・スタミナ不足・判定失敗・GK専用の不一致）を決定的に作ります]
+#   処理: [1: 理由ごとに1ケースずつ、必ず却下される条件を設定する; 2: 乱数を使わず既存ケースの並びを変えない]
+#   引数: []
+#   戻り値: [list: 理由（reason）付きの発動ケース定義]
+# }
+def make_refusal_cases() -> list[dict]:
+    base = {
+        "kind": "activate",
+        "seed": 7000,
+        "player": "HOME:OUTFIELD0",
+        "held": [skill_system.SPIN_TURN],
+        "skill": skill_system.SPIN_TURN,
+        "situation": 1.0,
+        "execution": 1.0,
+        "ratio": 1.0,
+        "cooldown": 0.0,
+        "consider": 0.0,
+        "busy": False,
+        "duration": None,
+        "force": False,
+    }
+    specs = [
+        (
+            "未保有",
+            {"held": [skill_system.AERIAL_HEADER], "skill": skill_system.SLIDE_FINISH},
+        ),
+        ("クールダウン中", {"cooldown": 3.0}),
+        ("連続発動の検討間隔", {"consider": 0.3}),
+        ("実行中", {"busy": True}),
+        ("スタミナ不足", {"ratio": 0.0, "situation": 0.5}),
+        ("判定失敗", {"situation": 0.0, "execution": 0.0, "force": True}),
+        (
+            "GK専用スキルの非GK",
+            {
+                "held": [skill_system.SAVING_AURA],
+                "skill": skill_system.SAVING_AURA,
+                "force": True,
+            },
+        ),
+    ]
+    cases = []
+    for index, (reason, change) in enumerate(specs):
+        cases.append({**base, **change, "seed": 7000 + index, "reason": reason})
+    return cases
+
+
+# {
+#   責務: [make_probability_cases: 知性・状況・実行の組ごとに基礎確率と発動重み付き確率の参照値を作ります]
+#   処理: [1: 知性・状況・実行を3・3・2段で組み合わせる; 2: 全スキルの重み付き確率を基礎確率×重みで作る]
+#   引数: []
+#   戻り値: [list: 確率の参照ケース]
+# }
+def make_probability_cases() -> list[dict]:
+    cases = []
+    for intelligence in (0.0, 0.5, 1.0):
+        for situation in (0.2, 0.5, 0.95):
+            for execution in (0.5, 1.0):
+                base = skill_system.activation_probability(
+                    intelligence, situation, execution
+                )
+                cases.append(
+                    {
+                        "intelligence": intelligence,
+                        "situation": situation,
+                        "execution": execution,
+                        "probability": base,
+                        "weighted": {
+                            skill: base * skill_system.SKILL_ACTIVATION_WEIGHT[skill]
+                            for skill in skill_system.ALL_SKILLS
+                        },
+                    }
+                )
+    return cases
+
+
+# {
 #   責務: [run_case: 一つのケースを新しい試合で実行し、観測を返します]
 #   処理: [1: 選手の所持スキルと状態を設定; 2: 種別ごとに実行; 3: スキル状態と集計を返す]
 #   引数: [home: HOME入力; away: AWAY入力; case: ケース]
@@ -237,8 +315,17 @@ def write_skill_fixture(output: Path = DEFAULT_OUTPUT) -> tuple[Path, dict[str, 
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         home, away, _, _ = restore_contract_input(document["input"])
+        refusals = [run_case(home, away, case) for case in make_refusal_cases()]
+        for refused in refusals:
+            if refused["expected"]["result"]:
+                raise ValueError(
+                    "却下理由 %s のケースが発動してしまいました" % refused["reason"]
+                )
         document["skill"] = {
-            "cases": [run_case(home, away, case) for case in make_cases()],
+            "cases": [run_case(home, away, case) for case in make_cases()] + refusals,
+            "refusal_counts": dict(Counter(case["reason"] for case in refusals)),
+            "probability": make_probability_cases(),
+            "aliases": dict(skill_system.LEGACY_SKILL_ALIASES),
             "table": {
                 name: [
                     skill_system.SKILL_COMMAND[name].name,

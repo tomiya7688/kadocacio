@@ -97,6 +97,17 @@
 - 照合: `scripts/tools/godot_manager_fixture.py`が実Pythonエンジンで360条件（全戦術・各積極性と知性・空白だけの監督名・疲労と会場補正・控えの欠損や不正値・待ちの有無・交代回数・更新の連続）と判断式の単体960条件を作り、`manager_ai_tests.gd`が誤差1e-9で照合します（失敗0、乱数の次値も比較）。
 - 配線: `match_tick_schedule.gd`の`players`段階で、Pythonと同じ位置（タイマー減算の後・保持加算の前）へ登録しました。未配線は`update_pending_kick`のみでしたが、後に#128で`decisions`段階へ配線済みです。
 
+## #132 の進捗
+
+- 完了判定（#132 スキル定義・発動・却下・クールダウン基盤）: 次の3条件を、実Godotの検査とPython参照で確かめました。
+  - 未保有・判定失敗・連続発動（クールダウン・検討間隔）・実行中・スタミナ不足・GK専用の非GKで効果が発生しない: `godot/tests/skill_tests.gd` の却下検査（`refused:` の診断名で、発動しないことと発動集計が増えないことを確認）。`scripts/tools/godot_skill_fixture.py` の `make_refusal_cases` が7理由を決定的に作り、`tests/test_godot_fixtures.py` の `test_skill_fixture_covers_refusal_reasons_probability_and_aliases` が理由の網羅と却下の結果を確認します。
+  - 全40スキルと旧名称に対応するコマンドと分類がある: `skill_tests.gd` の `table.size`・`table.<スキル名>.command|cooldown|weight` 検査。旧名称は `aliases` 検査で、`godot/data/team_contract.json` の `skill_aliases` と Python の `LEGACY_SKILL_ALIASES` が完全一致することを確かめ、各旧名称の新名称が `SkillRules.COMMAND` にあることを検査します。
+  - 強力なスキルの低確率と知性による判断差: `skill_tests.gd` の `probability(...)` 検査（知性・状況・実行の18組について基礎確率と全40スキルの重み付き確率をPythonと照合）、`intelligence.discriminates`（同じ状況で知性が高い方が基礎確率が高い）、`strong.rare`（フューチャーリードの重み付き確率が1%未満で、スプリントキャリーより低い）。
+- 追加した検査: 却下理由の明示、確率表、旧名称の対応。既存の検査は発動判定の結果をPython参照と比べるものでしたが、却下理由ごとの網羅と確率の順序は検査していませんでした。
+- 変更の範囲: 検査とfixtureのみです。スキルの数値・式・乱数の消費順は変えていません。Godot側の旧名称互換は既存の`team_payload_decoder.gd`（`TeamContract`の別名表）を使います。
+- 検証: 実Godot（4.7.2、`--import` の後に `run_skill_checks`）で `KADOCALCIO_SKILL_TESTS: 22942 assertions, 0 failures`（終了コード0）。Python側は `tests/test_godot_fixtures.py`・`tests/test_skill_name_migration.py`・`tests/test_intelligence_scaling.py` の関連10件が成功。全件のGodotテストは実行していません（CIが行います）。
+- 範囲外: 個別スキルの効果本体（#133のシュート・パス系、#134の守備・ドリブル・GK・状態系）は未移植です。
+
 ## 移行時の契約
 
 - 型付きGDScriptを基本とし、UI/表示と、Nodeの無い試合演算・データモデルを分ける。1クラス1ファイル・1責務を移行先でも守る。

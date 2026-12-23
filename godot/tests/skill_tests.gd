@@ -60,6 +60,51 @@ func _same(actual: Variant, expected: Variant, label: String) -> void:
 
 
 # {
+#   責務: [_check: 真偽の条件を一件の検査として記録します]
+#   処理: [1: 検査数を増やす; 2: 偽なら失敗数を増やし診断名を出す]
+#   引数: [ok: 満たすか; label: 診断名]
+#   戻り値: [void]
+# }
+func _check(ok: bool, label: String) -> void:
+	_assertions += 1
+	if not ok:
+		_failures += 1
+		push_error(label + ": condition failed")
+
+
+# {
+#   責務: [_probability: 知性・状況・実行ごとの基礎確率と全スキルの重み付き確率をPython参照と照合します]
+#   処理: [1: 各組の基礎確率を照合; 2: 全スキルについて基礎確率×重みを照合]
+#   引数: [probes: 確率の参照ケース]
+#   戻り値: [void]
+# }
+func _probability(probes: Array) -> void:
+	for probe_value: Variant in probes:
+		var probe: Dictionary = probe_value as Dictionary
+		var label: String = "probability(%s,%s,%s)" % [probe["intelligence"], probe["situation"], probe["execution"]]
+		var probability: float = SkillRules.activation_probability(probe["intelligence"] as float, probe["situation"] as float, probe["execution"] as float)
+		_same(probability, probe["probability"], label)
+		var weighted: Dictionary = probe["weighted"] as Dictionary
+		for skill: String in weighted:
+			_same(probability * (SkillRules.WEIGHT.get(skill, 0.65) as float), weighted[skill], label + "." + skill)
+
+
+# {
+#   責務: [_discrimination: 知性による判断差と強力なスキルの低確率を、Python参照によらず順序で検査します]
+#   処理: [1: 同じ状況で知性が高い方が基礎確率が高いことを確認; 2: 強力なスキルの重み付き確率が1%未満で、通常スキルより低いことを確認]
+#   引数: []
+#   戻り値: [void]
+# }
+func _discrimination() -> void:
+	var smart: float = SkillRules.activation_probability(1.0, 0.95, 1.0)
+	var dull: float = SkillRules.activation_probability(0.0, 0.95, 1.0)
+	_check(smart > dull, "intelligence.discriminates")
+	var strong: float = smart * (SkillRules.WEIGHT["フューチャーリード"] as float)
+	var common: float = smart * (SkillRules.WEIGHT["スプリントキャリー"] as float)
+	_check(strong < 0.01 and strong < common, "strong.rare")
+
+
+# {
 #   責務: [_run: 全ケースを再生して結果を出力し終了する]
 #   処理: [1: 引数とfixtureを読込; 2: 表を照合; 3: ケースごとに新しい核で再生; 4: 結果を出力]
 #   引数: []
@@ -84,10 +129,21 @@ func _run() -> void:
 			_same(SkillRules.COMMAND.get(name), row[0], "table.%s.command" % name)
 			_same(SkillRules.COOLDOWN.get(name), row[1], "table.%s.cooldown" % name)
 			_same(SkillRules.WEIGHT.get(name), row[2], "table.%s.weight" % name)
+		_same(TeamContract.values()["skill_aliases"], section["aliases"], "aliases")
+		for old_name: String in section["aliases"]:
+			var new_name: String = (section["aliases"] as Dictionary)[old_name] as String
+			_check(SkillRules.COMMAND.has(new_name), "alias.%s.command" % old_name)
+		_probability(section["probability"] as Array)
+		_discrimination()
+		var reason_counts: Dictionary = {}
 		var index: int = 0
 		for item: Dictionary in section["cases"] as Array:
 			_replay(data["input"] as Dictionary, item, index)
+			if item.has("reason"):
+				var reason: String = item["reason"] as String
+				reason_counts[reason] = (reason_counts.get(reason, 0) as int) + 1
 			index += 1
+		_same(reason_counts, section["refusal_counts"], "refusal_counts")
 	print("KADOCALCIO_SKILL_TESTS: %d assertions, %d failures; skill effects are verified with their owning systems" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -156,6 +212,9 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 	var duration: float = -1.0 if item["duration"] == null else item["duration"] as float
 	var result: bool = SkillSystem.try_activate(state, player, skill_name, item["situation"] as float, item["execution"] as float, rng, duration, item["force"] as bool)
 	_same(result, expected["result"], label + ".result")
+	if item.has("reason"):
+		# 却下理由のケースは、発動せず集計も増えないことを明示して検査します。
+		_check(not result and not state.skill_activation_counts.has(skill_name), label + ".refused:" + (item["reason"] as String))
 	_same(player.body.skill_command, expected["skill_command"], label + ".skill_command")
 	_same(player.body.skill_timer, expected["skill_timer"], label + ".skill_timer")
 	_same(player.stamina, expected["stamina"], label + ".stamina")
