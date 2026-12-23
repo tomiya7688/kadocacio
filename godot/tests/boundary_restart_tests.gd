@@ -1,5 +1,6 @@
 # {
 #   責務: [boundary_restart_tests: 境界イベントからの再開開始と再開準備中の毎刻みの更新が、MatchKernel._step経由でPython実装と一致するかを実Godotで検査する]
+#   フィールド: []
 #   補足: [配置・能力の設定などはset_piece_tests.gdの関数を引き継いで使います。選手と判断の段階は何もしない検査用の段階、ボールの段階は実際のBallSimulationSystemです。得点（GOAL）とball_contactの解決は対象外（未配線）です]
 # }
 extends "res://tests/set_piece_tests.gd"
