@@ -52,6 +52,24 @@ ver 0.7.105
 
 ---
 
+ver 0.7.104
+
+PR #102で失われた回帰テストを main のAPIに合わせて回収し、seed・AI評価・チューナーの確認を強めました。
+
+追加したファイル
+
+- tests/test_ai_evaluator_job.py
+- tests/test_team_tuner_seed_contract.py
+
+変更したファイル
+
+- tests/test_match_seed_contract.py
+- tests/test_league_simulation_session.py
+- tests/test_match_event_history.py
+- doc/versions.md
+
+---
+
 ver 0.7.102
 
 Godot移行（#130）: 知性による判断差と密集抑制を、Python参照と照合する指標と回帰検査で確認できるようにしました
