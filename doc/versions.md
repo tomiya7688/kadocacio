@@ -22,6 +22,52 @@ ver num.num.num
 
 ---
 
+ver 0.7.109
+
+変更したPythonファイルだけを、固定した版のRuffで整形確認する仕組みを、CIと手元の両方に加えました。
+
+追加したファイル
+
+- ruff.toml
+
+  整形の設定。行長127・Python 3.10・対象外フォルダと、Ruffの版を固定する
+
+- scripts/tools/check_changed_format.py
+
+  基準との分岐点から変更されたPythonを選び、新規ファイルと整形済みだったファイルだけを必須で確認する。もともと未整形のファイルは件数と名前を表示して通す
+
+- tests/test_check_changed_format.py
+
+  追加・変更・改名・削除・不正な基準・共通の祖先なし・Ruffの失敗と、基準側だけが先に進んだ場合を使い捨てリポジトリで確認する
+
+- doc/Python整形.md
+
+  整形の方針、操作、判定の規則、終了コードを説明する
+
+変更したファイル
+
+- .github/workflows/python-app.yml
+
+  全履歴を取得し、変更されたPythonの整形確認を追加
+
+- requirements-dev.txt
+
+  開発用にruff 0.16.8を追加
+
+- AGENTS.md
+
+  整形手順へのリンクを追加
+
+- docs/ENGINEERING.md
+
+  整形の確認コマンドを実在するものに更新
+
+- CONTEXT.md
+
+  追加したツールを反映して再生成
+
+---
+
 ver 0.7.108
 
 テストが利用者の実セーブ・設定を読み書きしないよう、保存先を一時フォルダへ向けました。
