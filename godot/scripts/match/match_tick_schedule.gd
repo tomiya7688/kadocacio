@@ -146,7 +146,7 @@ static func _try_tackles(state: MatchState, dt: float, rng: Object) -> void:
 
 # {
 #   責務: [_resolve_collisions: 選手同士の衝突解決を呼びます]
-#   処理: [1: PlayerContactSystem.resolveへ委譲（技能による耐えは未指定）]
+#   処理: [1: PlayerContactSystem.resolveへ委譲（敗者の不動の体幹による耐えは既定の判定で行う）]
 #   引数: [state: 試合状態; dt: 経過秒; rng: 試合専用乱数]
 #   戻り値: [void]
 #   副作用: [呼出し先が試合状態と乱数を更新します]

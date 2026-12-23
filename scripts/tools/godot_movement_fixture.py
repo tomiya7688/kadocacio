@@ -17,6 +17,8 @@ from scripts.tools.match_contract_input import restore_contract_input
 DEFAULT_OUTPUT = USER_LOG_DIR / "godot/movement"
 KEEPER_INDEX = 10
 CASES_PER_PROFILE = 12
+# スイーパーキーパーが発動する照合用の種（探索で決め、型の末尾の条件で固定）。
+SWEEPER_ACTIVE_SEEDS = (40000, 40000, 40038, 40000, 40037, 40000, 40027, 40022, 40000, 40000, 40001, 40000)
 # Pythonの属性名からGodotの正規化能力キーへの対応（両側で同じ値を差し込む）。
 STAT_KEYS = {**base.STAT_KEYS, "dash_speed": "DashSpeed", "walk_speed": "WalkSpeed", "dribble_speed": "DribbleSpeed", "pass_interception": "PassInterception",
              "stamina_management": "StaminaManagement", "stamina_recovery": "StaminaRecovery", "fatigue_resistance": "FatigueResistance", "mental": "Mental",
@@ -79,6 +81,15 @@ PROFILES = tuple({**BASE, **overrides} for overrides in (
     {"holder": "none", "ball": "box", "toward": True, "speed": (300.0, 520.0), "flights": ("シュート",), "force_skills": ("先読みセーブ",),
      "force_attrs": {**SHARP, "goal_stopping": 1.0, "jump_judgment": 1.0}, "timer": 0.0, "intended": 0.0},
     {"holder": "mate", "foes": (0.66, 0.98), "ball": "deep", "force_skills": ("スイーパーキーパー",), "force_attrs": {**SHARP, "passing_technique": 1.0, "goal_stopping": 1.0},
+     "timer": 0.0, "keeper_depth": (10.0, 60.0)},
+    # スイーパーキーパーが実際に発動する型。末尾に足すため既存の条件の乱数の消費順と期待値は変わりません。
+    # seedsは発動する種を探索して固定した値です。
+    {"holder": "mate", "foes": (0.66, 0.98), "ball": "deep", "force_skills": ("スイーパーキーパー",),
+     "force_attrs": {**SHARP, "passing_technique": 1.0, "goal_stopping": 1.0},
+     "timer": 0.0, "keeper_depth": (10.0, 60.0), "seeds": SWEEPER_ACTIVE_SEEDS},
+    # 発動後に危険（相手が近い）になり、攻撃参加の残り秒が0へ戻って巡回へ戻る型。
+    {"holder": "mate", "foes": (0.0, 0.12), "ball": "deep", "force_skills": ("スイーパーキーパー",),
+     "force_attrs": {**SHARP, "passing_technique": 1.0, "goal_stopping": 1.0, "keeper_attack_timer": 3.0},
      "timer": 0.0, "keeper_depth": (10.0, 60.0)},
 ))
 
@@ -192,7 +203,8 @@ def make_case(rng: random.Random, profile: dict, index: int) -> dict:
     goal_side = -1.0 if center[0] < FIELD.centerx else 1.0
     velocity = [goal_side * abs(heading[0]) + goal_side * 40.0, heading[1] * 0.3] if profile["toward"] else heading
     intended = rng.choice(names) if rng.random() < profile["intended"] else None
-    return {"kind": profile["kind"], "seed": 30000 + index, "side": side, "owner": owner, "holder": owner or names[0], "actor": actor, "defenders": [],
+    seed = profile["seeds"][index % CASES_PER_PROFILE] if profile.get("seeds") else 30000 + index
+    return {"kind": profile["kind"], "seed": seed, "side": side, "owner": owner, "holder": owner or names[0], "actor": actor, "defenders": [],
             "dt": rng.choice(profile["dts"]), "steps": rng.choice(profile["steps"]), "home_tactic": rng.choice(TACTICS), "away_tactic": rng.choice(TACTICS),
             "specs": specs, "ball_z": rng.choice((0.0, 0.0, 8.0)),
             "ball": {"pos": center, "vel": velocity, "intended": intended, "destination": clamp_point([center[0] + velocity[0] * rng.uniform(-0.5, 1.2),

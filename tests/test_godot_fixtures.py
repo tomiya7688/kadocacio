@@ -1,20 +1,55 @@
 """Godot参照fixture生成器が、Python実装から参照値を実際に生成できることを検査する。"""
 
+import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
+
+# 生成器ごとに一度だけ作ったfixtureの内容と、その生成中の実発動回数（同じ実行の中で使い回す）。
+_GENERATED: dict[str, tuple[dict, dict[str, int]]] = {}
+
+
+# {
+#   責務: [generated_fixture: 生成器を一度だけ実行し、fixtureの内容と実発動回数を返します]
+#   処理: [1: 生成器の識別名で既存の結果を探す; 2: 無ければ生成中だけPlayer.activate_skillの真の戻り値を数えて一時場所へ書き、読み直す; 3: 内容は複製して返す]
+#   引数: [writer: fixture生成器（一時フォルダを受け取る）]
+#   戻り値: [tuple[dict, dict[str, int]]: fixtureの内容と、スキル名から実発動回数（複製）]
+#   副作用: [初回だけPlayer.activate_skillを一時的に包み、終わると元に戻します]
+# }
+def generated_fixture(writer) -> tuple[dict, dict[str, int]]:
+    from scripts.match.player import Player
+
+    key = f"{writer.__module__}.{writer.__name__}"
+    if key not in _GENERATED:
+        counts: dict[str, int] = {}
+        original = Player.activate_skill
+
+        def counting(self, skill: str, duration: float | None = None) -> bool:
+            result = original(self, skill, duration)
+            if result:
+                counts[skill] = counts.get(skill, 0) + 1
+            return result
+
+        Player.activate_skill = counting
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                result = writer(Path(directory))
+                path = result[0] if isinstance(result, tuple) else result
+                document = json.loads(Path(path).read_text(encoding="utf-8"))
+        finally:
+            Player.activate_skill = original
+        _GENERATED[key] = (document, counts)
+    document, counts = _GENERATED[key]
+    return copy.deepcopy(document), dict(counts)
 
 
 class GodotFixtureGeneratorTests(unittest.TestCase):
     """各fixture生成器を実行し、ケースと期待値の形を確認する。"""
 
     def check(self, writer, section: str) -> list:
-        """fixtureを一時場所へ書き出し、指定区画のケース一覧を返す。"""
-        with tempfile.TemporaryDirectory() as directory:
-            result = writer(Path(directory))
-            path = result[0] if isinstance(result, tuple) else result
-            document = json.loads(Path(path).read_text(encoding="utf-8"))
+        """fixtureを一時場所へ書き出し（同じ実行では一度だけ）、指定区画のケース一覧を返す。"""
+        document, _ = generated_fixture(writer)
         if section not in document:
             return [document]
         return document[section]["cases"] if isinstance(document[section], dict) and "cases" in document[section] else document[section]
@@ -130,6 +165,45 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             identity_of(match, object())
 
+    def test_contact_fixture_covers_stable_core_and_turnover_branches(self) -> None:
+        """不動の体幹と奪取カウンターの、発動・外れ・未保有・例外の各分岐がPython参照で実際に通ることを確かめる。"""
+        from scripts.tools.godot_contact_fixture import write_contact_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            path, _ = write_contact_fixture(Path(directory))
+            contact = json.loads(Path(path).read_text(encoding="utf-8"))["contact"]
+        cases = {case["name"]: case for case in contact["cases"]}
+        turnover = {case["name"]: case for case in contact["turnover"]}
+
+        def counts(frame: dict, kind: str) -> dict:
+            return frame["skill_counts"][kind]
+
+        resist = cases["stable_core_resists"]
+        self.assertEqual(sum(counts(resist["frames"][-1], "activation").values()), 1)
+        self.assertEqual(resist["frames"][-1]["count"], 0)
+        self.assertEqual(resist["frames"][0]["cooldowns"], {"AWAY:2|HOME:1": 1.6})
+        self.assertEqual(resist["frames"][0]["contacts"], ["AWAY:2|HOME:1"])
+
+        failed = cases["stable_core_roll_failed"]
+        self.assertGreaterEqual(sum(counts(failed["frames"][-1], "failure").values()), 1)
+        self.assertEqual(failed["frames"][-1]["count"], 1)
+
+        not_attempted = cases["stable_core_held_both"]
+        self.assertEqual(counts(not_attempted["frames"][-1], "attempt"), {})
+        self.assertEqual(not_attempted["frames"][-1]["count"], 1)
+
+        busy = cases["stable_core_busy_skill"]
+        self.assertEqual(counts(busy["frames"][-1], "attempt"), {})
+        self.assertEqual(busy["frames"][-1]["count"], 1)
+
+        self.assertEqual(turnover["turnover_activates"]["after"]["counterattack"]["HOME"], 4.6)
+        self.assertEqual(sum(turnover["turnover_activates"]["after"]["skill_counts"]["activation"].values()), 1)
+        self.assertEqual(sum(turnover["turnover_roll_failed"]["after"]["skill_counts"]["failure"].values()), 1)
+        self.assertEqual(turnover["turnover_roll_failed"]["after"]["counterattack"], {"HOME": 0.0, "AWAY": 0.0})
+        for name in ("turnover_not_held", "turnover_same_team", "turnover_no_previous"):
+            with self.subTest(name=name):
+                self.assertEqual(turnover[name]["after"]["skill_counts"]["attempt"], {})
+                self.assertEqual(turnover[name]["after"]["counterattack"], {"HOME": 0.0, "AWAY": 0.0})
+
     def test_kick_contact_body_fixtures(self) -> None:
         from scripts.tools.godot_body_fixture import write_body_fixture
         from scripts.tools.godot_body_state_fixture import write_body_state_fixture
@@ -167,6 +241,32 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         ):
             with self.subTest(section=section):
                 self.assertTrue(self.check(writer, section))
+
+
+class GodotSkillActivationCoverageTests(unittest.TestCase):
+    """全40スキルが照合用fixtureの生成中に一度は実際に発動していることを検査する。"""
+
+    def test_every_skill_is_really_activated_in_comparison_fixtures(self) -> None:
+        from scripts.match.skill_system import ALL_SKILLS
+        from scripts.tools.godot_aerial_fixture import write_aerial_fixture
+        from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
+        from scripts.tools.godot_contact_fixture import write_contact_fixture
+        from scripts.tools.godot_keeper_save_fixture import write_keeper_save_fixture
+        from scripts.tools.godot_movement_fixture import write_movement_fixture
+        from scripts.tools.godot_owner_decision_fixture import write_owner_decision_fixture
+        from scripts.tools.godot_set_piece_kick_fixture import write_set_piece_kick_fixture
+        from scripts.tools.godot_tackle_fixture import write_tackle_fixture
+
+        # 効果を比べる照合用の生成器だけを数えます（godot_skill_fixtureは発動判定だけの検査なので含めません）。
+        writers = (write_owner_decision_fixture, write_movement_fixture, write_ball_contact_fixture, write_tackle_fixture,
+                   write_aerial_fixture, write_contact_fixture, write_keeper_save_fixture, write_set_piece_kick_fixture)
+        activated: dict[str, int] = {}
+        for writer in writers:
+            _, counts = generated_fixture(writer)
+            for skill, count in counts.items():
+                activated[skill] = activated.get(skill, 0) + count
+        never = [skill for skill in ALL_SKILLS if not activated.get(skill)]
+        self.assertEqual(never, [], "照合用fixtureで一度も実発動していないスキル: " + "、".join(never))
 
 
 if __name__ == "__main__":
