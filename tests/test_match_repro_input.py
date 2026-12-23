@@ -137,6 +137,64 @@ class MatchReproInputTests(unittest.TestCase):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 restore_input_record(record)
 
+    # {
+    #   責務: [test_cli_rejects_invalid_starter_as_input_error: 不正な先発要素を試合開始前にCLIで診断する]
+    #   処理: [1: 両チームの有効な先発配列の途中に不正な要素を置いた入力を作る; 2: 読込CLIの終了コードと位置診断を照合する]
+    #   引数: []
+    #   戻り値: [None: 誤った位置の診断や試合の開始は試験失敗]
+    # }
+    def test_cli_rejects_invalid_starter_as_input_error(self):
+        # 先頭だけでなく配列の途中を検証し、両チームで同じ契約を確かめる。
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            for side, invalid_player in (("home", None), ("away", 42)):
+                record = self.record()
+                record["teams"][side]["starters"].insert(1, invalid_player)
+                path.write_text(json.dumps(record), encoding="utf-8")
+                diagnostic = StringIO()
+                with self.subTest(side=side), redirect_stderr(diagnostic):
+                    with self.assertRaises(SystemExit) as raised:
+                        main(["--load-input", str(path), "--allow-partial"])
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn(f"input {side} starters[1] must be an object", diagnostic.getvalue())
+
+    # {
+    #   責務: [test_cli_rejects_huge_multiplier_as_input_error: 保存入力の巨大倍率が内部例外でなくCLIの入力エラーになることを確認する]
+    #   処理: [1: 正負の巨大倍率を持つ入力を一時保存する; 2: load入口で実行する; 3: 終了コード2と対象設定名の診断を確認する]
+    #   引数: []
+    #   戻り値: [None: OverflowError漏れ・誤った終了・診断欠落は試験失敗]
+    # }
+    def test_cli_rejects_huge_multiplier_as_input_error(self):
+        # 新しい試験専用ファイルだけを使い、利用者の保存入力へ書き込まない。
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            for multiplier in (10**400, -(10**400)):
+                record = self.record()
+                record["settings"]["ai_rethink_multiplier"] = multiplier
+                path.write_text(json.dumps(record), encoding="utf-8")
+                diagnostic = StringIO()
+                with self.subTest(multiplier=multiplier), redirect_stderr(diagnostic):
+                    with self.assertRaises(SystemExit) as raised:
+                        main(["--load-input", str(path), "--allow-partial"])
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn("ai_rethink_multiplier", diagnostic.getvalue())
+
+    # {
+    #   責務: [test_accepts_multiplier_boundaries_without_coercion: 許可する倍率の両端と整数型を丸めず復元することを確認する]
+    #   処理: [1: 下端・上端と整数の有効倍率を記録へ設定する; 2: 復元後の値と型を確認する]
+    #   引数: []
+    #   戻り値: [None: 有効入力の拒否や不要な型変換は試験失敗]
+    # }
+    def test_accepts_multiplier_boundaries_without_coercion(self):
+        # 巨大値の拒否を直しても、有効値の比較や保存形式を変えない。
+        for multiplier in (0.5, 3.0, 1, 3):
+            record = self.record()
+            record["settings"]["ai_rethink_multiplier"] = multiplier
+            with self.subTest(multiplier=multiplier):
+                _, _, settings = restore_input_record(record)
+                self.assertEqual(settings["ai_rethink_multiplier"], multiplier)
+                self.assertIs(type(settings["ai_rethink_multiplier"]), type(multiplier))
+
 
 if __name__ == "__main__":
     unittest.main()
