@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.110
+
+チーム編集の正規化・検証・フォーメーション割当・ファイル名の安全化を、画面に依存しない処理としてGodotへ移植しました（#138の第一段）。
+
+追加したファイル
+
+- godot/scripts/data/team_editor_contract.gd
+
+  導出済みの編集項目と配置表を読む
+
+- godot/scripts/data/team_editor_normalizer.gd / team_editor_number.gd
+
+  編集用のチームデータと数値入力を、Pythonと同じ規則で整える
+
+- godot/scripts/data/team_editor_validator.gd / team_editor_issue.gd
+
+  保存前のチームデータを検証し、問題の場所と説明を返す
+
+- godot/scripts/data/team_editor_formation.gd
+
+  フォーメーションの配置と役割を選手へ割り当てる
+
+- godot/scripts/data/team_editor_filename.gd
+
+  チーム名とフォルダ名を安全な名前へ直す
+
+- godot/data/team_editor_contract.json
+
+  Pythonの定義から導出した編集項目と配置表
+
+- scripts/tools/godot_team_editor_contract.py
+
+  編集項目と配置表の導出と、古くなっていないかの検査
+
+- scripts/tools/godot_team_editor_fixture.py
+
+  Pythonの編集結果と、再現できない表記の差を検査用に書き出す
+
+- godot/tests/team_editor_tests.gd / tests/test_godot_team_editor.py
+
+  実GodotとPythonの両側で編集処理を検査する
+
+変更したファイル
+
+- godot/scripts/core/stat_scale.gd
+
+  数値の範囲と換算を、編集処理と共用できる関数に分けた
+
+- godot/scripts/data/uniform_decoder.gd
+
+  色の形式の確認を、文字列全体との一致に変更した
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  チーム検査に編集処理の検査を追加
+
+- godot/README.md / doc/Godot移行.md
+
+  対応表、進捗、既知の差、未移植の範囲を追加
+
+- doc/クラス一覧.md / doc/開発者ツール対応表.md / scripts/tools/CONTEXT.md
+
+  追加したクラスとツールを反映
+
+---
+
 ver 0.7.109
 
 変更したPythonファイルだけを、固定した版のRuffで整形確認する仕組みを、CIと手元の両方に加えました。
