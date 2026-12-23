@@ -1,7 +1,7 @@
 # {
 #   責務: [player_contact_tests: 選手同士の接触（重なり解消・タックル弾き飛ばし・ボール解放・再接触禁止）がPython実装と刻みごとに一致するかを実Godotで検査する]
 #   フィールド: [_assertions: 検査数; _failures: 失敗数]
-#   補足: [耐える技能の差し込み口は未接続（耐えない）で照合します。移動AI・技能・反則判定は対象外です]
+#   補足: [不動の体幹の耐える判定と奪取カウンターの所有変更を、Python参照と刻み・乱数・技能状態ごとに照合します。移動AI・反則判定は対象外です]
 # }
 extends SceneTree
 
@@ -78,7 +78,9 @@ func _run() -> void:
 		var data: Dictionary = parsed["data"] as Dictionary
 		for item: Dictionary in (data["contact"] as Dictionary)["cases"] as Array:
 			_replay(data["input"] as Dictionary, (data["contact"] as Dictionary), item)
-	print("KADOCALCIO_PLAYER_CONTACT_TESTS: %d assertions, %d failures; skill resistance NOT connected" % [_assertions, _failures])
+		for item: Dictionary in (data["contact"] as Dictionary)["turnover"] as Array:
+			_replay_turnover(data["input"] as Dictionary, item)
+	print("KADOCALCIO_PLAYER_CONTACT_TESTS: %d assertions, %d failures; stable core and turnover counter compared with Python" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
 
@@ -94,7 +96,7 @@ func _snapshot(state: MatchState, names: Array, players: Dictionary) -> Dictiona
 		var player: PlayerState = players[name] as PlayerState
 		out_players[name] = {"pos": [player.position.x, player.position.y], "knockback_timer": player.body.knockback_timer,
 			"knockback_velocity": [player.body.knockback_velocity.x, player.body.knockback_velocity.y],
-			"action": player.body.action_command, "action_timer": player.body.action_timer}
+			"action": player.body.action_command, "action_timer": player.body.action_timer, "skill": _skill_view(player)}
 	var ball: BallState = state.ball
 	var recovery: Variant = null
 	if ball.recovery_team != null:
@@ -104,7 +106,47 @@ func _snapshot(state: MatchState, names: Array, players: Dictionary) -> Dictiona
 	return {"players": out_players, "ball": {"owner": null if ball.owner == null else ball.owner.identity,
 			"position": [ball.position.x, ball.position.y, ball.position.z], "velocity": [ball.velocity.x, ball.velocity.y, ball.velocity.z],
 			"pickup_lock": ball.pickup_lock, "flight_type": ball.flight_type, "recovery_timer": ball.recovery_timer, "recovery_team": recovery},
-		"count": state.physical_collision_count, "contacts": contacts, "cooldowns": state.knockback_pair_cooldowns.duplicate()}
+		"count": state.physical_collision_count, "contacts": contacts, "cooldowns": state.knockback_pair_cooldowns.duplicate(),
+		"skill_counts": _skill_counts(state)}
+
+
+# {
+#   責務: [_skill_view: 一人の技能状態（コマンド・持続・スタミナ・再使用待ち）を参照と同じ形で作ります]
+#   処理: [1: コマンドと持続・スタミナを写す; 2: 再使用待ちと検討待ちを複製する]
+#   引数: [player: 選手]
+#   戻り値: [Dictionary: 比較用の技能状態]
+# }
+func _skill_view(player: PlayerState) -> Dictionary:
+	return {"command": player.body.skill_command, "timer": player.body.skill_timer, "stamina": player.stamina,
+		"cooldowns": player.body.skill_cooldowns.duplicate(), "consider": player.body.skill_consider_cooldowns.duplicate()}
+
+
+# {
+#   責務: [_skill_counts: 試合全体の技能の試み・失敗・発動の集計を参照と同じ形で作ります]
+#   処理: [1: 三つの集計を複製する]
+#   引数: [state: 試合状態]
+#   戻り値: [Dictionary: 比較用の集計]
+# }
+func _skill_counts(state: MatchState) -> Dictionary:
+	return {"attempt": state.skill_attempt_counts.duplicate(), "failure": state.skill_failure_counts.duplicate(),
+		"activation": state.skill_activation_counts.duplicate()}
+
+
+# {
+#   責務: [_reset_skills: 全選手の技能を未保有・待機の初期状態へ戻します]
+#   処理: [1: 保有技能を空にする; 2: 再使用待ち・検討待ち・コマンド・持続を初期化する]
+#   引数: [players: IDから選手]
+#   戻り値: [void]
+#   副作用: [選手の技能状態を更新します]
+# }
+func _reset_skills(players: Dictionary) -> void:
+	for key: String in players:
+		var player: PlayerState = players[key] as PlayerState
+		player.definition.skills = PackedStringArray()
+		player.body.skill_cooldowns = {}
+		player.body.skill_consider_cooldowns = {}
+		player.body.skill_command = "IDLE"
+		player.body.skill_timer = 0.0
 
 
 # {
@@ -121,6 +163,9 @@ func _apply_phase(phase: Dictionary, players: Dictionary) -> void:
 		player.body.action_command = spec["action"] as String
 		player.body.technique_command = spec["technique"] as String
 		player.sent_off = spec["sent_off"] as bool
+		var skill: String = spec["skill"] as String
+		player.body.skill_command = skill
+		player.body.skill_timer = 0.0 if skill == "IDLE" else 0.5
 
 
 # {
@@ -140,7 +185,7 @@ func _replay(input: Dictionary, contact: Dictionary, item: Dictionary) -> void:
 	for team: TeamState in [state.home, state.away]:
 		for player: PlayerState in team.players:
 			players[player.identity] = player
-	var rng: PythonRandomStream = PythonRandomStream.new(contact["seed"] as String)
+	var rng: PythonRandomStream = PythonRandomStream.new(item["seed"] as String)
 	var field: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
 	var index: int = 0
 	for team: TeamState in [state.home, state.away]:
@@ -153,6 +198,10 @@ func _replay(input: Dictionary, contact: Dictionary, item: Dictionary) -> void:
 			player.body.skill_command = "IDLE"
 			player.body.action_timer = 0.0
 			index += 1
+	# 技能は指定した選手だけに保有させ、それ以外は未保有のまま照合します。
+	_reset_skills(players)
+	for held_id: String in item["held"]:
+		(players[held_id] as PlayerState).definition.skills = PackedStringArray(item["held"][held_id] as Array)
 	var ball: BallState = state.ball
 	ball.owner = null
 	ball.last_touch = null
@@ -173,7 +222,70 @@ func _replay(input: Dictionary, contact: Dictionary, item: Dictionary) -> void:
 			first_phase = false
 		for _step: int in phase["steps"] as int:
 			PlayerContactSystem.tick_cooldowns(state, contact["step"] as float)
-			PlayerContactSystem.resolve(state, rng)
+			MatchTickSchedule._resolve_collisions(state, contact["step"] as float, rng)
 			_same(_snapshot(state, names, players), (item["frames"] as Array)[frame], "%s/%d" % [label, frame])
 			frame += 1
 	_same(rng.random(), item["rng_next"], label + "/rng")
+
+
+# {
+#   責務: [_replay_turnover: 奪取カウンターのケースを実Godotの所有変更で再生し、変更前後と乱数をPython参照と比較します]
+#   処理: [1: 核と選手の技能を配置する; 2: 前の保有者を通常の所有変更で置く; 3: 乱数と集計を固定して新しい保有者へ所有変更する; 4: 前後と乱数の次の値を比較する]
+#   引数: [input: 正式試合入力; item: 奪取ケース]
+#   戻り値: [void: 差分を失敗数へ記録します]
+#   副作用: [試合核と選手の技能状態を更新します]
+# }
+func _replay_turnover(input: Dictionary, item: Dictionary) -> void:
+	var label: String = "turnover/" + (item["name"] as String)
+	var kernel: MatchKernel = MatchKernel.from_input(input.duplicate(true))
+	_assertions += 1
+	if not (kernel.error.is_empty() and kernel.apply({"kind": "START"})):
+		_failures += 1
+		return
+	var state: MatchState = kernel._state
+	var players: Dictionary = {}
+	for team: TeamState in [state.home, state.away]:
+		for player: PlayerState in team.players:
+			players[player.identity] = player
+	_reset_skills(players)
+	(players[item["new"]] as PlayerState).definition.skills = PackedStringArray(item["held"] as Array)
+	var ball: BallState = state.ball
+	ball.owner = null
+	ball.last_touch = null
+	ball.intended = null
+	var offset: Array = [8.0, -3.0]
+	if item["previous"] != null:
+		BallPossessionSystem.change_owner(state, players[item["previous"]] as PlayerState,
+			PythonRandomStream.new(item["seed"] as String), offset)
+	# 前の保有者を置いた乱数と集計は除き、新しい保有者への変更だけを比べます。
+	state.skill_attempt_counts = {}
+	state.skill_failure_counts = {}
+	state.skill_activation_counts = {}
+	state.counterattack_timer = {"HOME": 0.0, "AWAY": 0.0}
+	# 判断待ちも0へ戻し、変更で決まる値だけを比べます。
+	state.decision_timer = 0.0
+	var names: Array = ((item["before"] as Dictionary)["confidence"] as Dictionary).keys()
+	names.sort()
+	_same(_turnover_snapshot(state, players, names), item["before"], label + "/before")
+	var rng: PythonRandomStream = PythonRandomStream.new(item["seed"] as String)
+	BallPossessionSystem.change_owner(state, players[item["new"]] as PlayerState, rng, offset)
+	_same(_turnover_snapshot(state, players, names), item["after"], label + "/after")
+	_same(rng.random(), item["rng_next"], label + "/rng")
+
+
+# {
+#   責務: [_turnover_snapshot: 所有変更後の奪取カウンター関連の観測値を参照と同じ形で作ります]
+#   処理: [1: 所有者と側ごとのカウンター残り秒; 2: 関係する選手の自信と技能状態; 3: 技能集計と判断待ち]
+#   引数: [state: 試合状態; players: IDから選手; names: 関係する選手ID]
+#   戻り値: [Dictionary: 比較用の値]
+# }
+func _turnover_snapshot(state: MatchState, players: Dictionary, names: Array) -> Dictionary:
+	var confidence: Dictionary = {}
+	var skill: Dictionary = {}
+	for name: String in names:
+		var player: PlayerState = players[name] as PlayerState
+		confidence[name] = player.confidence
+		skill[name] = _skill_view(player)
+	return {"owner": null if state.ball.owner == null else state.ball.owner.identity,
+		"counterattack": {"HOME": state.counterattack_timer["HOME"], "AWAY": state.counterattack_timer["AWAY"]},
+		"confidence": confidence, "skill": skill, "skill_counts": _skill_counts(state), "decision_timer": state.decision_timer}

@@ -130,6 +130,45 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             identity_of(match, object())
 
+    def test_contact_fixture_covers_stable_core_and_turnover_branches(self) -> None:
+        """不動の体幹と奪取カウンターの、発動・外れ・未保有・例外の各分岐がPython参照で実際に通ることを確かめる。"""
+        from scripts.tools.godot_contact_fixture import write_contact_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            path, _ = write_contact_fixture(Path(directory))
+            contact = json.loads(Path(path).read_text(encoding="utf-8"))["contact"]
+        cases = {case["name"]: case for case in contact["cases"]}
+        turnover = {case["name"]: case for case in contact["turnover"]}
+
+        def counts(frame: dict, kind: str) -> dict:
+            return frame["skill_counts"][kind]
+
+        resist = cases["stable_core_resists"]
+        self.assertEqual(sum(counts(resist["frames"][-1], "activation").values()), 1)
+        self.assertEqual(resist["frames"][-1]["count"], 0)
+        self.assertEqual(resist["frames"][0]["cooldowns"], {"AWAY:2|HOME:1": 1.6})
+        self.assertEqual(resist["frames"][0]["contacts"], ["AWAY:2|HOME:1"])
+
+        failed = cases["stable_core_roll_failed"]
+        self.assertGreaterEqual(sum(counts(failed["frames"][-1], "failure").values()), 1)
+        self.assertEqual(failed["frames"][-1]["count"], 1)
+
+        not_attempted = cases["stable_core_held_both"]
+        self.assertEqual(counts(not_attempted["frames"][-1], "attempt"), {})
+        self.assertEqual(not_attempted["frames"][-1]["count"], 1)
+
+        busy = cases["stable_core_busy_skill"]
+        self.assertEqual(counts(busy["frames"][-1], "attempt"), {})
+        self.assertEqual(busy["frames"][-1]["count"], 1)
+
+        self.assertEqual(turnover["turnover_activates"]["after"]["counterattack"]["HOME"], 4.6)
+        self.assertEqual(sum(turnover["turnover_activates"]["after"]["skill_counts"]["activation"].values()), 1)
+        self.assertEqual(sum(turnover["turnover_roll_failed"]["after"]["skill_counts"]["failure"].values()), 1)
+        self.assertEqual(turnover["turnover_roll_failed"]["after"]["counterattack"], {"HOME": 0.0, "AWAY": 0.0})
+        for name in ("turnover_not_held", "turnover_same_team", "turnover_no_previous"):
+            with self.subTest(name=name):
+                self.assertEqual(turnover[name]["after"]["skill_counts"]["attempt"], {})
+                self.assertEqual(turnover[name]["after"]["counterattack"], {"HOME": 0.0, "AWAY": 0.0})
+
     def test_kick_contact_body_fixtures(self) -> None:
         from scripts.tools.godot_body_fixture import write_body_fixture
         from scripts.tools.godot_body_state_fixture import write_body_state_fixture
