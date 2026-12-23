@@ -76,6 +76,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `player.py`の能力値（`player_stat`）・`player_style_system.py`の`STYLE_FIELDS` | `scripts/tools/godot_stat_usage.py` / `doc/Godot能力値対応表.md` | #130。全能力キーのGodot参照ファイルの対応表と、未参照の主キーが0件である回帰検査（`tests/test_godot_stat_usage.py`）。作用の強さの一致は各関数の照合に任せる |
 | `match_session.py` / `match_observation.py` / `match_trace_comparison.py` | `match_kernel.gd` / `match_snapshot.gd` / `match_trace_comparison.gd` | 共通操作・独立観測・差分。通常プレイは未接続処理があれば拒否 |
 | `tests/` / `scripts/tools/godot_team_oracle.py` | `tests/run_tests.gd` / `tests/team_data_tests.gd` | 実Godotで検査。Python側テストは参照fixture生成とラッパーの失敗分岐を検査 |
+| `team_editor.py` の `normalize_payload` / `validate_payload` / `apply_formation` / `role_for_position_y` / `safe_team_filename` / `safe_team_folder` | `scripts/data/team_editor_normalizer.gd` / `team_editor_validator.gd` / `team_editor_formation.gd` / `team_editor_filename.gd` / `team_editor_number.gd` / `team_editor_issue.gd` / `team_editor_contract.gd` | #138の第一段。画面に依存しない編集処理をPython参照と374検査で照合。保存・修復・編集画面は未移植 |
 
 **注意（#126時点）**: 身体規則（`stamina_rules` / `jump_rules` / `physical_rules` / `player_body_system`）と接触（`player_contact_system`）は、まだ試合の固定更新へ接続していません。Python参照との照合テストからのみ呼ばれ、通常の試合では選手の `body` は初期値のままです。更新順への接続は、移動AI・タックル成否を移す後続の単位で行います。
 
@@ -93,7 +94,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 
 ## Python参照契約と互換検査
 
-範囲/ランク/キー別名/タイプ/スキル/ユニフォーム定義の正本は既存Python。Godot実行はPythonに依存せず、導出済み `data/team_contract.json` を読みます。正本変更時のみ明示再生成してください:
+範囲/ランク/キー別名/タイプ/スキル/ユニフォーム定義の正本は既存Python。Godot実行はPythonに依存せず、導出済み `data/team_contract.json` を読みます。正本変更時のみ明示再生成してください（チーム編集の項目と配置表は `data/team_editor_contract.json`。同じ手順で `godot_team_editor_contract` を使います）:
 
 ```powershell
 .venv\Scripts\python.exe -m scripts.tools.godot_team_contract --write
