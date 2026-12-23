@@ -1,4 +1,5 @@
 """実際の Game() を進めても、リポジトリ直下の利用者セーブ・設定が変化しないことを確認する。"""
+
 import hashlib
 import os
 from pathlib import Path
@@ -7,8 +8,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("KADOKA_DISABLE_GPU", "1")
 
-from scripts.app.game_app import Game  # noqa: E402 環境変数の設定後に読み込む
-from scripts.league import league_manager  # noqa: E402 環境変数の設定後に読み込む
+from scripts.app.game_app import Game
+from scripts.league import league_manager
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARDED_JSON_NAMES = ("leagues.json", "league_state.json", "performance_settings.json")
@@ -54,6 +55,24 @@ def test_game_session_does_not_touch_repository_saves(tmp_path):
     game.league_manager.create_new_save("回帰テスト")
     game.league_manager.save()
 
-    assert not Path(league_manager.LEAGUE_SAVE_DIR).resolve().is_relative_to(ROOT.resolve())
-    assert not Path(league_manager.LEAGUE_STATE_PATH).resolve().is_relative_to(ROOT.resolve())
+    assert (
+        not Path(league_manager.LEAGUE_SAVE_DIR)
+        .resolve()
+        .is_relative_to(ROOT.resolve())
+    )
+    assert (
+        not Path(league_manager.LEAGUE_STATE_PATH)
+        .resolve()
+        .is_relative_to(ROOT.resolve())
+    )
     assert _snapshot(ROOT) == before
+
+
+# {
+#   責務: [test_shared_fixture_does_not_write_into_test_tmp_path: 共通fixtureがテスト自身のtmp_pathに何も作らないことを確認する]
+#   処理: [1: fixture適用後のtmp_path直下を列挙する; 2: 空であることを検査する]
+#   引数: [tmp_path: テスト専用の一時フォルダ（fixture適用後の状態を見る）]
+#   戻り値: [None: assertの成否で判定する]
+# }
+def test_shared_fixture_does_not_write_into_test_tmp_path(tmp_path):
+    assert list(tmp_path.iterdir()) == []

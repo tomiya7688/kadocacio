@@ -1,4 +1,5 @@
 """テスト共通の設定。利用者の実セーブ・設定をテストが読み書きしないよう保存先を一時フォルダへ向ける。"""
+
 import shutil
 from pathlib import Path
 
@@ -11,20 +12,26 @@ from scripts.team import team_editor_data
 ROOT = Path(__file__).resolve().parents[1]
 STATE_FILE_NAMES = ("leagues.json", "league_state.json", "performance_settings.json")
 # 差し替える保存先の定数名。リーグ管理とチーム編集の両モジュールが同名の定数を持つ。
-REDIRECTED_CONSTANT_NAMES = ("LEAGUES_PATH", "LEAGUE_STATE_PATH", "LEAGUE_SAVE_DIR", "LEAGUE_TEMPLATE_DIR")
+REDIRECTED_CONSTANT_NAMES = (
+    "LEAGUES_PATH",
+    "LEAGUE_STATE_PATH",
+    "LEAGUE_SAVE_DIR",
+    "LEAGUE_TEMPLATE_DIR",
+)
 
 
 # {
-#   責務: [isolated_save_paths: 全テストの保存先をpytestの一時フォルダへ向け、リポジトリ直下の利用者データを守る]
-#   処理: [1: 一時フォルダへリポジトリ直下の状態JSONの複製を置く; 2: リーグ・チーム編集モジュールの保存先定数を差し替える; 3: 設定の既定保存先を差し替える; 4: テスト終了後にすべて元へ戻す]
-#   引数: [tmp_path: テストごとの一時フォルダ; monkeypatch: 差し替えを元へ戻すpytest機能]
+#   責務: [isolated_save_paths: 全テストの保存先をテストごとの一時フォルダとは別のpytest一時フォルダへ向け、リポジトリ直下の利用者データを守る]
+#   処理: [1: tmp_path_factoryでテスト本体のtmp_pathとは別のisolated_saves一時フォルダを作る; 2: そこへリポジトリ直下の状態JSONの複製を置く; 3: リーグ・チーム編集モジュールの保存先定数を差し替える; 4: 設定の既定保存先を差し替える; 5: テスト終了後にすべて元へ戻す]
+#   引数: [tmp_path_factory: セッション共通の一時フォルダ作成機能（テストのtmp_pathには何も作らない）; monkeypatch: 差し替えを元へ戻すpytest機能]
 #   戻り値: [None: fixtureとして副作用だけを提供する]
-#   副作用: [テスト中のモジュール定数と関数の既定引数が一時フォルダを指す。リポジトリ直下のファイルは読み取りのみ]
-#   補足: [テストが自分で同名の定数を差し替えた場合は、そちらの値が優先される]
+#   副作用: [テスト中のモジュール定数と関数の既定引数が隔離先を指す。リポジトリ直下のファイルは読み取りのみ]
+#   補足: [テストが自分で同名の定数を差し替えた場合は、そちらの値が優先される。隔離先はテストの tmp_path の外にあるため、tmp_path が空であることを検査するテストと衝突しない]
 # }
 @pytest.fixture(autouse=True)
-def isolated_save_paths(tmp_path, monkeypatch):
-    state_dir = tmp_path / "isolated_saves" / "state"
+def isolated_save_paths(tmp_path_factory, monkeypatch):
+    isolated_root = tmp_path_factory.mktemp("isolated_saves")
+    state_dir = isolated_root / "state"
     state_dir.mkdir(parents=True)
     for name in STATE_FILE_NAMES:
         source = ROOT / name
