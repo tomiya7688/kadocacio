@@ -22,6 +22,24 @@ ver num.num.num
 
 ---
 
+ver 0.7.102
+
+PR #102で失われた回帰テストを main のAPIに合わせて回収し、seed・AI評価・チューナーの確認を強めました。
+
+追加したファイル
+
+- tests/test_ai_evaluator_job.py
+- tests/test_team_tuner_seed_contract.py
+
+変更したファイル
+
+- tests/test_match_seed_contract.py
+- tests/test_league_simulation_session.py
+- tests/test_match_event_history.py
+- doc/versions.md
+
+---
+
 ver 0.7.101
 
 Python版の試合画面で芝と観客席に奥行きを加え、得点と試合情報を読みやすくしました。
