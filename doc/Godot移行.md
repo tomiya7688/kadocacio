@@ -72,6 +72,7 @@
 - 完了（得点）: 境界イベント`GOAL`を`BoundaryRestartSystem.resolve`が`GoalSystem.handle_goal`で解決します（得点・得点者名・自信の増減・イベント・`goal_scorers`の末尾8件・案内「GOAL  略称」2.2秒・保留中の監督変更・失点側のキックオフ再配置。再開の準備は始めません）。24条件（得点側・最後の接触が得点側/失点側/無し・既存の得点者0/3/7/8件・交代待ち）をPython参照と照合しています（`goal_tests.gd`）。
 - 完了（他会場の時計）: 再開準備中に止まるのはその試合の時計だけで、他会場を一括停止しないことを検査しました（ver 0.7.100）。`boundary_restart_tests.gd`の`_check_independent_venues`が、同じ入力の`MatchKernel`を二つ作り、片方だけをスローインの準備へ入れて同じ回数STEPします。準備中の会場は`game_time`が止まり`simulation_elapsed`は進むこと、別会場は準備中でなく`game_time`が進むことを確認します。時計は核ごとの`MatchState.clock`にあり、共有の停止状態を持ちません。
 - 残り（当時）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。後に`LooseBallSystem`が`BallContactSystem`を接続したため、既定の刻み表では接触候補を同じ刻みで解決します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
+- 完了判定（2026-12-23）: #129の完了条件を確認しました。全件Godotテストは41スイートで失敗0です（通し試合の検査の上限調整はPR #218）。実行スモーク（`godot_runner smoke`）は終了コード0です。再開時の時計停止は `boundary_restart_tests.gd`、最後の接触とカード・退場は `foul_tests.gd` で検査します。上の「残り（当時）」の接触候補の解決器は、接続済みです。監督AIは #131 の範囲です。
 
 ## #130 の進捗
 
