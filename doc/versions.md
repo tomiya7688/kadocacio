@@ -22,6 +22,26 @@ ver num.num.num
 
 ---
 
+ver 0.7.100
+
+Godot移行（#129）: 再開準備中はその試合の時計だけ止まり、別会場の時計は進むことを実Godotで検査します
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/tests/boundary_restart_tests.gd
+
+  同じ入力の核を二つ作り、片方だけをスローインの準備へ入れて同じ回数STEPし、準備中の会場は試合時計が止まり演算経過は進むこと、別会場は準備中でなく試合時計が進むことを確認する`_check_independent_venues`を追加
+
+- doc/Godot移行.md / godot/README.md / doc/versions.md
+
+  #129の進捗と移行表に検査を追記
+
+---
+
 ver 0.7.99
 
 Godot移行（#130）: 全能力値がGodotの試合演算で参照されているかの対応表と回帰検査を追加しました
