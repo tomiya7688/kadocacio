@@ -79,7 +79,7 @@ static func apply_formation(payload: Dictionary, formation: String, templates: D
 #   戻り値: [Dictionary: GKとして扱う選手の参照]
 # }
 static func _find_keeper(players: Array[Dictionary]) -> Dictionary:
-	# 文字列化の一致はPythonのstr()と同じ表記で判定します（11.0は「11」と一致しません）。
+	# 文字列化はpy_textで行います。JSONの11と11.0はGodotで区別できないため、どちらも「11」と一致します（既知の差）。
 	for player: Dictionary in players:
 		if TeamEditorNumber.py_text(player.get("ポジションY")) == "11":
 			return player

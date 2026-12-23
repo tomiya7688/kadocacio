@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_uniform()
 	_test_roles()
 	_test_formation()
+	_test_known_differences()
 	_test_filename()
 	_test_folder()
 	_test_coverage()
@@ -128,6 +129,26 @@ func _test_formation() -> void:
 		var formation: String = row["formation"] as String
 		TeamEditorFormation.apply_formation(payload, formation)
 		_expect(_same(payload["選手一覧"], row["output"]), "formation: " + str(row["name"]))
+
+
+# {
+#   責務: [_test_known_differences: Godotで再現できないPython表記の差を、記録どおりに検査します]
+#   処理: [1: 文字表記の行ごとにGodotの結果がGodotの期待値と一致し、Pythonの値とは異なることを確かめます; 2: 配置の行も同じ規則で確かめます]
+#   引数: []
+#   戻り値: [void: 差分や差が無い場合に試験失敗を記録します]
+# }
+func _test_known_differences() -> void:
+	# 既知の差は黙って期待値を合わせず、Pythonと異なることまで確かめます。
+	var known: Dictionary = _oracle["known_differences"] as Dictionary
+	for row: Dictionary in known["text"] as Array:
+		var actual: String = TeamEditorNumber.py_text(row["input"])
+		_expect(actual == str(row["godot"]), "known text (godot): " + str(row["name"]))
+		_expect(str(row["python"]) != str(row["godot"]), "known text differs from python: " + str(row["name"]))
+	for row: Dictionary in known["formation"] as Array:
+		var payload: Dictionary = {"選手一覧": _copy(row["input"])}
+		TeamEditorFormation.apply_formation(payload, str(row["formation"]))
+		_expect(_same(payload["選手一覧"], row["godot_output"]), "known formation (godot): " + str(row["name"]))
+		_expect(not _same(row["python_output"], row["godot_output"]), "known formation differs from python: " + str(row["name"]))
 
 
 # {

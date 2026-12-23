@@ -68,10 +68,11 @@ static func optional_number(value: Variant) -> Variant:
 #   責務: [py_text: 値をPythonのstr()に近い文字列へ変換し、編集用の文字列比較を揃えます]
 #   処理: [1: nullと真偽値をPythonの綴りにします; 2: 整数と整数値の実数を整数の表記にします; 3: 文字列はそのまま返します]
 #   引数: [value: JSONから読んだ値]
-#   戻り値: [String: Pythonのstr()と一致する文字列。配列と辞書のPython表記は未対応です]
+#   戻り値: [String: Pythonのstr()に近い文字列。既知の差: 整数値の実数（11.0は"11"）、-0.0、1e16以上の実数、配列と辞書]
 # }
 static func py_text(value: Variant) -> String:
-	# Godotの小数表記はPythonと違うため、整数値の実数だけ「.0」を付けて揃えます。
+	# Godotの JSON 読込は 11 と 11.0 をどちらも実数にし区別できないため、整数値は整数の表記で統一します。
+	# この差はPythonの str(11.0) == "11.0" と食い違うため既知の差として、fixtureで分けて検査します。
 	if value == null:
 		return "None"
 	if value is bool:
@@ -80,7 +81,6 @@ static func py_text(value: Variant) -> String:
 		return str(value)
 	if value is float:
 		var number: float = value as float
-		# Godotの JSON 読込は整数も実数にするため、整数値は整数表記で揃えます（JSONの 11.0 は 11 と同じ扱いになります）。
 		if is_finite(number) and number == floorf(number) and absf(number) < 1.0e16:
 			return str(int(number))
 		return str(number)

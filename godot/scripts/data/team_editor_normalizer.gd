@@ -147,11 +147,10 @@ static func _source_bounds(payload: Dictionary) -> Array[float]:
 		return legacy
 	var current: Dictionary = scale["current"] as Dictionary
 	var meta: Dictionary = metadata as Dictionary
+	# 文字列や下線入りの数値はPythonのfloat()と同じ規則でTeamEditorNumberが解釈し、検証はStatScaleに任せます。
 	var minimum: float = TeamEditorNumber.to_number(meta.get("最小", current["最小"]))
 	var maximum: float = TeamEditorNumber.to_number(meta.get("最大", current["最大"]))
-	if not is_finite(minimum) or not is_finite(maximum) or maximum <= minimum:
-		return legacy
-	return [minimum, maximum]
+	return StatScale.bounds_from_numbers(minimum, maximum)
 
 
 # {
@@ -163,15 +162,8 @@ static func _source_bounds(payload: Dictionary) -> Array[float]:
 static func _remap_stat(value: Variant, bounds: Array[float], default_value: Variant) -> int:
 	# 既定値が範囲外でも、Python参照と同じく先に範囲内へ制限してから比率を求めます。
 	var fallback: float = bounds[0] if default_value == null else TeamEditorNumber.as_float(default_value)
-	var numeric: float = TeamEditorNumber.to_number(value)
-	if not is_finite(numeric):
-		numeric = fallback
-	var span: float = maxf(1.0, bounds[1] - bounds[0])
-	var unit: float = (clampf(numeric, bounds[0], bounds[1]) - bounds[0]) / span
-	var current: Dictionary = (TeamContract.values()["scale"] as Dictionary)["current"] as Dictionary
-	var low: float = TeamEditorNumber.as_float(current["最小"])
-	var high: float = TeamEditorNumber.as_float(current["最大"])
-	return JsonValue.round_even(low + clampf(unit, 0.0, 1.0) * (high - low))
+	# 換算式は StatScale.remap_number に一本化し、ここでは既定値の選択と数値化だけを行います。
+	return StatScale.remap_number(TeamEditorNumber.to_number(value), bounds, fallback)
 
 
 # {

@@ -399,10 +399,57 @@ def uniform_cases() -> list[dict]:
 
 
 # {
+#   責務: [known_differences: Godotで再現できないPython表記の差を、Python側の値と分けて記録します]
+#   処理: [1: 数値の文字表記の差（11.0、-0.0、1e16、配列）をPythonのstr()で記録します; 2: 11.0の配置は11として配置した結果をGodotの期待値にします]
+#   引数: []
+#   戻り値: [dict]: textとformationの二つの一覧。各行はpython（Python参照）とgodot（Godotの期待値）を持つ
+# }
+def known_differences() -> dict:
+    # Godotは11と11.0を区別できないため、11.0の入力では「11として扱った結果」をGodotの期待値にします。
+    # 差が実在することは、Godot検査でも両方の値が異なることを確かめます。
+    text_rows = [
+        {"name": "float_integer_11", "input": 11.0, "python": str(11.0), "godot": "11",
+         "reason": "Godotは11と11.0を同じ実数として読むため、整数値の実数は整数の表記になります"},
+        {"name": "negative_zero", "input": -0.0, "python": str(-0.0), "godot": "0",
+         "reason": "Godotの整数表記では負のゼロの符号が残りません"},
+        {"name": "float_1e16", "input": 1e16, "python": str(1e16), "godot": "10000000000000000.0",
+         "reason": "Python は1e16以上を指数表記にしますが、Godotの実数表記は指数表記にしません"},
+        {"name": "list_value", "input": ["a"], "python": str(["a"]), "godot": '["a"]',
+         "reason": "Pythonの配列表記と、Godotの配列表記は異なります"},
+    ]
+    full = base_team()["選手一覧"]
+    # 実在するGKの配置Yを8へ移し、11を持つ選手を一人だけにして、11と11.0の解釈の差が結果に出るようにします。
+    float_keeper = deepcopy(full)
+    for item in float_keeper:
+        if str(item.get("ポジションY")) == "11":
+            item["ポジションY"] = 8
+            item["ポジション"] = "DF"
+    float_keeper[3]["ポジションY"] = 11.0
+    float_keeper[3]["ポジション"] = "MF"
+    integer_keeper = deepcopy(float_keeper)
+    integer_keeper[3]["ポジションY"] = 11
+    python_payload = {"選手一覧": deepcopy(float_keeper)}
+    editor.apply_formation(python_payload, "4-4-2")
+    godot_payload = {"選手一覧": deepcopy(integer_keeper)}
+    editor.apply_formation(godot_payload, "4-4-2")
+    formation_rows = [
+        {
+            "name": "float_keeper_y:4-4-2",
+            "formation": "4-4-2",
+            "input": roundtrip(float_keeper),
+            "python_output": roundtrip(python_payload["選手一覧"]),
+            "godot_output": roundtrip(godot_payload["選手一覧"]),
+            "reason": "Pythonは配置Yの11.0を「11」と一致させないためGKを取り違え、Godotは11として扱います",
+        },
+    ]
+    return {"text": text_rows, "formation": formation_rows}
+
+
+# {
 #   責務: [fixture_document: 全ケースをまとめた参照データを作ります]
 #   処理: [1: 各検査領域のケースを作ります; 2: 文書の形式と件数を一箇所で組み立てます]
 #   引数: []
-#   戻り値: [dict]: normalize・uniform・role・formation・filename・folderの一覧
+#   戻り値: [dict]: normalize・uniform・role・formation・filename・folder・known_differencesの一覧
 # }
 def fixture_document() -> dict:
     # 検査の対象を一つの文書に集め、Godot側は件数の0と欠落を失敗として扱います。
@@ -413,6 +460,7 @@ def fixture_document() -> dict:
         "formation": formation_cases(),
         "filename": filename_cases(),
         "folder": folder_cases(),
+        "known_differences": known_differences(),
     }
 
 
