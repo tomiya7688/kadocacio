@@ -6,7 +6,10 @@ from pathlib import Path
 
 from scripts.core.paths import USER_LOG_DIR
 from scripts.core.settings import FIELD
-from scripts.match.intelligence_system import choose_utility_action, strategic_possession_risk
+from scripts.match.intelligence_system import (
+    choose_utility_action,
+    strategic_possession_risk,
+)
 from scripts.match.match_engine import Match
 from scripts.match.player_command import PlayerCommand
 from scripts.tools.godot_match_fixture import write_fixture
