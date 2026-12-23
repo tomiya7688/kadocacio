@@ -72,12 +72,13 @@
 - `cli_parser.py`: 共通引数と引数誤りのJSON化
 - `cli_render.py`: 人向けとJSONの出力
 - `cli_runner.py`: 実行、失敗分類、`--output`
+- `cli_atomic_write.py`: 同じフォルダの一時ファイルへ書いてから置き換える原子的な書込み。元の内容は書込み失敗時も変わりません
 
 テストは `tests/test_developer_cli_contract.py` です。
 
 ## 制約
 
-- `migrate_stat_scale` と `migrate_team_ids` の書込みは、一時ファイルを経由しません。書込み中に失敗したファイルは壊れる可能性があり、`artifacts` に含まれません。`errors[].path` のファイルを確認してください。
+- 3ツールの書込みと `--output` の結果ファイルは、`cli_atomic_write.py` で同じフォルダの一時ファイルへ書いてから置き換えます。書込み途中で失敗したファイルは元の内容のまま残り、`artifacts` に含まれません。一部のファイルを変えた後の失敗は終了コード4で示し、変更済みは `artifacts` に入ります。
 - `migrate_team_metadata` は、`--teams-root` で対象の親フォルダを指定できます。省略時はリポジトリの `teams/` です。
 - `migrate_team_ids` は、`--no-reference-update` がなければ、実際のリーグ定義とセーブの参照も更新します。`--teams-root` に別のフォルダを指定しても同じです。
 - 対象フォルダがない場合は、従来どおり終了コード0で、警告を出します。

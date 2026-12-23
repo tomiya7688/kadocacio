@@ -19,6 +19,7 @@ from scripts.team.team_identity import (
     legacy_team_id,
     team_id_aliases,
 )
+from scripts.tools.cli_atomic_write import atomic_write_bytes
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
@@ -32,7 +33,7 @@ def _decode_json_bytes(raw: bytes) -> tuple[str, bytes]:
 
 # {
 #   責務: [_append_root_fields: 既存の整形を保ってJSONの最上位へ項目を追記する]
-#   処理: [1: 追記項目がなければ終了; 2: 追記後の内容を作って検査; 3: dry-runでなければ書く]
+#   処理: [1: 追記項目がなければ終了; 2: 追記後の内容を作って検査; 3: dry-runでなければ原子的に書く]
 #   引数: [path: 対象ファイル; fields: 追記する項目; dry_run: 書かない]
 #   戻り値: [bool: 変更した、または変更する予定ならTrue。不正なJSONはValueError]
 # }
@@ -65,13 +66,13 @@ def _append_root_fields(path: Path, fields: list[tuple[str, object]], *, dry_run
         inserted = trimmed + separator + newline + additions + newline + after
     json.loads(inserted)
     if not dry_run:
-        path.write_bytes(bom + inserted.encode("utf-8"))
+        atomic_write_bytes(path, bom + inserted.encode("utf-8"))
     return True
 
 
 # {
 #   責務: [_replace_reference_ids: 参照ファイル内の旧チームIDを新IDへ置き換える]
-#   処理: [1: 文字列全体が一致するIDだけ置換; 2: 変化がなければ終了; 3: 検査してdry-runでなければ書く]
+#   処理: [1: 文字列全体が一致するIDだけ置換; 2: 変化がなければ終了; 3: 検査してdry-runでなければ原子的に書く]
 #   引数: [path: 参照ファイル; replacements: 旧IDと新ID; dry_run: 書かない]
 #   戻り値: [bool: 変更した、または変更する予定ならTrue。不正なJSONはValueError]
 # }
@@ -90,7 +91,7 @@ def _replace_reference_ids(path: Path, replacements: dict[str, str], *, dry_run:
         return False
     json.loads(changed)
     if not dry_run:
-        path.write_bytes(bom + changed.encode("utf-8"))
+        atomic_write_bytes(path, bom + changed.encode("utf-8"))
     return True
 
 

@@ -19,6 +19,7 @@ from scripts.core.stat_scale import (
 )
 from scripts.team.team_data import PLAYER_STAT_CANONICAL_KEYS
 from scripts.team.team_editor_data import STAT_FIELDS
+from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
@@ -66,7 +67,7 @@ def migrate_payload(payload: dict) -> tuple[dict, bool]:
 
 # {
 #   責務: [migrate_directory: フォルダ内のチームJSONの能力値スケールを変換する]
-#   処理: [1: 名前順に読み込む; 2: オブジェクト以外を読み飛ばす; 3: 変換が必要なら記録し、dry-runでなければ書く]
+#   処理: [1: 名前順に読み込む; 2: オブジェクト以外を読み飛ばす; 3: 変換が必要なら記録し、dry-runでなければ原子的に書く]
 #   引数: [root: 対象フォルダ; dry_run: 書かずに計画だけ作る; progress: 任意の処理位置と対象の記録]
 #   戻り値: [tuple: 調べた件数と変更件数。不正なJSONはValueError]
 # }
@@ -86,7 +87,7 @@ def migrate_directory(root: Path, *, dry_run: bool = False, progress: CliProgres
             continue
         changed_count += 1
         if not dry_run:
-            path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         progress.changed.append(path)
     return examined, changed_count
 

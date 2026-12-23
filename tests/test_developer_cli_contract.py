@@ -11,7 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.tools import cli_runner, migrate_stat_scale, migrate_team_ids, migrate_team_metadata
+from scripts.tools import cli_atomic_write, cli_runner, migrate_stat_scale, migrate_team_ids, migrate_team_metadata
 from scripts.tools.cli_exit_code import ExitCode
 
 
@@ -342,3 +342,99 @@ class CliInProcessContractTests(TempCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# {
+#   責務: [AtomicWriteContractTests: 書込み途中の失敗で元の内容と一時ファイルの有無を守る契約を検証する]
+#   フィールド: []
+# }
+class AtomicWriteContractTests(TempCase):
+    # {
+    #   責務: [_fail_on_write: 指定回目の書込みだけ半分を書いてOSErrorにする]
+    #   処理: [1: 本物の書込みを保持; 2: 指定回目は半分だけ書いて失敗; 3: それ以外は本物を呼ぶ]
+    #   引数: [fail_on: 失敗させる書込みの回数（1始まり）]
+    #   戻り値: [_patch: 書込み関数を差し替えるパッチ]
+    # }
+    def _fail_on_write(self, fail_on: int):
+        real = cli_atomic_write._write_content
+        calls = []
+
+        # {
+        #   責務: [write: 1回分の書込みを本物へ渡すか途中で失敗させる]
+        #   処理: [1: 回数を数える; 2: 指定回目は半分を書いてOSErrorにする; 3: それ以外は本物を呼ぶ]
+        #   引数: [handle: 書込み先; content: 書く内容]
+        #   戻り値: [None: 書込みを行う。失敗はOSError]
+        # }
+        def write(handle, content):
+            calls.append(content)
+            if len(calls) == fail_on:
+                real(handle, content[: len(content) // 2])
+                raise OSError("書込み途中の失敗")
+            real(handle, content)
+
+        return patch.object(cli_atomic_write, "_write_content", side_effect=write)
+
+    # {
+    #   責務: [test_stat_scale_first_write_fails: 1件目の書込み途中の失敗で元の内容と一時ファイルを残さない]
+    #   処理: [1: 1件目を途中で失敗させる; 2: 終了コードと件数を確認; 3: フォルダの内容が変わらないことを確認]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_stat_scale_first_write_fails(self):
+        write_json(self.teams / "a.json", LEGACY)
+        before = snapshot(self.root)
+        with self._fail_on_write(1):
+            code, out, _ = invoke(migrate_stat_scale, "--root", self.teams, "--json")
+        self.assertEqual((code, json.loads(out)["summary"]["changed"]), (int(ExitCode.EXECUTION), 0))
+        self.assertEqual(snapshot(self.root), before)
+
+    # {
+    #   責務: [test_stat_scale_second_write_fails: 2件目で失敗したら1件目だけ変更し2件目は元のまま残す]
+    #   処理: [1: 2件目を途中で失敗させる; 2: 終了コード4と件数1を確認; 3: 2件目が元のまま・一時ファイルなしを確認]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_stat_scale_second_write_fails(self):
+        write_json(self.teams / "a.json", LEGACY)
+        write_json(self.teams / "b.json", LEGACY)
+        before = snapshot(self.root)
+        with self._fail_on_write(2):
+            code, out, _ = invoke(migrate_stat_scale, "--root", self.teams, "--json")
+        data = json.loads(out)
+        self.assertEqual((code, data["summary"]["changed"]), (int(ExitCode.PARTIAL), 1))
+        after = snapshot(self.root)
+        self.assertEqual(set(after), set(before))
+        self.assertEqual(after["teams/b.json"], before["teams/b.json"])
+        self.assertNotEqual(after["teams/a.json"], before["teams/a.json"])
+
+    # {
+    #   責務: [test_team_ids_first_write_fails: チームID移行の1件目の書込み途中の失敗で元の内容を守る]
+    #   処理: [1: 1件目を途中で失敗させる; 2: 終了コード3と件数0を確認; 3: フォルダの内容が変わらないことを確認]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_team_ids_first_write_fails(self):
+        write_json(self.teams / "a.json", LEGACY)
+        before = snapshot(self.root)
+        with self._fail_on_write(1):
+            code, out, _ = invoke(migrate_team_ids, "--teams-root", self.teams, "--no-reference-update", "--json")
+        self.assertEqual((code, json.loads(out)["summary"]["changed"]), (int(ExitCode.EXECUTION), 0))
+        self.assertEqual(snapshot(self.root), before)
+
+    # {
+    #   責務: [test_team_ids_second_write_fails: チームID移行の2件目の失敗で終了コード4と部分成功を示す]
+    #   処理: [1: 2件目を途中で失敗させる; 2: 終了コード4と件数1を確認; 3: 2件目が元のまま・一時ファイルなしを確認]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_team_ids_second_write_fails(self):
+        write_json(self.teams / "a.json", LEGACY)
+        write_json(self.teams / "b.json", LEGACY)
+        before = snapshot(self.root)
+        with self._fail_on_write(2):
+            code, out, _ = invoke(migrate_team_ids, "--teams-root", self.teams, "--no-reference-update", "--json")
+        self.assertEqual((code, json.loads(out)["summary"]["changed"]), (int(ExitCode.PARTIAL), 1))
+        after = snapshot(self.root)
+        self.assertEqual(set(after), set(before))
+        self.assertEqual(after["teams/b.json"], before["teams/b.json"])
+        self.assertNotEqual(after["teams/a.json"], before["teams/a.json"])

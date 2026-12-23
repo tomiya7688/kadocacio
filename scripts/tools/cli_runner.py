@@ -9,6 +9,7 @@ import traceback
 from pathlib import Path
 from typing import Callable
 
+from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_progress import CliProgress
@@ -42,15 +43,13 @@ def _classify(error: BaseException) -> tuple[str, ExitCode]:
 
 # {
 #   責務: [_write_report: 結果JSONを途中状態が残らないように書き出す]
-#   処理: [1: 親フォルダを作る; 2: 一時ファイルへ書いて置き換える]
+#   処理: [1: 親フォルダを作る; 2: 同じフォルダの一時ファイルへ書いて原子的に置き換える]
 #   引数: [path: 出力先; result: 実行結果]
 #   戻り値: [None: ファイルを書く。失敗はOSError]
 # }
 def _write_report(path: Path, result: CliResult) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(result.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 # {

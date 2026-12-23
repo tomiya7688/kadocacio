@@ -32,9 +32,9 @@ ver 0.7.102
 
   共通引数、JSON項目、終了コード、残りの適用対象を記載
 
-- scripts/tools/cli_exit_code.py、cli_issue.py、cli_progress.py、cli_result.py、cli_parser.py、cli_render.py、cli_runner.py
+- scripts/tools/cli_exit_code.py、cli_issue.py、cli_progress.py、cli_result.py、cli_parser.py、cli_render.py、cli_runner.py、cli_atomic_write.py
 
-  共通の出力モデルと実行処理
+  共通の出力モデルと実行処理。cli_atomic_write.py は同じフォルダの一時ファイルへ書いてから置き換える原子的な書込み
 
 - tests/test_developer_cli_contract.py
 
@@ -42,9 +42,9 @@ ver 0.7.102
 
 変更したファイル
 
-- scripts/tools/migrate_stat_scale.py、migrate_team_metadata.py、migrate_team_ids.py
+- scripts/tools/migrate_stat_scale.py、migrate_team_metadata.py、migrate_team_ids.py、cli_runner.py
 
-  `--json`、`--dry-run`、`--output` に対応し、失敗を分類
+  `--json`、`--dry-run`、`--output` に対応し、失敗を分類。書込みは原子的な置換に変更し、途中失敗で元の内容を残すようにした
 
 - doc/開発者ツール対応表.md、doc/クラス一覧.md、AGENTS.md、scripts/tools/CONTEXT.md
 
