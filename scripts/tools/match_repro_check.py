@@ -20,6 +20,7 @@ from scripts.core.simulation_runtime import (
 )
 from scripts.match.match_engine import Match
 from scripts.team.team_data import discover_team_choices
+from scripts.tools.match_repro_files import write_new_json
 from scripts.tools.match_repro_input import create_input_record, restore_input_record
 
 
@@ -214,19 +215,15 @@ def main(argv: list[str] | None = None) -> int:
         record = _resolve_input(args)
         home, away, settings = restore_input_record(record)
         if args.save_input:
-            with args.save_input.open("x", encoding="utf-8") as output:
-                json.dump(record, output, ensure_ascii=False, indent=2, allow_nan=False)
-                output.write("\n")
+            write_new_json(args.save_input, record)
         report = compare_matches(
             home, away, render_every=args.render_every, include_events=args.save_report is not None, **settings,
         )
         if args.save_report:
-            with args.save_report.open("x", encoding="utf-8") as output:
-                json.dump({
-                    "format": "kadocalcio.match-repro-report", "version": 1,
-                    "input": record, "comparison": report,
-                }, output, ensure_ascii=False, indent=2, allow_nan=False)
-                output.write("\n")
+            write_new_json(args.save_report, {
+                "format": "kadocalcio.match-repro-report", "version": 1,
+                "input": record, "comparison": report,
+            })
     except (ValueError, OSError) as error:
         parser.error(str(error))
     summary = {key: value for key, value in report.items() if key != "event_history"}
