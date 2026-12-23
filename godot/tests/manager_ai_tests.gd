@@ -1,7 +1,7 @@
 # {
 #   責務: [manager_ai_tests: 監督AI（見直し間隔・戦術の目標と選択・交代のしきい値・見直しと待ちの書込み）がPython実装と一致するかを実Godotで検査する]
 #   フィールド: [_assertions: 検査数; _failures: 失敗数]
-#   補足: [待ちの適用（戦術の切替・交代の実行）はset_piece_tests.gdが検査します。ここでは待ちを書くところまでと、乱数の消費順（rng_next）を比べます]
+#   補足: [照合では待ちを書くところまでと乱数の消費順（rng_next）を比べます。加えてPython参照なしで、知性による判断のぶれ、監督の決定が次の再開で適用されSnapshotとイベントへ反映されること、交代の上限と名簿の制約を検査します。適用そのものの網羅照合はset_piece_tests.gdなどが担当します]
 # }
 extends SceneTree
 
@@ -69,7 +69,7 @@ func _same(actual: Variant, expected: Variant, label: String) -> void:
 
 # {
 #   責務: [_run: 判断式の単体と監督AIの全ケースを照合して終了する]
-#   処理: [1: 引数とfixtureを読込; 2: 単体のケースを再生; 3: 全ケースを再生; 4: 結果を出力]
+#   処理: [1: 引数とfixtureを読込; 2: 単体のケースを再生; 3: 全ケースを再生; 4: 知性・適用タイミング・交代制約を検査; 5: 結果を出力]
 #   引数: []
 #   戻り値: [void: 失敗があれば終了コード1]
 # }
@@ -90,7 +90,10 @@ func _run() -> void:
 		for item: Dictionary in manager["cases"] as Array:
 			_replay(data["input"] as Dictionary, item, index)
 			index += 1
-	print("KADOCALCIO_MANAGER_AI_TESTS: %d assertions, %d failures; manager review and pending writes only, application is covered by set_piece_tests" % [_assertions, _failures])
+		_check_intelligence()
+		_check_decision_to_snapshot(data["input"] as Dictionary)
+		_check_substitution_limits(data["input"] as Dictionary)
+	print("KADOCALCIO_MANAGER_AI_TESTS: %d assertions, %d failures; manager review parity, decision-to-snapshot timing and substitution limits" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
 
@@ -244,3 +247,194 @@ func _replay(input: Dictionary, item: Dictionary, index: int) -> void:
 		texts.append(event["text"])
 	_same(texts, expected["events"], label + "/events")
 	_same(rng.random(), expected["rng_next"], label + "/rng_next")
+
+
+# {
+#   責務: [_started: 控え入りの入力から開始済みの核を作ります]
+#   処理: [1: 核を作りSTART; 2: 失敗は記録してnullを返す]
+#   引数: [input: 正式試合入力（控え入り）]
+#   戻り値: [MatchKernel: 開始済みの核、失敗ならnull]
+# }
+func _started(input: Dictionary) -> MatchKernel:
+	var kernel: MatchKernel = MatchKernel.from_input(input.duplicate(true))
+	_assertions += 1
+	if not (kernel.error.is_empty() and kernel.apply({"kind": "START"})):
+		_failures += 1
+		push_error("manager/start: " + kernel.error)
+		return null
+	return kernel
+
+
+# {
+#   責務: [_check_intelligence: 知性が高い監督は乱数の種に依らず同じ判断をし、低い監督は判断がぶれることを確認します]
+#   処理: [1: 同じ試合状況を20通りの種で評価; 2: 知性1は目標点と選ぶ戦術が一通り、知性0は目標点と選ぶ戦術が複数通りであることを確認]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_intelligence() -> void:
+	for intelligence: float in [1.0, 0.0]:
+		var profile: ManagerProfile = ManagerProfile.make("監督", 0.5, 0.5, intelligence)
+		var targets: Dictionary = {}
+		var choices: Dictionary = {}
+		for seed_value: int in 20:
+			var rng: ObservedMatchRandom = ObservedMatchRandom.new(str(seed_value))
+			# 互角の状況では正確な目標点は2（BALANCE）で、ぶれは雑音だけから生じます。
+			var target: float = ManagerDecisionRules.tactic_target(profile, 0, 0, 0.5, 0.5, 0.5, rng)
+			targets[target] = true
+			choices[ManagerDecisionRules.choose_tactic(profile, "BALANCE", target, 0.5, rng)] = true
+		if intelligence == 1.0:
+			_same(targets.keys(), [2.0], "intelligence/high/target")
+			_same(choices.keys(), [null], "intelligence/high/choice")
+		else:
+			_same(targets.size() > 1, true, "intelligence/low/target_varies")
+			_same(choices.size() > 1, true, "intelligence/low/choice_varies")
+
+
+# {
+#   責務: [_check_decision_to_snapshot: 通常の更新で監督が決めた戦術と交代は、その場では適用されず、次の再開で適用されてSnapshotとイベントへ出ることを確認します]
+#   処理: [1: 本番の処理順を配線し、ホームだけに監督と追う展開を与える; 2: 一刻み進めて待ちと準備イベントだけができ戦術と名簿は不変なことを確認; 3: スローインの境界を置いて一刻み進め、適用後の戦術・席の選手・イベント順を確認; 4: 再開準備中は試合時計が止まり監督AIが走らないことを確認]
+#   引数: [input: 正式試合入力（控え入り）]
+#   戻り値: [void]
+# }
+func _check_decision_to_snapshot(input: Dictionary) -> void:
+	var kernel: MatchKernel = _started(input)
+	if kernel == null:
+		return
+	_same(MatchTickSchedule.register(kernel), true, "timing/register")
+	var state: MatchState = kernel._state
+	state.max_steps = 100000
+	state.clock.banner_timer = 0.0
+	state.clock.game_time = 4800.0
+	# 後半の時刻なので前半終了済みにします（未設定だと最初の刻みがハーフタイム処理で終わります）。
+	state.clock.halftime_done = true
+	var team: TeamState = state.home
+	team.choice["manager"] = "監督"
+	team.choice["manager_tactic_aggression"] = 1.0
+	team.choice["manager_substitution_aggression"] = 1.0
+	team.choice["manager_intelligence"] = 1.0
+	state.away.choice["manager"] = ""
+	team.tactic = "ULTRA_DEFEND"
+	team.score = 0
+	state.away.score = 3
+	team.shots = 1
+	state.away.shots = 8
+	team.manager_last_change = -9999.0
+	team.manager_next_review = 0.0
+	var outgoing: PlayerState = team.players[team.players.size() - 1]
+	outgoing.stamina = 0.0
+	var before: Dictionary = kernel.observe()
+	var before_players: Array = ((before["snapshot"] as Dictionary)["home"] as Dictionary)["players"] as Array
+	var cursor: int = 0
+	for event: Dictionary in before["events"] as Array:
+		cursor = event["sequence"] as int
+
+	_same(kernel.apply({"kind": "STEP", "dt": 0.05}), true, "timing/decide_step")
+	_same(team.pending_tactic in ["ATTACK", "ULTRA_ATTACK"], true, "timing/pending_tactic")
+	_same(team.pending_substitution != null, true, "timing/pending_substitution")
+	if team.pending_tactic == null or team.pending_substitution == null:
+		return
+	var tactic: String = team.pending_tactic as String
+	var pair: Array = team.pending_substitution as Array
+	var seat: int = team.players.find(pair[0] as PlayerState)
+	var reserve: Dictionary = pair[1] as Dictionary
+	var decided: Dictionary = (kernel.observe()["snapshot"] as Dictionary)["home"] as Dictionary
+	_same(decided["tactic"], "ULTRA_DEFEND", "timing/tactic_not_yet")
+	_same(((decided["players"] as Array)[seat] as Dictionary)["name"], (before_players[seat] as Dictionary)["name"], "timing/player_not_yet")
+	_same(team.substitutions_used, 0, "timing/used_not_yet")
+
+	var field: Dictionary = SetPieceSystem._field()
+	state.ball.owner = null
+	state.ball.position.set_values((field["left"] as float) + 300.0, (field["top"] as float) - 2.0)
+	state.ball_boundary = BallBoundaryEvent.new("THROW_IN", "HOME", (field["left"] as float) + 300.0, field["top"] as float)
+	var game_time: float = state.clock.game_time
+	_same(kernel.apply({"kind": "STEP", "dt": 0.05}), true, "timing/restart_step")
+	var observed: Dictionary = kernel.observe(cursor)
+	var home: Dictionary = (observed["snapshot"] as Dictionary)["home"] as Dictionary
+	var incoming: Dictionary = (home["players"] as Array)[seat] as Dictionary
+	_same(home["tactic"], tactic, "timing/snapshot_tactic")
+	_same([incoming["name"], incoming["number"]], [reserve["name"], reserve["number"]], "timing/snapshot_substitute")
+	_same((home["players"] as Array).size(), before_players.size(), "timing/snapshot_count")
+	_same((observed["snapshot"] as Dictionary)["throw_in"] != null, true, "timing/snapshot_throw_in")
+	_same([team.pending_tactic, team.pending_substitution, team.substitutions_used], [null, null, 1], "timing/pending_consumed")
+	# 準備・適用のイベントが決定順に並ぶことを確かめます。
+	var markers: Array[String] = ["監督が戦術変更を準備", "監督が交代を準備", "（スローイン）", "%s交代 " % team.choice["short"]]
+	var found: int = 0
+	for event: Dictionary in observed["events"] as Array:
+		if found < markers.size() and (event["text"] as String).contains(markers[found]):
+			found += 1
+	_same(found, markers.size(), "timing/event_order")
+
+	# 再開準備中に見直し時刻が来ていても、監督AIは走らず待ちは書かれません。
+	team.manager_next_review = 0.0
+	team.manager_last_change = -9999.0
+	team.tactic = "ULTRA_DEFEND"
+	for step_index: int in 3:
+		_same(kernel.apply({"kind": "STEP", "dt": 0.05}), true, "timing/waiting_step[%d]" % step_index)
+	_same(BoundaryRestartSystem.is_waiting(state), true, "timing/still_waiting")
+	_same(state.clock.game_time, game_time, "timing/clock_stopped")
+	_same([team.manager_next_review, team.pending_tactic, team.pending_substitution], [0.0, null, null], "timing/no_review_while_waiting")
+
+
+# {
+#   責務: [_check_substitution_limits: 交代は3回までで、人数とGK枠が変わらず、退場した選手は下げられないことを確認します]
+#   処理: [1: 控えを4人に増やす; 2: 退場者の交代が拒否されることを確認; 3: GKを含む3人を交代して人数とGK数の不変を確認; 4: 4回目が拒否され名簿が不変で、監督も交代を準備しないことを確認]
+#   引数: [input: 正式試合入力（控え入り）]
+#   戻り値: [void]
+# }
+func _check_substitution_limits(input: Dictionary) -> void:
+	var kernel: MatchKernel = _started(input)
+	if kernel == null:
+		return
+	var state: MatchState = kernel._state
+	var team: TeamState = state.home
+	var rng: ObservedMatchRandom = ObservedMatchRandom.new("131")
+	var source: Dictionary = team.bench[0] as Dictionary
+	while team.bench.size() < 4:
+		var record: Dictionary = source.duplicate(true)
+		record["name"] = "追加控え%d" % team.bench.size()
+		record["number"] = 90 + team.bench.size()
+		team.bench.append(record)
+	var count: int = team.players.size()
+	var keepers: int = _keeper_count(team)
+	var keeper_seat: int = -1
+	var others: Array[int] = []
+	for seat: int in count:
+		if (team.players[seat].definition.slot as Array)[0] == "GK":
+			keeper_seat = seat
+		else:
+			others.append(seat)
+	_same(keeper_seat >= 0, true, "limits/has_keeper")
+
+	var dismissed: PlayerState = team.players[others[0]]
+	dismissed.sent_off = true
+	_same(SubstitutionSystem.execute_substitution(state, team, dismissed, team.bench[0] as Dictionary, rng), false, "limits/sent_off_rejected")
+	dismissed.sent_off = false
+	_same(team.substitutions_used, 0, "limits/sent_off_not_counted")
+
+	for seat: int in [keeper_seat, others[0], others[1]]:
+		_same(SubstitutionSystem.execute_substitution(state, team, team.players[seat], team.bench[0] as Dictionary, rng), true, "limits/substitute[%d]" % seat)
+	_same([team.substitutions_used, team.players.size(), _keeper_count(team)], [3, count, keepers], "limits/count_and_keeper")
+	_same((team.players[keeper_seat].definition.slot as Array)[0], "GK", "limits/keeper_slot_inherited")
+
+	var fourth: PlayerState = team.players[others[2]]
+	_same(SubstitutionSystem.execute_substitution(state, team, fourth, team.bench[0] as Dictionary, rng), false, "limits/fourth_rejected")
+	_same([team.substitutions_used, team.players[others[2]] == fourth, team.bench.size()], [3, true, 1], "limits/fourth_unchanged")
+	team.choice["manager"] = "監督"
+	team.choice["manager_substitution_aggression"] = 1.0
+	state.clock.game_time = 4800.0
+	fourth.stamina = 0.0
+	ManagerAiSystem.review_team(state, team, rng)
+	_same(team.pending_substitution, null, "limits/no_review_after_three")
+
+
+# {
+#   責務: [_keeper_count: 場の選手のうちGK枠の人数を返します]
+#   処理: [1: 配置の役割がGKの選手を数える]
+#   引数: [team: チーム]
+#   戻り値: [int: GKの人数]
+# }
+func _keeper_count(team: TeamState) -> int:
+	var total: int = 0
+	for player: PlayerState in team.players:
+		total += 1 if (player.definition.slot as Array)[0] == "GK" else 0
+	return total

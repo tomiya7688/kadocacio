@@ -44,6 +44,40 @@ ver 0.7.108
 
 ---
 
+ver 0.7.107
+
+試合の再現性確認CLIの保存入力・レポート保存を回収し、新規保存の途中失敗で部分ファイルを残さないようにしました。
+
+追加したファイル
+
+- scripts/tools/match_repro_files.py
+
+  新規JSONを同じフォルダの一時ファイルへ全文書き、os.link で宛先へ排他的に付ける。既存先は上書きせず、途中失敗の一時ファイルは消す
+
+- tests/test_match_repro_cli.py、tests/test_match_repro_files.py
+
+  保存順・不一致レポート・既存ファイル保護・BOM入力の再読込と、新規保存の部分ファイル防止を確認
+
+変更したファイル
+
+- scripts/tools/match_repro_check.py
+
+  `--save-input` と `--save-report` を match_repro_files.write_new_json で保存するように変更
+
+- scripts/tools/match_repro_input.py
+
+  判断倍率の巨大整数を OverflowError にせず入力エラーとして拒否し、先発の各要素が辞書かを検査
+
+- tests/test_match_repro_input.py
+
+  先発の位置付き拒否、巨大整数の拒否、倍率境界の型保持の試験を追加
+
+- doc/開発者ツール対応表.md、scripts/tools/CONTEXT.md
+
+  保存の方針と生成文書を更新
+
+---
+
 ver 0.7.105
 
 開発者CLIの共通出力・終了コード・dry-run契約を定め、移行ツール3つに適用しました。
@@ -89,6 +123,30 @@ PR #102で失われた回帰テストを main のAPIに合わせて回収し、s
 - tests/test_league_simulation_session.py
 - tests/test_match_event_history.py
 - doc/versions.md
+
+---
+
+ver 0.7.103
+
+Godot移行（#131）: 監督の決定が次の再開で適用されSnapshotへ出ること、交代の制約、知性による判断差を回帰検査で確認できるようにしました
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/tests/manager_ai_tests.gd
+
+  知性による判断のぶれ、決定から適用・Snapshot・イベントまで、交代3回の上限と人数・GK枠の検査を追加
+
+- godot/scripts/match/substitution_system.gd
+
+  待ちの書込みが未移行という古い説明を修正
+
+- doc/Godot移行.md / doc/クラス一覧.md / AGENTS.md / godot/README.md / doc/versions.md
+
+  #131の完了判定・クラス・作業地図・対応表・変更履歴を更新
 
 ---
 

@@ -96,6 +96,12 @@
 - 完了（#131 監督AI）: Pythonの`manager_system.py`（`review_interval`・`tactic_target`・`choose_tactic`・`substitution_fatigue_threshold`）を`manager_decision_rules.gd`へ、`ManagerProfile`と`match_engine.manager_profile`を`manager_profile.gd`へ、`update_manager_ai`・`review_manager_team`・`role_rating`・`bench_role_rating`を`manager_ai_system.gd`へ移植しました。乱数は試合の一本をPythonと同じ順で消費します。待ちの適用（戦術の切替・交代の実行）は既存の`SubstitutionSystem.apply_pending_manager_changes`を流用し、二重に書いていません。`team_progress`は`PassDecisionSystem.team_progress`が既にあります。
 - 照合: `scripts/tools/godot_manager_fixture.py`が実Pythonエンジンで360条件（全戦術・各積極性と知性・空白だけの監督名・疲労と会場補正・控えの欠損や不正値・待ちの有無・交代回数・更新の連続）と判断式の単体960条件を作り、`manager_ai_tests.gd`が誤差1e-9で照合します（失敗0、乱数の次値も比較）。
 - 配線: `match_tick_schedule.gd`の`players`段階で、Pythonと同じ位置（タイマー減算の後・保持加算の前）へ登録しました。未配線は`update_pending_kick`のみでしたが、後に#128で`decisions`段階へ配線済みです。
+- 完了判定（確認済み）: 条件ごとの根拠は次のとおりです。
+  - 判断能力: 知性0..1を含む単体960条件と360条件の照合に加え、同じ状況を20通りの種で評価し、知性1は判断が一通り、知性0は複数通りになることを`manager_ai_tests.gd`で確認します。
+  - 交代の制約: 3回まで成功し4回目は拒否され、名簿は変わりません。3回使った後は監督も交代を準備しません。退場した選手は下げられません。GKを含む交代で人数とGK枠の数は変わりません（同じ検査）。
+  - 時計と適用タイミング: 通常更新で決まった戦術と交代はその場では適用されず、スローインの開始で適用されます。再開準備中は試合時計が止まり、監督AIは走りません（同じ検査）。セットプレー・スロー・得点での適用のPython照合は`set_piece_tests.gd`・`throw_in_tests.gd`・`goal_tests.gd`です。
+  - Snapshotとイベント: 適用後の`MatchKernel.observe()`に新しい戦術と入った選手が出て、準備・戦術・交代のイベントが順に並びます（同じ検査）。
+- 完了判定（未確認・対象外）: 交代回数と待ちはv1の観測契約（[`試合境界契約.md`](試合境界契約.md)）に無いため、Snapshotには含めません。試合全体のPython照合は#143の範囲で未実施です。GKを場の選手の控えと交代させない制限はPythonに無く、追加していません。
 
 ## 移行時の契約
 
