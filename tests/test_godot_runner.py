@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts.tools import godot_runner as runner
 
@@ -221,9 +221,9 @@ class GodotRunnerTests(unittest.TestCase):
 
     def test_team_checks_always_verify_source_fingerprints(self):
         for status in (0, 1):
-            with self.subTest(status=status), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status):
+            with self.subTest(status=status), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
-                unchanged.assert_called_once_with({"file": "hash"})
+                self.assertEqual(unchanged.call_args_list, [call({"file": "hash"}), call({"editor": "hash"})] if status == 0 else [call({"file": "hash"})])
         with patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):
             with self.assertRaises(subprocess.TimeoutExpired):
                 runner.run_team_checks(Path("engine"), Path("project"), 5)

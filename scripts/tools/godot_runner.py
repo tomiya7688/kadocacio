@@ -138,6 +138,19 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         ), timeout, (marker,))
         if status:
             return status
+    from scripts.tools.godot_team_editor_fixture import write_fixture
+
+    # 編集用のfixtureは隔離フォルダへ書き、書き出し後の検査で原本の不変を照合してから終了します。
+    oracle, fingerprints = write_fixture()
+    try:
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_editor_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_EDITOR_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+    if status:
+        return status
     return 0
 
 

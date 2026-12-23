@@ -88,6 +88,8 @@ Forbidden / avoid:
 - `godot_team_contract.py`
 - `godot_team_contract_builder.py`
 - `godot_team_contract_repository.py`
+- `godot_team_editor_contract.py`
+- `godot_team_editor_fixture.py`
 - `godot_team_oracle.py`
 - `godot_team_oracle_repository.py`
 - `godot_team_reference_builder.py`
