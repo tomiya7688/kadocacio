@@ -57,6 +57,7 @@ Forbidden / avoid:
 - `godot_goal_fixture.py`
 - `godot_keeper_contact_fixture.py`
 - `godot_keeper_save_fixture.py`
+- `godot_intelligence_fixture.py`
 - `godot_kernel_fixture.py`
 - `godot_kick_fixture.py`
 - `godot_loose_ball_fixture.py`
