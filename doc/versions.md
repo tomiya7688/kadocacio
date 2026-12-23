@@ -70,6 +70,30 @@ PR #102で失われた回帰テストを main のAPIに合わせて回収し、s
 
 ---
 
+ver 0.7.103
+
+Godot移行（#131）: 監督の決定が次の再開で適用されSnapshotへ出ること、交代の制約、知性による判断差を回帰検査で確認できるようにしました
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/tests/manager_ai_tests.gd
+
+  知性による判断のぶれ、決定から適用・Snapshot・イベントまで、交代3回の上限と人数・GK枠の検査を追加
+
+- godot/scripts/match/substitution_system.gd
+
+  待ちの書込みが未移行という古い説明を修正
+
+- doc/Godot移行.md / doc/クラス一覧.md / AGENTS.md / godot/README.md / doc/versions.md
+
+  #131の完了判定・クラス・作業地図・対応表・変更履歴を更新
+
+---
+
 ver 0.7.102
 
 Godot移行（#130）: 知性による判断差と密集抑制を、Python参照と照合する指標と回帰検査で確認できるようにしました
