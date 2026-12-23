@@ -22,6 +22,40 @@ ver num.num.num
 
 ---
 
+ver 0.7.111
+
+「不動の体幹」を試合の接触処理へつなぎ、全40スキルが照合用の条件で実際に発動することを検査するようにしました（#133・#134）。
+
+追加したファイル
+
+- tests/test_godot_skill_coverage.py
+
+  全スキルが、表の定義以外の試合処理から参照されていることを確認する
+
+変更したファイル
+
+- godot/scripts/match/player_contact_system.gd / match_tick_schedule.gd
+
+  弾き飛ばしに「不動の体幹」で耐える判定を、通常の試合で使うようにした
+
+- scripts/tools/godot_contact_fixture.py / godot/tests/player_contact_tests.gd
+
+  耐える判定の発動・失敗と、奪取後の反撃の照合条件を追加
+
+- scripts/tools/godot_movement_fixture.py
+
+  「スイーパーキーパー」が発動する条件と、危険になって戻る条件を追加
+
+- tests/test_godot_fixtures.py
+
+  全スキルの実発動を確認し、同じfixtureを一度だけ作って使い回すようにした
+
+- doc/Godot移行.md / godot/README.md
+
+  スキル効果の照合範囲を追加し、未移植と書かれた古い説明を修正
+
+---
+
 ver 0.7.110
 
 チーム編集の正規化・検証・フォーメーション割当・ファイル名の安全化を、画面に依存しない処理としてGodotへ移植しました（#138の第一段）。
