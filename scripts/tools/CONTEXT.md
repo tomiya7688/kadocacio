@@ -37,6 +37,7 @@ Forbidden / avoid:
 
 ## Current modules
 - `ai_evaluator.py`
+- `check_changed_format.py`
 - `cli_atomic_write.py`
 - `cli_exit_code.py`
 - `cli_issue.py`
