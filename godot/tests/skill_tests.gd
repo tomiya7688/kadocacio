@@ -212,6 +212,9 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 	var duration: float = -1.0 if item["duration"] == null else item["duration"] as float
 	var result: bool = SkillSystem.try_activate(state, player, skill_name, item["situation"] as float, item["execution"] as float, rng, duration, item["force"] as bool)
 	_same(result, expected["result"], label + ".result")
+	if item.has("control_for"):
+		# 対照ケースは、却下理由の条件だけを外すと発動することを理由ごとに明示して検査します。
+		_check(result, label + ".control_fires:" + (item["control_for"] as String))
 	if item.has("reason"):
 		# 却下理由のケースは、発動せず集計も増えないことを明示して検査します。
 		_check(not result and not state.skill_activation_counts.has(skill_name), label + ".refused:" + (item["reason"] as String))

@@ -49,6 +49,12 @@ class GodotFixtureGeneratorTests(unittest.TestCase):
         refused = [case for case in section["cases"] if "reason" in case]
         self.assertEqual(sum(section["refusal_counts"].values()), len(refused))
         self.assertTrue(all(case["expected"]["result"] is False for case in refused))
+        # 各却下理由には、その条件だけを外して発動する対照ケースが1つずつあることを確かめる。
+        controls = {case["control_for"]: case for case in section["cases"] if "control_for" in case}
+        self.assertEqual(reasons, set(controls))
+        self.assertTrue(all(case["expected"]["result"] is True for case in controls.values()))
+        refusal_by_reason = {case["reason"]: case for case in refused}
+        self.assertTrue(all(controls[reason]["seed"] == refusal_by_reason[reason]["seed"] for reason in reasons))
         self.assertEqual(section["aliases"], LEGACY_SKILL_ALIASES)
         self.assertEqual(len(section["probability"]), 18)
         self.assertEqual(set(section["probability"][0]["weighted"]), set(ALL_SKILLS))

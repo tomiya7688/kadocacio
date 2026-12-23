@@ -2,11 +2,10 @@
 
 import json
 import random
+from collections import Counter
 from pathlib import Path
 
 from scripts.core.paths import USER_LOG_DIR
-from collections import Counter
-
 from scripts.match import skill_system
 from scripts.match.match_engine import Match
 from scripts.match.player_command import PlayerCommand
@@ -135,11 +134,19 @@ def make_keeper_only_cases() -> list[dict]:
     return cases
 
 
+# 理由ごとの却下ケースと対照ケースが共有する乱数の種です。
+# 値は、7000から順に試して最初に「対照は発動し、却下ケースは却下のまま」になった種です（実行時に探索しません）。
+# スタミナ不足だけは、スタミナ判定を外した変異でも却下ケースが発動する種（7014）を選びました。
+# 変異でも発動する種を選ばないと、スタミナ判定が壊れた時に抽選の外れで検査が通ってしまうためです。
+# 順序は make_refusal_cases の specs と同じで、未保有・クールダウン中・連続発動の検討間隔・実行中・スタミナ不足・判定失敗・GK専用スキルの非GK です。
+REFUSAL_SEEDS = (7000, 7000, 7000, 7000, 7014, 7000, 7001)
+
+
 # {
-#   責務: [make_refusal_cases: 効果が発生しない各理由（未保有・クールダウン・連続発動・実行中・スタミナ不足・判定失敗・GK専用の不一致）を決定的に作ります]
-#   処理: [1: 理由ごとに1ケースずつ、必ず却下される条件を設定する; 2: 乱数を使わず既存ケースの並びを変えない]
+#   責務: [make_refusal_cases: 効果が発生しない各理由の却下ケースと、その理由だけを外した対照ケースを決定的に作ります]
+#   処理: [1: 理由ごとに必ず却下される却下ケース（reason付き）を作る; 2: 同じ種・同じ選手・同じ状況で妨げている条件だけを外した対照ケース（control_for付き）を作る; 3: 乱数を使わず既存ケースの並びを変えない]
 #   引数: []
-#   戻り値: [list: 理由（reason）付きの発動ケース定義]
+#   戻り値: [list: 却下ケース（reason付き）と対照ケース（control_for付き）の発動ケース定義]
 # }
 def make_refusal_cases() -> list[dict]:
     base = {
@@ -157,16 +164,30 @@ def make_refusal_cases() -> list[dict]:
         "duration": None,
         "force": False,
     }
+    # 各対照は、却下ケースから妨げている条件だけを外したものです。
+    # 「GK専用」だけは選手が変わります（非GKからGKへ変える。スキルと乱数の種は同じ）。
     specs = [
         (
             "未保有",
             {"held": [skill_system.AERIAL_HEADER], "skill": skill_system.SLIDE_FINISH},
+            {
+                "held": [skill_system.AERIAL_HEADER, skill_system.SLIDE_FINISH],
+                "skill": skill_system.SLIDE_FINISH,
+            },
         ),
-        ("クールダウン中", {"cooldown": 3.0}),
-        ("連続発動の検討間隔", {"consider": 0.3}),
-        ("実行中", {"busy": True}),
-        ("スタミナ不足", {"ratio": 0.0, "situation": 0.5}),
-        ("判定失敗", {"situation": 0.0, "execution": 0.0, "force": True}),
+        ("クールダウン中", {"cooldown": 3.0}, {"cooldown": 0.0}),
+        ("連続発動の検討間隔", {"consider": 0.3}, {"consider": 0.0}),
+        ("実行中", {"busy": True}, {"busy": False}),
+        (
+            "スタミナ不足",
+            {"ratio": 0.0, "situation": 0.5},
+            {"ratio": 1.0, "situation": 0.5},
+        ),
+        (
+            "判定失敗",
+            {"situation": 0.0, "execution": 0.0, "force": True},
+            {"situation": 1.0, "execution": 1.0, "force": True},
+        ),
         (
             "GK専用スキルの非GK",
             {
@@ -174,11 +195,19 @@ def make_refusal_cases() -> list[dict]:
                 "skill": skill_system.SAVING_AURA,
                 "force": True,
             },
+            {
+                "player": "HOME:GK",
+                "held": [skill_system.SAVING_AURA],
+                "skill": skill_system.SAVING_AURA,
+                "force": True,
+            },
         ),
     ]
     cases = []
-    for index, (reason, change) in enumerate(specs):
-        cases.append({**base, **change, "seed": 7000 + index, "reason": reason})
+    for index, (reason, change, control_change) in enumerate(specs):
+        seed = REFUSAL_SEEDS[index]
+        cases.append({**base, **change, "seed": seed, "reason": reason})
+        cases.append({**base, **control_change, "seed": seed, "control_for": reason})
     return cases
 
 
@@ -306,7 +335,7 @@ def run_case(home: dict, away: dict, case: dict) -> dict:
 
 # {
 #   責務: [write_skill_fixture: 全ケースを実行し参照値付きのfixtureを保存します]
-#   処理: [1: 通常の試合入力を生成; 2: 全ケースを実行; 3: 書込み後に原本の変更を検査]
+#   処理: [1: 通常の試合入力を生成; 2: 却下ケースが発動しないこと・対照ケースが発動することを確かめ、違えば理由名つきで失敗させる; 3: 全ケースを実行して書込み、書込み後に原本の変更を検査]
 #   引数: [output: 出力ディレクトリ]
 #   戻り値: [tuple: fixtureの場所と原本ハッシュ]
 # }
@@ -315,14 +344,24 @@ def write_skill_fixture(output: Path = DEFAULT_OUTPUT) -> tuple[Path, dict[str, 
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         home, away, _, _ = restore_contract_input(document["input"])
-        refusals = [run_case(home, away, case) for case in make_refusal_cases()]
+        results = [run_case(home, away, case) for case in make_refusal_cases()]
+        refusals = [result for result in results if "reason" in result]
+        controls = [result for result in results if "control_for" in result]
         for refused in refusals:
             if refused["expected"]["result"]:
                 raise ValueError(
                     "却下理由 %s のケースが発動してしまいました" % refused["reason"]
                 )
+        for control in controls:
+            if not control["expected"]["result"]:
+                raise ValueError(
+                    "却下理由 %s の対照ケースが発動しませんでした"
+                    % control["control_for"]
+                )
         document["skill"] = {
-            "cases": [run_case(home, away, case) for case in make_cases()] + refusals,
+            "cases": [run_case(home, away, case) for case in make_cases()]
+            + refusals
+            + controls,
             "refusal_counts": dict(Counter(case["reason"] for case in refusals)),
             "probability": make_probability_cases(),
             "aliases": dict(skill_system.LEGACY_SKILL_ALIASES),
