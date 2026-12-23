@@ -22,6 +22,36 @@ ver num.num.num
 
 ---
 
+ver 0.7.105
+
+開発者CLIの共通出力・終了コード・dry-run契約を定め、移行ツール3つに適用しました。
+
+追加したファイル
+
+- doc/開発者CLI契約.md
+
+  共通引数、JSON項目、終了コード、残りの適用対象を記載
+
+- scripts/tools/cli_exit_code.py、cli_issue.py、cli_progress.py、cli_result.py、cli_parser.py、cli_render.py、cli_runner.py、cli_atomic_write.py
+
+  共通の出力モデルと実行処理。cli_atomic_write.py は同じフォルダの一時ファイルへ書いてから置き換える原子的な書込み
+
+- tests/test_developer_cli_contract.py
+
+  実CLIと同一プロセスの契約テスト
+
+変更したファイル
+
+- scripts/tools/migrate_stat_scale.py、migrate_team_metadata.py、migrate_team_ids.py、cli_runner.py
+
+  `--json`、`--dry-run`、`--output` に対応し、失敗を分類。書込みは原子的な置換に変更し、途中失敗で元の内容を残すようにした
+
+- doc/開発者ツール対応表.md、doc/クラス一覧.md、AGENTS.md、scripts/tools/CONTEXT.md
+
+  契約の適用に合わせて更新
+
+---
+
 ver 0.7.104
 
 PR #102で失われた回帰テストを main のAPIに合わせて回収し、seed・AI評価・チューナーの確認を強めました。

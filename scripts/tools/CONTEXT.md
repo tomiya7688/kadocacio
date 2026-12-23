@@ -37,6 +37,14 @@ Forbidden / avoid:
 
 ## Current modules
 - `ai_evaluator.py`
+- `cli_atomic_write.py`
+- `cli_exit_code.py`
+- `cli_issue.py`
+- `cli_parser.py`
+- `cli_progress.py`
+- `cli_render.py`
+- `cli_result.py`
+- `cli_runner.py`
 - `context_docs.py`
 - `context_pack.py`
 - `coverage_gate.py`
