@@ -125,6 +125,14 @@
 - 能力値: スキルは試合中の一時的な状態だけを変え、選手定義の能力値は書き換えません。
 - 範囲外: 発動時の演出と音、旧Python版を含む数値バランスの変更は行っていません。
 
+## #138 の進捗
+
+- 完了（第一段・編集サービス）: 画面に依存しない編集処理を移植しました。入力の正規化は`team_editor_normalizer.gd`、保存前の検証は`team_editor_validator.gd`、フォーメーションの割当は`team_editor_formation.gd`、ファイル名とフォルダ名の安全化は`team_editor_filename.gd`です。GUIとCLIが同じ処理を使えるよう、Nodeと入出力を持ちません。
+- 定義の正本: 必須項目・表示項目・配置表の正本はPythonです。`scripts/tools/godot_team_editor_contract.py`が`godot/data/team_editor_contract.json`へ導出し、古い場合は検査が止まります。能力値の換算は`StatScale`の1か所だけで行います。
+- 照合: `scripts/tools/godot_team_editor_fixture.py`がPythonの結果を作り、`team_editor_tests.gd`が374検査で照合します（失敗0）。入力を書き換えないことも確認します。
+- 既知の差: Godotは`11`と`11.0`を区別できません。`11.0`・`-0.0`・`1e16`以上の実数・配列や辞書を文字にした時の表記も、Pythonと異なります。差はfixtureの`known_differences`に分けて検査します。通常の保存データは整数と文字列なので、影響するのは手で書き換えたJSONだけです。
+- 未移植: 保存・改名・移動・削除、壊れたデータの修復、新規チームの雛形、編集画面、日本語入力（IME）、数値のキー入力と長押し、ユニフォームの描画編集です。このため #138 は続行中です。
+
 ## 移行時の契約
 
 - 型付きGDScriptを基本とし、UI/表示と、Nodeの無い試合演算・データモデルを分ける。1クラス1ファイル・1責務を移行先でも守る。

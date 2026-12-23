@@ -23,9 +23,20 @@ static func bounds(payload: Dictionary) -> Array[float]:
 	var current: Dictionary = scale["current"] as Dictionary
 	var low: float = JsonValue.number((metadata as Dictionary).get("最小", current["最小"]), NAN)
 	var high: float = JsonValue.number((metadata as Dictionary).get("最大", current["最大"]), NAN)
+	return bounds_from_numbers(low, high)
+
+
+# {
+#   責務: [bounds_from_numbers: 解釈済みの最小値・最大値を検証し、換算元の範囲を決めます]
+#   処理: [1: 両方が有限で最大が最小より大きいか確かめます; 2: 満たさない場合は旧チーム互換の範囲を返します]
+#   引数: [low: 換算元の最小値（解釈できない場合はNAN）; high: 換算元の最大値（同上）]
+#   戻り値: [Array[float]: 検証済みの最小値・最大値。不正な場合は旧範囲]
+# }
+static func bounds_from_numbers(low: float, high: float) -> Array[float]:
 	# 非有限値や逆転・同値の範囲を、換算式へ渡さないようにします。
+	var scale: Dictionary = TeamContract.values()["scale"] as Dictionary
 	if not is_finite(low) or not is_finite(high) or high <= low:
-		return legacy
+		return [scale["legacy_min"] as float, scale["legacy_max"] as float]
 	return [low, high]
 
 
@@ -62,12 +73,21 @@ static func normalize(value: Variant, fallback: float) -> float:
 #   戻り値: [int: 元範囲内の比率を現行範囲へ写した保存用能力値。偶数丸めによる整数化の誤差は生じます]
 # }
 static func remap(value: Variant, source: Array[float]) -> int:
-	# 非有限値は通常の上下限制限へ渡さず、旧データの最低値として扱います。
-	var numeric: float = JsonValue.number(value, source[0])
-	if not is_finite(numeric):
-		numeric = source[0]
+	# JSON値の解釈に失敗した入力は、元範囲の最小値として扱います。
+	return remap_number(JsonValue.number(value, source[0]), source, source[0])
+
+
+# {
+#   責務: [remap_number: 解釈済みの実数を、元範囲内の比率を保って現行スケールの整数へ換算します]
+#   処理: [1: 非有限の入力をfallbackへ置き換えます; 2: 元範囲で制限して0..1の比率を求めます; 3: 現行範囲へ写して偶数丸めします]
+#   引数: [numeric: 換算前の実数（NANや無限大も可）; source: 検証済みの元の最小値・最大値; fallback: 非有限の入力に使う実数]
+#   戻り値: [int: 現行スケールの保存用能力値。Python参照のround()と同じ偶数丸め]
+# }
+static func remap_number(numeric: float, source: Array[float], fallback: float) -> int:
+	# 非有限値は通常の上下限制限へ渡さず、呼び出し元が選んだ既定値として扱います。
+	var finite_value: float = numeric if is_finite(numeric) else fallback
 	# 元スケールの位置だけを求めるため、現行範囲の変更でも強さは変えません。
-	var unit: float = (clampf(numeric, source[0], source[1]) - source[0]) / maxf(1.0, source[1] - source[0])
+	var unit: float = (clampf(finite_value, source[0], source[1]) - source[0]) / maxf(1.0, source[1] - source[0])
 	# 現行範囲へ写した後の0.5境界は、Pythonと同じ偶数へ丸めます。
 	var current: Array[float] = current_bounds()
 	return JsonValue.round_even(current[0] + clampf(unit, 0.0, 1.0) * (current[1] - current[0]))

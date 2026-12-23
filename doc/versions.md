@@ -22,6 +22,118 @@ ver num.num.num
 
 ---
 
+ver 0.7.110
+
+チーム編集の正規化・検証・フォーメーション割当・ファイル名の安全化を、画面に依存しない処理としてGodotへ移植しました（#138の第一段）。
+
+追加したファイル
+
+- godot/scripts/data/team_editor_contract.gd
+
+  導出済みの編集項目と配置表を読む
+
+- godot/scripts/data/team_editor_normalizer.gd / team_editor_number.gd
+
+  編集用のチームデータと数値入力を、Pythonと同じ規則で整える
+
+- godot/scripts/data/team_editor_validator.gd / team_editor_issue.gd
+
+  保存前のチームデータを検証し、問題の場所と説明を返す
+
+- godot/scripts/data/team_editor_formation.gd
+
+  フォーメーションの配置と役割を選手へ割り当てる
+
+- godot/scripts/data/team_editor_filename.gd
+
+  チーム名とフォルダ名を安全な名前へ直す
+
+- godot/data/team_editor_contract.json
+
+  Pythonの定義から導出した編集項目と配置表
+
+- scripts/tools/godot_team_editor_contract.py
+
+  編集項目と配置表の導出と、古くなっていないかの検査
+
+- scripts/tools/godot_team_editor_fixture.py
+
+  Pythonの編集結果と、再現できない表記の差を検査用に書き出す
+
+- godot/tests/team_editor_tests.gd / tests/test_godot_team_editor.py
+
+  実GodotとPythonの両側で編集処理を検査する
+
+変更したファイル
+
+- godot/scripts/core/stat_scale.gd
+
+  数値の範囲と換算を、編集処理と共用できる関数に分けた
+
+- godot/scripts/data/uniform_decoder.gd
+
+  色の形式の確認を、文字列全体との一致に変更した
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  チーム検査に編集処理の検査を追加
+
+- godot/README.md / doc/Godot移行.md
+
+  対応表、進捗、既知の差、未移植の範囲を追加
+
+- doc/クラス一覧.md / doc/開発者ツール対応表.md / scripts/tools/CONTEXT.md
+
+  追加したクラスとツールを反映
+
+---
+
+ver 0.7.109
+
+変更したPythonファイルだけを、固定した版のRuffで整形確認する仕組みを、CIと手元の両方に加えました。
+
+追加したファイル
+
+- ruff.toml
+
+  整形の設定。行長127・Python 3.10・対象外フォルダと、Ruffの版を固定する
+
+- scripts/tools/check_changed_format.py
+
+  基準との分岐点から変更されたPythonを選び、新規ファイルと整形済みだったファイルだけを必須で確認する。もともと未整形のファイルは件数と名前を表示して通す
+
+- tests/test_check_changed_format.py
+
+  追加・変更・改名・削除・不正な基準・共通の祖先なし・Ruffの失敗と、基準側だけが先に進んだ場合を使い捨てリポジトリで確認する
+
+- doc/Python整形.md
+
+  整形の方針、操作、判定の規則、終了コードを説明する
+
+変更したファイル
+
+- .github/workflows/python-app.yml
+
+  全履歴を取得し、変更されたPythonの整形確認を追加
+
+- requirements-dev.txt
+
+  開発用にruff 0.16.8を追加
+
+- AGENTS.md
+
+  整形手順へのリンクを追加
+
+- docs/ENGINEERING.md
+
+  整形の確認コマンドを実在するものに更新
+
+- CONTEXT.md
+
+  追加したツールを反映して再生成
+
+---
+
 ver 0.7.108
 
 テストが利用者の実セーブ・設定を読み書きしないよう、保存先を一時フォルダへ向けました。
