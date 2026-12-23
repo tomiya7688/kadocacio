@@ -85,6 +85,11 @@
 - 実行スモーク（ver 0.7.98）: `godot/tests/match_full_run_tests.gd`が、公開チーム（`teams/kadoka_original_A`のAOBA UNITEDとLOAD SPIn、中立会場、seed 20260101）で`MatchKernel`へ既定の刻み表を登録し、0.05秒刻みでキックオフからFULLTIMEまで通しで進めます。途中で一度も拒否されないこと、ハーフタイムと試合終了のイベント、試合時計が5400秒に達すること、得点が0以上の整数であること、同じseedの2回で得点・イベント列（文と順序）・刻み数が一致することを検査します（例: 12,016刻み・2-1・イベント67件、1試合約30秒）。`godot_runner test`の`run_full_run_checks`から刻み表の検査の直後に実行します。試合全体のPython照合（オラクル）ではなく、得点数や試合内容がPython版と同じ分布になることは未確認です。
 
 - 能力値の対応表（ver 0.7.99）: `scripts/tools/godot_stat_usage.py`が、チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godotの試合演算（`godot/scripts/match`・`godot/scripts/core`）とPython版の参照ファイルを[`Godot能力値対応表.md`](Godot能力値対応表.md)へ書き出します。旧キー（Kick・Speed・Stamina・Technique・Jump・Physical）は読込時に主キーへ変換されるため、対応する主キーを表に書きます。`tests/test_godot_stat_usage.py`が、Godotで未参照の主キーが0件であること・表が生成結果と一致することを回帰として検査します。参照の有無を文字列で確かめる静的な検査であり、能力値の作用の強さがPython版と同じかは関数ごとの照合（各`*_tests.gd`）に任せます。
+- 知性の判断差と密集抑制の指標（ver 0.7.102）: `scripts/tools/godot_intelligence_fixture.py`がPython版の判断式と実エンジンから参照値を作り、`godot/tests/intelligence_tests.gd`が一致（誤差1e-9）と方向性を検査します。`godot_runner test`に組み込みました。
+  - 判断差: seed 123・12,000回の二択で、正解数がPythonと一致し、知性0・0.5・1の順に正しく選びます（僅差0.08では高低の差が0.25超、明白な差0.20では低くても0.78超）。自陣の危険罰則は知性とともに大きくなります。
+  - 密集抑制: 保持者から165未満の味方0〜7人で混雑が0から1へ単調に上がります。混雑が3人以上で増えるほど、順位2の選手の目標はレーンへ大きく広がります。候補位置を味方0〜2人が占有するほどサポート価値が下がり、下げ幅と味方からの押し離し量は知性1が知性0より大きくなります。
+  - 画面非依存: 判断は`godot/scripts/match`のNodeを持たない型と`MatchState`のデータだけで行います。
+  - 限界: 指定した配置と判断関数の指標です。試合全体の行動分布の比較は #142・#143 で扱います。
 
 ## #131 の進捗
 
