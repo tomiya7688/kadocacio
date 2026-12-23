@@ -8,8 +8,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("KADOKA_DISABLE_GPU", "1")
 
-from scripts.app.game_app import Game
-from scripts.league import league_manager
+from scripts.app.game_app import Game  # noqa: E402 環境変数の設定後に読み込む
+from scripts.league import league_manager  # noqa: E402 環境変数の設定後に読み込む
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARDED_JSON_NAMES = ("leagues.json", "league_state.json", "performance_settings.json")
