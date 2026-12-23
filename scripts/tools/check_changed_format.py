@@ -10,7 +10,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from collections import namedtuple
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -31,31 +31,25 @@ Runner = Callable[[Sequence[str], "bytes | None"], subprocess.CompletedProcess]
 
 
 # {
-#   責務: [CheckError: 確認を中止すべき状態（不正な基準・ruff未導入・通常でないファイル等）を表す]
-#   フィールド: []
+#   責務: [CheckError: 確認を中止すべき状態（不正な基準・ruff未導入・通常でないファイル等）を表す例外]
+#   処理: [1: 標準のRuntimeErrorを別名で使う（クラス宣言を増やさず、1ファイル1クラスの規則を守る）]
+#   引数: []
+#   戻り値: [なし]
 #   副作用: [なし]
 #   エラー: [なし。呼出し元が終了コード2へ変換する]
 #   補足: [未整形の検出（終了コード1）とは区別する]
 # }
-class CheckError(RuntimeError):
-    pass
+CheckError = RuntimeError
 
 
 # {
-#   責務: [Change: git diffまたはls-filesから得た、確認対象候補の1件を表す]
+#   責務: [Change: git diffまたはls-filesから得た、確認対象候補の1件を表す不変の記録]
 #   フィールド: [status: A/M/R/T; path: 現在のパス; base_path: 基準側のパス; base_blob: 基準側のblob; base_mode: 基準側のmode; mode: 現在のmode]
 #   副作用: [なし]
 #   エラー: [なし]
-#   補足: [改名は基準側の旧パスで判定する]
+#   補足: [改名は基準側の旧パスで判定する。クラス宣言を増やさないため名前付きタプルで表す]
 # }
-@dataclass(frozen=True)
-class Change:
-    status: str
-    path: str
-    base_path: str | None
-    base_blob: str | None
-    base_mode: str | None
-    mode: str
+Change = namedtuple("Change", ["status", "path", "base_path", "base_blob", "base_mode", "mode"])
 
 
 # {
@@ -92,9 +86,9 @@ def git_bytes(root: Path, *arguments: str) -> bytes:
 
 # {
 #   責務: [resolve_base: 検査の基準コミットを決める。空・全ゼロは直前コミット、親なしはNone]
-#   処理: [1: 空または全ゼロならHEAD^を解決する; 2: それ以外は不正な基準を拒否する; 3: 親がなければNoneを返す]
+#   処理: [1: 空または全ゼロならHEAD^を解決する; 2: それ以外は不正な基準を拒否する; 3: 基準とHEADの分岐点（merge-base）を求める; 4: 共通の祖先が無ければ中止する]
 #   引数: [root: リポジトリのルート; base: CIまたは利用者が渡した基準]
-#   戻り値: [str | None: 基準コミットのSHA。親がない初回コミットはNone（全追跡を検査）]
+#   戻り値: [str | None: 比較に使うコミットのSHA（分岐点）。親がない初回コミットはNone（全追跡を検査）]
 # }
 def resolve_base(root: Path, base: str) -> str | None:
     # 手動実行やブランチ初回pushでは基準が空または全ゼロになるため、直前コミットと比べる。
@@ -104,7 +98,11 @@ def resolve_base(root: Path, base: str) -> str | None:
     result = git_run(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
     if result.returncode != 0:
         raise CheckError(f"基準コミットが不正です: {base}")
-    return result.stdout.decode("ascii").strip()
+    # 基準側だけが先に進んだ場合も触っていないファイルを除くため、分岐点と比べる。
+    merge = git_run(root, "merge-base", result.stdout.decode("ascii").strip(), "HEAD")
+    if merge.returncode != 0:
+        raise CheckError(f"基準と現在のHEADに共通の祖先がありません: {base}")
+    return merge.stdout.decode("ascii").strip()
 
 
 # {
@@ -241,6 +239,12 @@ def select_targets(root: Path, changes: list[Change], runner: Runner) -> tuple[l
 #   戻り値: [Runner: ruffを実行する関数]
 # }
 def make_ruff_runner(root: Path) -> Runner:
+    # {
+    #   責務: [run: 指定の引数でリポジトリのルートからpython -m ruffを実行する]
+    #   処理: [1: 設定はルートのruff.tomlに任せ、引数だけを渡す; 2: 標準入力を渡して終了コードと出力を返す]
+    #   引数: [arguments: ruffへ渡す引数; stdin: 標準入力のバイト列またはNone]
+    #   戻り値: [subprocess.CompletedProcess: 終了コード・標準出力・標準エラー]
+    # }
     def run(arguments: Sequence[str], stdin: bytes | None) -> subprocess.CompletedProcess:
         # 設定と除外はルートのruff.tomlで決まるため、引数に含めた設定だけを使う。
         return subprocess.run(

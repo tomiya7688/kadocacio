@@ -38,6 +38,12 @@ def judge(text: str) -> int:
 #   戻り値: [callable: Runnerと同じ形の関数]
 # }
 def fake_runner(root: Path, calls: list, *, version_code: int = 0, timeout: bool = False):
+    # {
+    #   責務: [run: 試験用の固定判定で、Ruffの終了コードと標準出力を模擬する]
+    #   処理: [1: 呼出しを記録する; 2: --versionと標準入力・対象ファイルの判定を分けて返す]
+    #   引数: [arguments: ruffへ渡した引数; stdin: 標準入力のバイト列またはNone]
+    #   戻り値: [subprocess.CompletedProcess: 模擬した終了コードと標準出力]
+    # }
     def run(arguments, stdin):
         calls.append(list(arguments))
         if list(arguments) == ["--version"]:
@@ -96,6 +102,12 @@ def commit_files(root: Path, message: str, files: dict[str, str] | None = None, 
     return git(root, "rev-parse", "HEAD").strip()
 
 
+# {
+#   責務: [repo: 固定ユーザーの一時Gitリポジトリを作り、ruff.tomlと基準コミットを用意する]
+#   処理: [1: 親のGIT_変数と利用者の設定を除く; 2: 空のテンプレートでinitする; 3: 基準ファイルを1コミットする]
+#   引数: [tmp_path: 一時フォルダ; monkeypatch: 環境変数の一時変更]
+#   戻り値: [Path: 試験用リポジトリのルート]
+# }
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     # 親リポジトリのGIT_変数や利用者のglobal/system設定を試験に持ち込まない。
@@ -333,6 +345,39 @@ def test_select_targets_uses_base_status(repo):
     targets, legacy = module.select_targets(repo, changes, fake_runner(repo, []))
     assert targets == ["new.py", "formatted.py", "linked.py"]
     assert legacy == ["legacy.py"]
+
+
+# {
+#   責務: [test_base_side_formatting_after_divergence_is_ignored: 分岐後に基準側だけ整形したファイルを、作業ブランチの確認から除くことを確認する]
+#   処理: [1: 分岐点から作業ブランチで別ファイルを追加する; 2: 基準側でlegacyを整形する; 3: 作業ブランチから基準を指定して終了コード0と対象1件を確認する]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準出力の取得]
+#   戻り値: [None: 基準側の変更が対象になる場合は試験失敗]
+# }
+def test_base_side_formatting_after_divergence_is_ignored(repo, capsys):
+    git(repo, "checkout", "-q", "-b", "work")
+    commit_files(repo, "work", {"mine.py": "m = 1\n"})
+    git(repo, "checkout", "-q", "main")
+    commit_files(repo, "format on main", {"legacy.py": "legacy = 1\n"})
+    main_sha = git(repo, "rev-parse", "HEAD").strip()
+    git(repo, "checkout", "-q", "work")
+    assert module.main(["--base", main_sha], root=repo, run_ruff=fake_runner(repo, [])) == module.EXIT_OK
+    output = capsys.readouterr().out
+    assert "整形確認OK: 1件" in output
+    assert "legacy.py" not in output
+
+
+# {
+#   責務: [test_history_without_common_ancestor_is_rejected: 共通の祖先が無い基準を黙って通さず中止することを確認する]
+#   処理: [1: 親のない別履歴を作る; 2: 本体の履歴から基準に指定する; 3: 終了コード2と説明を確認する]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準エラーの取得]
+#   戻り値: [None: 通ってしまう場合は試験失敗]
+# }
+def test_history_without_common_ancestor_is_rejected(repo, capsys):
+    git(repo, "checkout", "-q", "--orphan", "orphan")
+    orphan_sha = commit_files(repo, "orphan", {"other.py": "o = 1\n"})
+    git(repo, "checkout", "-q", "main")
+    assert module.main(["--base", orphan_sha], root=repo, run_ruff=fake_runner(repo, [])) == module.EXIT_ERROR
+    assert "共通の祖先がありません" in capsys.readouterr().err
 
 
 # {

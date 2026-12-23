@@ -41,7 +41,7 @@ python -m ruff format --check --no-cache -- <変更したPythonファイル>
 
 ## 4. 変更分の確認（CIと同じ判定）
 
-基準との差分で、CIと同じ判定を行います。
+基準とHEADの分岐点（`git merge-base`）との差分で、CIと同じ判定を行います。基準側だけが先に進んだ場合も、作業ブランチが触っていないファイルは対象になりません。
 
 ```powershell
 python -m scripts.tools.check_changed_format --base origin/main
@@ -67,6 +67,8 @@ python -m scripts.tools.check_changed_format --base origin/main
 | 2 | 中止（基準が不正、ruff未導入、設定なし、通常でないファイル、ruffの失敗など） |
 
 `--base` を省略または空、全ゼロの場合は直前コミット（`HEAD^`）と比べます。親のない初回コミットでは、追跡済みのPythonをすべて確認します。
+
+基準と HEAD に共通の祖先がない場合は、黙って通さず終了コード2で中止します。
 
 CIでは `python-app.yml` の「Check changed Python formatting」ステップが、PRの基準SHA（pushでは更新前SHA）を `--base` に渡して同じ判定を行います。チェックアウトは `fetch-depth: 0` で全履歴を取得します。
 

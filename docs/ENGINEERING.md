@@ -7,7 +7,7 @@ AIエージェント(Claude/Codex)が安全に作業を繰り返し、結果を�
 | 項目 | 内容 |
 |---|---|
 | 検証コマンド | `python -m pytest` (pytest.iniから推定) |
-| 整形 | `E:/projects/FORMATTER_OPERATIONS.md` に従う(変更ファイルだけ) |
+| 整形 | `python -m scripts.tools.check_changed_format --base origin/main`(変更ファイルだけ。手順は [Python整形](../doc/Python整形.md)) |
 | CI | あり(.github/workflows) |
 | 危険操作の制限 | グローバルのフック(`~/.claude/hooks/guard.py`)と権限設定に従う。迂回しない |
 | 重い作業 | 学習・重い推論・ビルドは共通キュー(`E:/projects/small_projects/shared-queue`)経由 |
