@@ -519,3 +519,33 @@ class PythonTrustCheckTests(unittest.TestCase):
     def _trusted_pem(der: bytes) -> str:
         body = base64.encodebytes(der).decode("ascii")
         return "-----BEGIN TRUSTED CERTIFICATE-----\n" + body + "-----END TRUSTED CERTIFICATE-----\n"
+
+    # {
+    #   責務: [test_capath_non_ca_certificate_is_not_counted: CA属性のない証明書だけのcapathを実CAとして数えない]
+    #   処理: [1: 証明書1件を持つハッシュ名ファイルだけのcapathを用意する; 2: SSLが読み込むCAが0件のとき不合格になることを確認する]
+    #   引数: []
+    #   戻り値: [None: 非CA証明書を実CAとして数えて合格にすると試験失敗]
+    # }
+    def test_capath_non_ca_certificate_is_not_counted(self):
+        import certifi
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        certificate = context.get_ca_certs(binary_form=True)[0]
+        checker = PythonTrustCheck()
+        # CA属性を持たない証明書は、SSLのCA一覧には現れず、ca_countは0になる。
+        not_ca = Mock()
+        not_ca.get_ca_certs.return_value = []
+        with tempfile.TemporaryDirectory(prefix="kadocalcio-non-ca-") as directory:
+            (Path(directory) / "1234abcd.0").write_text(ssl.DER_cert_to_PEM_cert(certificate), encoding="ascii")
+            empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            paths = ssl.DefaultVerifyPaths(None, directory, "KADOCALCIO_TEST_CA_FILE", "", "KADOCALCIO_TEST_CA_DIR", directory)
+            with (
+                patch("scripts.tools.python_trust_check.ssl.create_default_context", return_value=empty),
+                patch("scripts.tools.python_trust_check.ssl.get_default_verify_paths", return_value=paths),
+                patch("scripts.tools.python_trust_check.ssl.SSLContext", return_value=not_ca),
+                patch.object(checker, "REMOVED_ROOT_SHA256", "0" * 64),
+            ):
+                report = checker.system_store_report()
+            self.assertEqual(report["capath_ca_count"], 0)
+            self.assertFalse(report["ok"])

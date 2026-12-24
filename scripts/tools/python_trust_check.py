@@ -234,6 +234,8 @@ class PythonTrustCheck:
                 item.setdefault("errors", []).append(f"{entry}: {type(error).__name__}: {error}")
                 continue
             item["checked_files"] += 1
+            # SSLがCAとして読み込んだ件数だけを積む。CA属性のない証明書は0件のまま。
+            item["ca_count"] += report["ca_count"]
             item["ok"] = item["ok"] and report["ok"]
             if report["removed_root_present"]:
                 item["removed_root_files"].append(str(entry))
@@ -250,7 +252,7 @@ class PythonTrustCheck:
         directories = []
         # Windowsの存在しない既定capathは適用外。明示した空文字や不在パスは拒否する。
         for directory in specification.split(os.pathsep) if explicit or specification else []:
-            item = {"path": directory, "checked_files": 0, "removed_root_files": [], "ok": True}
+            item = {"path": directory, "checked_files": 0, "ca_count": 0, "removed_root_files": [], "ok": True}
             directories.append(item)
             try:
                 self._scan_capath_entries(item, directory)
@@ -276,7 +278,7 @@ class PythonTrustCheck:
             result["default_verify_paths"] = paths._asdict()
             result["capath"] = self.capath_report(paths)
             # CAファイルが無くても、capathのハッシュ名CAが実在すれば信頼ストアとして数える。
-            result["capath_ca_count"] = sum(item["checked_files"] for item in result["capath"]["directories"])
+            result["capath_ca_count"] = sum(item["ca_count"] for item in result["capath"]["directories"])
             # 両方とも0件の時だけ空ストアとし、除去対象ルートの残存はどちら側でも不合格にする。
             store_ok = not result["removed_root_present"] and (result["ca_count"] > 0 or result["capath_ca_count"] > 0)
             result["ok"] = store_ok and result["capath"]["ok"]
