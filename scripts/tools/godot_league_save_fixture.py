@@ -26,13 +26,13 @@ EXTRA_KEYS = {"未知の項目": {"値": [1, 2.5, "三"]}, "future_note": "保�
 NAME_CASES = (
     "テスト枠",
     "　全角空白の前後　",
-    " a/b\\c:d*e?f\"g<h>i|j ",
+    ' a/b\\c:d*e?f"g<h>i|j ',
     "x" * 60,
     " .hidden. ",
     "...",
     "",
     "a\x01b\tc",
-    "ab" + "\U0001F600" * 50,
+    "ab" + "\U0001f600" * 50,
 )
 
 
@@ -45,14 +45,31 @@ NAME_CASES = (
 def template_payload(members: dict[str, list[str]]) -> dict:
     names = list(members)
     leagues = [
-        {"リーグ名": name, "表示色": "#D8A945", "開幕日": 14, "最終節日": 330,
-         "上位リーグ": names[index - 1] if index else "", "所属チーム": list(members[name])}
+        {
+            "リーグ名": name,
+            "表示色": "#D8A945",
+            "開幕日": 14,
+            "最終節日": 330,
+            "上位リーグ": names[index - 1] if index else "",
+            "所属チーム": list(members[name]),
+        }
         for index, name in enumerate(names)
     ]
-    cup = {"トーナメント名": "杯", "表示色": "#D87C3F", "参加方式": "リーグ全体",
-           "対象リーグ": names[0], "対象リーグ一覧": [names[0]], "前年順位上限": 4, "開始希望日": 40}
-    return {"テンプレートID": "synthetic", "テンプレート名": "合成テンプレート",
-            "リーグ一覧": leagues, "トーナメント一覧": [cup]}
+    cup = {
+        "トーナメント名": "杯",
+        "表示色": "#D87C3F",
+        "参加方式": "リーグ全体",
+        "対象リーグ": names[0],
+        "対象リーグ一覧": [names[0]],
+        "前年順位上限": 4,
+        "開始希望日": 40,
+    }
+    return {
+        "テンプレートID": "synthetic",
+        "テンプレート名": "合成テンプレート",
+        "リーグ一覧": leagues,
+        "トーナメント一覧": [cup],
+    }
 
 
 # {
@@ -64,14 +81,28 @@ def template_payload(members: dict[str, list[str]]) -> dict:
 def team_payload(number: int, team_id: str = "") -> dict:
     positions = [(8, 11), (3, 9), (12, 9), (5, 6), (10, 6), (4, 2), (11, 2), (0, 0)]
     players = [
-        {"名前": f"選手{number}-{index}", "背番号": index + 1, "ポジションX": x, "ポジションY": y,
-         "シュート力": 300 + number * 10 + index, "独自項目": "消えません"}
+        {
+            "名前": f"選手{number}-{index}",
+            "背番号": index + 1,
+            "ポジションX": x,
+            "ポジションY": y,
+            "シュート力": 300 + number * 10 + index,
+            "独自項目": "消えません",
+        }
         for index, (x, y) in enumerate(positions)
     ]
-    payload = {"選手一覧": players, "チーム情報": {
-        "チーム名": f"合成{number}", "チームの略称": "" if number % 2 else f"合{number}", "戦術": "攻撃的",
-        "チームカラー": "#3366CC", "監督名": "監督", "インテリジェンス": 700, "戦術への忠実さ": 62.5,
-    }}
+    payload = {
+        "選手一覧": players,
+        "チーム情報": {
+            "チーム名": f"合成{number}",
+            "チームの略称": "" if number % 2 else f"合{number}",
+            "戦術": "攻撃的",
+            "チームカラー": "#3366CC",
+            "監督名": "監督",
+            "インテリジェンス": 700,
+            "戦術への忠実さ": 62.5,
+        },
+    }
     if number % 2 == 0:
         payload["能力値スケール"] = {"バージョン": 2, "最小": 0, "最大": 5500}
     if team_id:
@@ -89,10 +120,14 @@ def python_choice(team: dict) -> dict:
     choice = team_choice_from_payload(deepcopy(team["payload"]), team["source"])
     path_id = f"json:{team['source']}"
     team_id = team["payload"].get("チームID", path_id)
-    choice.update({
-        "id": team_id, "legacy_ids": [path_id] if team_id != path_id else [], "kind": "JSON",
-        "short": choice["short"] or choice["name"][:3],
-    })
+    choice.update(
+        {
+            "id": team_id,
+            "legacy_ids": [path_id] if team_id != path_id else [],
+            "kind": "JSON",
+            "short": choice["short"] or choice["name"][:3],
+        }
+    )
     return choice
 
 
@@ -136,11 +171,26 @@ def read_saved(path: Path) -> dict:
 # }
 def format_cases() -> list[dict]:
     inputs = [
-        {}, {"format_version": 0, "year": 3}, {"format_version": 1}, {"format_version": 2},
-        {"format_version": -1}, {"format_version": True}, {"format_version": "1"}, {"format_version": None},
-        {"format_version": 1.5}, {"fixtures": {}}, {"last_results": None}, {"history": "x"},
-        {"league_memberships": []}, {"league_participations": 1}, {"team_signature": None},
-        {"チームスナップショット": []}, {"tournament_progress": []}, [], "text", None,
+        {},
+        {"format_version": 0, "year": 3},
+        {"format_version": 1},
+        {"format_version": 2},
+        {"format_version": -1},
+        {"format_version": True},
+        {"format_version": "1"},
+        {"format_version": None},
+        {"format_version": 1.5},
+        {"fixtures": {}},
+        {"last_results": None},
+        {"history": "x"},
+        {"league_memberships": []},
+        {"league_participations": 1},
+        {"team_signature": None},
+        {"チームスナップショット": []},
+        {"tournament_progress": []},
+        [],
+        "text",
+        None,
     ]
     cases = []
     for value in inputs:
@@ -196,9 +246,14 @@ def apply_cases(template: dict) -> list[dict]:
         "tournament_progress": [[], {"杯": {"round": 1}}],
         "season_standings_snapshot": ["x", {"A": [{"name": "a"}]}],
         "promotion_events": [[{"promoted": True}, 2]],
-        "competition_template": [[], {}, {"リーグ一覧": []}, {"リーグ一覧": "x"}, {"リーグ一覧": [{"リーグ名": "保存"}]},
-                                 {"テンプレートID": "s", "テンプレート名": "n", "リーグ一覧": [{"リーグ名": "保存"}],
-                                  "トーナメント一覧": "x"}],
+        "competition_template": [
+            [],
+            {},
+            {"リーグ一覧": []},
+            {"リーグ一覧": "x"},
+            {"リーグ一覧": [{"リーグ名": "保存"}]},
+            {"テンプレートID": "s", "テンプレート名": "n", "リーグ一覧": [{"リーグ名": "保存"}], "トーナメント一覧": "x"},
+        ],
     }
     return [apply_case({key: value}, template) for key, values in variants.items() for value in values]
 
@@ -269,6 +324,8 @@ def season_scenario() -> dict:
         manager = LeagueManager([python_choice(team) for team in teams])
         created = manager.create_new_save("　テスト枠　")
         new_expected = read_saved(created)
+        # 参照が書いた字面（50.0や鍵の順）のままGodotが読めることを確かめるために持ちます。
+        new_text = created.read_text(encoding="utf-8")
         source = deepcopy(new_expected)
         source = json.loads(json.dumps(source, ensure_ascii=False).replace("team:moved", STALE_ID))
         del source["チームスナップショット"][STALE_ID]
@@ -285,8 +342,14 @@ def season_scenario() -> dict:
             raise ValueError(f"reference load failed: {loader.last_load_error}")
         loaded_expected = read_saved(saves / "自動セーブ.json")
     return {
-        "template": template, "teams": teams, "stale_id": STALE_ID, "created_name": created.name,
-        "new_expected": new_expected, "source": source | EXTRA_KEYS, "extra_keys": EXTRA_KEYS,
+        "template": template,
+        "teams": teams,
+        "stale_id": STALE_ID,
+        "created_name": created.name,
+        "new_expected": new_expected,
+        "new_text": new_text,
+        "source": source | EXTRA_KEYS,
+        "extra_keys": EXTRA_KEYS,
         "loaded_expected": loaded_expected,
     }
 
@@ -318,8 +381,6 @@ def listing_scenario(season: dict) -> dict:
     }
     with tempfile.TemporaryDirectory() as temporary, isolated(Path(temporary), season["template"]) as saves:
         manager = LeagueManager([python_choice(team) for team in season["teams"]], load_state=False)
-        for existing in saves.glob("*.json"):
-            existing.unlink()
         for name, text in files.items():
             (saves / name).write_text(text, encoding="utf-8")
         expected = {
@@ -376,7 +437,8 @@ def verify_godot_saves(folder: Path, document: dict) -> list[str]:
             before = read_saved(source)
             after = read_saved(saves / source.name)
             problems.extend(
-                f"{name}: {key} が変わりました" for key in after
+                f"{name}: {key} が変わりました"
+                for key in after
                 if key != "チームスナップショット" and before.get(key) != after[key]
             )
             if set(before["チームスナップショット"]) != set(after["チームスナップショット"]):

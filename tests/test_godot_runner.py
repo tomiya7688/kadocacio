@@ -247,10 +247,36 @@ class GodotRunnerTests(unittest.TestCase):
     def test_team_checks_always_verify_source_fingerprints(self):
         saved = (Path("unused") / "oracle.json", {"save": "hash"})
         for status in (0, 1):
-            with self.subTest(status=status), patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=saved), patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=[]), patch.object(Path, "read_text", return_value="{}"), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"})), patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {"team_file": "hash"})), patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {"league": "hash"})), patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {"season": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status) as checked:
+            with (
+                self.subTest(status=status),
+                patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=saved),
+                patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=[]),
+                patch.object(Path, "read_text", return_value="{}"),
+                patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})),
+                patch(
+                    "scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"}),
+                ),
+                patch(
+                    "scripts.tools.godot_team_file_fixture.write_fixture",
+                    return_value=(Path("team_file"), {"team_file": "hash"}),
+                ),
+                patch(
+                    "scripts.tools.godot_league_schedule_fixture.write_fixture",
+                    return_value=(Path("league"), {"league": "hash"}),
+                ),
+                patch(
+                    "scripts.tools.godot_league_season_fixture.write_fixture",
+                    return_value=(Path("season"), {"season": "hash"}),
+                ),
+                patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
+                patch.object(runner, "run_checked", return_value=status) as checked,
+            ):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
                 # 実行順は 元 → 編集 → チームファイル → 日程 → リーグ進行 → セーブ です。
-                self.assertEqual(unchanged.call_args_list, [call({"file": "hash"}), call({"editor": "hash"}), call({"team_file": "hash"}), call({"league": "hash"}), call({"season": "hash"}), call({"save": "hash"})] if status == 0 else [call({"file": "hash"})])
+                # 失敗した時は最初の段だけを照合して止まります。
+                stages = ("file", "editor", "team_file", "league", "season", "save")
+                expected = [call({name: "hash"}) for name in (stages if status == 0 else stages[:1])]
+                self.assertEqual(unchanged.call_args_list, expected)
                 if status == 0:
                     self.assertIn("res://tests/run_league_save_checks.gd", checked.call_args_list[-1].args[0])
         with patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):

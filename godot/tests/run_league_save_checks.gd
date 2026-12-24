@@ -259,6 +259,12 @@ func _test_season() -> void:
 	_expect(created["ok"] as bool and str(created["path"]).get_file() == season["created_name"], "new save is created")
 	_expect_payload(_payload(created["path"]), season["new_expected"], "new")
 	DirAccess.copy_absolute(created["path"], _outputs + "/new.json")
+	# Pythonの保存が書いたバイト列そのものを読み、参照と同じ内容で開けることを確かめます。
+	var reader: LeagueSaveStore = _store("python_text", season["teams"], season["template"])
+	_write(reader.save_dir + "/python.json", season["new_text"] as String)
+	var read_back: Dictionary = reader.load_save("python.json")
+	_expect(read_back["ok"] as bool, "a save written by Python loads " + str(read_back["errors"]))
+	_expect_payload(_payload(reader.save_dir + "/python.json"), season["new_expected"] as Dictionary, "python")
 	var loader: LeagueSaveStore = _store("stale", season["teams"], season["template"])
 	for index: int in loader._base_choices.size():
 		if loader._base_choices[index]["id"] == "team:moved":

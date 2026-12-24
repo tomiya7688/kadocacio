@@ -89,6 +89,7 @@ flowchart TD
 
 ### 安全の条件
 
+- 読込に失敗した時の `state` は `null` です。呼出し元は、今の状態を保ちます。
 - 読めない・不正・未来の版のセーブは `save_path` を変えません。使用中の枠そのものが壊れた場合も、`save_path` と `failed_save_path` が同じ間は書きません。
 - バックアップは、既にあれば上書きしません。作れない場合は移行も保存もしません。
 - 使用中の枠を削除すると保存先が空になり、次の保存で復活しません。
@@ -114,6 +115,7 @@ flowchart TD
 
 - 参照データ: `scripts/tools/godot_league_save_fixture.py` が、実際の `LeagueManager` を一時フォルダへ差し替えて実行します。実データは、旧形式の `league_state.json` の複製だけを読みます。
 - Godot側: `godot/tests/run_league_save_checks.gd` が値で照合し、守る条件を試験します。ファイルのリンクを作れない環境（Windowsの権限）では、その検査を飛ばして件数を出します。
+- Pythonから: 参照の `save` が書いた字面のままのファイルを、Godotが読んで照合します。
 - 逆方向: Godotが書いた3種のセーブを、`verify_godot_saves` がPythonで読み直して比べます。
 - Python側: `tests/test_godot_league_saves.py` が参照データの生成と読み直しの失敗分岐を検査します。
 

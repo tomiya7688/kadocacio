@@ -44,6 +44,7 @@ def test_module_paths_are_restored(document: dict) -> None:
     assert league_manager.LEAGUE_SAVE_DIR.name == "league_save"
     assert document["legacy"]["backups"] == ["自動セーブ.json.v0.bak"]
     assert document["season"]["created_name"] == "テスト枠.json"
+    assert json.loads(document["season"]["new_text"])["format_version"] == 1
 
 
 def test_document_contains_both_outcomes(document: dict) -> None:
