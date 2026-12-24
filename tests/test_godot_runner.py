@@ -219,6 +219,30 @@ class GodotRunnerTests(unittest.TestCase):
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
+    def test_team_checks_stop_at_the_first_failing_stage(self):
+        # 8段（元・検証・復号・保存庫・編集・チームファイル・日程・リーグ進行）の
+        # どれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
+        stage_count = 8
+        for failing in range(1, stage_count + 1):
+            with self.subTest(stage=failing):
+                calls: list[int] = []
+
+                def fake_run(command, timeout, markers=()):
+                    calls.append(1)
+                    return 1 if len(calls) == failing else 0
+
+                with (
+                    patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})),
+                    patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {})),
+                    patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {})),
+                    patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {})),
+                    patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {})),
+                    patch("scripts.tools.godot_team_oracle.assert_sources_unchanged"),
+                    patch.object(runner, "run_checked", side_effect=fake_run),
+                ):
+                    self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), 1)
+                self.assertEqual(len(calls), failing)
+
     def test_team_checks_always_verify_source_fingerprints(self):
         for status in (0, 1):
             with self.subTest(status=status), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"})), patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {"team_file": "hash"})), patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {"league": "hash"})), patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {"season": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status) as checked:
