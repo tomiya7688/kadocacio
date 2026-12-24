@@ -8,6 +8,7 @@ from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
+from scripts.core.atomic_file import atomic_write_text
 from scripts.core.paths import LEAGUE_TEMPLATE_DIR, PROJECT_ROOT
 from scripts.core.settings import clamp, parse_hex_color
 from scripts.league.league_simulation_session import LeagueSimulationSession
@@ -898,6 +899,13 @@ class LeagueManager:
             "schedule_version": self.schedule_version,
         }
 
+    # {
+    #   責務: [save: 現在のリーグ状態を選択中のセーブ先へ原子的に書き出す]
+    #   処理: [1: セーブ先がなければ何もしない; 2: フォルダを作る; 3: 本文をJSON文字列にしてから一意な一時ファイル経由で置き換える; 4: 成功時は保存先を記録し、失敗時はエラーを記録する]
+    #   引数: []
+    #   戻り値: [None: セーブ先を更新する。OSErrorはlast_save_errorに入れる]
+    #   副作用: [セーブ先のファイルを置き換える。失敗時は元のセーブを残す]
+    # }
     def save(self) -> None:
         # A deleted active slot stays deleted until the user creates or loads
         # another slot; ordinary refreshes must not silently resurrect it.
@@ -906,10 +914,7 @@ class LeagueManager:
         target = self.save_path
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            temporary = target.with_suffix(".json.tmp")
-            with temporary.open("w", encoding="utf-8") as file:
-                json.dump(self._state_payload(), file, ensure_ascii=False, indent=2)
-            temporary.replace(target)
+            atomic_write_text(target, json.dumps(self._state_payload(), ensure_ascii=False, indent=2))
             self.save_path = target
             self.last_save_error = ""
         except OSError as error:

@@ -6,6 +6,8 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
+from scripts.core.atomic_file import atomic_write_text
+
 
 DEFAULT_TEMPLATE_ID = "default"
 DEFAULT_TEMPLATE_NAME = "標準テンプレート"
@@ -73,6 +75,15 @@ def list_league_templates(default_path: Path, template_dir: Path) -> list[dict]:
     return entries
 
 
+# {
+#   責務: [save_template_payload: リーグテンプレートの内容を保存先へ原子的に書き出す]
+#   処理: [1: 名前を整え空なら例外; 2: 保存先を決めフォルダを作る; 3: 本文をJSON文字列にしてから一意な一時ファイル経由で置き換える]
+#   引数: [template_id: テンプレートID（既定はDEFAULT_TEMPLATE_ID）; template_name: 表示名（40字で切る）;
+#          definitions: リーグ定義の一覧; tournaments: トーナメント定義の一覧;
+#          default_path: 既定テンプレートの保存先; template_dir: 個別テンプレートのフォルダ]
+#   戻り値: [None: 保存先を置き換える。失敗は例外かOSError]
+#   エラー: [ValueError: 名前が空]
+# }
 def save_template_payload(
     template_id: str,
     template_name: str,
@@ -94,10 +105,7 @@ def save_template_payload(
     }
     if template_id != DEFAULT_TEMPLATE_ID:
         payload = {"テンプレートID": template_id, **payload}
-    temporary = target.with_suffix(".json.tmp")
-    with temporary.open("w", encoding="utf-8") as file:
-        json.dump(payload, file, ensure_ascii=False, indent=2)
-    temporary.replace(target)
+    atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def create_league_template(

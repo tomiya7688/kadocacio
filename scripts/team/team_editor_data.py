@@ -8,6 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.core.atomic_file import atomic_write_text
 from scripts.core.paths import (
     LEAGUES_PATH,
     LEAGUE_SAVE_DIR,
@@ -707,6 +708,13 @@ def _replace_json_identifier(value, old_id: str, new_id: str):
     return new_id if value == old_id else value
 
 
+# {
+#   責務: [update_team_file_references: チームIDの変更を、リーグ・テンプレート・セーブのJSON参照へ反映する]
+#   処理: [1: 対象ファイルを集める; 2: 各ファイルのIDを置き換えて差分があるものだけ原子的に書き直す; 3: 読めない・書けないファイルは飛ばす]
+#   引数: [old_id: 変更前のチームID; new_id: 変更後のチームID]
+#   戻り値: [None: 参照ファイルを更新する]
+#   副作用: [対象のJSONファイルを置き換える。個別の失敗は飛ばして続ける]
+# }
 def update_team_file_references(old_id: str, new_id: str) -> None:
     if not old_id or old_id == new_id:
         return
@@ -730,15 +738,21 @@ def update_team_file_references(old_id: str, new_id: str) -> None:
             replaced = _replace_json_identifier(payload, old_id, new_id)
             if replaced == payload:
                 continue
-            temporary = target.with_suffix(target.suffix + ".tmp")
-            with temporary.open("w", encoding="utf-8", newline="\n") as file:
-                json.dump(replaced, file, ensure_ascii=False, indent=2)
-                file.write("\n")
-            temporary.replace(target)
+            atomic_write_text(target, json.dumps(replaced, ensure_ascii=False, indent=2) + "\n", newline="\n")
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
 
 
+# {
+#   責務: [save_editor_payload: エディタのチーム内容を重ならない名前のチームファイルとして原子的に保存する]
+#   処理: [1: 所属リーグを除き、チームIDを確定する; 2: 保存先フォルダがteams内か確かめる;
+#          3: 重ならないファイル名を決める; 4: 本文をJSON文字列にして一意な一時ファイル経由で置き換える;
+#          5: 旧ファイルを消し、旧IDの参照を更新する]
+#   引数: [payload: チームの内容（所属リーグは更新される）; source_path: 既存ファイルのパス（新規ならNone）; folder_name: 保存先フォルダ名（Noneなら既存の場所）]
+#   戻り値: [Path: 保存したチームファイルのパス]
+#   エラー: [ValueError: teams外への保存やフォルダ名の不正; OSError: 書込みや削除の失敗]
+#   副作用: [チームファイルを作成・置換し、旧ファイルを消す。参照ファイルを更新することがある]
+# }
 def save_editor_payload(payload: dict, source_path: Path | None = None, folder_name: object | None = None) -> Path:
     TEAMS_DIR.mkdir(parents=True, exist_ok=True)
     # League membership belongs exclusively to leagues.json.
@@ -761,11 +775,7 @@ def save_editor_payload(payload: dict, source_path: Path | None = None, folder_n
     while path.exists() and (old_path is None or path.resolve() != old_path):
         path = base.with_name(f"{base.stem} ({counter}).json")
         counter += 1
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8", newline="\n") as file:
-        json.dump(payload, file, ensure_ascii=False, indent=2)
-        file.write("\n")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", newline="\n")
     if old_path is not None and old_path != path.resolve():
         old_path.unlink()
     if old_legacy_id:
