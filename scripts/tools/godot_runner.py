@@ -151,6 +151,19 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
+    from scripts.tools.godot_league_schedule_fixture import write_fixture as write_league_schedule_fixture
+
+    # リーグ日程と順位表のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合します。
+    oracle, fingerprints = write_league_schedule_fixture()
+    try:
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_schedule_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SCHEDULE_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+    if status:
+        return status
     return 0
 
 
