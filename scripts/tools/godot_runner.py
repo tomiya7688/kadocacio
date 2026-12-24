@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Sequence
@@ -51,14 +52,31 @@ def engine_command(engine: Path, project: Path, *args: str) -> list[str]:
     return [str(engine), "--path", str(project), *args]
 
 
+# {
+#   責務: [_print_safely: 標準出力の文字コードで表せない文字があっても、落ちずに出力します]
+#   処理: [1: 表せない文字だけをbackslashreplaceで置き換えます; 2: 出力します]
+#   引数: [text: 出力する文字列; end: 末尾に付ける文字列]
+#   戻り値: [None: 標準出力へ書きます]
+# }
+def _print_safely(text: str, end: str = "\n") -> None:
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), end=end)
+
+
+# {
+#   責務: [run_checked: Godotを実行し、終了コード・エラー行・完了の印で成否を判定します]
+#   処理: [1: 実行して出力を表示します; 2: 終了コードとエラー行を調べます; 3: 完了の印を確かめます]
+#   引数: [command: 実行する引数列; timeout: 制限時間（秒）; markers: 出力に必要な印]
+#   戻り値: [int: 成功は0、失敗は非0]
+# }
 def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
     """Godot can log import/script errors and still exit 0; fail on either."""
     result = subprocess.run(
         list(command), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=timeout, check=False,
     )
-    print(result.stdout, end="")
-    print(result.stderr, end="")
+    _print_safely(result.stdout, end="")
+    _print_safely(result.stderr, end="")
     output = result.stdout + result.stderr
     if result.returncode or ERROR_LINE.search(output):
         return result.returncode or 1
@@ -151,7 +169,7 @@ def _run_league_save_check(engine: Path, project: Path, timeout: float) -> int:
         document = json.loads(oracle.read_text(encoding="utf-8"))
         problems = verify_godot_saves(oracle.parent / "godot_saves", document)
         for problem in problems:
-            print(f"FAIL: {problem}")
+            _print_safely(f"FAIL: {problem}")
         return 1 if problems else 0
     finally:
         assert_sources_unchanged(fingerprints)
