@@ -76,10 +76,8 @@ JSONの主な項目は次のとおりです。
 
 ## 取り込まなかったもの
 
-旧ブランチ `feat/issue-36-match-seed` にあった次のものは取り込みません（Issue #153で決定済み）。
+旧ブランチ `feat/issue-36-match-seed` にあった次のものは取り込みません（Issue #153）。
 
 - `verify_python.bat`、`.python-version`、`.github/windows-python.json`、`requirements-bootstrap.txt`
 - 起動バッチとCI設定の変更、`test_game_launcher.py`
 - 外部へ接続する検査（`public_tls_probe.py`、`--live-tls`）
-
-この文書は、取り込まないものを参照しません。
