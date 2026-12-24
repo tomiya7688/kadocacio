@@ -273,6 +273,40 @@ class TemplateAndUniformAtomicTests(unittest.TestCase):
         payload = {"形式": UNIFORM_FORMAT, "バージョン": UNIFORM_VERSION, "ユニフォーム": normalize_uniform(uniform)}
         self.assertEqual(path.read_bytes(), text_mode_bytes(json.dumps(payload, ensure_ascii=False, indent=2) + "\n"))
 
+    # {
+    #   責務: [test_uniform_failed_replace_keeps_original: 既存のユニフォームへの置換が失敗しても元の内容と一時ファイルを残さない]
+    #   処理: [1: 既存のユニフォームを書き出して元の内容を保存する; 2: 別の内容の置換だけを失敗させる; 3: 元の内容と一時ファイルの有無を確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_uniform_failed_replace_keeps_original(self):
+        with patch("scripts.team.uniform_data.UNIFORMS_DIR", self.folder):
+            path = export_uniform(default_uniform(), "テスト")
+            original = path.read_bytes()
+            changed = default_uniform()
+            changed["パーツ"]["胸"][2][3] = "#ABCDEF"
+            with patch("os.replace", side_effect=OSError("置換に失敗")):
+                with self.assertRaises(OSError):
+                    export_uniform(changed, "テスト")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(temporary_files(self.folder), [])
+
+    # {
+    #   責務: [test_template_failed_replace_keeps_original: 既存のテンプレートへの置換が失敗しても元の内容と一時ファイルを残さない]
+    #   処理: [1: 既存のテンプレートを保存して元の内容を控える; 2: 置換だけを失敗させて別の名前で保存する; 3: 元の内容と一時ファイルの有無を確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_template_failed_replace_keeps_original(self):
+        target = self.folder / "default.json"
+        save_template_payload(DEFAULT_TEMPLATE_ID, "試験", [], [], target, self.folder)
+        original = target.read_bytes()
+        with patch("os.replace", side_effect=OSError("置換に失敗")):
+            with self.assertRaises(OSError):
+                save_template_payload(DEFAULT_TEMPLATE_ID, "別の名前", [], [], target, self.folder)
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(temporary_files(self.folder), [])
+
 
 # {
 #   責務: [TeamFileAtomicTests: チームファイルの保存と参照更新が固定名の一時ファイルを使わないことを検証する]
@@ -302,6 +336,10 @@ class TeamFileAtomicTests(unittest.TestCase):
             patcher = patch(f"scripts.team.team_editor_data.{key}", value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # チームIDの採番がteam_dataのフォルダを読むため、そちらも一時フォルダへ向ける。
+        patcher = patch("scripts.team.team_data.TEAMS_DIR", self.teams)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     # {
     #   責務: [test_reference_update_keeps_fixed_temporary_and_writes_lf: 参照更新で固定名の.tmpを残し、LFと末尾改行で書く]
@@ -358,6 +396,22 @@ class TeamFileAtomicTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 save_editor_payload(payload)
         self.assertEqual(list(self.teams.iterdir()), [])
+
+    # {
+    #   責務: [test_editor_failed_replace_keeps_original: 既存のチームファイルへの上書きが失敗しても元の内容と一時ファイルを残さない]
+    #   処理: [1: チームを1件保存して元の内容を控える; 2: 同じファイルへの上書きで置換だけを失敗させる; 3: 元の内容と一時ファイルの有無を確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_editor_failed_replace_keeps_original(self):
+        path = save_editor_payload({"チーム情報": {"チーム名": "テスト"}})
+        original = path.read_bytes()
+        changed = {"チーム情報": {"チーム名": "テスト", "監督名": "別の監督"}}
+        with patch("os.replace", side_effect=OSError("置換に失敗")):
+            with self.assertRaises(OSError):
+                save_editor_payload(changed, source_path=path)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(temporary_files(self.teams), [])
 
 
 if __name__ == "__main__":
