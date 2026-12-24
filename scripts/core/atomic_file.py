@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
+import stat
 from pathlib import Path
 
 
@@ -24,19 +25,49 @@ def write_content(handle, content) -> None:
 
 # {
 #   責務: [_create_temporary: 置換先と同じフォルダに、まだ無い名前の一時ファイルを新しく作る]
-#   処理: [1: 一意な名前を作る; 2: 排他的に作成し、権限は通常のopenと同じくumaskに従う; 3: 既にあれば名前を作り直す]
+#   処理: [1: 保存先名を含めない短い一意な名前（.<16桁の16進>.tmp）を作る; 2: 排他的に作成し、権限は通常のopenと同じくumaskに従う; 3: 既にあれば名前を作り直す]
 #   引数: [path: 置換先のパス]
 #   戻り値: [tuple[int, Path]: 開いた記述子と一時ファイルのパス]
+#   補足: [保存先名を含めないのは、長い名前（日本語80字など）で一時名が255バイトの上限を超えないようにするためです]
 # }
 def _create_temporary(path: Path) -> tuple[int, Path]:
     # Windowsでも内容をそのまま書けるようにバイナリ指定を付ける。
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     while True:
-        temporary = path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+        temporary = path.parent / f".{secrets.token_hex(8)}.tmp"
         try:
             return os.open(temporary, flags, 0o666), temporary
         except FileExistsError:
             continue
+
+
+# {
+#   責務: [_discard_temporary: 失敗時の一時ファイルを消す。読取専用でも消せるよう書込み属性を戻す]
+#   処理: [1: 存在すれば書込み属性を戻す; 2: 一時ファイルを消す; 3: 消せなかったOSErrorを返す（例外は出さない）]
+#   引数: [temporary: 消す一時ファイルのパス]
+#   戻り値: [OSError | None: 消せなかった時の理由。消せたらNone]
+# }
+def _discard_temporary(temporary: Path) -> OSError | None:
+    try:
+        if temporary.exists():
+            os.chmod(temporary, stat.S_IREAD | stat.S_IWRITE)
+        temporary.unlink(missing_ok=True)
+    except OSError as error:
+        return error
+    return None
+
+
+# {
+#   責務: [_attach_note: 例外に注記を付ける。Python 3.10以前では注記を付けず、元の例外をそのまま保つ]
+#   処理: [1: add_noteがあれば注記を付ける; 2: 無ければ何もしない]
+#   引数: [error: 注記を付ける元の例外; message: 注記の文章]
+#   戻り値: [None: 例外を変えない]
+#   補足: [add_noteは3.11以降にだけあるため、無い版でAttributeErrorが元の例外を隠さないよう判定する]
+# }
+def _attach_note(error: BaseException, message: str) -> None:
+    add_note = getattr(error, "add_note", None)
+    if add_note is not None:
+        add_note(message)
 
 
 # {
@@ -66,8 +97,11 @@ def _replace_with_temporary(
         if path.exists():
             shutil.copymode(path, temporary)
         os.replace(temporary, path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
+    except BaseException as error:
+        # 後始末の失敗で元の例外を隠さず、消せなかった一時ファイルの場所を注記に残す。
+        cleanup_error = _discard_temporary(temporary)
+        if cleanup_error is not None:
+            _attach_note(error, f"一時ファイルを消せませんでした: {temporary} ({cleanup_error})")
         raise
 
 
