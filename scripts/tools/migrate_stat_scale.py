@@ -23,7 +23,7 @@ from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
-from scripts.tools.cli_runner import run_mutation
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 
 MANAGER_STAT_FIELDS = ("戦術変更への積極性", "選手交代への積極性", "インテリジェンス")
@@ -86,9 +86,11 @@ def migrate_directory(root: Path, *, dry_run: bool = False, progress: CliProgres
         if not changed:
             continue
         changed_count += 1
-        if not dry_run:
-            atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        progress.changed.append(path)
+        if dry_run:
+            progress.changed.append(path)
+            continue
+        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        progress.record_write(path, lambda: atomic_write_text(path, text, encoding="utf-8"))
     return examined, changed_count
 
 
@@ -117,12 +119,14 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 移行を実行して要約を作る]
-    #   処理: [1: 対象フォルダを解決; 2: 移行を実行; 3: 件数と警告を返す]
+    #   処理: [1: 対象フォルダを解決し、出力先がその中に無いことを確かめる; 2: 移行を実行; 3: 件数と警告を返す]
     #   引数: [progress: 処理位置と対象の記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
         root = args.root.resolve()
+        ensure_output_separate(args.output, [], folders=[root])
+        progress.output_checked = True
         warnings = (
             [] if root.is_dir() else [CliIssue("argument", str(root), "missing-root", "対象フォルダがありません")]
         )

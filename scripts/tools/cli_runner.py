@@ -13,7 +13,7 @@ from typing import Callable, Iterable
 from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
-from scripts.tools.cli_progress import CliProgress
+from scripts.tools.cli_progress import CliProgress, _file_identity
 from scripts.tools.cli_render import emit
 from scripts.tools.cli_result import CliResult
 
@@ -113,11 +113,10 @@ def _output_issue(args: argparse.Namespace) -> CliIssue | None:
 # {
 #   責務: [_execute: 書込み処理を実行し成功・失敗・部分成功を結果にまとめる]
 #   処理: [1: 処理を呼ぶ; 2: 例外は分類し、書込み後なら部分成功にする; 3: 変更対象と読み飛ばしを記録する]
-#   引数: [command: コマンド名; args: 解析済み引数; operation: CliProgressを受け要約・説明・警告を返す処理]
+#   引数: [command: コマンド名; args: 解析済み引数; operation: CliProgressを受け要約・説明・警告を返す処理; progress: 処理位置と変更対象の記録先]
 #   戻り値: [CliResult: 実行結果]
 # }
-def _execute(command: str, args: argparse.Namespace, operation: Callable) -> CliResult:
-    progress = CliProgress()
+def _execute(command: str, args: argparse.Namespace, operation: Callable, progress: CliProgress) -> CliResult:
     result = CliResult(command=command)
     try:
         summary, message, warnings = operation(progress)
@@ -147,8 +146,48 @@ def _execute(command: str, args: argparse.Namespace, operation: Callable) -> Cli
 
 
 # {
+#   責務: [_deliver_report: 指定の結果ファイルを、既存データを壊さない時だけ書く]
+#   処理: [1: 出力先の指定が無いか変更対象と重なれば何もしない; 2: dry-runは書かずに警告する;
+#     3: 出力先の検査が終わらないまま既存ファイルがあれば、書かずに警告する; 4: 書いて、OSErrorと中断は結果へ反映する。
+#     置換の前に止まった時はreportのartifactを外し、置換の後なら残す（識別情報の比較で判定）]
+#   引数: [args: 解析済み引数; result: 実行結果; progress: 出力先の検査が済んだかの記録]
+#   戻り値: [None: ファイルを書き、resultへ記録する。終了コードは書込み失敗・中断の時だけ変える（変更済みがあれば4、無ければ分類どおり）]
+# }
+def _deliver_report(args: argparse.Namespace, result: CliResult, progress: CliProgress) -> None:
+    if not args.output or any(item.rule == "output-conflicts" for item in result.errors):
+        return
+    if args.dry_run:
+        result.warnings.append(CliIssue("output", args.output, "dry-run-no-output", "dry-runのため結果ファイルは書きません"))
+        return
+    if not progress.output_checked and Path(args.output).exists():
+        result.warnings.append(
+            CliIssue(
+                "output",
+                args.output,
+                "output-not-checked",
+                "変更対象と重ならないことを確かめる前に終わったため、既存のファイルへ結果を書きません",
+            )
+        )
+        return
+    output = Path(args.output)
+    report = {"path": args.output, "action": "report"}
+    result.artifacts.append(report)
+    before = _file_identity(output)
+    try:
+        _write_report(output, result)
+    except (OSError, KeyboardInterrupt) as error:
+        # 置換の前に止まったなら結果ファイルは書けていないので、reportの記録を外す。
+        if _file_identity(output) == before:
+            result.artifacts.remove(report)
+        rule, code = _classify(error)
+        wrote = any(item["action"] == "modified" for item in result.artifacts)
+        result.exit_code = ExitCode.PARTIAL if wrote else code
+        result.errors.append(CliIssue("output", args.output, rule, f"{type(error).__name__}: {error}"))
+
+
+# {
 #   責務: [run_mutation: 書込み系CLIの出力指定・実行・出力を共通の順序で行う]
-#   処理: [1: 出力先の誤りは処理前に終了; 2: 処理を実行; 3: dry-run以外は指定の結果ファイルを書く; 4: 結果を表示する]
+#   処理: [1: 出力先の誤りは処理前に終了; 2: 処理を実行; 3: 指定の結果ファイルを_deliver_reportの条件に従って書く; 4: 結果を表示する]
 #   引数: [command: コマンド名; args: 解析済み引数; operation: CliProgressを受け要約・説明・警告を返す処理]
 #   戻り値: [int: 終了コード]
 # }
@@ -157,24 +196,8 @@ def run_mutation(command: str, args: argparse.Namespace, operation: Callable) ->
     if issue:
         result = CliResult(command, ExitCode.USAGE, {"message": "出力先の指定に誤りがあります"}, errors=[issue])
     else:
-        result = _execute(command, args, operation)
-        conflicted = any(item.rule == "output-conflicts" for item in result.errors)
-        if conflicted:
-            # 出力先が変更対象と重なる時は、結果ファイルで対象を上書きしないよう書かない。
-            pass
-        elif args.output and args.dry_run:
-            result.warnings.append(
-                CliIssue("output", args.output, "dry-run-no-output", "dry-runのため結果ファイルは書きません")
-            )
-        elif args.output:
-            report = {"path": args.output, "action": "report"}
-            result.artifacts.append(report)
-            try:
-                _write_report(Path(args.output), result)
-            except OSError as error:
-                result.artifacts.remove(report)
-                wrote = any(item["action"] == "modified" for item in result.artifacts)
-                result.exit_code = ExitCode.PARTIAL if wrote else ExitCode.EXECUTION
-                result.errors.append(CliIssue("output", args.output, "io-error", f"{type(error).__name__}: {error}"))
+        progress = CliProgress()
+        result = _execute(command, args, operation, progress)
+        _deliver_report(args, result, progress)
     emit(result, json_mode=args.json)
     return int(result.exit_code)

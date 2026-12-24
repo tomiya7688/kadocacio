@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 
 from scripts.core.paths import PROJECT_ROOT
+from scripts.tools.cli_atomic_write import atomic_write_bytes
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
-from scripts.tools.cli_runner import run_mutation
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 
 TEAMS_ROOT = PROJECT_ROOT / "teams"
@@ -78,6 +79,18 @@ def default_description(name: str, folder_name: str) -> str:
 
 
 # {
+#   責務: [_save_metadata: 改行の形式を保ち、同じフォルダの一時ファイル経由でチームJSONを置き換える]
+#   処理: [1: JSONの本文を作り、改行をline_endingに揃えてUTF-8のバイト列にする; 2: cli_atomic_writeで対象を置き換える（固定名の一時ファイルは使わない）]
+#   引数: [path: 対象ファイル; payload: 書く内容; line_ending: 改行の形式]
+#   戻り値: [None: 対象を置き換える。失敗はOSError]
+# }
+def _save_metadata(path: Path, payload: dict, line_ending: str) -> None:
+    # JSONの文字列に生の改行は入らないので、置換は本文の改行だけに効く。
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    atomic_write_bytes(path, text.replace("\n", line_ending).encode("utf-8"))
+
+
+# {
 #   責務: [migrate: 対象フォルダのチームへ略称と紹介文を追加する]
 #   処理: [1: 対象フォルダのJSONを名前順に読む; 2: 略称と紹介を補う; 3: 変化があれば記録し、dry-runでなければ置き換える]
 #   引数: [dry_run: 書かずに計画だけ作る; teams_root: チームの親フォルダ。省略時はリポジトリのteams; progress: 任意の処理位置と対象の記録]
@@ -103,13 +116,10 @@ def migrate(
             if info == before:
                 continue
             changed.append(path)
-            if not dry_run:
-                temporary = path.with_suffix(path.suffix + ".tmp")
-                with temporary.open("w", encoding="utf-8", newline=line_ending) as file:
-                    json.dump(payload, file, ensure_ascii=False, indent=2)
-                    file.write("\n")
-                temporary.replace(path)
-            progress.changed.append(path)
+            if dry_run:
+                progress.changed.append(path)
+                continue
+            progress.record_write(path, lambda: _save_metadata(path, payload, line_ending))
     return changed
 
 
@@ -128,11 +138,13 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 移行を実行して要約を作る]
-    #   処理: [1: 不在の対象フォルダを警告にする; 2: 移行を実行; 3: 件数と警告を返す]
+    #   処理: [1: 出力先が対象フォルダの中に無いことを確かめる; 2: 不在の対象フォルダを警告にする; 3: 移行を実行して件数と警告を返す]
     #   引数: [progress: 処理位置と対象の記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
+        ensure_output_separate(args.output, [], folders=[args.teams_root / name for name in TARGET_FOLDERS])
+        progress.output_checked = True
         warnings = [
             CliIssue("argument", str(args.teams_root / name), "missing-folder", "対象フォルダがありません")
             for name in TARGET_FOLDERS

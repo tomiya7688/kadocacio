@@ -110,11 +110,15 @@ ver 0.7.115
 
 - scripts/tools/cli_progress.py
 
-  バックアップの場所など、結果へ足す補足を持てるようにする。
+  バックアップの場所など、結果へ足す補足を持てるようにする。書込みの直後に中断しても、変更した対象を記録する。
 
 - scripts/tools/cli_runner.py
 
-  失敗した時も補足を結果に残す。
+  失敗した時も補足を結果に残す。出力先が安全と確かめる前に失敗したら、既存ファイルへ結果を書かない。
+
+- scripts/tools/migrate_stat_scale.py、scripts/tools/migrate_team_ids.py、scripts/tools/migrate_team_metadata.py
+
+  結果の出力先が移行の対象と重なる時は、変更の前に断る。
 
 - scripts/tools/__init__.py
 

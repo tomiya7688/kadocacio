@@ -320,16 +320,14 @@ def write_original_teams(
     # 読込み（リーグ定義）で失敗した時に、どの対象かを示せるようにする。
     progress.current = leagues_path
     leagues_text = json.dumps(league_payload(leagues_path, teams_root, planned), ensure_ascii=False, indent=2) + "\n"
-    for path, payload in planned:
+    writes = [(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n") for path, payload in planned]
+    for path, text in [*writes, (leagues_path, leagues_text)]:
         progress.current = path
-        if not dry_run:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-        progress.changed.append(path)
-    progress.current = leagues_path
-    if not dry_run:
-        atomic_write_text(leagues_path, leagues_text)
-    progress.changed.append(leagues_path)
+        if dry_run:
+            progress.changed.append(path)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        progress.record_write(path, lambda: atomic_write_text(path, text))
 
 
 # {
@@ -350,14 +348,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 元チームとリーグ定義の書込みを実行して要約を返す]
-    #   処理: [1: 書込みまたは記録を行う; 2: A・Bの件数を要約にする]
+    #   処理: [1: 出力先がリーグ定義・A・Bのフォルダと重ならないことを確かめる; 2: 書込みまたは記録を行う; 3: A・Bの件数を要約にする]
     #   引数: [progress: 処理位置と変更対象の記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
-        # 結果ファイルが書込み対象（チームファイル・リーグ定義）と重なれば、書く前に断る。
-        targets = [path for path, _ in planned_team_files(args.teams_root)]
-        ensure_output_separate(args.output, [*targets, args.leagues_path])
+        # 書込み対象はリーグ定義とA・Bのフォルダの中だけなので、読込みの前に検査を終えられる。
+        folders = [args.teams_root / A_DIR.name, args.teams_root / B_DIR.name]
+        ensure_output_separate(args.output, [args.leagues_path], folders=folders)
+        progress.output_checked = True
         write_original_teams(args.teams_root, args.leagues_path, dry_run=args.dry_run, progress=progress)
         counts = {"teams_a": len(A_TEAMS), "teams_b": len(B_TEAMS)}
         verb = "変更予定" if args.dry_run else "生成完了"
