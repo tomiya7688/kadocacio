@@ -214,6 +214,15 @@ def scenarios() -> list[dict]:
             ],
         },
         {
+            "name": "hidden_folder_is_scanned",
+            "seed": {"teams/.archive/Arc.json": text_of(team("Arc"))},
+            "ids": [],
+            "steps": [
+                {"op": "scan", "folder": ".archive"},
+                {"op": "scan", "folder": ""},
+            ],
+        },
+        {
             "name": "folder_name_collision_is_numbered",
             "seed": {"teams/A.json/": ""},
             "ids": [1],

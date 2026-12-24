@@ -220,6 +220,8 @@ func _list_names(abs_dir: String, want_dirs: bool) -> Array[String]:
 	var dir: DirAccess = DirAccess.open(abs_dir)
 	if dir == null:
 		return result
+	# 既定では隠し項目が一覧に出ないため、Pythonの列挙と同じく隠し項目も含めます（Windowsの隠し属性・先頭のドットの両方）。
+	dir.include_hidden = true
 	dir.list_dir_begin()
 	var name: String = dir.get_next()
 	while not name.is_empty():

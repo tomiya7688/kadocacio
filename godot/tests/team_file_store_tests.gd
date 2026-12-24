@@ -522,6 +522,9 @@ func _test_links_and_hidden() -> void:
 	else:
 		_link_check_unavailable(reason, "save source link")
 	_check_hidden_attribute(store, teams)
+	# 後始末が隠し項目を残すと、フォルダを消せずに残るため、ここで確かめます。
+	_remove_tree(root)
+	_expect(not DirAccess.dir_exists_absolute(root), "cleanup removes hidden items so the test folder is gone")
 
 
 # {
@@ -551,14 +554,34 @@ func _check_hidden_attribute(store: TeamFileStore, teams: String) -> void:
 		_skipped += 1
 		print("SKIPPED (hidden attribute): Windowsではありません")
 		return
+	# 属性を付けたことを確かめてから一覧を調べ、付かなければ失敗にします。
+	# （以前は attrib を実行して終了コードも属性も確かめず、属性が付かないまま通っていました。）
 	var path: String = teams + "/Attr.json"
 	_write_text(path, "{\"チーム情報\": {\"チーム名\": \"Attr\"}}\n")
-	OS.execute("cmd", ["/c", "attrib", "+h", path.replace("/", "\\")])
-	var found: bool = false
-	for entry: Dictionary in store.scan_folder("")["entries"] as Array:
-		if str(entry["path"]) == "Attr.json":
-			found = true
-	_expect(found, "a file with the hidden attribute is listed")
+	var set_error: Error = FileAccess.set_hidden_attribute(path, true)
+	_expect(set_error == OK and FileAccess.get_hidden_attribute(path), "the hidden attribute is set on Attr.json (error %d)" % set_error)
+	_expect(_listed_in(store.scan_folder("")["entries"] as Array, "Attr.json"), "a file with the hidden attribute is listed")
+	# 隠し属性のフォルダの中のチームも、全体の一覧に出ることを確かめます。
+	var folder: String = teams + "/HiddenDir"
+	DirAccess.make_dir_recursive_absolute(folder)
+	_write_text(folder + "/Inner.json", "{\"チーム情報\": {\"チーム名\": \"Inner\"}}\n")
+	var folder_error: Error = FileAccess.set_hidden_attribute(folder, true)
+	_expect(folder_error == OK and FileAccess.get_hidden_attribute(folder), "the hidden attribute is set on HiddenDir (error %d)" % folder_error)
+	_expect(_listed_in(store.scan_all()["entries"] as Array, "HiddenDir/Inner.json"), "a team inside a hidden folder is in scan_all")
+
+
+# {
+#   責務: [_listed_in: 一覧の結果に指定の相対パスが含まれるかを返します]
+#   処理: [1: 各項目のpathを順に比べます; 2: 一致があればtrueを返します]
+#   引数: [entries: scan_folder・scan_allのentries; path: 探す相対パス]
+#   戻り値: [bool: 含まれればtrue]
+# }
+func _listed_in(entries: Array, path: String) -> bool:
+	# 一覧の項目はDictionaryなので、pathの値だけを文字列として比べます。
+	for entry: Dictionary in entries:
+		if str(entry["path"]) == path:
+			return true
+	return false
 
 
 # {
@@ -569,7 +592,19 @@ func _check_hidden_attribute(store: TeamFileStore, teams: String) -> void:
 # }
 func _sorted_names(folder: String) -> PackedStringArray:
 	# 比較のたびに順番が変わらないよう並べ替えてから返します。
-	var names: PackedStringArray = DirAccess.get_files_at(folder)
+	# 隠し項目も含めるため、既定の列挙ではなくDirAccessで直接読みます。
+	var names: PackedStringArray = []
+	var dir: DirAccess = DirAccess.open(folder)
+	if dir == null:
+		return names
+	dir.include_hidden = true
+	dir.list_dir_begin()
+	var name: String = dir.get_next()
+	while not name.is_empty():
+		if name != "." and name != ".." and not dir.current_is_dir():
+			names.append(name)
+		name = dir.get_next()
+	dir.list_dir_end()
 	names.sort()
 	return names
 
@@ -599,6 +634,8 @@ func _collect_into(abs_dir: String, rel: String, files: Dictionary, folders: Arr
 	var dir: DirAccess = DirAccess.open(abs_dir)
 	if dir == null:
 		return
+	# 隠し項目も比較に含めます（既定では隠し項目が一覧に出ないため）。
+	dir.include_hidden = true
 	dir.list_dir_begin()
 	var name: String = dir.get_next()
 	while not name.is_empty():
@@ -625,6 +662,8 @@ func _remove_tree(abs_dir: String) -> void:
 	if not DirAccess.dir_exists_absolute(abs_dir):
 		return
 	var dir: DirAccess = DirAccess.open(abs_dir)
+	# 隠し項目も消します。残すと親フォルダが空にならず、後始末が失敗します。
+	dir.include_hidden = true
 	dir.list_dir_begin()
 	var name: String = dir.get_next()
 	var children: Array[String] = []

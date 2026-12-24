@@ -33,6 +33,7 @@ def test_scenarios_cover_the_required_operations() -> None:
         "save_missing_or_folder_source",
         "hidden_file_is_listed",
         "folder_name_collision_is_numbered",
+        "hidden_folder_is_scanned",
     ):
         assert required in names
     operations = {step["op"] for case in cases for step in case["steps"]}
