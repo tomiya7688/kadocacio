@@ -181,7 +181,7 @@ def _deliver_report(args: argparse.Namespace, result: CliResult, progress: CliPr
 
 # {
 #   責務: [run_mutation: 書込み系CLIの出力指定・実行・出力を共通の順序で行う]
-#   処理: [1: 出力先の誤りは処理前に終了; 2: 処理を実行; 3: dry-run以外は指定の結果ファイルを書く; 4: 結果を表示する]
+#   処理: [1: 出力先の誤りは処理前に終了; 2: 処理を実行; 3: 指定の結果ファイルを_deliver_reportの条件に従って書く; 4: 結果を表示する]
 #   引数: [command: コマンド名; args: 解析済み引数; operation: CliProgressを受け要約・説明・警告を返す処理]
 #   戻り値: [int: 終了コード]
 # }
