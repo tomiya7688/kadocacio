@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from datetime import datetime
@@ -178,6 +179,26 @@ def _copy_file(source: Path, destination: Path) -> None:
 
 
 # {
+#   責務: [_restore_file: バックアップから移動元を同じフォルダの一時ファイル経由で戻す。途中で失敗しても壊れたファイルを残さない]
+#   処理: [1: 一時ファイルへコピーする; 2: 成功したら一時ファイルを移動元の名前へ置き換える; 3: 失敗したら一時ファイルを消して例外を返す]
+#   引数: [backup: 復旧元のバックアップ; source: 戻す先（移動元）]
+#   戻り値: [None: 移動元を戻す。失敗はOSError]
+# }
+def _restore_file(backup: Path, source: Path) -> None:
+    temporary = source.with_name(source.name + ".restore-tmp")
+    try:
+        _copy_file(backup, temporary)
+        os.replace(temporary, source)
+    except BaseException:
+        # 一時ファイルは移動元の名前では残さない。消せなくても移動元は無傷のまま。
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+# {
 #   責務: [_remove_file: 移動元のチームファイルを削除する。削除失敗を差し替えて試験できる入口]
 #   処理: [1: ファイルを1件削除する]
 #   引数: [path: 削除するファイル]
@@ -238,7 +259,7 @@ def _restore_removed_sources(
             continue
         try:
             source.parent.mkdir(parents=True, exist_ok=True)
-            _copy_file(backup, source)
+            _restore_file(backup, source)
         except OSError as error:
             failures.append((source, error))
     return failures
@@ -359,10 +380,11 @@ def apply_reseed_plan(
             _copy_file(entry["source"], destination)
             progress.changed.append(destination)
         progress.current = template_path
+        # 書込みの途中で中断されても戻せるように、書く前に印を付ける（変更前の復元は無害）。
+        template_changed = True
         atomic_write_text(
             template_path, json.dumps(updated_template(template, plan), ensure_ascii=False, indent=2) + "\n"
         )
-        template_changed = True
         progress.changed.append(template_path)
         for entry in moves:
             progress.current = entry["source"]
@@ -384,12 +406,13 @@ def apply_reseed_plan(
             # 元へ戻し切ったので、変更した対象は残っていない。
             progress.changed = []
             raise
-        failed_paths = {path for path, _ in failures}
-        progress.changed = [
+        # 復旧に失敗した対象は、存在の有無によらず残った変更として記録する。
+        candidates = [
+            *[path for path, _ in failures],
             *[destination for destination in created_destinations if destination.exists()],
             *[entry["source"] for entry in moves if not entry["source"].exists()],
-            *([template_path] if template_path in failed_paths else []),
         ]
+        progress.changed = list(dict.fromkeys(candidates))
         progress.current = failures[0][0]
         remaining = len(progress.changed)
         raise OSError(

@@ -27,7 +27,7 @@
 | --- | --- | --- | --- |
 | `migrate_stat_scale`、`migrate_team_metadata`、`migrate_team_ids` | 書く | `--dry-run` で書かない | - |
 | `generate_original_league_teams` | 書く | `--dry-run` で書かない | - |
-| `generate_k_league_teams` | 計画だけ表示（結果の `dry_run` は true、`artifacts` は `would_modify`） | `--write` | `--write` と `--dry-run` の同時指定は終了コード2 |
+| `generate_k_league_teams` | 計画だけ表示（結果の `dry_run` は true、`artifacts` は `would_modify`。生成先に既存ファイルがあれば終了コード0で `destination-exists` の警告を出す） | `--write` | `--write` と `--dry-run` の同時指定は終了コード2 |
 | `reseed_k_league_teams` | 移動計画だけ表示（同上） | `--apply` | `--apply` と `--dry-run` の同時指定は終了コード2 |
 
 ## JSONの項目
@@ -67,7 +67,7 @@
 
 計画と書込みは同じ関数を通ります。各関数は `dry_run` を受け取り、書込みの直前だけを分岐します。そのため、dry-runの対象一覧は本実行の対象一覧と一致します。
 
-`generate_k_league_teams` と `reseed_k_league_teams` は、dry-runでも生成先の衝突や内容の生成・検証を行います。そのため、本実行で失敗する場合はdry-runでも同じ失敗になります。
+`generate_k_league_teams` は、dry-runでも内容の生成と検証を行います。生成先の衝突は、dry-runでは失敗にせず警告にします（`--write` には `--overwrite` が必要という案内を出します）。本実行では衝突があれば1件も書かずに終了コード3で止まります。`reseed_k_league_teams` は、dry-runでも移動計画の検証を行います。
 
 ## 設計の判断
 
@@ -96,8 +96,8 @@
 ## 制約
 
 - 移行ツールの書込みと `--output` の結果ファイルは、`cli_atomic_write.py` で同じフォルダの一時ファイルへ書いてから置き換えます。書込み途中で失敗したファイルは元の内容のまま残り、`artifacts` に含まれません。一部のファイルを変えた後の失敗は終了コード4で示し、変更済みは `artifacts` に入ります。
-- `generate_k_league_teams` は、チームとリーグテンプレートを書く前に、全チームの内容を作って検証します。生成先の衝突（上書き指定なし）も書く前に検査します。
-- `reseed_k_league_teams` は、コピー・テンプレート更新・移動元の削除の途中で失敗したら、作ったコピー先を消し、移動元を戻し、テンプレートを元に戻します。戻し切れた時は `artifacts` を空にし、終了コード3（失敗分類による）で「変更していない」と報告します。戻せなかった対象が残った時は、残った対象を `artifacts` に入れ、`errors[].path` にその一つを示して終了コード4にします。復旧用バックアップの場所は `summary.backup` に入ります。
+- `generate_k_league_teams` は、チームとリーグテンプレートを書く前に、全チームの内容を作って検証します。生成先の衝突（上書き指定なし）も書く前に全件検査し、本実行では1件も書かずに終了コード3で止まります。計画表示（`--write` なし）では衝突で失敗させず、終了コード0と `destination-exists` の警告（件数と最初の1件のパス）を返します。
+- `reseed_k_league_teams` は、コピー・テンプレート更新・移動元の削除の途中で失敗したら、作ったコピー先を消し、移動元を戻し、テンプレートを元に戻します。戻し切れた時は `artifacts` を空にし、終了コード3（失敗分類による）で「変更していない」と報告します。元へ戻す復旧は、移動元を同じフォルダの一時ファイル経由で置き換えるため、途中で失敗しても壊れたファイルを移動元の名前では残しません。テンプレートは書換えの前に復旧対象へ入れるため、書換えの直後に中断されても戻します。戻せなかった対象（復旧に失敗した対象を含む。存在の有無によらず）は必ず `artifacts` に入り、1件以上あれば終了コード4にします。`errors[].path` にその一つを示します。件数は `summary.changed` と `artifacts` の件数が一致します。復旧用バックアップの場所は `summary.backup` に入ります。
 - `generate_original_league_teams` は、`--teams-root` と `--leagues-path` で書込み先を変えられます（既定はリポジトリの `teams/` と `leagues.json`）。テストは一時フォルダで行い、実データには触れません。
 - `migrate_team_metadata` は、`--teams-root` で対象の親フォルダを指定できます。省略時はリポジトリの `teams/` です。
 - `migrate_team_ids` は、`--no-reference-update` がなければ、実際のリーグ定義とセーブの参照も更新します。`--teams-root` に別のフォルダを指定しても同じです。

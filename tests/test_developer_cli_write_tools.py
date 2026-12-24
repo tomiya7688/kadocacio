@@ -146,6 +146,27 @@ class GenerateKContractTests(WriteToolCase):
         self.assertTrue((self.root / "league_templates" / "K1-K2.json").is_file())
 
     # {
+    #   責務: [test_plan_warns_on_existing_destination: 計画表示は既存の生成先で失敗せず、--overwrite の必要を警告する]
+    #   処理: [1: 一度書いてから計画表示する; 2: 終了コード0と警告の内容を確認する; 3: 計画表示が何も書かないことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_plan_warns_on_existing_destination(self):
+        first = run_cli("generate_k_league_teams", *self.args(), "--write")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        before = snapshot(self.root)
+        plan = run_cli("generate_k_league_teams", *self.args(), "--json")
+        self.assertEqual(plan.returncode, int(ExitCode.SUCCESS), plan.stderr)
+        data = json.loads(plan.stdout)
+        self.assertEqual(data["status"], "pass")
+        rules = [w["rule"] for w in data["warnings"]]
+        self.assertIn("destination-exists", rules)
+        warning = next(w for w in data["warnings"] if w["rule"] == "destination-exists")
+        self.assertIn("--overwrite", warning["reason"])
+        self.assertTrue(warning["path"])
+        self.assertEqual(snapshot(self.root), before)
+
+    # {
     #   責務: [test_write_and_dry_run_conflict: --writeと--dry-runの同時指定は使い方の誤りになる]
     #   処理: [1: JSON指定で同時指定する; 2: 終了コードと分類を確認し何も書かれないことを確認する]
     #   引数: []
@@ -446,7 +467,7 @@ class ReseedContractTests(WriteToolCase):
         #   戻り値: [None: コピーを行う。復旧は例外]
         # }
         def copy_no_restore(source, destination):
-            if Path(destination) == gamma_source:
+            if Path(destination).parent == gamma_source.parent and Path(destination).name.startswith("Gamma"):
                 raise OSError("復旧コピーに失敗")
             real_copy(source, destination)
 
@@ -461,6 +482,83 @@ class ReseedContractTests(WriteToolCase):
         self.assertEqual(remaining, [gamma_source])
         self.assertEqual(Path(data["errors"][0]["path"]), gamma_source)
         self.assertTrue(Path(data["summary"]["backup"]).is_dir())
+
+    # {
+    #   責務: [test_partial_restore_leaves_no_broken_source: 復旧コピーが途中で失敗しても壊れた移動元を残さず、変更として報告する]
+    #   処理: [1: 2件目の削除を失敗させ、1件目の復旧で一部だけ書いて失敗させる; 2: 終了コード4と記録を確認する; 3: 移動元の名前に壊れたファイルが無いことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_partial_restore_leaves_no_broken_source(self):
+        real_remove = rs._remove_file
+        real_copy = rs._copy_file
+        calls: list[Path] = []
+        gamma_source = self.teams / "KadokaOriginalK2" / "Gamma.json"
+
+        # {
+        #   責務: [remove_second: 2件目の移動元削除だけ失敗させる]
+        #   処理: [1: 呼び出し回数を数える; 2: 2件目は例外にする; 3: それ以外は本物を呼ぶ]
+        #   引数: [path: 削除するファイル]
+        #   戻り値: [None: 削除を行う。2件目は例外]
+        # }
+        def remove_second(path):
+            calls.append(path)
+            if len(calls) == 2:
+                raise OSError("削除に失敗")
+            real_remove(path)
+
+        # {
+        #   責務: [partial_restore: Gammaの復旧コピーだけ一部を書いて失敗させる]
+        #   処理: [1: 対象がGammaの復旧先なら壊れた内容を書いてから例外にする; 2: それ以外は本物のコピーを行う]
+        #   引数: [source: コピー元; destination: コピー先]
+        #   戻り値: [None: コピーを行う。復旧は例外]
+        # }
+        def partial_restore(source, destination):
+            if Path(destination).parent == gamma_source.parent and Path(destination).name.startswith("Gamma"):
+                Path(destination).write_text('{"fu', encoding="utf-8")
+                raise OSError("ディスクが一杯")
+            real_copy(source, destination)
+
+        with (
+            patch.object(rs, "_remove_file", side_effect=remove_second),
+            patch.object(rs, "_copy_file", side_effect=partial_restore),
+        ):
+            code, out, _ = invoke(rs, *self.args(), "--apply", "--json")
+        data = json.loads(out)
+        self.assertEqual((code, data["status"]), (int(ExitCode.PARTIAL), "partial"))
+        self.assertEqual([Path(a["path"]) for a in data["artifacts"]], [gamma_source])
+        self.assertEqual(data["summary"]["changed"], len(data["artifacts"]))
+        self.assertFalse(gamma_source.exists())
+        # 元のフォルダには、もともとの Delta.json だけが残り、壊れた Gamma.json や一時ファイルは無い。
+        self.assertEqual(sorted(p.name for p in gamma_source.parent.iterdir()), ["Delta.json"])
+
+    # {
+    #   責務: [test_template_interrupted_after_replace_is_restored: テンプレートの書換え直後の中断でも元へ戻す]
+    #   処理: [1: テンプレートを書いた直後に中断を起こす; 2: 終了コード3と無変更を確認する; 3: テンプレートの内容が開始時と同じことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_template_interrupted_after_replace_is_restored(self):
+        before_template = self.template.read_bytes()
+        real_write = rs.atomic_write_text
+
+        # {
+        #   責務: [write_then_interrupt: テンプレートの書換えを済ませた直後に中断させる]
+        #   処理: [1: 対象がテンプレートなら本物で書いてから中断を起こす; 2: それ以外は本物を呼ぶ]
+        #   引数: [path: 書込み先; text: 書く内容]
+        #   戻り値: [None: 書込みを行う。テンプレートでは中断]
+        # }
+        def write_then_interrupt(path, text, **kwargs):
+            real_write(path, text, **kwargs)
+            if Path(path) == self.template:
+                raise KeyboardInterrupt
+
+        with patch.object(rs, "atomic_write_text", side_effect=write_then_interrupt):
+            code, out, _ = invoke(rs, *self.args(), "--apply", "--json")
+        data = json.loads(out)
+        self.assertEqual(code, int(ExitCode.EXECUTION))
+        self.assertEqual(data["artifacts"], [])
+        self.assertEqual(self.template.read_bytes(), before_template)
 
     # {
     #   責務: [test_keyboard_interrupt_rolls_back: 中断でも元へ戻し、記録を空にする]

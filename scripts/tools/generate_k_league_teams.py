@@ -206,6 +206,23 @@ def generated_destination(entry: dict, output_root: Path) -> Path:
 #   引数: [plan: 生成計画; output_root: チームの親フォルダ; overwrite: 既存ファイルを上書きするか]
 #   戻り値: [None: 衝突がなければ何もしない。衝突はFileExistsError]
 # }
+# {
+#   責務: [existing_destinations: 生成先のうち既に存在するファイルの一覧を返す]
+#   処理: [1: 各生成先が存在するかを確かめる; 2: 存在するものを計画の順に集める]
+#   引数: [plan: 生成計画; output_root: チームの親フォルダ]
+#   戻り値: [list[Path]: 既存の生成先（計画の順）。無ければ空]
+# }
+def existing_destinations(plan: list[dict], output_root: Path) -> list[Path]:
+    destinations = (generated_destination(entry, output_root) for entry in plan)
+    return [destination for destination in destinations if destination.exists()]
+
+
+# {
+#   責務: [check_destinations: 書く前に生成先の既存ファイルを検査し、上書き不可なら1件も書かせない]
+#   処理: [1: 上書き指定があれば何もしない; 2: 各生成先が既にあれば最初の一件で例外にする]
+#   引数: [plan: 生成計画; output_root: チームの親フォルダ; overwrite: 既存ファイルを上書きするか]
+#   戻り値: [None: 衝突がなければ何もしない。衝突はFileExistsError]
+# }
 def check_destinations(plan: list[dict], output_root: Path, *, overwrite: bool) -> None:
     if overwrite:
         return
@@ -255,7 +272,9 @@ def write_generation(
     progress: CliProgress | None = None,
 ) -> None:
     progress = progress or CliProgress()
-    check_destinations(plan, output_root, overwrite=overwrite)
+    if not dry_run:
+        # 計画表示では衝突で失敗させず、main が警告にする。書く時だけ1件も書かずに止める。
+        check_destinations(plan, output_root, overwrite=overwrite)
     writes: list[tuple[Path, bytes | str]] = []
     for entry in plan:
         destination = generated_destination(entry, output_root)
@@ -337,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
         editor_options = load_json(EDITOR_OPTIONS_PATH)
         if not isinstance(editor_options, dict):
             raise ValueError("editor_options.jsonが不正です")
+        existing = existing_destinations(plan, args.output_root)
         write_generation(
             plan,
             output_root=args.output_root,
@@ -351,6 +371,13 @@ def main(argv: list[str] | None = None) -> int:
         warnings = [] if args.write else [
             CliIssue("argument", "--write", "plan-only", "既定は計画だけを表示します。書き出すには --write を指定")
         ]
+        if not args.write and existing and not args.overwrite:
+            warnings.append(CliIssue(
+                "file",
+                str(existing[0]),
+                "destination-exists",
+                f"生成先に既存ファイルが{len(existing)}件あります（最初: {existing[0]}）。--write には --overwrite が必要です",
+            ))
         verb = "変更予定" if args.dry_run else "生成完了"
         return {"leagues": leagues, "teams": len(plan)}, f"{verb}: {leagues}リーグ / {len(plan)}チーム", warnings
 
