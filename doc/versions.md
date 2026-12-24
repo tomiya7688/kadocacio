@@ -22,6 +22,96 @@ ver num.num.num
 
 ---
 
+ver 0.7.118
+
+リーグのセーブの読込み・保存・移行・一覧・削除を Godot へ移しました（#136）。
+
+追加したファイル
+
+- godot/scripts/league/league_save_format.gd
+
+  セーブの形式版の判定・検証と、旧形式からの移行を行う。
+
+- godot/scripts/league/league_save_codec.gd
+
+  セーブの辞書とリーグ進行の状態を相互に変換する。
+
+- godot/scripts/league/league_save_files.gd
+
+  枠名の整形、置き場の範囲の検査、読込み、上書きしない複製を行う。
+
+- godot/scripts/league/league_save_diagnostics.gd
+
+  セーブの一覧に出す情報と、読み込めない理由をまとめる。
+
+- godot/scripts/league/league_save_store.gd
+
+  セーブの一覧・読込み・保存・新規作成・削除を行う。
+
+- godot/scripts/league/league_team_snapshot.gd
+
+  チームの選択肢と、セーブ内のスナップショットを相互に変換する。
+
+- godot/scripts/league/league_team_refresh.gd
+
+  読み込んだ状態へチームの選択肢を結び付け、所属と日程を整える。
+
+- godot/scripts/league/ の上記7ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_league_save_checks.gd（.uidを含む）
+
+  Pythonの結果と照合し、壊れたセーブを上書きしないことなどを確かめる。
+
+- scripts/tools/godot_league_save_fixture.py
+
+  照合用のデータを隔離した場所に作り、Godotの保存をPythonで読み返す。
+
+- tests/test_godot_league_saves.py
+
+  照合用データの作成と読み返しを試験する。
+
+変更したファイル
+
+- godot/scripts/league/league_season_state.gd
+
+  テンプレート、枠名、スナップショット、未知のキーを保持する。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査の最後に、リーグのセーブの検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が9つになったことに合わせる。
+
+- godot/README.md
+
+  リーグのセーブの検査を説明へ加える。
+
+- doc/Godotリーグ進行.md
+
+  セーブの形式、守る条件、Pythonとの違いを加える。
+
+- doc/Godot移行.md
+
+  #136 の進み具合を更新する。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- doc/versions.md
+
+  ver 0.7.118 の記録を加える。
+
+---
+
 ver 0.7.117
 
 セーブ、テンプレート、チーム、ユニフォーム、画面設定の保存を、固定名の一時ファイルを使わない安全な置き換えにそろえました。
