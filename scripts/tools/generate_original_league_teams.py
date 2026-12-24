@@ -13,7 +13,7 @@ from scripts.team.team_editor_data import FORMATION_TEMPLATES, STAT_FIELDS, STAT
 from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
-from scripts.tools.cli_runner import run_mutation
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 
 ROOT = PROJECT_ROOT
@@ -317,6 +317,8 @@ def write_original_teams(
 ) -> None:
     progress = progress or CliProgress()
     planned = planned_team_files(teams_root)
+    # 読込み（リーグ定義）で失敗した時に、どの対象かを示せるようにする。
+    progress.current = leagues_path
     leagues_text = json.dumps(league_payload(leagues_path, teams_root, planned), ensure_ascii=False, indent=2) + "\n"
     for path, payload in planned:
         progress.current = path
@@ -353,6 +355,9 @@ def main(argv: list[str] | None = None) -> int:
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
+        # 結果ファイルが書込み対象（チームファイル・リーグ定義）と重なれば、書く前に断る。
+        targets = [path for path, _ in planned_team_files(args.teams_root)]
+        ensure_output_separate(args.output, [*targets, args.leagues_path])
         write_original_teams(args.teams_root, args.leagues_path, dry_run=args.dry_run, progress=progress)
         counts = {"teams_a": len(A_TEAMS), "teams_b": len(B_TEAMS)}
         verb = "変更予定" if args.dry_run else "生成完了"

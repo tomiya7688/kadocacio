@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from scripts.tools.cli_atomic_write import atomic_write_bytes, atomic_write_text
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
-from scripts.tools.cli_runner import run_mutation
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 from scripts.tools.generate_original_league_teams import make_team
 
 
@@ -223,13 +224,34 @@ def existing_destinations(plan: list[dict], output_root: Path) -> list[Path]:
 #   引数: [plan: 生成計画; output_root: チームの親フォルダ; overwrite: 既存ファイルを上書きするか]
 #   戻り値: [None: 衝突がなければ何もしない。衝突はFileExistsError]
 # }
-def check_destinations(plan: list[dict], output_root: Path, *, overwrite: bool) -> None:
+def check_destinations(
+    plan: list[dict], output_root: Path, *, overwrite: bool, progress: CliProgress | None = None
+) -> None:
     if overwrite:
         return
     for entry in plan:
         destination = generated_destination(entry, output_root)
         if destination.exists():
+            if progress is not None:
+                progress.current = destination
             raise FileExistsError(f"既存ファイルを保護しました（--overwrite で上書き）: {destination}")
+
+
+# {
+#   責務: [check_unique_destinations: 計画の中で生成先が重なる時（名前の大文字小文字や ./ の違いを含む）、書く前に断る]
+#   処理: [1: 各生成先を解決して比較用の鍵にする; 2: 同じ鍵が2回出たら、その生成先を記録して例外にする]
+#   引数: [plan: 生成計画; output_root: チームの親フォルダ; progress: 失敗位置の記録]
+#   戻り値: [None: 重ならなければ何もしない。重なればValueError]
+# }
+def check_unique_destinations(plan: list[dict], output_root: Path, progress: CliProgress) -> None:
+    seen: dict[str, Path] = {}
+    for entry in plan:
+        destination = generated_destination(entry, output_root)
+        key = os.path.normcase(str(destination.resolve()))
+        if key in seen:
+            progress.current = destination
+            raise ValueError(f"生成先が重複しています: {seen[key]} と {destination}")
+        seen[key] = destination
 
 
 # {
@@ -272,14 +294,17 @@ def write_generation(
     progress: CliProgress | None = None,
 ) -> None:
     progress = progress or CliProgress()
+    # 生成先の重複は計画の誤りなので、計画表示でも書く時でも断る。
+    check_unique_destinations(plan, output_root, progress)
     if not dry_run:
         # 計画表示では衝突で失敗させず、main が警告にする。書く時だけ1件も書かずに止める。
-        check_destinations(plan, output_root, overwrite=overwrite)
+        check_destinations(plan, output_root, overwrite=overwrite, progress=progress)
     writes: list[tuple[Path, bytes | str]] = []
     for entry in plan:
         destination = generated_destination(entry, output_root)
         source_path = entry.get("source_path")
         if isinstance(source_path, Path):
+            progress.current = source_path
             writes.append((destination, source_path.read_bytes()))
         else:
             payload = make_generated_payload(entry, editor_options, seed=seed)
@@ -346,16 +371,22 @@ def main(argv: list[str] | None = None) -> int:
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
+        progress.current = args.config
         config = load_generation_config(args.config)
+        progress.current = args.names_file or args.config
         plan = build_generation_plan(
             config,
             league_count=args.leagues,
             teams_per_league=args.teams,
             names_path=args.names_file,
         )
+        progress.current = EDITOR_OPTIONS_PATH
         editor_options = load_json(EDITOR_OPTIONS_PATH)
         if not isinstance(editor_options, dict):
             raise ValueError("editor_options.jsonが不正です")
+        destinations = [generated_destination(entry, args.output_root) for entry in plan]
+        # 結果ファイルが生成物・テンプレートと重なれば、書く前に断る（計画表示でも同じ）。
+        ensure_output_separate(args.output, [*destinations, args.template_path])
         existing = existing_destinations(plan, args.output_root)
         write_generation(
             plan,

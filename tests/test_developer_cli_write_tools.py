@@ -14,6 +14,7 @@ from unittest.mock import patch
 from scripts.tools import generate_k_league_teams as gk
 from scripts.tools import reseed_k_league_teams as rs
 from scripts.tools.cli_exit_code import ExitCode
+from scripts.tools.cli_progress import CliProgress
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -561,6 +562,65 @@ class ReseedContractTests(WriteToolCase):
         self.assertEqual(self.template.read_bytes(), before_template)
 
     # {
+    #   責務: [test_output_conflicts_with_targets: 結果ファイルが移動先・テンプレートと重なる時は、書かずに終了コード2で断る]
+    #   処理: [1: テンプレートを出力先にして適用する; 2: 移動先を出力先にしてdry-runする; 3: どちらも終了コード2と無変更を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_output_conflicts_with_targets(self):
+        before = snapshot(self.root)
+        applied = run_cli("reseed_k_league_teams", *self.args(), "--apply", "--overwrite", "--output", self.template, "--json")
+        self.assertEqual(applied.returncode, int(ExitCode.USAGE), applied.stderr)
+        self.assertEqual(json.loads(applied.stdout)["errors"][0]["rule"], "output-conflicts")
+        destination = self.teams / "KadokaOriginalK1" / "Gamma.json"
+        planned = run_cli("reseed_k_league_teams", *self.args(), "--output", destination, "--json")
+        self.assertEqual(planned.returncode, int(ExitCode.USAGE), planned.stderr)
+        self.assertEqual(json.loads(planned.stdout)["errors"][0]["rule"], "output-conflicts")
+        self.assertEqual(snapshot(self.root), before)
+
+    # {
+    #   責務: [test_missing_checkpoint_names_the_file: 読込み前に対象を記録し、チェックポイントが無い時はそのパスを示す]
+    #   処理: [1: 無いチェックポイントで実行する; 2: 終了コード3と errors[0].path を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_missing_checkpoint_names_the_file(self):
+        missing = self.root / "none-checkpoint.json"
+        result = run_cli("reseed_k_league_teams", missing, "--template", self.template, "--teams-root", self.teams, "--json")
+        data = json.loads(result.stdout)
+        self.assertEqual((result.returncode, data["errors"][0]["rule"]), (int(ExitCode.EXECUTION), "io-error"))
+        self.assertEqual(Path(data["errors"][0]["path"]), missing)
+
+    # {
+    #   責務: [test_restore_reports_source_without_backup: 移動元もバックアップも無い対象は、戻せない対象として記録する]
+    #   処理: [1: 移動元もバックアップも無い計画を作る; 2: 復旧を実行して失敗の一覧を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_restore_reports_source_without_backup(self):
+        source = self.teams / "KadokaOriginalK1" / "Nowhere.json"
+        failures = rs._restore_removed_sources([{"source": source}], self.root / "empty-backup", self.teams)
+        self.assertEqual([path for path, _ in failures], [source])
+
+    # {
+    #   責務: [test_empty_plan_still_writes_manifest: 移動が無い計画でも、バックアップのフォルダと記録を作る]
+    #   処理: [1: 移動の無い計画で適用する; 2: バックアップのフォルダと manifest.json があることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_empty_plan_still_writes_manifest(self):
+        backup_root = self.root / "bk-empty"
+        result = rs.apply_reseed_plan(
+            [],
+            {},
+            template_path=self.root / "t.json",
+            teams_root=self.teams,
+            backup_root=backup_root,
+            progress=CliProgress(),
+        )
+        self.assertTrue((result / "manifest.json").is_file())
+
+    # {
     #   責務: [test_keyboard_interrupt_rolls_back: 中断でも元へ戻し、記録を空にする]
     #   処理: [1: 1件目の削除で中断を起こす; 2: 終了コード3と無変更を確認する]
     #   引数: []
@@ -608,3 +668,128 @@ class ReseedContractTests(WriteToolCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# {
+#   責務: [WriteGuardTests: 書込み前の出力先・生成先・読込み対象の検査を試験する]
+#   フィールド: [root: 一時フォルダ（WriteToolCaseから継承）]
+#   副作用: [一時フォルダへ書く。実データには触れない]
+# }
+class WriteGuardTests(WriteToolCase):
+    # {
+    #   責務: [test_generate_k_rejects_output_on_template: 生成のテンプレートを結果ファイルにすると、書かずに終了コード2で断る]
+    #   処理: [1: 本実行と計画表示で出力先をテンプレートにする; 2: 終了コード2と分類を確認する; 3: 何も書かれていないことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_k_rejects_output_on_template(self):
+        template = self.root / "league_templates" / "K1-K2.json"
+        args = [
+            "--leagues",
+            "2",
+            "--teams",
+            "2",
+            "--output-root",
+            self.root / "teams",
+            "--template-path",
+            template,
+            "--output",
+            template,
+        ]
+        for extra in (["--write", "--overwrite"], []):
+            result = run_cli("generate_k_league_teams", *args, *extra, "--json")
+            self.assertEqual(result.returncode, int(ExitCode.USAGE), result.stderr)
+            self.assertEqual(json.loads(result.stdout)["errors"][0]["rule"], "output-conflicts")
+        self.assertFalse(template.exists())
+        self.assertFalse((self.root / "teams").exists())
+
+    # {
+    #   責務: [test_generate_original_rejects_output_on_league_file: 元チーム生成の書込み先を結果ファイルにすると断る]
+    #   処理: [1: リーグ定義を出力先にして本実行する; 2: 終了コード2と分類を確認する; 3: リーグ定義が変わっていないことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_original_rejects_output_on_league_file(self):
+        leagues = self.root / "leagues.json"
+        write_json(leagues, {"リーグ一覧": [], "トーナメント一覧": []})
+        before = leagues.read_bytes()
+        result = run_cli(
+            "generate_original_league_teams",
+            "--teams-root",
+            self.root / "teams",
+            "--leagues-path",
+            leagues,
+            "--output",
+            leagues,
+            "--overwrite",
+            "--json",
+        )
+        self.assertEqual(result.returncode, int(ExitCode.USAGE), result.stderr)
+        self.assertEqual(json.loads(result.stdout)["errors"][0]["rule"], "output-conflicts")
+        self.assertEqual(leagues.read_bytes(), before)
+        self.assertFalse((self.root / "teams").exists())
+
+    # {
+    #   責務: [test_generate_k_rejects_duplicate_destinations: 名前の表記違い（./ や大文字小文字）で生成先が重なる計画は、書く前に断る]
+    #   処理: [1: 同じ生成先に解決される2件の計画を作る; 2: 上書き指定の有無で書込みを試す; 3: ValueErrorと無変更を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_k_rejects_duplicate_destinations(self):
+        plan = [
+            {"folder_name": "K1", "team_name": "Alpha", "league_name": "K1"},
+            {"folder_name": "K1", "team_name": "./Alpha", "league_name": "K1"},
+        ]
+        for overwrite in (False, True):
+            with self.assertRaises(ValueError):
+                gk.write_generation(
+                    plan,
+                    output_root=self.root / "teams",
+                    template_path=self.root / "t.json",
+                    editor_options={},
+                    seed=1,
+                    overwrite=overwrite,
+                )
+        self.assertEqual(snapshot(self.root), {})
+
+    # {
+    #   責務: [test_generate_k_reports_missing_config_path: 設定が無い時、errors[0].path に設定のパスを示す]
+    #   処理: [1: 無い設定で計画表示する; 2: 終了コード3と errors[0].path を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_k_reports_missing_config_path(self):
+        missing = self.root / "none.json"
+        result = run_cli(
+            "generate_k_league_teams",
+            "--config",
+            missing,
+            "--output-root",
+            self.root / "teams",
+            "--template-path",
+            self.root / "t.json",
+            "--json",
+        )
+        data = json.loads(result.stdout)
+        self.assertEqual((result.returncode, data["errors"][0]["rule"]), (int(ExitCode.EXECUTION), "io-error"))
+        self.assertEqual(Path(data["errors"][0]["path"]), missing)
+
+    # {
+    #   責務: [test_generate_original_reports_broken_leagues_path: リーグ定義の読込みに失敗したら、そのパスを errors[0].path に示す]
+    #   処理: [1: 壊れたリーグ定義で実行する; 2: 終了コード1と errors[0].path を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_original_reports_broken_leagues_path(self):
+        leagues = write_json(self.root / "leagues.json", BROKEN_JSON)
+        result = run_cli(
+            "generate_original_league_teams",
+            "--teams-root",
+            self.root / "teams",
+            "--leagues-path",
+            leagues,
+            "--json",
+        )
+        data = json.loads(result.stdout)
+        self.assertEqual((result.returncode, data["errors"][0]["rule"]), (int(ExitCode.VALIDATION), "invalid-json"))
+        self.assertEqual(Path(data["errors"][0]["path"]), leagues)
