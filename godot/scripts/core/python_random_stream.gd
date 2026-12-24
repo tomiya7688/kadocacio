@@ -144,6 +144,16 @@ func _below(limit: int) -> int:
 
 
 # {
+#   責務: [randrange: 0以上limit未満の整数を、Python の randrange(limit) と同じ棄却法で返します]
+#   処理: [1: limitが正の整数であることを確かめます; 2: 内部の棄却法で値を引きます]
+#   引数: [limit: 上限（含まない）。正の整数]
+#   戻り値: [int: 0以上limit未満の整数]
+# }
+func randrange(limit: int) -> int:
+	return _below(limit)
+
+
+# {
 #   責務: [uniform: 有限の両端を持つ区間へ一様乱数を写す]
 #   処理: [1: 両端が有限か検証する; 2: 一回のrandomを区間へ線形変換する]
 #   引数: [minimum: 区間の始点; maximum: 区間の終点。始点より小さくてもよい]

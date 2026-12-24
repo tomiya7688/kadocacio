@@ -8,7 +8,25 @@ from pathlib import Path
 from typing import Sequence
 
 from scripts.core.paths import PROJECT_ROOT
-from scripts.team.team_editor_data import FORMATION_TEMPLATES, PLAYER_REQUIRED_FIELDS, STAT_FIELDS, TEAM_FIELDS
+from scripts.core.settings import TACTIC_NAMES
+from scripts.core.stat_scale import (
+    MANAGER_ACTIVITY_DEFAULT,
+    MANAGER_INTELLIGENCE_DEFAULT,
+    PLAYER_STAT_DEFAULT,
+    PLAYER_STAT_INITIAL,
+    PLAYER_STAT_MAX,
+    PLAYER_STAT_MIN,
+    legacy_player_stat_delta,
+)
+from scripts.match.player_style_system import PLAYER_TYPES
+from scripts.team.team_editor_data import (
+    FORMATION_TEMPLATES,
+    PLAYER_REQUIRED_FIELDS,
+    STAT_FIELDS,
+    TEAM_DEFAULTS,
+    TEAM_FIELDS,
+    _EDITOR_OPTIONS,
+)
 from scripts.tools.godot_team_contract_repository import GodotTeamContractRepository
 
 
@@ -29,6 +47,29 @@ def build() -> dict:
         "player_required_fields": list(PLAYER_REQUIRED_FIELDS),
         "stat_fields": list(STAT_FIELDS),
         "formation_templates": {name: [[x, y] for x, y in points] for name, points in FORMATION_TEMPLATES.items()},
+        "team_defaults": dict(TEAM_DEFAULTS),
+        "editor_options": {
+            "team_defaults": dict(_EDITOR_OPTIONS.get("team_defaults", {})),
+            "player_types": list(_EDITOR_OPTIONS.get("player_types", [])),
+            "tactics": list(_EDITOR_OPTIONS.get("tactics", [])),
+            "generation_categories": list(_EDITOR_OPTIONS.get("generation_categories", [])),
+            "generation_profiles": list(_EDITOR_OPTIONS.get("generation_profiles", [])),
+        },
+        "player_types": list(PLAYER_TYPES),
+        "tactic_names": list(TACTIC_NAMES),
+        "stat": {
+            "min": float(PLAYER_STAT_MIN),
+            "max": float(PLAYER_STAT_MAX),
+            "initial": PLAYER_STAT_INITIAL,
+            "default_target": round(PLAYER_STAT_DEFAULT),
+            "spread_delta": {
+                "小": legacy_player_stat_delta(45),
+                "中": legacy_player_stat_delta(145),
+                "大": legacy_player_stat_delta(300),
+            },
+            "manager_activity_default": MANAGER_ACTIVITY_DEFAULT,
+            "manager_intelligence_default": MANAGER_INTELLIGENCE_DEFAULT,
+        },
     }
 
 

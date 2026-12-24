@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import subprocess
 import tempfile
 import unittest
@@ -220,9 +221,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 8段（元・検証・復号・保存庫・編集・チームファイル・日程・リーグ進行）の
+        # 10段（元・検証・復号・保存庫・編集・チームファイル・修復・日程・リーグ進行・セーブ）の
         # どれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
-        stage_count = 8
+        stage_count = 10
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
@@ -235,8 +236,10 @@ class GodotRunnerTests(unittest.TestCase):
                     patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})),
                     patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {})),
                     patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {})),
+                    patch("scripts.tools.godot_team_repair_fixture.write_fixture", return_value=Path("repair")),
                     patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {})),
                     patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {})),
+                    patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=(Path("save"), {})),
                     patch("scripts.tools.godot_team_oracle.assert_sources_unchanged"),
                     patch.object(runner, "run_checked", side_effect=fake_run),
                 ):
@@ -244,17 +247,76 @@ class GodotRunnerTests(unittest.TestCase):
                 self.assertEqual(len(calls), failing)
 
     def test_team_checks_always_verify_source_fingerprints(self):
+        saved = (Path("unused") / "oracle.json", {"save": "hash"})
         for status in (0, 1):
-            with self.subTest(status=status), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"})), patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {"team_file": "hash"})), patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {"league": "hash"})), patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {"season": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status) as checked:
+            with (
+                self.subTest(status=status),
+                patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=saved),
+                patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=[]),
+                patch.object(Path, "read_text", return_value="{}"),
+                patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})),
+                patch(
+                    "scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"}),
+                ),
+                patch(
+                    "scripts.tools.godot_team_file_fixture.write_fixture",
+                    return_value=(Path("team_file"), {"team_file": "hash"}),
+                ),
+                patch(
+                    "scripts.tools.godot_league_schedule_fixture.write_fixture",
+                    return_value=(Path("league"), {"league": "hash"}),
+                ),
+                patch(
+                    "scripts.tools.godot_league_season_fixture.write_fixture",
+                    return_value=(Path("season"), {"season": "hash"}),
+                ),
+                patch("scripts.tools.godot_team_repair_fixture.write_fixture", return_value=Path("repair")),
+                patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
+                patch.object(runner, "run_checked", return_value=status) as checked,
+            ):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
-                # 実行順は 元 → 編集 → チームファイル → 日程 → リーグ進行 です。
-                self.assertEqual(unchanged.call_args_list, [call({"file": "hash"}), call({"editor": "hash"}), call({"team_file": "hash"}), call({"league": "hash"}), call({"season": "hash"})] if status == 0 else [call({"file": "hash"})])
+                # 実行順は 元 → 編集 → チームファイル → 修復 → 日程 → リーグ進行 → セーブ です。
+                # 失敗した時は最初の段だけを照合して止まります。
+                stages = ("file", "editor", "team_file", "league", "season", "save")
+                expected = [call({name: "hash"}) for name in (stages if status == 0 else stages[:1])]
+                self.assertEqual(unchanged.call_args_list, expected)
                 if status == 0:
-                    self.assertIn("res://tests/league_season_tests.gd", checked.call_args_list[-1].args[0])
+                    self.assertIn("res://tests/run_league_save_checks.gd", checked.call_args_list[-1].args[0])
         with patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):
             with self.assertRaises(subprocess.TimeoutExpired):
                 runner.run_team_checks(Path("engine"), Path("project"), 5)
             unchanged.assert_called_once()
+
+    def test_league_save_check_fails_when_python_cannot_reread_godot_saves(self):
+        for problems, status in (([], 0), (["new: day が変わりました"], 1)):
+            with self.subTest(problems=problems), tempfile.TemporaryDirectory() as folder:
+                oracle = Path(folder) / "oracle.json"
+                oracle.write_text("{}", encoding="utf-8")
+                with (
+                    patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=(oracle, {})),
+                    patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=problems) as verify,
+                    patch.object(runner, "run_checked", return_value=0),
+                ):
+                    self.assertEqual(runner._run_league_save_check(Path("engine"), Path("project"), 5), status)
+                verify.assert_called_once_with(oracle.parent / "godot_saves", {})
+
+    def test_league_save_failure_is_printed_even_when_stdout_cannot_encode_it(self):
+        # WindowsのCIは標準出力がcp1252のため、日本語の理由でも落ちずに失敗を返すことを確かめます。
+        raw = io.BytesIO()
+        stdout = io.TextIOWrapper(raw, encoding="cp1252")
+        completed = subprocess.CompletedProcess(["engine"], 0, "FAIL: 枠\nKADOCALCIO_LEAGUE_SAVE_TESTS:", "")
+        with tempfile.TemporaryDirectory() as folder:
+            oracle = Path(folder) / "oracle.json"
+            oracle.write_text("{}", encoding="utf-8")
+            with (
+                patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=(oracle, {})),
+                patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=["new: 枠が変わりました"]),
+                patch.object(runner.subprocess, "run", return_value=completed),
+                patch("sys.stdout", stdout),
+            ):
+                self.assertEqual(runner._run_league_save_check(Path("engine"), Path("project"), 5), 1)
+            stdout.flush()
+        self.assertIn(b"FAIL: new: \\u67a0", raw.getvalue())
 
     def test_tackle_checks_run_the_tackle_script_with_the_fixture(self):
         with patch("scripts.tools.godot_tackle_fixture.write_tackle_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:

@@ -167,6 +167,26 @@ static func _remap_stat(value: Variant, bounds: Array[float], default_value: Var
 
 
 # {
+#   責務: [current_metadata: 現行の能力尺度のメタデータを、保存用の複製として返します]
+#   処理: [1: 内部の尺度メタデータを複製します]
+#   引数: []
+#   戻り値: [Dictionary: 現行尺度の最小・最大などを持つ新しい辞書]
+# }
+static func current_metadata() -> Dictionary:
+	return _current_metadata()
+
+
+# {
+#   責務: [metadata_key: チームJSONで尺度メタデータを置くキー名を返します]
+#   処理: [1: 契約のキー名を返します]
+#   引数: []
+#   戻り値: [String: 尺度メタデータのキー名]
+# }
+static func metadata_key() -> String:
+	return _metadata_key()
+
+
+# {
 #   責務: [_current_metadata: 現行の能力尺度メタデータを、出力用の新しい辞書として返します]
 #   処理: [1: 契約の現行尺度を複製します]
 #   引数: []

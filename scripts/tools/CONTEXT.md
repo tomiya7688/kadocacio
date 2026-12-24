@@ -70,6 +70,7 @@ Forbidden / avoid:
 - `godot_keeper_save_fixture.py`
 - `godot_kernel_fixture.py`
 - `godot_kick_fixture.py`
+- `godot_league_save_fixture.py`
 - `godot_league_schedule_fixture.py`
 - `godot_league_season_fixture.py`
 - `godot_loose_ball_fixture.py`
@@ -98,6 +99,7 @@ Forbidden / avoid:
 - `godot_team_oracle.py`
 - `godot_team_oracle_repository.py`
 - `godot_team_reference_builder.py`
+- `godot_team_repair_fixture.py`
 - `godot_team_synthetic_cases.py`
 - `godot_throw_in_fixture.py`
 - `godot_ui_contract.py`

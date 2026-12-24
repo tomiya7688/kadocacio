@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Sequence
@@ -51,14 +52,31 @@ def engine_command(engine: Path, project: Path, *args: str) -> list[str]:
     return [str(engine), "--path", str(project), *args]
 
 
+# {
+#   責務: [_print_safely: 標準出力の文字コードで表せない文字があっても、落ちずに出力します]
+#   処理: [1: 表せない文字だけをbackslashreplaceで置き換えます; 2: 出力します]
+#   引数: [text: 出力する文字列; end: 末尾に付ける文字列]
+#   戻り値: [None: 標準出力へ書きます]
+# }
+def _print_safely(text: str, end: str = "\n") -> None:
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), end=end)
+
+
+# {
+#   責務: [run_checked: Godotを実行し、終了コード・エラー行・完了の印で成否を判定します]
+#   処理: [1: 実行して出力を表示します; 2: 終了コードとエラー行を調べます; 3: 完了の印を確かめます]
+#   引数: [command: 実行する引数列; timeout: 制限時間（秒）; markers: 出力に必要な印]
+#   戻り値: [int: 成功は0、失敗は非0]
+# }
 def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
     """Godot can log import/script errors and still exit 0; fail on either."""
     result = subprocess.run(
         list(command), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=timeout, check=False,
     )
-    print(result.stdout, end="")
-    print(result.stderr, end="")
+    _print_safely(result.stdout, end="")
+    _print_safely(result.stderr, end="")
     output = result.stdout + result.stderr
     if result.returncode or ERROR_LINE.search(output):
         return result.returncode or 1
@@ -131,6 +149,33 @@ def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int
 
 
 # {
+#   責務: [_run_league_save_check: リーグのセーブ処理を隔離fixtureで照合し、Godotの保存をPythonで読み返します]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: Godotが書いたセーブを参照で読み返し、原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: 成功は0、照合か読み返しの失敗は非0]
+# }
+def _run_league_save_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_save_fixture import verify_godot_saves, write_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_fixture()
+    try:
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_league_save_checks.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SAVE_TESTS:",))
+        if status:
+            return status
+        document = json.loads(oracle.read_text(encoding="utf-8"))
+        problems = verify_godot_saves(oracle.parent / "godot_saves", document)
+        for problem in problems:
+            _print_safely(f"FAIL: {problem}")
+        return 1 if problems else 0
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
 #   責務: [_run_team_editor_check: チーム編集処理の照合を隔離fixtureで実行し、原本の不変を確かめます]
 #   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_editor_tests.gd を実行します; 3: 実行の前後で原本の指紋を照合します]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -173,8 +218,46 @@ def _run_team_file_check(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [_run_team_repair_check: チームのひな形・選手追加・修復の照合を、合成データの隔離fixtureで実行します]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: run_team_repair_checks.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_repair_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_repair_fixture import write_fixture as write_repair_fixture
+
+    # 入力は合成データだけで、チーム原本の場所は開かないため指紋の照合は行いません。
+    oracle = write_repair_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_team_repair_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_REPAIR_TESTS:",))
+
+
+# {
+#   責務: [_run_team_parser_checks: チームの検証・復号・保存庫の3検査を順に実行します]
+#   処理: [1: 検証、復号、保存庫の順にスクリプトを実行; 2: 失敗した時点で終了コードを返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、最初の非0終了コード]
+# }
+def _run_team_parser_checks(engine: Path, project: Path, timeout: float) -> int:
+    for script, marker in (
+        ("team_payload_validation_tests.gd", "KADOCALCIO_TEAM_VALIDATION_TESTS:"),
+        ("team_payload_decoder_tests.gd", "KADOCALCIO_TEAM_DECODER_TESTS:"),
+        ("team_json_repository_tests.gd", "KADOCALCIO_TEAM_REPOSITORY_TESTS:"),
+    ):
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", f"res://tests/{script}",
+        ), timeout, (marker,))
+        if status:
+            return status
+    return 0
+
+
+# {
 #   責務: [run_team_checks: チーム関連のGodot検査を、オラクル後の原本検査と合わせて順に実行する]
-#   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ追加の3検査を順に実行]
+#   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ後続の検査を順に実行]
+#   補足: [後続の検査は、検証・復号・保存庫・編集・チームファイル・修復・日程・リーグ進行・セーブの順です]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
 #   戻り値: [int: 全検査成功0、最初の非0終了コードをそのまま返す]
 # }
@@ -191,20 +274,16 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
-    for script, marker in (
-        ("team_payload_validation_tests.gd", "KADOCALCIO_TEAM_VALIDATION_TESTS:"),
-        ("team_payload_decoder_tests.gd", "KADOCALCIO_TEAM_DECODER_TESTS:"),
-        ("team_json_repository_tests.gd", "KADOCALCIO_TEAM_REPOSITORY_TESTS:"),
-    ):
-        status = run_checked(engine_command(
-            engine, project, "--headless", "--script", f"res://tests/{script}",
-        ), timeout, (marker,))
-        if status:
-            return status
+    status = _run_team_parser_checks(engine, project, timeout)
+    if status:
+        return status
     status = _run_team_editor_check(engine, project, timeout)
     if status:
         return status
     status = _run_team_file_check(engine, project, timeout)
+    if status:
+        return status
+    status = _run_team_repair_check(engine, project, timeout)
     if status:
         return status
     from scripts.tools.godot_league_schedule_fixture import write_fixture as write_league_schedule_fixture
@@ -220,7 +299,10 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
-    return _run_league_season_check(engine, project, timeout)
+    status = _run_league_season_check(engine, project, timeout)
+    if status:
+        return status
+    return _run_league_save_check(engine, project, timeout)
 
 
 def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:

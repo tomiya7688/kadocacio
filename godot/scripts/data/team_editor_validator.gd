@@ -236,6 +236,16 @@ static func contract_player_types() -> Array:
 
 
 # {
+#   責務: [is_hex_color: チームカラーの表記が#RRGGBBの完全一致かを、外部の整形・修復から判定します]
+#   処理: [1: 判定を内部の正規表現へ委ねます]
+#   引数: [value: チームカラーの入力値]
+#   戻り値: [bool: 完全一致ならtrue]
+# }
+static func is_hex_color(value: Variant) -> bool:
+	return _is_hex_color(value)
+
+
+# {
 #   責務: [_is_hex_color: 値がPython参照と同じく#RRGGBBの完全一致かを判定します]
 #   処理: [1: 偽値は空文字として扱います; 2: 文字列表記を末尾改行を含まない正規表現で照合します]
 #   引数: [value: チームカラーの入力値]

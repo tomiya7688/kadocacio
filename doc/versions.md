@@ -22,6 +22,248 @@ ver num.num.num
 
 ---
 
+ver 0.7.119
+
+チームエディタの新しいチームのひな形、選手の追加、壊れたデータの修復をGodotへ移植しました（#138の第三段）。
+
+追加したファイル
+
+- godot/scripts/data/team_editor_template.gd
+
+  新しいチームのひな形（初期・ランダム・目標値）の作成と、選手の追加を行う。
+
+- godot/scripts/data/team_editor_repair.gd
+
+  壊れたチームのデータを、使える値へ直す。
+
+- godot/scripts/data/team_editor_profile.gd
+
+  能力の生成に使う配分を計算する。
+
+- godot/scripts/data/ の上記3ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_team_repair_checks.gd（.uidを含む）
+
+  ひな形・追加・修復の結果と乱数の順番を、Pythonの結果と照合する。
+
+- scripts/tools/godot_team_repair_fixture.py
+
+  照合用のデータを合成データから作る。
+
+- tests/test_godot_team_repair.py
+
+  照合用データの作成を試験する。
+
+変更したファイル
+
+- godot/scripts/core/python_random_stream.gd
+
+  Pythonと同じ整数の乱数を外から使えるようにする。
+
+- godot/scripts/data/team_editor_normalizer.gd
+
+  能力の尺度の情報を外から使えるようにする。
+
+- godot/scripts/data/team_editor_number.gd
+
+  Pythonと同じ丸め方を加える。
+
+- godot/scripts/data/team_editor_validator.gd
+
+  修復から検証の処理を使えるようにする。
+
+- godot/data/team_editor_contract.json
+
+  ひな形と修復に使う値を加える。
+
+- scripts/tools/godot_team_editor_contract.py
+
+  ひな形と修復に使う値を書き出す。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査へ、ひな形と修復の検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が10段になったことに合わせる。
+
+- doc/Godot移行.md
+
+  ひな形と修復の範囲、照合の方法、既知の差を書く。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- godot/README.md
+
+  移植の対応表へ、ひな形と修復を加える。
+
+---
+
+ver 0.7.118
+
+リーグのセーブの読込み・保存・移行・一覧・削除を Godot へ移しました（#136）。
+
+追加したファイル
+
+- godot/scripts/league/league_save_format.gd
+
+  セーブの形式版の判定・検証と、旧形式からの移行を行う。
+
+- godot/scripts/league/league_save_codec.gd
+
+  セーブの辞書とリーグ進行の状態を相互に変換する。
+
+- godot/scripts/league/league_save_files.gd
+
+  枠名の整形、置き場の範囲の検査、読込み、上書きしない複製を行う。
+
+- godot/scripts/league/league_save_diagnostics.gd
+
+  セーブの一覧に出す情報と、読み込めない理由をまとめる。
+
+- godot/scripts/league/league_save_store.gd
+
+  セーブの一覧・読込み・保存・新規作成・削除を行う。
+
+- godot/scripts/league/league_team_snapshot.gd
+
+  チームの選択肢と、セーブ内のスナップショットを相互に変換する。
+
+- godot/scripts/league/league_team_refresh.gd
+
+  読み込んだ状態へチームの選択肢を結び付け、所属と日程を整える。
+
+- godot/scripts/league/ の上記7ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_league_save_checks.gd（.uidを含む）
+
+  Pythonの結果と照合し、壊れたセーブを上書きしないことなどを確かめる。
+
+- scripts/tools/godot_league_save_fixture.py
+
+  照合用のデータを隔離した場所に作り、Godotの保存をPythonで読み返す。
+
+- tests/test_godot_league_saves.py
+
+  照合用データの作成と読み返しを試験する。
+
+変更したファイル
+
+- godot/scripts/league/league_season_state.gd
+
+  テンプレート、枠名、スナップショット、未知のキーを保持する。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査の最後に、リーグのセーブの検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が9つになったことに合わせる。
+
+- godot/README.md
+
+  リーグのセーブの検査を説明へ加える。
+
+- doc/Godotリーグ進行.md
+
+  セーブの形式、守る条件、Pythonとの違いを加える。
+
+- doc/Godot移行.md
+
+  #136 の進み具合を更新する。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- doc/versions.md
+
+  ver 0.7.118 の記録を加える。
+
+---
+
+ver 0.7.117
+
+セーブ、テンプレート、チーム、ユニフォーム、画面設定の保存を、固定名の一時ファイルを使わない安全な置き換えにそろえました。
+
+追加したファイル
+
+- scripts/core/atomic_file.py
+
+  未使用の名前の一時ファイルへ書いてから、保存先を置き換える。
+
+- tests/test_atomic_file.py
+
+  同名の一時ファイルを壊さないこと、置き換えの失敗で元の内容が残ることを確かめる。
+
+変更したファイル
+
+- scripts/league/league_manager.py
+
+  リーグのセーブを共通の置き換え処理で保存する。
+
+- scripts/league/league_templates.py
+
+  リーグテンプレートを共通の置き換え処理で保存する。
+
+- scripts/team/team_editor_data.py
+
+  チームファイルと、旧IDを参照するファイルを共通の置き換え処理で保存する。
+
+- scripts/team/uniform_data.py
+
+  ユニフォームを共通の置き換え処理で書き出す。
+
+- scripts/tools/cli_atomic_write.py
+
+  書込みの本体を共通の処理へ移し、道具用の薄い入口にする。
+
+- godot/scripts/data/ui_preferences_repository.gd
+
+  画面設定を、未使用の一時名から置き換えて保存する。
+
+- godot/scripts/data/team_file_store.gd
+
+  保存先を置いたまま複製してから置き換え、保存中に終了しても元のファイルが無くならないようにする。
+
+- godot/tests/team_file_store_tests.gd
+
+  複製・置き換え・戻しの失敗で、元の内容が残ることを確かめる。
+
+- godot/README.md
+
+  チームファイルの検査数を直す。
+
+- godot/tests/run_tests.gd
+
+  画面設定の保存が、同名の一時ファイルを壊さないことを確かめる。
+
+- doc/Godot移行.md
+
+  Pythonの一時名の説明を今の動作に直す。
+
+- scripts/core/CONTEXT.md
+
+  追加したファイルを一覧へ載せる。
+
+---
+
 ver 0.7.116
 
 チームファイルの保存、改名、移動、削除、一覧をGodotへ移植しました（#138の第二段）。
