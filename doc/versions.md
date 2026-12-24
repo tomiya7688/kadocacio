@@ -22,6 +22,64 @@ ver num.num.num
 
 ---
 
+ver 0.7.116
+
+チームファイルの保存、改名、移動、削除、一覧をGodotへ移植しました（#138の第二段）。
+
+追加したファイル
+
+- godot/scripts/data/team_file_store.gd（.uidを含む）
+
+  チームファイルを保存、改名、移動、削除し、一覧を作る。
+
+- godot/scripts/data/team_identity.gd（.uidを含む）
+
+  チームの永続IDと、旧パスIDの別名を扱う。
+
+- godot/scripts/data/team_reference_updater.gd（.uidを含む）
+
+  改名や移動の後に、旧IDを新IDへ置き換える。
+
+- godot/tests/team_file_store_tests.gd（.uidを含む）
+
+  ファイル操作の結果と安全の条件をPythonと照合する。
+
+- scripts/tools/godot_team_file_fixture.py
+
+  Pythonの実処理から、照合に使う参照値を作る。
+
+- tests/test_godot_team_files.py
+
+  参照値の内容と、元のデータを変えないことを確かめる。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  チームファイル操作の検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧を作り直す。
+
+- tests/test_godot_runner.py
+
+  検査の実行順にチームファイル操作を加える。
+
+- doc/Godot移行.md
+
+  第二段の範囲、安全の条件、Pythonとの既知の差を書く。
+
+- doc/クラス一覧.md
+
+  追加した3クラスを載せる。
+
+- godot/README.md
+
+  移行の対応表へ第二段を加える。
+
+---
+
 ver 0.7.115
 
 チームを生成・再配置する3つの開発ツールを、共通のCLI契約に合わせました（#115）。
