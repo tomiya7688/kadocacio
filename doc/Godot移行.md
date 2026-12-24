@@ -129,7 +129,9 @@
 
 - 完了（第一段・日程と順位表）: 総当りの組合せ、節日の割当て、複数所属チームの日程衝突の解消、入替戦の日、順位表の計算を、Node無しの`league_schedule_rules.gd`と`league_standings_rules.gd`へ移植しました。詳細は[Godotリーグ進行](Godotリーグ進行.md)です。
 - 照合: `scripts/tools/godot_league_schedule_fixture.py`がPythonの結果（総当り22・入替戦日40・日程96・順位144ケース）を作り、`league_schedule_tests.gd`が307検査で照合します（失敗0）。
-- 未移植: トーナメント、入替戦の作成と結果処理、日付進行と結果記録、セーブの保存・読込・旧形式の移行、年度履歴です。このため #136 は続行中です。
+- 完了（第二段・トーナメント・入替戦・日付進行）: トーナメントの組合せと進行、入替戦の作成と結果、日付進行、結果記録、年度切替を、`league_tournament_rules.gd`・`league_promotion_rules.gd`・`league_season_progress.gd`・`league_season_state.gd`へ移植しました。保存はせず、変更の有無を代用品の保存回数で比べます。
+- 照合（第二段）: `scripts/tools/godot_league_season_fixture.py`が実際のPythonメソッドから24シナリオ・752操作の結果を作り、`league_season_tests.gd`が2620検査で照合します（失敗0）。
+- 未移植: セーブの保存・読込・旧形式の移行、`simulate_fixture`、リーグ編集です。このため #136 は続行中です。
 
 ## #138 の進捗
 

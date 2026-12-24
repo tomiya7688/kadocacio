@@ -70,6 +70,7 @@ Forbidden / avoid:
 - `godot_kernel_fixture.py`
 - `godot_kick_fixture.py`
 - `godot_league_schedule_fixture.py`
+- `godot_league_season_fixture.py`
 - `godot_loose_ball_fixture.py`
 - `godot_manager_fixture.py`
 - `godot_match_contract.py`
@@ -113,6 +114,7 @@ Forbidden / avoid:
 - `migrate_stat_scale.py`
 - `migrate_team_ids.py`
 - `migrate_team_metadata.py`
+- `python_trust_check.py`
 - `reseed_k_league_teams.py`
 
 ## Child packages
