@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -207,17 +208,22 @@ def _copy_file(source: Path, destination: Path) -> None:
 
 # {
 #   責務: [_restore_file: バックアップから移動元を同じフォルダの一時ファイル経由で戻す。途中で失敗しても壊れたファイルを残さない]
-#   処理: [1: 一時ファイルへコピーする; 2: 成功したら一時ファイルを移動元の名前へ置き換える; 3: 失敗したら一時ファイルを消して例外を返す]
+#   処理: [1: 同じフォルダに一意な名前の一時ファイルを排他的に確保する（既存ファイルは上書きしない）;
+#     2: 一時ファイルへコピーする; 3: 成功したら一時ファイルを移動元の名前へ置き換える;
+#     4: 失敗したら自分が作った一時ファイルだけを消して例外を返す]
 #   引数: [backup: 復旧元のバックアップ; source: 戻す先（移動元）]
 #   戻り値: [None: 移動元を戻す。失敗はOSError]
 # }
 def _restore_file(backup: Path, source: Path) -> None:
-    temporary = source.with_name(source.name + ".restore-tmp")
+    # 固定名だと同名の既存ファイルを壊すので、cli_atomic_writeと同じくmkstempで一意な名前を確保する。
+    descriptor, name = tempfile.mkstemp(dir=source.parent, prefix=source.name + ".", suffix=".restore-tmp")
+    os.close(descriptor)
+    temporary = Path(name)
     try:
         _copy_file(backup, temporary)
         os.replace(temporary, source)
     except BaseException:
-        # 一時ファイルは移動元の名前では残さない。消せなくても移動元は無傷のまま。
+        # 自分が確保した一時ファイルだけを消す。消せなくても移動元は無傷のまま。
         try:
             temporary.unlink(missing_ok=True)
         except OSError:
@@ -360,8 +366,28 @@ def _rollback_reseed(
 
 
 # {
+#   責務: [_backup_recorded: バックアップの場所を作る前に記録し、フォルダを作る前の失敗では記録を消す]
+#   処理: [1: 場所を結果の詳細へ記録する; 2: バックアップを作る; 3: 失敗時、フォルダが無ければ記録を消して再送出する]
+#   引数: [plan: 再配置計画; backup_directory: バックアップのフォルダ; teams_root: チームの親フォルダ; progress: 結果の記録]
+#   戻り値: [None: バックアップを作る。失敗はOSError]
+# }
+def _backup_recorded(plan: list[dict], backup_directory: Path, teams_root: Path, progress: CliProgress) -> None:
+    # バックアップの途中で失敗しても場所を結果に残せるよう、作る前に記録する。
+    progress.details["backup"] = str(backup_directory)
+    try:
+        backup_reseed_sources(plan, backup_directory, teams_root, progress)
+    except BaseException:
+        if not backup_directory.exists():
+            # フォルダを作る前に失敗したので、存在しない場所を結果に出さない。
+            progress.details.pop("backup", None)
+        raise
+
+
+# {
 #   責務: [apply_reseed_plan: 評価所属に合わせてチームを再配置しテンプレートを更新する。dry-runでは書かずに対象だけ記録する]
-#   処理: [1: 移動元と移動先を検査する; 2: dry-runは予定を記録して戻る; 3: バックアップを作り、コピー・テンプレート・移動元削除を順に行って記録する; 4: 失敗時は元へ戻し、戻し切った時だけ記録を空にする]
+#   処理: [1: 移動元と移動先を検査する; 2: dry-runは予定を記録して戻る;
+#     3: バックアップを作る（場所は先に記録する）; 4: コピー・テンプレート・移動元削除を順に行って記録する;
+#     5: 失敗時は元へ戻し、戻し切った時だけ記録を空にする]
 #   引数: [
 #     plan: 再配置計画,
 #     template: リーグテンプレート,
@@ -395,8 +421,7 @@ def apply_reseed_plan(
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     backup_directory = backup_root / f"k_reseed_{stamp}"
-    backup_reseed_sources(plan, backup_directory, teams_root, progress)
-    progress.details["backup"] = str(backup_directory)
+    _backup_recorded(plan, backup_directory, teams_root, progress)
     template_backup = backup_directory / "league_template.json"
     template_existed = template_path.exists()
     if template_existed:

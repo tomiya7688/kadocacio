@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from scripts.core.paths import PROJECT_ROOT
+from scripts.tools.cli_atomic_write import atomic_write_bytes
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
@@ -78,17 +79,15 @@ def default_description(name: str, folder_name: str) -> str:
 
 
 # {
-#   責務: [_save_metadata: 改行の形式を保ち、一時ファイル経由でチームJSONを置き換える]
-#   処理: [1: 一時ファイルへ書く; 2: 対象へ置き換える]
+#   責務: [_save_metadata: 改行の形式を保ち、同じフォルダの一時ファイル経由でチームJSONを置き換える]
+#   処理: [1: JSONの本文を作り、改行をline_endingに揃えてUTF-8のバイト列にする; 2: cli_atomic_writeで対象を置き換える（固定名の一時ファイルは使わない）]
 #   引数: [path: 対象ファイル; payload: 書く内容; line_ending: 改行の形式]
 #   戻り値: [None: 対象を置き換える。失敗はOSError]
 # }
 def _save_metadata(path: Path, payload: dict, line_ending: str) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8", newline=line_ending) as file:
-        json.dump(payload, file, ensure_ascii=False, indent=2)
-        file.write("\n")
-    temporary.replace(path)
+    # JSONの文字列に生の改行は入らないので、置換は本文の改行だけに効く。
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    atomic_write_bytes(path, text.replace("\n", line_ending).encode("utf-8"))
 
 
 # {

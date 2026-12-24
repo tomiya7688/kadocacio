@@ -13,7 +13,7 @@ from typing import Callable, Iterable
 from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
-from scripts.tools.cli_progress import CliProgress
+from scripts.tools.cli_progress import CliProgress, _file_identity
 from scripts.tools.cli_render import emit
 from scripts.tools.cli_result import CliResult
 
@@ -148,9 +148,10 @@ def _execute(command: str, args: argparse.Namespace, operation: Callable, progre
 # {
 #   責務: [_deliver_report: 指定の結果ファイルを、既存データを壊さない時だけ書く]
 #   処理: [1: 出力先の指定が無いか変更対象と重なれば何もしない; 2: dry-runは書かずに警告する;
-#     3: 出力先の検査が終わらないまま既存ファイルがあれば、書かずに警告する; 4: 書いて、失敗は結果へ反映する]
+#     3: 出力先の検査が終わらないまま既存ファイルがあれば、書かずに警告する; 4: 書いて、OSErrorと中断は結果へ反映する。
+#     置換の前に止まった時はreportのartifactを外し、置換の後なら残す（識別情報の比較で判定）]
 #   引数: [args: 解析済み引数; result: 実行結果; progress: 出力先の検査が済んだかの記録]
-#   戻り値: [None: ファイルを書き、resultへ記録する。終了コードは書込み失敗の時だけ変える]
+#   戻り値: [None: ファイルを書き、resultへ記録する。終了コードは書込み失敗・中断の時だけ変える（変更済みがあれば4、無ければ分類どおり）]
 # }
 def _deliver_report(args: argparse.Namespace, result: CliResult, progress: CliProgress) -> None:
     if not args.output or any(item.rule == "output-conflicts" for item in result.errors):
@@ -168,15 +169,20 @@ def _deliver_report(args: argparse.Namespace, result: CliResult, progress: CliPr
             )
         )
         return
+    output = Path(args.output)
     report = {"path": args.output, "action": "report"}
     result.artifacts.append(report)
+    before = _file_identity(output)
     try:
-        _write_report(Path(args.output), result)
-    except OSError as error:
-        result.artifacts.remove(report)
+        _write_report(output, result)
+    except (OSError, KeyboardInterrupt) as error:
+        # 置換の前に止まったなら結果ファイルは書けていないので、reportの記録を外す。
+        if _file_identity(output) == before:
+            result.artifacts.remove(report)
+        rule, code = _classify(error)
         wrote = any(item["action"] == "modified" for item in result.artifacts)
-        result.exit_code = ExitCode.PARTIAL if wrote else ExitCode.EXECUTION
-        result.errors.append(CliIssue("output", args.output, "io-error", f"{type(error).__name__}: {error}"))
+        result.exit_code = ExitCode.PARTIAL if wrote else code
+        result.errors.append(CliIssue("output", args.output, rule, f"{type(error).__name__}: {error}"))
 
 
 # {

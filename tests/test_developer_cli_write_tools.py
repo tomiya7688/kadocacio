@@ -1058,19 +1058,131 @@ class OutputGuardTests(WriteToolCase):
         for module, name, option in (
             (mss, "atomic_write_text", "--root"),
             (mti, "atomic_write_bytes", "--teams-root"),
-            (mtm, None, "--teams-root"),
+            (mtm, "atomic_write_bytes", "--teams-root"),
         ):
             root = self.root / module.__name__.rsplit(".", 1)[-1]
             write_json(root / "kadoka_original_A" / "a.json", {"選手一覧": []})
-            if name:
-                patcher = patch.object(module, name, interrupt_after(getattr(module, name), lambda p: True))
-            else:
-                real = Path.replace
-                patcher = patch.object(Path, "replace", interrupt_after(real, lambda p: p.suffix == ".tmp"))
+            patcher = patch.object(module, name, interrupt_after(getattr(module, name), lambda p: True))
             extra = ["--no-reference-update"] if module is mti else []
             with patcher:
                 result = invoke(module, option, root, *extra, "--json")
             self.assert_interrupted(result, ExitCode.PARTIAL, 1)
+
+
+# {
+#   責務: [ResultFileInterruptTests: 結果ファイルの書込み中の中断でも結果JSONを出し、artifactsを実際の書込みに合わせる]
+#   フィールド: [root: 一時フォルダ（WriteToolCaseから継承）]
+# }
+class ResultFileInterruptTests(WriteToolCase):
+    # {
+    #   責務: [run_with_report_interrupt: 結果ファイルの置換を前後どちらかで中断してmigrate team-metadataを実行する]
+    #   処理: [1: 変更が1件出るチームを一時フォルダに作る; 2: 結果ファイルの置換だけ差し替える; 3: 置換の後なら本物を書いてから中断する; 4: 実行して結果を読む]
+    #   引数: [after: Trueなら置換の直後に中断、Falseなら置換の前に中断]
+    #   戻り値: [tuple: 終了コード・結果のdict・結果ファイルのPath]
+    # }
+    def run_with_report_interrupt(self, after: bool):
+        teams = self.root / "teams"
+        write_json(teams / "kadoka_original_A" / "a.json", {"チーム情報": {"チーム名": "A"}})
+        report = self.root / "out" / "report.json"
+        real = cli_runner.atomic_write_text
+
+        # {
+        #   責務: [interrupt: 結果ファイルの置換だけを中断させる差し替え]
+        #   処理: [1: 結果ファイル以外は本物を呼ぶ; 2: 結果ファイルは指定の位置で中断する]
+        #   引数: [path: 書込み先; text: 書く文字列; kwargs: 文字コードなど]
+        #   戻り値: [None: 書込み。中断はKeyboardInterrupt]
+        # }
+        def interrupt(path, text, **kwargs):
+            if Path(path) != report:
+                return real(path, text, **kwargs)
+            if after:
+                real(path, text, **kwargs)
+            raise KeyboardInterrupt
+
+        with patch.object(cli_runner, "atomic_write_text", side_effect=interrupt):
+            code, out, _ = invoke(mtm, "--teams-root", teams, "--output", report, "--json")
+        return code, json.loads(out), report
+
+    # {
+    #   責務: [test_report_interrupted_after_replace_keeps_artifact: 結果ファイルの置換直後の中断は結果JSONを出し、書いたartifactを残す]
+    #   処理: [1: 置換の後で中断させる; 2: 終了コード4、結果ファイルの存在、reportのartifactを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_report_interrupted_after_replace_keeps_artifact(self):
+        code, data, report = self.run_with_report_interrupt(after=True)
+        self.assertEqual(code, int(ExitCode.PARTIAL))
+        self.assertTrue(report.is_file())
+        self.assertIn({"path": str(report), "action": "report"}, data["artifacts"])
+        self.assertIn("interrupted", [item["rule"] for item in data["errors"]])
+
+    # {
+    #   責務: [test_report_interrupted_before_replace_drops_artifact: 結果ファイルの置換前の中断は、書いていない結果のartifactを外す]
+    #   処理: [1: 置換の前で中断させる; 2: 終了コード4、結果ファイルが無いこと、reportのartifactが無いことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_report_interrupted_before_replace_drops_artifact(self):
+        code, data, report = self.run_with_report_interrupt(after=False)
+        self.assertEqual(code, int(ExitCode.PARTIAL))
+        self.assertFalse(report.exists())
+        self.assertEqual([item["action"] for item in data["artifacts"]], ["modified"])
+        self.assertIn("interrupted", [item["rule"] for item in data["errors"]])
+
+    # {
+    #   責務: [test_report_interrupted_without_change_is_execution: 変更が無い時の結果ファイル中断は終了コード3で結果JSONを出す]
+    #   処理: [1: 変更対象の無いフォルダで結果ファイルの書込みを中断させる; 2: 終了コード3、interruptedの記録、artifactsが空であることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_report_interrupted_without_change_is_execution(self):
+        report = self.root / "out" / "report.json"
+        with patch.object(cli_runner, "atomic_write_text", side_effect=KeyboardInterrupt):
+            code, out, _ = invoke(mtm, "--teams-root", self.root / "empty", "--output", report, "--json")
+        data = json.loads(out)
+        self.assertEqual(code, int(ExitCode.EXECUTION))
+        self.assertIn("interrupted", [item["rule"] for item in data["errors"]])
+        self.assertEqual((report.exists(), data["artifacts"]), (False, []))
+
+
+# {
+#   責務: [FixedTemporaryNameTests: 一時ファイルが固定名の既存ファイルを壊さず、改行の形式を保つことを試験する]
+#   フィールド: [root: 一時フォルダ（WriteToolCaseから継承）]
+# }
+class FixedTemporaryNameTests(WriteToolCase):
+    # {
+    #   責務: [test_migrate_metadata_keeps_existing_tmp_file: 移行の一時ファイルと同名の既存ファイルを消さない]
+    #   処理: [1: チームファイルの隣に同名の.tmpファイルを置く; 2: 移行を実行する; 3: .tmpの内容が残り、チームが更新されたことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_migrate_metadata_keeps_existing_tmp_file(self):
+        teams = self.root / "teams"
+        team = write_json(teams / "kadoka_original_A" / "a.json", {"チーム情報": {"チーム名": "Alpha"}})
+        decoy = team.with_name(team.name + ".tmp")
+        decoy.write_bytes(b"KEEP")
+        code, _, _ = invoke(mtm, "--teams-root", teams, "--json")
+        self.assertEqual(code, int(ExitCode.SUCCESS))
+        self.assertEqual(decoy.read_bytes(), b"KEEP")
+        self.assertEqual(json.loads(team.read_text(encoding="utf-8"))["チーム情報"]["チームの略称"], "Alp")
+
+    # {
+    #   責務: [test_migrate_metadata_keeps_crlf: 移行後もCRLFの改行形式を保ち、LFを混ぜない]
+    #   処理: [1: CRLFのチームファイルを作る; 2: 移行を実行する; 3: 改行がすべてCRLFであることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_migrate_metadata_keeps_crlf(self):
+        teams = self.root / "teams"
+        team = teams / "kadoka_original_A" / "a.json"
+        team.parent.mkdir(parents=True)
+        text = json.dumps({"チーム情報": {"チーム名": "Alpha"}}, ensure_ascii=False, indent=2) + "\r\n"
+        team.write_bytes(text.encode("utf-8"))
+        code, _, _ = invoke(mtm, "--teams-root", teams, "--json")
+        self.assertEqual(code, int(ExitCode.SUCCESS))
+        data = team.read_bytes()
+        self.assertGreater(data.count(b"\r\n"), 1)
+        self.assertEqual(data.replace(b"\r\n", b"").count(b"\n"), 0)
 
 
 # {
@@ -1156,6 +1268,86 @@ class ReseedFailureTests(ReseedFixtureCase):
             code, data = self.apply("--output", self.teams / folder / "report.json")
             self.assertEqual(snapshot(self.root), before)
             self.assertEqual((code, data["errors"][0]["rule"]), (int(ExitCode.USAGE), "output-conflicts"))
+
+    # {
+    #   責務: [test_restore_keeps_existing_restore_tmp_file: 復旧の一時ファイルと同名の既存ファイルを消さない]
+    #   処理: [1: 2件目の削除を失敗させ、移動元の名前に.restore-tmpの既存ファイルを置く; 2: 適用して復旧させる; 3: 既存ファイルが残り、チームが元に戻ることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_restore_keeps_existing_restore_tmp_file(self):
+        real = rs._remove_file
+        calls: list[Path] = []
+
+        # {
+        #   責務: [remove_second: 2件目の移動元削除だけ失敗させる]
+        #   処理: [1: 呼び出し回数を数える; 2: 2件目は例外にする; 3: それ以外は本物を呼ぶ]
+        #   引数: [path: 削除するファイル]
+        #   戻り値: [None: 削除を行う。2件目は例外]
+        # }
+        def remove_second(path):
+            calls.append(path)
+            if len(calls) == 2:
+                raise OSError("削除に失敗")
+            real(path)
+
+        before_teams = snapshot(self.teams)
+        decoys = []
+        for team_id in self.ids:
+            source = self.teams / team_id.removeprefix("json:")
+            decoy = source.with_name(source.name + ".restore-tmp")
+            decoy.write_bytes(b"KEEP")
+            decoys.append(decoy)
+        with patch.object(rs, "_remove_file", side_effect=remove_second):
+            code, out, _ = invoke(rs, *self.args(), "--apply", "--json")
+        self.assertEqual(code, int(ExitCode.EXECUTION), out)
+        for decoy in decoys:
+            self.assertEqual(decoy.read_bytes(), b"KEEP", decoy)
+        after_teams = {k: v for k, v in snapshot(self.teams).items() if not k.endswith(".restore-tmp")}
+        self.assertEqual(after_teams, before_teams)
+
+    # {
+    #   責務: [test_backup_failure_names_created_backup_folder: バックアップ途中で失敗したら、作った場所を結果に示す]
+    #   処理: [1: バックアップのコピーを途中で失敗させる; 2: 終了コード3、作られたフォルダの場所、無変更を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_backup_failure_names_created_backup_folder(self):
+        before = snapshot(self.teams) | {"template": self.template.read_bytes()}
+        with patch.object(rs.shutil, "copy2", side_effect=OSError("コピーに失敗")):
+            code, data = self.apply()
+        folders = list(self.backup.glob("k_reseed_*"))
+        self.assertEqual(len(folders), 1)
+        self.assertEqual((code, data["summary"]["backup"]), (int(ExitCode.EXECUTION), str(folders[0])))
+        self.assertTrue(folders[0].is_dir())
+        self.assertEqual(snapshot(self.teams) | {"template": self.template.read_bytes()}, before)
+
+    # {
+    #   責務: [test_backup_failure_before_folder_omits_backup: バックアップのフォルダを作る前に失敗したら、存在しない場所を結果に出さない]
+    #   処理: [1: バックアップの親をファイルにして作成を失敗させる; 2: 終了コード3とsummary.backupが無いことを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_backup_failure_before_folder_omits_backup(self):
+        blocker = self.root / "blocker"
+        blocker.write_text("ファイル", encoding="utf-8")
+        before = snapshot(self.teams) | {"template": self.template.read_bytes()}
+        code, out, _ = invoke(
+            rs,
+            self.checkpoint,
+            "--template",
+            self.template,
+            "--teams-root",
+            self.teams,
+            "--backup-root",
+            blocker / "backup",
+            "--apply",
+            "--json",
+        )
+        data = json.loads(out)
+        self.assertEqual(code, int(ExitCode.EXECUTION))
+        self.assertNotIn("backup", data["summary"])
+        self.assertEqual(snapshot(self.teams) | {"template": self.template.read_bytes()}, before)
 
 
 if __name__ == "__main__":
