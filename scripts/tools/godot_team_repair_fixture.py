@@ -51,7 +51,7 @@ def fixed_id() -> object:
 #   責務: [template_plan: モードごとに、乱数の種・ばらつき・目標値・プロファイルの組を決めます]
 #   処理: [1: 初期モードは乱数もばらつきも使わないので1件にします; 2: ランダムモードはプロファイルを使わないので1件にします; 3: 目標モードは全組み合わせを使います]
 #   引数: [profile_ids: 検査する生成プロファイルID一覧]
-#   戻り値: [list[tuple]]: モード・種・ばらつき・目標・プロファイルの組
+#   戻り値: [list[tuple]: モード・種・ばらつき・目標・プロファイルの組]
 # }
 def template_plan(profile_ids: list[str]) -> list[tuple]:
     # 使われない軸を畳み、fixtureの大きさを読込可能な範囲に保ちます。
@@ -66,7 +66,7 @@ def template_plan(profile_ids: list[str]) -> list[tuple]:
 #   責務: [template_cases: ひな形の3モードを、種・目標・ばらつき・プロファイルの組み合わせで列挙します]
 #   処理: [1: 生成プロファイルの一覧を読みます; 2: 各組み合わせで create_team_template を実行します; 3: 結果と乱数の後続値を記録します]
 #   引数: []
-#   戻り値: [list[dict]]: 1件ずつの入力条件と期待される結果
+#   戻り値: [list[dict]: 1件ずつの入力条件と期待される結果]
 # }
 def template_cases() -> list[dict]:
     # 未登録のプロファイルも含め、既定値への戻し方を照合します。
@@ -108,7 +108,7 @@ def template_cases() -> list[dict]:
 #   責務: [add_player_cases: 選手追加の結果と乱数非消費を記録します]
 #   処理: [1: 空き番号のある一覧と空き番号のない一覧を作ります; 2: add_default_player を実行します; 3: 追加後の一覧と戻り値を記録します]
 #   引数: []
-#   戻り値: [list[dict]]: 追加の入力と結果
+#   戻り値: [list[dict]: 追加の入力と結果]
 # }
 def add_player_cases() -> list[dict]:
     # 初期値の追加は乱数を引かないことを、後続値で確かめます。
@@ -133,7 +133,7 @@ def add_player_cases() -> list[dict]:
 #   責務: [base_team: 修復の入力に使う正常なチームを、乱数を使わない形で作ります]
 #   処理: [1: ひな形の初期モードを作ります; 2: チームIDを固定します]
 #   引数: []
-#   戻り値: [dict]: 合成データのチーム
+#   戻り値: [dict: 合成データのチーム]
 # }
 def base_team() -> dict:
     # 正常系の基準は、修復前後で変わらないことを確かめるため乱数を使いません。
@@ -148,7 +148,7 @@ def base_team() -> dict:
 #   責務: [mutate: 基準チームの一部を入力の指定どおりに置き換えます]
 #   処理: [1: 基準を複製します; 2: 指定された経路に値を入れます; 3: 経路がない場合は新しい値を作ります]
 #   引数: [change: 置き換えの指示。値が特殊なJSON文字列でも、そのまま入れます]
-#   戻り値: [object]: 変更後の新しい入力
+#   戻り値: [object: 変更後の新しい入力]
 # }
 def mutate(change) -> object:
     # 入力は元の基準と分けて、各ケースが互いに影響しないようにします。
@@ -160,7 +160,7 @@ def mutate(change) -> object:
 #   責務: [repair_cases: 修復の場合分けを、合成の入力と指示の組で列挙します]
 #   処理: [1: 非辞書の入力を並べます; 2: 情報・選手一覧・選手の欠落や型違いを並べます; 3: 背番号・ID・色・戦術・ゾーン・能力・スキル・配置の不正を並べます]
 #   引数: []
-#   戻り値: [list[tuple[str, object]]]: ケース名と入力
+#   戻り値: [list[tuple[str, object]]: ケース名と入力]
 # }
 def repair_cases() -> list[tuple[str, object]]:
     # 1件ずつ独立にし、一つの不正が他の場合分けを隠さないようにします。
@@ -232,7 +232,7 @@ def repair_cases() -> list[tuple[str, object]]:
 #   責務: [_set_player: 選手一覧の指定の選手の項目を入れ替え、入力を返します]
 #   処理: [1: 添字の選手を取ります; 2: 項目へ値を入れます; 3: 入力を返します]
 #   引数: [payload: 変更対象のチーム辞書; index: 選手の添字; key: 項目名; value: 入れる値]
-#   戻り値: [dict]: 変更後のチーム辞書
+#   戻り値: [dict: 変更後のチーム辞書]
 # }
 def _set_player(payload: dict, index: int, key: str, value: object) -> dict:
     # 範囲外の添字は生成側の誤りなので、そのまま例外にして fixture を作らせません。
@@ -244,7 +244,7 @@ def _set_player(payload: dict, index: int, key: str, value: object) -> dict:
 #   責務: [repair_fixture_cases: 修復の入力と参照結果を、乱数の後続値と検証の結果とともに列挙します]
 #   処理: [1: 入力を修復し入力の不変を確かめます; 2: 修復後の検証の指摘を記録します; 3: 乱数の後続値を記録します]
 #   引数: []
-#   戻り値: [list[dict]]: 1件ごとの入力・出力・指摘・後続値
+#   戻り値: [list[dict]: 1件ごとの入力・出力・指摘・後続値]
 # }
 def repair_fixture_cases() -> list[dict]:
     # 入力は修復の前後で同じであることを、参照側でも記録します。
@@ -274,7 +274,7 @@ def repair_fixture_cases() -> list[dict]:
 #   責務: [round_trip_cases: 修復済みと新規のひな形を、後でGodotが保存して読み直すための入力として列挙します]
 #   処理: [1: 修復の健全なケースとひな形の目標モードを選びます; 2: 参照の結果を記録します]
 #   引数: []
-#   戻り値: [list[dict]]: 保存・読込の対象の名前と内容
+#   戻り値: [list[dict]: 保存・読込の対象の名前と内容]
 # }
 def round_trip_cases() -> list[dict]:
     # 保存の往復は、ひな形と修復結果の両方が試合側へ届くことを確かめる入力です。
@@ -290,7 +290,7 @@ def round_trip_cases() -> list[dict]:
 #   責務: [fixture_document: 修復とひな形の参照結果を一つの文書にまとめます]
 #   処理: [1: ひな形・選手追加・修復の参照を作ります; 2: 空の結果を検出できる件数を添えます]
 #   引数: []
-#   戻り値: [dict]: Godot検査が読む文書
+#   戻り値: [dict: Godot検査が読む文書]
 # }
 def fixture_document() -> dict:
     # 件数を文書に入れ、Godot側が空の検査を成功扱いにしないようにします。
@@ -307,7 +307,7 @@ def fixture_document() -> dict:
 #   責務: [write_fixture: 現在のPython参照から修復検査用のfixtureを隔離フォルダへ書きます]
 #   処理: [1: 契約の鮮度を確かめます; 2: 文書を作ります; 3: 件数を入れて書き出します]
 #   引数: []
-#   戻り値: [Path]: 書き出したfixtureのパス
+#   戻り値: [Path: 書き出したfixtureのパス]
 # }
 def write_fixture() -> Path:
     # 古い契約では検査を通さず、件数は実際の配列長から入れ直します。

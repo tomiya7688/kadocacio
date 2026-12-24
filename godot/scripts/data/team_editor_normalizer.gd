@@ -167,12 +167,6 @@ static func _remap_stat(value: Variant, bounds: Array[float], default_value: Var
 
 
 # {
-#   責務: [_current_metadata: 現行の能力尺度メタデータを、出力用の新しい辞書として返します]
-#   処理: [1: 契約の現行尺度を複製します]
-#   引数: []
-#   戻り値: [Dictionary: バージョン・最小・最大を持つ新しい辞書]
-# }
-# {
 #   責務: [current_metadata: 現行の能力尺度のメタデータを、保存用の複製として返します]
 #   処理: [1: 内部の尺度メタデータを複製します]
 #   引数: []
@@ -193,10 +187,10 @@ static func metadata_key() -> String:
 
 
 # {
-#   責務: [_current_metadata: 現行の能力尺度のメタデータを、保存用の複製として返します]
+#   責務: [_current_metadata: 現行の能力尺度メタデータを、出力用の新しい辞書として返します]
 #   処理: [1: 契約の現行尺度を複製します]
 #   引数: []
-#   戻り値: [Dictionary: 現行尺度の辞書]
+#   戻り値: [Dictionary: バージョン・最小・最大を持つ新しい辞書]
 # }
 static func _current_metadata() -> Dictionary:
 	# 契約内の共有辞書を出力へ渡さないよう、複製して返します。

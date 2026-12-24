@@ -149,7 +149,7 @@ static func _repair_identity(player: Dictionary, index: int, used_ids: Dictionar
 #   責務: [_default_or_existing: 既存の項目を残し、無い場合だけ既定値を入れます]
 #   処理: [1: 項目が存在すれば既存の値を返します; 2: 無ければ既定値を返します]
 #   引数: [player: 選手; key: 項目名; fallback: 既定値（乱数の結果は呼び出し側で先に引いてあります）]
-#   戻り値: [Variant]: 採用する値
+#   戻り値: [Variant: 採用する値]
 # }
 static func _default_or_existing(player: Dictionary, key: String, fallback: Variant) -> Variant:
 	return player[key] if player.has(key) else fallback
@@ -159,7 +159,7 @@ static func _default_or_existing(player: Dictionary, key: String, fallback: Vari
 #   責務: [_known_skills: スキルの一覧から既知の名前だけを、初出の順で重複なしに残します]
 #   処理: [1: 配列でなければ空を返します; 2: 既知のスキルを初出順に集めます]
 #   引数: [skills: スキルの値]
-#   戻り値: [Array]: 既知のスキル名の配列
+#   戻り値: [Array: 既知のスキル名の配列]
 # }
 static func _known_skills(skills: Variant) -> Array:
 	var known: Array = (TeamContract.values()["skills"] as Array)

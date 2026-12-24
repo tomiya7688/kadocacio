@@ -37,7 +37,7 @@ func _initialize() -> void:
 #   責務: [_fixed_id: チームIDの生成を固定値へ置き換え、Python参照と一致させます]
 #   処理: [1: 固定値を返します]
 #   引数: []
-#   戻り値: [String]: 固定のチームID
+#   戻り値: [String: 固定のチームID]
 # }
 func _fixed_id() -> String:
 	return FIXED_ID
@@ -47,7 +47,7 @@ func _fixed_id() -> String:
 #   責務: [_load_oracle: コマンド引数で指定されたfixtureを厳密なJSONとして読み込みます]
 #   処理: [1: 引数が--oracleと1件だけか確認します; 2: StrictJsonReaderで読み、辞書であることを確かめます]
 #   引数: []
-#   戻り値: [bool]: 読込に成功した場合true
+#   戻り値: [bool: 読込に成功した場合true]
 # }
 func _load_oracle() -> bool:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -66,7 +66,7 @@ func _load_oracle() -> bool:
 #   責務: [_test_counts: 各領域の件数が空でないことを確かめ、空の検査を成功扱いにしないようにします]
 #   処理: [1: 文書の件数欄を読みます; 2: 各領域の配列長と一致するかを照合します]
 #   引数: []
-#   戻り値: [void]: 失敗は記録します
+#   戻り値: [void: 失敗は記録します]
 # }
 func _test_counts() -> void:
 	var counts: Dictionary = _oracle["counts"] as Dictionary
@@ -79,7 +79,7 @@ func _test_counts() -> void:
 #   責務: [_test_templates: ひな形の3モードを、乱数の後続値とともに照合します]
 #   処理: [1: 各ケースで種を使ってひな形を作ります; 2: 出力と後続の乱数を比べます]
 #   引数: []
-#   戻り値: [void]: 失敗は記録します
+#   戻り値: [void: 失敗は記録します]
 # }
 func _test_templates() -> void:
 	for case_value: Variant in _oracle["template"] as Array:
@@ -97,7 +97,7 @@ func _test_templates() -> void:
 #   責務: [_test_add_player: 選手追加の結果と、乱数を引かないことを照合します]
 #   処理: [1: 入力を複製して追加します; 2: 戻り値・一覧・後続の乱数を比べます]
 #   引数: []
-#   戻り値: [void]: 失敗は記録します
+#   戻り値: [void: 失敗は記録します]
 # }
 func _test_add_player() -> void:
 	for case_value: Variant in _oracle["add_player"] as Array:
@@ -115,7 +115,7 @@ func _test_add_player() -> void:
 #   責務: [_test_repairs: 修復の結果・入力の不変・乱数の後続値・修復後の検証の指摘を照合します]
 #   処理: [1: 入力の複製を修復します; 2: 入力が変わっていないことを確かめます; 3: 出力・指摘・後続の乱数を比べます]
 #   引数: []
-#   戻り値: [void]: 失敗は記録します
+#   戻り値: [void: 失敗は記録します]
 # }
 func _test_repairs() -> void:
 	for case_value: Variant in _oracle["repair"] as Array:
@@ -135,10 +135,11 @@ func _test_repairs() -> void:
 #   責務: [_test_round_trip: 修復結果とひな形を一時フォルダへ保存し、試合側の読込で読めることを照合します]
 #   処理: [1: 保存先の隔離フォルダを作ります; 2: 各チームを保存し直後に読み込みます; 3: 読込結果の検査が成功することを確かめます]
 #   引数: []
-#   戻り値: [void]: 失敗は記録します
+#   戻り値: [void: 失敗は記録します]
 # }
 func _test_round_trip() -> void:
 	var root: String = str(_oracle["round_trip_root"])
+	var absolute_root: String = ProjectSettings.globalize_path(root.replace("\\", "/")).simplify_path().trim_suffix("/")
 	var store: TeamFileStore = TeamFileStore.new(root)
 	for item_value: Variant in _oracle["round_trip"] as Array:
 		var item: Dictionary = item_value as Dictionary
@@ -148,7 +149,12 @@ func _test_round_trip() -> void:
 		_expect(saved_ok, "round trip save " + str(item["name"]) + ": " + str(saved.get("error", "")))
 		if not saved_ok:
 			continue
-		var loaded: TeamLoadResult = TeamJsonRepository.new().load_payload(payload, str(item["name"]))
+		# 保存結果の経路はルートからの相対なので、ルートと結合して絶対経路にします。
+		var saved_path: String = absolute_root + "/" + str(saved["path"])
+		var document: Dictionary = StrictJsonReader.read_file(saved_path)
+		_expect(str(document["error"]).is_empty(), "round trip read file " + str(item["name"]))
+		_expect(_same(payload, document["data"]), "round trip file content " + str(item["name"]))
+		var loaded: TeamLoadResult = TeamJsonRepository.new().load_file(saved_path, root)
 		_expect(loaded != null and loaded.is_valid(), "round trip load " + str(item["name"]))
 
 
@@ -156,7 +162,7 @@ func _test_round_trip() -> void:
 #   責務: [_probe: 生成後の乱数状態を、続く値で読み取ります]
 #   処理: [1: 一様乱数を引きます; 2: 正規乱数を引きます; 3: 両方を辞書で返します]
 #   引数: [rng: 乱数源]
-#   戻り値: [Dictionary]: randomとgaussの値
+#   戻り値: [Dictionary: randomとgaussの値]
 # }
 func _probe(rng: PythonRandomStream) -> Dictionary:
 	return {"random": rng.random(), "gauss": rng.gauss(0.0, 1.0)}
@@ -166,7 +172,7 @@ func _probe(rng: PythonRandomStream) -> Dictionary:
 #   責務: [_issue_rows: 検証の指摘を、Python参照と同じ形の行へ直します]
 #   処理: [1: 修復済みの辞書を検証します; 2: パスと説明の組にします]
 #   引数: [payload: 検証するチームJSON]
-#   戻り値: [Array]: パスと説明の行
+#   戻り値: [Array: パスと説明の行]
 # }
 func _issue_rows(payload: Dictionary) -> Array:
 	var rows: Array = []
@@ -179,7 +185,7 @@ func _issue_rows(payload: Dictionary) -> Array:
 #   責務: [_copy: 検査用の値を深く複製します]
 #   処理: [1: 辞書と配列は複製します; 2: それ以外は値をそのまま返します]
 #   引数: [value: 複製する値]
-#   戻り値: [Variant]: 複製した値
+#   戻り値: [Variant: 複製した値]
 # }
 func _copy(value: Variant) -> Variant:
 	if value is Dictionary:
@@ -193,7 +199,7 @@ func _copy(value: Variant) -> Variant:
 #   責務: [_same: 二つの値をJSONの意味で比べます。数値は値で比べ、真偽値と文字列は型まで比べます]
 #   処理: [1: 数値同士は許容差で比べます; 2: 辞書と配列は鍵と順序を含めて再帰的に比べます; 3: それ以外は型と値を比べます]
 #   引数: [expected: fixtureの値; actual: 実行結果]
-#   戻り値: [bool]: 同じならtrue
+#   戻り値: [bool: 同じならtrue]
 # }
 func _same(expected: Variant, actual: Variant) -> bool:
 	if _is_number(expected) and _is_number(actual):
@@ -201,7 +207,7 @@ func _same(expected: Variant, actual: Variant) -> bool:
 	if expected is Dictionary and actual is Dictionary:
 		var left: Dictionary = expected as Dictionary
 		var right: Dictionary = actual as Dictionary
-		if left.size() != right.size():
+		if left.size() != right.size() or left.keys() != right.keys():
 			return false
 		for key: Variant in left.keys():
 			if not right.has(key) or not _same(left[key], right[key]):
@@ -225,7 +231,7 @@ func _same(expected: Variant, actual: Variant) -> bool:
 #   責務: [_is_number: 値が整数か実数かを判定します]
 #   処理: [1: 型を見ます]
 #   引数: [value: 判定する値]
-#   戻り値: [bool]: 数値ならtrue
+#   戻り値: [bool: 数値ならtrue]
 # }
 func _is_number(value: Variant) -> bool:
 	return value is int or value is float
@@ -235,7 +241,7 @@ func _is_number(value: Variant) -> bool:
 #   責務: [_expect: 条件を数え、偽なら失敗として記録します]
 #   処理: [1: 検査数を増やします; 2: 偽なら失敗数を増やし、説明を出力します]
 #   引数: [condition: 満たすべき条件; detail: 失敗時の説明]
-#   戻り値: [void]: 出力と内部の数を更新します
+#   戻り値: [void: 出力と内部の数を更新します]
 # }
 func _expect(condition: bool, detail: String) -> void:
 	_assertions += 1
@@ -248,7 +254,7 @@ func _expect(condition: bool, detail: String) -> void:
 #   責務: [_finish: 完了マーカーを出力し、失敗の有無を終了コードに反映します]
 #   処理: [1: 検査数と失敗数を出力します; 2: 失敗が0なら終了コード0で終えます]
 #   引数: []
-#   戻り値: [void]: プロセスを終了します
+#   戻り値: [void: プロセスを終了します]
 # }
 func _finish() -> void:
 	print("KADOCALCIO_TEAM_REPAIR_TESTS: %d assertions, %d failures" % [_assertions, _failures])
