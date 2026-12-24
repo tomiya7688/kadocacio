@@ -109,9 +109,14 @@ class GenerateKContractTests(WriteToolCase):
     # }
     def args(self):
         return [
-            "--leagues", "2", "--teams", "2",
-            "--output-root", self.root / "teams",
-            "--template-path", self.root / "league_templates" / "K1-K2.json",
+            "--leagues",
+            "2",
+            "--teams",
+            "2",
+            "--output-root",
+            self.root / "teams",
+            "--template-path",
+            self.root / "league_templates" / "K1-K2.json",
         ]
 
     # {
@@ -290,15 +295,30 @@ class ReseedContractTests(WriteToolCase):
         for team_id in ids:
             write_json(self.teams / team_id.removeprefix("json:"), {"name": Path(team_id).stem})
         self.ids = ids
-        write_json(self.template, {"リーグ一覧": [
-            self.league("K1リーグ", "", ids[:2]), self.league("K2リーグ", "K1リーグ", ids[2:]),
-        ], "トーナメント一覧": []})
-        self.checkpoint = write_json(self.root / "checkpoint.json", {
-            "seasons_completed": 2,
-            "manager_state": {"competition_template": {"リーグ一覧": [
-                self.league("K1リーグ", "", [ids[0], ids[2]]), self.league("K2リーグ", "K1リーグ", [ids[1], ids[3]]),
-            ]}},
-        })
+        write_json(
+            self.template,
+            {
+                "リーグ一覧": [
+                    self.league("K1リーグ", "", ids[:2]),
+                    self.league("K2リーグ", "K1リーグ", ids[2:]),
+                ],
+                "トーナメント一覧": [],
+            },
+        )
+        self.checkpoint = write_json(
+            self.root / "checkpoint.json",
+            {
+                "seasons_completed": 2,
+                "manager_state": {
+                    "competition_template": {
+                        "リーグ一覧": [
+                            self.league("K1リーグ", "", [ids[0], ids[2]]),
+                            self.league("K2リーグ", "K1リーグ", [ids[1], ids[3]]),
+                        ]
+                    }
+                },
+            },
+        )
 
     # {
     #   責務: [league: テスト用のリーグ定義を作る]
@@ -317,8 +337,13 @@ class ReseedContractTests(WriteToolCase):
     # }
     def args(self):
         return [
-            self.checkpoint, "--template", self.template,
-            "--teams-root", self.teams, "--backup-root", self.backup,
+            self.checkpoint,
+            "--template",
+            self.template,
+            "--teams-root",
+            self.teams,
+            "--backup-root",
+            self.backup,
         ]
 
     # {
@@ -425,8 +450,9 @@ class ReseedContractTests(WriteToolCase):
                 raise OSError("復旧コピーに失敗")
             real_copy(source, destination)
 
-        with patch.object(rs, "_remove_file", side_effect=remove_second), patch.object(
-            rs, "_copy_file", side_effect=copy_no_restore
+        with (
+            patch.object(rs, "_remove_file", side_effect=remove_second),
+            patch.object(rs, "_copy_file", side_effect=copy_no_restore),
         ):
             code, out, _ = invoke(rs, *self.args(), "--apply", "--json")
         data = json.loads(out)
@@ -478,9 +504,7 @@ class ReseedContractTests(WriteToolCase):
             real(path)
 
         with patch.object(rs, "_remove_file", side_effect=remove_second), self.assertRaises(OSError):
-            rs.apply_reseed_plan(
-                plan, template, template_path=missing, teams_root=self.teams, backup_root=self.backup
-            )
+            rs.apply_reseed_plan(plan, template, template_path=missing, teams_root=self.teams, backup_root=self.backup)
         self.assertFalse(missing.exists())
 
 
