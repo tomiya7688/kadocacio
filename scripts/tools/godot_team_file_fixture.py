@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from scripts.core.paths import LEAGUE_SAVE_DIR, LEAGUE_STATE_PATH, LEAGUE_TEMPLATE_DIR, LEAGUES_PATH, USER_LOG_DIR
+from scripts.core.paths import LEAGUE_STATE_PATH, LEAGUES_PATH, USER_LOG_DIR
 from scripts.team import team_editor_data as editor
 from scripts.team import team_identity
 from scripts.tools.godot_team_oracle import assert_sources_unchanged, file_fingerprints, public_team_paths
@@ -163,12 +163,17 @@ def scenarios() -> list[dict]:
         },
         {
             "name": "delete_and_missing",
-            "seed": {"teams/A.json": text_of(team("A")), "teams/B.json": text_of(team("B"))},
+            "seed": {
+                "teams/A.json": text_of(team("A")),
+                "teams/B.json": text_of(team("B")),
+                "teams/Dir.json/": "",
+            },
             "ids": [],
             "steps": [
                 {"op": "delete", "path": "A.json"},
                 {"op": "delete", "path": "../x.json"},
                 {"op": "delete", "path": "missing.json"},
+                {"op": "delete", "path": "Dir.json"},
             ],
         },
         {
@@ -189,14 +194,12 @@ def scenarios() -> list[dict]:
             ],
         },
         {
-            "name": "write_failure_keeps_original",
-            "seed": {
-                "teams/A.json": text_of(team("A")),
-                "teams/A (2).json.tmp/": "",
-            },
-            "ids": [1],
+            "name": "save_missing_or_folder_source",
+            "seed": {"teams/Dir.json/": ""},
+            "ids": [1, 2],
             "steps": [
-                {"op": "save", "payload": team("A")},
+                {"op": "save", "payload": team("X"), "source": "missing.json"},
+                {"op": "save", "payload": team("Y"), "source": "Dir.json"},
             ],
         },
         {
@@ -225,6 +228,12 @@ def known_godot_outcomes() -> list[dict]:
             "reason": "Godotは11と11.0を区別できないため、整数値の実数は整数表記で書きます（第一段の方針）",
             "godot_files": {"teams/F.json": godot_text_of(float_payload)},
             "godot_dirs": ["teams"],
+        },
+        {
+            "name": "save_missing_or_folder_source",
+            "reason": "Pythonは新しいファイルを書いてから元の削除で失敗します。Godotは元がファイルとして無いことを書く前に確かめて失敗するため、新しいファイルを残しません（第二段）",
+            "godot_files": {},
+            "godot_dirs": ["teams", "teams/Dir.json"],
         },
     ]
 

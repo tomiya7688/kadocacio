@@ -9,10 +9,10 @@ extends RefCounted
 # {
 #   責務: [replace_in_files: 渡された各JSONの中の旧IDを新IDへ置き換え、更新したファイルと飛ばしたファイルを報告します]
 #   処理: [1: 旧IDが空か同じなら何もしません; 2: 存在しないファイルは対象外として無言で飛ばします; 3: 読めないファイルは理由を付けて報告します; 4: 内容が変わるファイルだけを一時ファイル経由で書き換えます; 5: 書けないファイルは理由を付けて報告します]
-#   引数: [files: 置換を試すJSONの絶対パス一覧; old_id: 旧ID（旧パスID）; new_id: 新しい永続ID]
+#   引数: [files: 置換を試すJSONの絶対パス一覧; old_id: 旧ID（旧パスID）; new_id: 新しい永続ID; rename: 書込み時の改名の実装（空なら既定）。試験で書込み失敗を起こすために差し替えます]
 #   戻り値: [Dictionary: updated（更新したパスの配列）・skipped（path・reasonを持つ辞書の配列）。Python参照は失敗を無言で飛ばしますが、ここでは理由を返します]
 # }
-static func replace_in_files(files: PackedStringArray, old_id: String, new_id: String) -> Dictionary:
+static func replace_in_files(files: PackedStringArray, old_id: String, new_id: String, rename: Callable = Callable()) -> Dictionary:
 	# 処理は呼び出し元の一覧に限り、ほかのファイルを探しに行きません。
 	var updated: PackedStringArray = []
 	var skipped: Array = []
@@ -29,7 +29,7 @@ static func replace_in_files(files: PackedStringArray, old_id: String, new_id: S
 		var replaced: Dictionary = _replace_value(document["data"], old_id, new_id)
 		if not replaced["changed"]:
 			continue
-		var written: Dictionary = TeamFileStore.write_json_atomic(path, replaced["value"])
+		var written: Dictionary = TeamFileStore.write_json_atomic(path, replaced["value"], rename)
 		if not written["ok"]:
 			skipped.append({"path": path, "reason": "書けません: " + (written["error"] as String)})
 			continue

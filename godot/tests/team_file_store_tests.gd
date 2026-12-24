@@ -35,6 +35,9 @@ func _initialize() -> void:
 	_test_readable_by_repository()
 	_test_reference_updater()
 	_test_path_guards()
+	_test_same_entry()
+	_test_atomic_writes()
+	_test_case_names_on_disk()
 	TeamIdentity.set_id_generator(Callable())
 	_finish()
 
@@ -230,9 +233,13 @@ func _test_reference_updater() -> void:
 	_write_text(broken, "{broken")
 	_write_text(stuck, "{\"v\": \"json:old.json\"}\n")
 	_write_text(clean, "{\"v\": 1}\n")
-	DirAccess.make_dir_recursive_absolute(stuck + ".tmp")
+	# 書込みの改名だけを失敗させ、書けないファイルの扱いを確かめます。
+	var stuck_fails: Callable = func(from: String, to: String) -> int:
+		if to == stuck and from.ends_with(".tmp"):
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.rename_absolute(from, to)
 	var paths: PackedStringArray = PackedStringArray([good, broken, stuck, clean, missing])
-	var result: Dictionary = TeamReferenceUpdater.replace_in_files(paths, "json:old.json", "team:new")
+	var result: Dictionary = TeamReferenceUpdater.replace_in_files(paths, "json:old.json", "team:new", stuck_fails)
 	var updated: PackedStringArray = result["updated"]
 	_expect(updated.size() == 1 and updated[0] == good, "only the changed readable file is updated")
 	var skipped: Array = result["skipped"] as Array
@@ -337,6 +344,128 @@ func _write_text(path: String, text: String) -> void:
 		return
 	file.store_string(text)
 	file.close()
+
+
+# {
+#   責務: [_test_same_entry: 同じ実体かどうかの判定を、一覧だけで確かめます。どのOSでも同じ結果になります]
+#   処理: [1: 完全一致・大文字小文字だけの違い・フォルダの違い・一覧に両方ある場合を並べて比べます]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _test_same_entry() -> void:
+	# 判定は与えられた一覧だけで決まるため、ファイルシステムの大文字小文字の扱いに依存しません。
+	_expect(TeamFileStore.is_same_entry("a.json", "a.json", PackedStringArray()), "exact name is the same entry")
+	_expect(TeamFileStore.is_same_entry("foo.json", "Foo.json", PackedStringArray(["Foo.json"])), "case-only name with one listed entry is the same")
+	_expect(not TeamFileStore.is_same_entry("foo.json", "Foo.json", PackedStringArray(["Foo.json", "foo.json"])), "case-only names listed together are separate")
+	_expect(not TeamFileStore.is_same_entry("x.json", "Foo.json", PackedStringArray(["Foo.json"])), "different names are separate")
+	_expect(not TeamFileStore.is_same_entry("sub/foo.json", "Sub/Foo.json", PackedStringArray(["Foo.json"])), "case-only folder difference is separate")
+	_expect(not TeamFileStore.is_same_entry("foo.json", "", PackedStringArray()), "no source is never the same")
+
+
+# {
+#   責務: [_test_atomic_writes: 上書きの途中で改名が失敗しても、元の内容が必ずどこかに残ることを確かめます]
+#   処理: [1: 退避の改名が失敗する場合; 2: 配置が失敗し元へ戻せる場合; 3: 配置と戻しの両方が失敗する場合; 4: 成功時に退避先と一時ファイルが残らない場合を、改名を差し替えて確かめます]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _test_atomic_writes() -> void:
+	# 改名の差し替えは、目的のパスへの改名と退避先への改名だけを狙って失敗させます。
+	var base: String = ProjectSettings.globalize_path(RUN_ROOT + "/atomic")
+	var target: String = base + "/A.json"
+	_remove_tree(base)
+	DirAccess.make_dir_recursive_absolute(base)
+	_reset_base(base, target)
+	var move_away_fails: Callable = func(from: String, to: String) -> int:
+		if to.begins_with(target + ".bak"):
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.rename_absolute(from, to)
+	var result: Dictionary = TeamFileStore.write_json_atomic(target, {"x": 2}, move_away_fails)
+	_expect(not (result["ok"] as bool), "failure to move the original away is reported")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original survives a failed move away")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "no backup or temporary file remains after a failed move away")
+
+	_reset_base(base, target)
+	var place_fails: Callable = func(from: String, to: String) -> int:
+		if to == target and from.ends_with(".tmp"):
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.rename_absolute(from, to)
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_fails)
+	_expect(not (result["ok"] as bool), "failure to place the new file is reported")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original is restored when placing the new file fails")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "temporary file is removed after the restore")
+
+	_reset_base(base, target)
+	var place_and_restore_fail: Callable = func(from: String, to: String) -> int:
+		if to == target:
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.rename_absolute(from, to)
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_and_restore_fail)
+	var kept: Array = result["kept"] as Array
+	_expect(not (result["ok"] as bool), "failure is reported when the restore also fails")
+	_expect(kept.size() == 2, "backup and temporary file are kept and reported")
+	_expect(not FileAccess.file_exists(target), "target is absent only while the restore fails")
+	if kept.size() == 2:
+		_expect(FileAccess.get_file_as_string(kept[0] as String) == "old\n", "original content is kept at the reported backup")
+		_expect(FileAccess.file_exists(kept[1] as String), "the reported temporary file exists")
+
+	_reset_base(base, target)
+	result = TeamFileStore.write_json_atomic(target, {"x": 2})
+	_expect(result["ok"] as bool, "overwrite succeeds")
+	_expect((result["kept"] as Array).is_empty(), "success leaves no backup")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "success leaves only the target")
+	_expect(FileAccess.get_file_as_string(target) == "{\n  \"x\": 2\n}\n", "overwrite writes the new content")
+
+
+# {
+#   責務: [_test_case_names_on_disk: 大文字小文字だけ違う二つの名前が実際にあるファイルシステムでは、別のチームを上書きしないことを確かめます]
+#   処理: [1: Foo.jsonとfoo.jsonを作り、一つしか残らないなら確かめずに終えます; 2: 二つ残るなら、foo.jsonへ保存して番号付きになり既存のfoo.jsonが残ることを確かめます]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _test_case_names_on_disk() -> void:
+	# Windowsのように一つしか作れない環境では、同じ実体として扱う既存の経路で確かめます。
+	var root: String = ProjectSettings.globalize_path(RUN_ROOT + "/case_names")
+	var base: String = root + "/teams"
+	_remove_tree(root)
+	DirAccess.make_dir_recursive_absolute(base)
+	_write_text(base + "/Foo.json", "{\n  \"チーム情報\": {\"チーム名\": \"Foo\"}\n}\n")
+	_write_text(base + "/foo.json", "{\n  \"チーム情報\": {\"チーム名\": \"other\"}\n}\n")
+	if _sorted_names(base).size() != 2:
+		_expect(_sorted_names(base).size() == 1, "a case-insensitive file system keeps one entry")
+		return
+	var store: TeamFileStore = TeamFileStore.new(base, PackedStringArray())
+	var payload: Dictionary = {"チーム情報": {"チーム名": "foo"}, "チームID": "team:00000000-0000-4000-8000-000000000001"}
+	var saved: Dictionary = store.save(payload, "Foo.json")
+	_expect(saved["ok"] as bool, "save from Foo.json succeeds when foo.json is another team")
+	_expect(str(saved["path"]) == "foo (2).json", "the new name avoids the other team's file")
+	_expect(FileAccess.get_file_as_string(base + "/foo.json").contains("other"), "the other team's foo.json is untouched")
+	_expect(not FileAccess.file_exists(base + "/Foo.json"), "the old Foo.json is removed after moving")
+
+
+# {
+#   責務: [_reset_base: 試験フォルダを空にし、元のファイルを一つだけ書き直します]
+#   処理: [1: 試験フォルダを消して作り直します; 2: 元の内容を書きます]
+#   引数: [base: 試験フォルダのOS絶対パス; target: 元ファイルのOS絶対パス]
+#   戻り値: [void: 前のケースの退避先や一時ファイルを残さないための準備です]
+# }
+func _reset_base(base: String, target: String) -> void:
+	# ケースごとに残りを持ち越さないよう、毎回フォルダを作り直します。
+	_remove_tree(base)
+	DirAccess.make_dir_recursive_absolute(base)
+	_write_text(target, "old\n")
+
+
+# {
+#   責務: [_sorted_names: フォルダ直下のファイル名を並べ替えて返します]
+#   処理: [1: ファイル名を取得します; 2: 並べ替えます]
+#   引数: [folder: OS絶対パス]
+#   戻り値: [PackedStringArray: 並べ替えたファイル名]
+# }
+func _sorted_names(folder: String) -> PackedStringArray:
+	# 比較のたびに順番が変わらないよう並べ替えてから返します。
+	var names: PackedStringArray = DirAccess.get_files_at(folder)
+	names.sort()
+	return names
 
 
 # {

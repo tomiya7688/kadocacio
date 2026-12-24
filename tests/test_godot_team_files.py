@@ -30,7 +30,7 @@ def test_scenarios_cover_the_required_operations() -> None:
         "rejects_outside_and_bad_names",
         "delete_and_missing",
         "scan_folders",
-        "write_failure_keeps_original",
+        "save_missing_or_folder_source",
     ):
         assert required in names
     operations = {step["op"] for case in cases for step in case["steps"]}
@@ -41,7 +41,7 @@ def test_known_differences_are_listed_with_reasons() -> None:
     # Pythonと意図的に違う結果は、理由と期待値を必ず持つことを確かめます。
     for entry in fixture.known_godot_outcomes():
         assert entry["reason"]
-        assert entry["godot_files"]
+        assert "godot_files" in entry  # 空の辞書（何も残らない結果）も期待値として持ちます
         assert entry["name"] in {case["name"] for case in fixture.scenarios()}
 
 

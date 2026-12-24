@@ -10,6 +10,9 @@ const OUTSIDE_OPERATION: String = "teamsフォルダ外は操作できません"
 const OUTSIDE_LIST: String = "teamsフォルダ外は表示できません"
 const NOT_JSON: String = "JSONファイルだけを操作できます"
 const DEFAULT_TEMPORARY_SUFFIX: String = ".tmp"
+const DEFAULT_BACKUP_SUFFIX: String = ".bak"
+const NOT_FOUND: String = "ファイルがありません（フォルダは削除できません）"
+const SOURCE_MISSING: String = "元のファイルがありません（フォルダや存在しないパスは指定できません）"
 
 var _root: String = ""
 var _reference_files: PackedStringArray = PackedStringArray()
@@ -40,21 +43,25 @@ func root_path() -> String:
 
 # {
 #   責務: [save: チームpayloadを保存し、必要なら改名・フォルダ移動を行います。旧IDを新IDへ置き換えます]
-#   処理: [1: 所属リーグ欄を消し永続IDを用意します; 2: 元ファイルの位置とフォルダを決めます; 3: 同名なら番号を付けて候補を決めます; 4: 一時ファイルへ書いてから置き換えます; 5: 成功後に旧ファイルを消し、旧IDを置換します]
-#   引数: [payload: 保存するチーム辞書。この関数の中で「所属リーグ」を削除し、チームIDと別名を書き込みます; source_relative: 元ファイルのteamsからの相対パス。空なら新規保存; folder_name: 保存先フォルダ名。nullなら元ファイルのフォルダ、なければ直下]
-#   戻り値: [Dictionary: ok・path（保存先の相対パス）・id（永続ID）・error（失敗時の説明）・references（旧ID置換の結果）。失敗時は元ファイルを残します]
+#   処理: [1: 元ファイルがあるか何も書く前に確かめます; 2: 所属リーグ欄を消し永続IDを用意します; 3: 元ファイルの位置とフォルダを決めます; 4: 同名なら番号を付けて候補を決めます; 5: 一時ファイルへ書いてから置き換えます; 6: 成功後に旧ファイルを消し、旧IDを置換します]
+#   引数: [payload: 保存するチーム辞書。この関数の中で「所属リーグ」を削除し、チームIDと別名を書き込みます（Pythonと同じ）; source_relative: 元ファイルのteamsからの相対パス。空なら新規保存; folder_name: 保存先フォルダ名。nullなら元ファイルのフォルダ、なければ直下]
+#   戻り値: [Dictionary: ok・path（保存先の相対パス）・id（永続ID）・error（失敗時の説明）・references（旧ID置換の結果）・leftover（置き換えの後に消せず残した退避先などのOS絶対パス。通常は空）。失敗時は元ファイルを残します]
+#   補足: [元ファイルが無い、またはフォルダの時は何も書かずに失敗します。Pythonは新しいファイルを書いてから削除で失敗するため、ここは既知の差です]
 # }
 func save(payload: Dictionary, source_relative: String = "", folder_name: Variant = null) -> Dictionary:
 	# Python参照と同じ順で処理し、途中で失敗しても元ファイルを消さない順序にします。
-	var info_value: Variant = payload.get("チーム情報", null)
-	if info_value is Dictionary:
-		(info_value as Dictionary).erase("所属リーグ")
 	var old_rel: String = ""
 	if not source_relative.is_empty():
 		var checked_source: Dictionary = _check_file(source_relative)
 		if not checked_source["ok"]:
 			return _save_failure(checked_source["error"] as String)
 		old_rel = checked_source["path"]
+		# 元がフォルダや存在しないパスなら、新しいファイルを書く前に止めます。
+		if not FileAccess.file_exists(_absolute(old_rel)):
+			return _save_failure(SOURCE_MISSING)
+	var info_value: Variant = payload.get("チーム情報", null)
+	if info_value is Dictionary:
+		(info_value as Dictionary).erase("所属リーグ")
 	var old_legacy: String = TeamIdentity.legacy_team_id(old_rel) if not old_rel.is_empty() else ""
 	var identity: Dictionary = TeamIdentity.ensure_team_identity(payload, old_legacy)
 	if not identity["ok"]:
@@ -77,25 +84,32 @@ func save(payload: Dictionary, source_relative: String = "", folder_name: Varian
 		name_value = (info_value as Dictionary).get("チーム名", null)
 	var base_name: String = TeamEditorFilename.safe_team_filename(name_value)
 	var candidate: String = _join(folder_rel, base_name)
+	# 元ファイルのフォルダの一覧を、同じ実体かどうかの判定に使います。元がなければ空です。
+	var old_parent: String = old_rel.get_base_dir()
+	var old_listing: PackedStringArray = _listed_names(old_parent) if not old_rel.is_empty() else PackedStringArray()
 	var counter: int = 2
-	while FileAccess.file_exists(_absolute(candidate)) and not _is_same_file(candidate, old_rel):
+	while FileAccess.file_exists(_absolute(candidate)) and not is_same_entry(candidate, old_rel, old_listing):
 		candidate = _join(folder_rel, "%s (%d).json" % [base_name.left(base_name.length() - 5), counter])
 		counter += 1
 	var written: Dictionary = write_json_atomic(_absolute(candidate), payload)
 	if not written["ok"]:
-		return _save_failure(written["error"] as String)
-	if not old_rel.is_empty() and not _is_same_file(candidate, old_rel):
-		if DirAccess.remove_absolute(_absolute(old_rel)) != OK:
-			return _save_result(false, candidate, identity["id"] as String, "旧ファイルを削除できません", {})
+		return _save_result(false, "", "", written["error"] as String, {}, written["kept"] as Array)
+	var leftover: Array = written["kept"] as Array
+	# 旧名が今も別のファイルとして残っている時だけ消します。Windowsで大文字小文字だけ違う同じファイルは消しません。
+	if not old_rel.is_empty() and old_rel != candidate:
+		var fresh: PackedStringArray = _listed_names(old_parent)
+		if FileAccess.file_exists(_absolute(old_rel)) and fresh.has(old_rel.get_file()) and not is_same_entry(candidate, old_rel, fresh):
+			if DirAccess.remove_absolute(_absolute(old_rel)) != OK:
+				return _save_result(false, candidate, identity["id"] as String, "旧ファイルを削除できません", {}, leftover)
 	var references: Dictionary = {"updated": PackedStringArray(), "skipped": []}
 	if not old_legacy.is_empty():
 		references = TeamReferenceUpdater.replace_in_files(_reference_files, old_legacy, identity["id"] as String)
-	return _save_result(true, candidate, identity["id"] as String, "", references)
+	return _save_result(true, candidate, identity["id"] as String, "", references, leftover)
 
 
 # {
 #   責務: [delete: teamsフォルダ内のチームJSONを一件削除します]
-#   処理: [1: 相対パスを検証し、JSONとフォルダの途中のリンクを拒否します; 2: ファイルを削除します]
+#   処理: [1: 相対パスを検証し、JSONとフォルダの途中のリンクを拒否します; 2: ファイルとして存在するか確かめます（フォルダは消しません）; 3: ファイルを削除します]
 #   引数: [relative: teamsフォルダからの相対パス]
 #   戻り値: [Dictionary: ok・error。失敗時は説明文と、削除を行わなかったことを示します]
 # }
@@ -104,7 +118,11 @@ func delete(relative: String) -> Dictionary:
 	var checked: Dictionary = _check_file(relative)
 	if not checked["ok"]:
 		return {"ok": false, "error": checked["error"]}
-	var err: Error = DirAccess.remove_absolute(_absolute(checked["path"] as String))
+	var absolute: String = _absolute(checked["path"] as String)
+	# DirAccess.remove_absolute は空のフォルダも消すため、ファイルとして存在する時だけ進めます。
+	if not FileAccess.file_exists(absolute):
+		return {"ok": false, "error": NOT_FOUND}
+	var err: Error = DirAccess.remove_absolute(absolute)
 	if err != OK:
 		return {"ok": false, "error": error_string(err)}
 	return {"ok": true, "error": ""}
@@ -232,28 +250,77 @@ static func load_payload_file(absolute: String) -> Dictionary:
 
 
 # {
-#   責務: [write_json_atomic: 値をJSON文字列として一時ファイルへ書き、成功後に目的のファイルへ置き換えます]
-#   処理: [1: 一時ファイルを開けるか確かめます; 2: Python参照と同じ書式で書き、書込みを確認します; 3: 一時ファイルを目的のパスへ改名します; 4: 失敗時は一時ファイルを消して元のファイルを残します]
-#   引数: [path: 置き換える先のOS絶対パス; value: 書き出すJSON互換の値]
-#   戻り値: [Dictionary: ok・error。失敗時も目的のファイルは変更しません]
+#   責務: [write_json_atomic: 値をJSON文字列として未使用の一時ファイルへ書き、既存の目的ファイルは退避してから置き換えます]
+#   処理: [1: 未使用の一時名へ書き、書込みを確認します; 2: 既存の目的ファイルを未使用の退避名へ改名します; 3: 一時ファイルを目的のパスへ改名します; 4: 失敗時は退避先を目的のパスへ戻します。戻せなければ退避先と一時ファイルを残して場所を報告します; 5: 成功後に退避先を消します。消せなくても保存は成功のままにし、残した退避先を報告します]
+#   引数: [path: 置き換える先のOS絶対パス; value: 書き出すJSON互換の値; rename: 改名の実装（引数は元のパスと先のパス、戻り値はError）。空ならDirAccess.rename_absoluteを使います。試験で失敗を起こすために差し替えます]
+#   戻り値: [Dictionary: ok・error・kept（残した退避先や一時ファイルのOS絶対パスの配列。残らなければ空）。失敗時も元の内容はどこかに残ります]
+#   補足: [Windowsの DirAccess.rename は先のファイルを先に消すため、退避してから置き換えて元の内容を守ります。退避名と一時名は既存のファイルと重ならず、.jsonで終わりません]
 # }
-static func write_json_atomic(path: String, value: Variant) -> Dictionary:
-	# 一時ファイルを経由し、書込みが途中で止まっても元のJSONが壊れないようにします。
-	var temporary: String = path + DEFAULT_TEMPORARY_SUFFIX
+static func write_json_atomic(path: String, value: Variant, rename: Callable = Callable()) -> Dictionary:
+	# 改名の実装を差し替えられるようにし、途中で失敗する場合も試験で再現できるようにします。
+	var mover: Callable = rename if rename.is_valid() else Callable(DirAccess, "rename_absolute")
+	var temporary: String = _unused_sibling(path, DEFAULT_TEMPORARY_SUFFIX)
 	var file: FileAccess = FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
-		return {"ok": false, "error": error_string(FileAccess.get_open_error())}
+		return _atomic_result(false, error_string(FileAccess.get_open_error()), [])
 	file.store_string(to_json_text(value) + "\n")
 	var write_error: Error = file.get_error()
 	file.close()
 	if write_error != OK:
 		DirAccess.remove_absolute(temporary)
-		return {"ok": false, "error": error_string(write_error)}
-	var rename_error: Error = DirAccess.rename_absolute(temporary, path)
-	if rename_error != OK:
-		DirAccess.remove_absolute(temporary)
-		return {"ok": false, "error": error_string(rename_error)}
-	return {"ok": true, "error": ""}
+		return _atomic_result(false, error_string(write_error), [])
+	# 既存の目的ファイルは、置き換えの前に退避名へ移します。移せなければ元に触れず終えます。
+	var backup: String = ""
+	if FileAccess.file_exists(path):
+		backup = _unused_sibling(path, DEFAULT_BACKUP_SUFFIX)
+		var moved_away: int = mover.call(path, backup)
+		if moved_away != OK:
+			DirAccess.remove_absolute(temporary)
+			return _atomic_result(false, error_string(moved_away), [])
+	var placed: int = mover.call(temporary, path)
+	if placed != OK:
+		if backup.is_empty():
+			DirAccess.remove_absolute(temporary)
+			return _atomic_result(false, error_string(placed), [])
+		# 退避した元の内容を目的のパスへ戻します。戻せた時は一時ファイルだけを消します。
+		var restored: int = mover.call(backup, path)
+		if restored == OK:
+			DirAccess.remove_absolute(temporary)
+			return _atomic_result(false, error_string(placed), [])
+		return _atomic_result(false, "%s。元の内容は %s に残しました（一時ファイル: %s）" % [error_string(restored), backup, temporary], [backup, temporary])
+	if backup.is_empty():
+		return _atomic_result(true, "", [])
+	# 新しい内容が置かれた後に退避先を消します。消せない時も保存は成功のままで、残した場所を報告します。
+	if DirAccess.remove_absolute(backup) != OK:
+		return _atomic_result(true, "", [backup])
+	return _atomic_result(true, "", [])
+
+
+# {
+#   責務: [_atomic_result: 書き換えの結果を、成否・説明・残した場所の鍵で作ります]
+#   処理: [1: 与えられた値を決まった鍵へ入れます]
+#   引数: [is_ok: 成否; error: 失敗の説明; kept: 残した退避先や一時ファイルのOS絶対パス]
+#   戻り値: [Dictionary: ok・error・kept]
+# }
+static func _atomic_result(is_ok: bool, error: String, kept: Array) -> Dictionary:
+	# 成功と失敗で同じ鍵を持たせ、残した場所を必ず返します。
+	return {"ok": is_ok, "error": error, "kept": kept}
+
+
+# {
+#   責務: [_unused_sibling: 指定のパスの後ろに付ける名前で、今どこにもない名前を返します]
+#   処理: [1: 接尾辞だけの名前を試します; 2: 使われていれば2・3と番号を付けて空きを探します]
+#   引数: [path: 基準のOS絶対パス; suffix: 付ける接尾辞（例: .tmp）]
+#   戻り値: [String: ファイルもフォルダも存在しない名前]
+# }
+static func _unused_sibling(path: String, suffix: String) -> String:
+	# 既存のファイルを一時名や退避名で上書きしないよう、空いている名前だけを使います。
+	var candidate: String = path + suffix
+	var counter: int = 2
+	while FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(candidate):
+		candidate = "%s%s%d" % [path, suffix, counter]
+		counter += 1
+	return candidate
 
 
 # {
@@ -430,14 +497,36 @@ func _absolute(relative: String) -> String:
 
 
 # {
-#   責務: [_is_same_file: 二つの相対パスが同じファイルを指すか、大文字小文字を無視して判定します]
-#   処理: [1: 比較対象が空なら違うと判定します; 2: 小文字化して比べます]
-#   引数: [candidate: 新しい候補; old: 元ファイル。空なら元なし]
-#   戻り値: [bool: 同じファイルならtrue]
+#   責務: [is_same_entry: 新しい候補の名前が元のファイルと同じ実体を指すかを、フォルダの一覧だけで判定します。ファイルシステムには触れません]
+#   処理: [1: 元が空なら違うとします; 2: 完全に一致すれば同じとします; 3: 大文字小文字の違いだけでなければ違うとします; 4: フォルダが違えば違うとします; 5: 一覧に候補と元の名前が両方あれば別のファイルとします; 6: それ以外は大文字小文字だけ違う同じ実体とします]
+#   引数: [candidate: 新しい候補の相対パス; old: 元ファイルの相対パス（空なら元なし）; listed_names: 元ファイルのフォルダ直下にある名前の一覧（実際の表記）]
+#   戻り値: [bool: 同じ実体ならtrue。大文字小文字が違うだけで一覧に両方ある時は別のファイルとしてfalse]
+#   補足: [大文字小文字を区別するファイルシステムでは両方が別の実体です。Windowsでは一覧に残るのは一方の表記だけなので同じ実体になります]
 # }
-func _is_same_file(candidate: String, old: String) -> bool:
-	# Windowsの大文字小文字の区別がない名前を同じファイルとして扱い、消去を防ぎます。
-	return not old.is_empty() and candidate.to_lower() == old.to_lower()
+static func is_same_entry(candidate: String, old: String, listed_names: PackedStringArray) -> bool:
+	# 別のチームを上書きしないよう、判定が迷う場合は別のファイルとして扱います。
+	if old.is_empty():
+		return false
+	if candidate == old:
+		return true
+	if candidate.to_lower() != old.to_lower():
+		return false
+	if candidate.get_base_dir() != old.get_base_dir():
+		return false
+	if listed_names.has(candidate.get_file()) and listed_names.has(old.get_file()):
+		return false
+	return true
+
+
+# {
+#   責務: [_listed_names: 相対パスのフォルダ直下にあるファイル名を、リンクを除いて一覧にします]
+#   処理: [1: OS絶対パスへ直します; 2: ファイルの名前だけを集めます]
+#   引数: [relative_folder: teamsからのフォルダの相対パス。空ならteamsの直下]
+#   戻り値: [PackedStringArray: 実際の表記のファイル名]
+# }
+func _listed_names(relative_folder: String) -> PackedStringArray:
+	# 同じ実体の判定に、実際のディレクトリに残っている表記を使います。
+	return PackedStringArray(_list_names(_absolute(relative_folder), false))
 
 
 # {
@@ -454,12 +543,12 @@ func _save_failure(error: String) -> Dictionary:
 # {
 #   責務: [_save_result: 保存結果の辞書を組み立てます]
 #   処理: [1: 与えられた値を決まった鍵へ入れます]
-#   引数: [is_ok: 成否; path: 保存先の相対パス; id: 永続ID; error: 失敗の説明; references: 旧ID置換の結果]
-#   戻り値: [Dictionary: ok・path・id・error・references]
+#   引数: [is_ok: 成否; path: 保存先の相対パス; id: 永続ID; error: 失敗の説明; references: 旧ID置換の結果; leftover: 消せずに残した退避先などのOS絶対パス]
+#   戻り値: [Dictionary: ok・path・id・error・references・leftover]
 # }
-func _save_result(is_ok: bool, path: String, id: String, error: String, references: Dictionary) -> Dictionary:
-	# 成功と失敗で同じ鍵を持たせ、旧ID置換の結果も必ず返します。
-	return {"ok": is_ok, "path": path, "id": id, "error": error, "references": references}
+func _save_result(is_ok: bool, path: String, id: String, error: String, references: Dictionary, leftover: Array = []) -> Dictionary:
+	# 成功と失敗で同じ鍵を持たせ、旧ID置換の結果と残した場所も必ず返します。
+	return {"ok": is_ok, "path": path, "id": id, "error": error, "references": references, "leftover": leftover}
 
 
 # {
