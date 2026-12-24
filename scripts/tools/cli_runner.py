@@ -156,15 +156,17 @@ def _deliver_report(args: argparse.Namespace, result: CliResult, progress: CliPr
     if not args.output or any(item.rule == "output-conflicts" for item in result.errors):
         return
     if args.dry_run:
-        result.warnings.append(
-            CliIssue("output", args.output, "dry-run-no-output", "dry-runのため結果ファイルは書きません")
-        )
+        result.warnings.append(CliIssue("output", args.output, "dry-run-no-output", "dry-runのため結果ファイルは書きません"))
         return
     if not progress.output_checked and Path(args.output).exists():
-        result.warnings.append(CliIssue(
-            "output", args.output, "output-not-checked",
-            "変更対象と重ならないことを確かめる前に終わったため、既存のファイルへ結果を書きません",
-        ))
+        result.warnings.append(
+            CliIssue(
+                "output",
+                args.output,
+                "output-not-checked",
+                "変更対象と重ならないことを確かめる前に終わったため、既存のファイルへ結果を書きません",
+            )
+        )
         return
     report = {"path": args.output, "action": "report"}
     result.artifacts.append(report)

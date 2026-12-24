@@ -836,8 +836,16 @@ class OutputGuardTests(WriteToolCase):
     #   戻り値: [list: 引数の一覧]
     # }
     def k_args(self):
-        return ["--leagues", "2", "--teams", "2", "--output-root", self.root / "teams",
-                "--template-path", self.root / "t.json"]
+        return [
+            "--leagues",
+            "2",
+            "--teams",
+            "2",
+            "--output-root",
+            self.root / "teams",
+            "--template-path",
+            self.root / "t.json",
+        ]
 
     # {
     #   責務: [reseed_missing_args: 無いチェックポイントと、一時フォルダだけを向いた再配置の引数を作る]
@@ -846,8 +854,15 @@ class OutputGuardTests(WriteToolCase):
     #   戻り値: [list: 引数の一覧]
     # }
     def reseed_missing_args(self):
-        return [self.root / "none.json", "--template", self.root / "t.json", "--teams-root", self.root / "teams",
-                "--backup-root", self.root / "backup"]
+        return [
+            self.root / "none.json",
+            "--template",
+            self.root / "t.json",
+            "--teams-root",
+            self.root / "teams",
+            "--backup-root",
+            self.root / "backup",
+        ]
 
     # {
     #   責務: [assert_not_checked: 検査前の失敗では既存の出力先を変えず、警告して元の終了コードを保つことを確かめる]
@@ -872,8 +887,15 @@ class OutputGuardTests(WriteToolCase):
     def test_early_failure_keeps_argument_targets(self):
         template = write_json(self.root / "t.json", "keep")
         code, out, _ = invoke(
-            gk, "--config", self.root / "none.json", *self.k_args(), "--write", "--overwrite",
-            "--output", template, "--json",
+            gk,
+            "--config",
+            self.root / "none.json",
+            *self.k_args(),
+            "--write",
+            "--overwrite",
+            "--output",
+            template,
+            "--json",
         )
         self.assertEqual(template.read_text(encoding="utf-8"), "keep")
         self.assertEqual((code, json.loads(out)["errors"][0]["rule"]), (int(ExitCode.USAGE), "output-conflicts"))
@@ -942,9 +964,7 @@ class OutputGuardTests(WriteToolCase):
         path = write_json(self.root / "config.json", config)
         (self.root / "source" / "Reference").mkdir(parents=True)
         with patch.object(gk, "TEAMS_DIR", self.root / "source"):
-            self.assert_conflict(
-                gk, ["--config", path, *self.k_args()], self.root / "source" / "Reference" / "report.json"
-            )
+            self.assert_conflict(gk, ["--config", path, *self.k_args()], self.root / "source" / "Reference" / "report.json")
 
     # {
     #   責務: [test_generate_original_rejects_output_in_team_folders: A・Bのチームフォルダの中へは書かない]
@@ -994,12 +1014,14 @@ class OutputGuardTests(WriteToolCase):
     # }
     def test_generate_k_records_interrupted_replacement(self):
         args = [*self.k_args(), "--write", "--overwrite", "--json"]
-        with patch.object(gk, "atomic_write_text", side_effect=KeyboardInterrupt), patch.object(
-            gk, "atomic_write_bytes", side_effect=KeyboardInterrupt
+        with (
+            patch.object(gk, "atomic_write_text", side_effect=KeyboardInterrupt),
+            patch.object(gk, "atomic_write_bytes", side_effect=KeyboardInterrupt),
         ):
             self.assert_interrupted(invoke(gk, *args), ExitCode.EXECUTION, 0)
-        with patch.object(gk, "atomic_write_text", interrupt_after(gk.atomic_write_text, lambda p: True)), patch.object(
-            gk, "atomic_write_bytes", interrupt_after(gk.atomic_write_bytes, lambda p: True)
+        with (
+            patch.object(gk, "atomic_write_text", interrupt_after(gk.atomic_write_text, lambda p: True)),
+            patch.object(gk, "atomic_write_bytes", interrupt_after(gk.atomic_write_bytes, lambda p: True)),
         ):
             self.assert_interrupted(invoke(gk, *args), ExitCode.PARTIAL, 1)
         (self.root / "t.json").unlink(missing_ok=True)
@@ -1059,8 +1081,10 @@ class ReseedFailureTests(ReseedFixtureCase):
     # }
     def test_template_write_failure_is_no_change(self):
         before = snapshot(self.teams) | {"template": self.template.read_bytes()}
-        with patch.object(rs, "atomic_write_text", side_effect=self.fail_on("K1-K2.json", rs.atomic_write_text)), \
-                patch.object(rs, "atomic_write_bytes", side_effect=OSError("書けない")):
+        with (
+            patch.object(rs, "atomic_write_text", side_effect=self.fail_on("K1-K2.json", rs.atomic_write_text)),
+            patch.object(rs, "atomic_write_bytes", side_effect=OSError("書けない")),
+        ):
             code, data = self.apply()
         self.assertEqual((code, data["summary"]["changed"], data["artifacts"]), (int(ExitCode.EXECUTION), 0, []))
         self.assertEqual(Path(data["errors"][0]["path"]), self.template)
