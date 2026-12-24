@@ -1,5 +1,6 @@
 """旧版・不正CA・配布形態・未対応系列の誤合格を検査する。"""
 
+import base64
 import hashlib
 import io
 import json
@@ -360,3 +361,192 @@ class PythonTrustCheckTests(unittest.TestCase):
         ):
             trust_check_main(["--unknown"])
         self.assertEqual(usage.exception.code, 2)
+
+    # {
+    #   責務: [test_symlink_loop_is_recorded_without_stopping_scan: 解決に失敗するCAを読込失敗として記録し後続を続ける]
+    #   処理: [1: 循環リンクの解決失敗をresolveの差替えで再現する; 2: OSErrorへの変換と後続ファイルの照合を確認する; 3: 作成できる環境では実際の循環も試す]
+    #   引数: []
+    #   戻り値: [None: RuntimeErrorの漏出・後続の未走査・失敗の合格扱いは試験失敗]
+    # }
+    def test_symlink_loop_is_recorded_without_stopping_scan(self):
+        import certifi
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        certificate = context.get_ca_certs(binary_form=True)[0]
+        checker = PythonTrustCheck()
+        with tempfile.TemporaryDirectory(prefix="kadocalcio-symlink-loop-") as directory:
+            loop, target = (Path(directory) / f"{number:08x}.0" for number in (1, 2))
+            target.write_text(ssl.DER_cert_to_PEM_cert(certificate), encoding="ascii")
+            # 解決に失敗する実体をディレクトリへ置き、列挙対象にする。
+            loop.write_text("placeholder", encoding="ascii")
+            paths = ssl.DefaultVerifyPaths(None, directory, "KADOCALCIO_TEST_CA_FILE", "", "KADOCALCIO_TEST_CA_DIR", directory)
+            original_resolve = Path.resolve
+
+            # 3.12以前の循環リンクは RuntimeError になるため、どの環境でもその例外を再現する。
+            def loop_resolve(self, *args, **kwargs):
+                if self == loop:
+                    raise RuntimeError(f"Symlink loop from '{loop}'")
+                return original_resolve(self, *args, **kwargs)
+
+            with patch.object(Path, "resolve", loop_resolve), self.assertRaises(OSError):
+                checker.ca_file_report(loop)
+            with (
+                patch.object(Path, "resolve", loop_resolve),
+                patch.object(checker, "REMOVED_ROOT_SHA256", hashlib.sha256(certificate).hexdigest()),
+            ):
+                report = checker.capath_report(paths)
+            item = report["directories"][0]
+            self.assertFalse(report["ok"])
+            self.assertEqual(item["checked_files"], 1)
+            self.assertEqual(item["removed_root_files"], [str(target)])
+            self.assertIn(str(loop), item["errors"][0])
+
+            # 作成できる環境では実際の自己参照リンクでも同じく読込失敗として記録する。
+            real_loop = Path(directory) / "0000000a.0"
+            try:
+                os.symlink(real_loop, real_loop)
+            except OSError:
+                real_loop_created = False
+            else:
+                real_loop_created = True
+                with self.assertRaises(OSError):
+                    checker.ca_file_report(real_loop)
+            self.assertTrue(real_loop_created or not real_loop.is_symlink())
+
+    # {
+    #   責務: [test_trusted_pem_uses_only_the_certificate_der: 信頼付きPEMから証明書DERだけを取り出して照合する]
+    #   処理: [1: 証明書DERの後ろに追加情報を付けたPEMを作る; 2: 既知ルートの照合に証明書DERだけを使うことを確認する]
+    #   引数: []
+    #   戻り値: [None: 信頼付きPEMの抽出失敗・追加情報を含めたハッシュ・既知ルートの見逃しは試験失敗]
+    # }
+    def test_trusted_pem_uses_only_the_certificate_der(self):
+        import certifi
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        certificate = context.get_ca_certs(binary_form=True)[0]
+        # 証明書の後ろに続くCertAuxの代わりに、有効なSEQUENCEを追加する。
+        # 公開CA証明書の複製であり秘密値ではない。CodeQLの名前判定を避けるため変数名を分けている。
+        pem_text = self._pem_with_aux(certificate + b"\x30\x03\x02\x01\x01")
+        checker = PythonTrustCheck()
+        with tempfile.TemporaryDirectory(prefix="kadocalcio-pem-aux-") as directory:
+            path = Path(directory) / "pem_with_aux.pem"
+            path.write_text(pem_text, encoding="ascii")
+            with patch.object(checker, "REMOVED_ROOT_SHA256", "0" * 64):
+                report = checker.ca_file_report(path)
+            self.assertTrue(report["ok"])
+            self.assertEqual((report["certificate_count"], report["ca_count"]), (1, 1))
+            with patch.object(checker, "REMOVED_ROOT_SHA256", hashlib.sha256(certificate).hexdigest()):
+                self.assertTrue(checker.ca_file_report(path)["removed_root_present"])
+
+    # {
+    #   責務: [test_invalid_trusted_pem_still_fails: 壊れた信頼付きPEMと不正な長さのDERを失敗にする]
+    #   処理: [1: 長さ・タグ・非最小の長さ・base64・閉じ忘れを順に作る; 2: いずれもValueErrorになることを確認する]
+    #   引数: []
+    #   戻り値: [None: 不正データが合格になると試験失敗]
+    # }
+    def test_invalid_trusted_pem_still_fails(self):
+        checker = PythonTrustCheck()
+        broken_der = {
+            "length_exceeds_data": b"\x30\x82\x10\x00\x01\x02",
+            "not_sequence": b"\x31\x03\x02\x01\x01",
+            "non_minimal_length": b"\x30\x81\x03\x02\x01\x01",
+            "one_byte": b"\x30",
+            "indefinite_length": b"\x30\x80\x02\x01\x01\x00\x00",
+            "too_many_length_bytes": b"\x30\x85\x00\x00\x00\x00\x01",
+            "truncated_long_length": b"\x30\x82\x01",
+            "truncated_short_length": b"\x30\x09\x02\x01",
+        }
+        bodies = {name: self._pem_with_aux(der) for name, der in broken_der.items()}
+        bodies["invalid_base64"] = "-----BEGIN TRUSTED CERTIFICATE-----\n!!!!\n-----END TRUSTED CERTIFICATE-----\n"
+        bodies["missing_end"] = "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQE=\n"
+        with tempfile.TemporaryDirectory(prefix="kadocalcio-pem-invalid-") as directory:
+            for name, body in bodies.items():
+                with self.subTest(case=name):
+                    path = Path(directory) / f"{name}.pem"
+                    path.write_text(body, encoding="ascii")
+                    with self.assertRaises(ValueError):
+                        checker.ca_file_report(path)
+
+    # {
+    #   責務: [test_capath_only_store_counts_hashed_cas: CAファイルが無くてもcapathの実CAで空ストアを判定する]
+    #   処理: [1: CAを持たない既定ストアとcapathの実CAを用意する; 2: 実CAがある時は合格、両方0件と除去ルート残存は不合格を確認する]
+    #   引数: []
+    #   戻り値: [None: capath側のCAを無視する・両方0件を合格にする・除去ルートを見逃すと試験失敗]
+    # }
+    def test_capath_only_store_counts_hashed_cas(self):
+        import certifi
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        certificate = context.get_ca_certs(binary_form=True)[0]
+        checker = PythonTrustCheck()
+        with tempfile.TemporaryDirectory(prefix="kadocalcio-capath-only-") as directory:
+            (Path(directory) / "1234abcd.0").write_text(ssl.DER_cert_to_PEM_cert(certificate), encoding="ascii")
+            empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            paths = ssl.DefaultVerifyPaths(None, directory, "KADOCALCIO_TEST_CA_FILE", "", "KADOCALCIO_TEST_CA_DIR", directory)
+            with (
+                patch("scripts.tools.python_trust_check.ssl.create_default_context", return_value=empty),
+                patch("scripts.tools.python_trust_check.ssl.get_default_verify_paths", return_value=paths),
+                patch.object(checker, "REMOVED_ROOT_SHA256", "0" * 64),
+            ):
+                report = checker.system_store_report()
+                self.assertTrue(report["ok"])
+                self.assertEqual(report["ca_count"], 0)
+                self.assertEqual(report["capath_ca_count"], 1)
+                with patch.object(checker, "REMOVED_ROOT_SHA256", hashlib.sha256(certificate).hexdigest()):
+                    self.assertFalse(checker.system_store_report()["ok"])
+            empty_dir = Path(directory) / "empty"
+            empty_dir.mkdir()
+            paths = ssl.DefaultVerifyPaths(
+                None, str(empty_dir), "KADOCALCIO_TEST_CA_FILE", "", "KADOCALCIO_TEST_CA_DIR", str(empty_dir)
+            )
+            with (
+                patch("scripts.tools.python_trust_check.ssl.create_default_context", return_value=empty),
+                patch("scripts.tools.python_trust_check.ssl.get_default_verify_paths", return_value=paths),
+            ):
+                report = checker.system_store_report()
+            self.assertFalse(report["ok"])
+            self.assertEqual((report["ca_count"], report["capath_ca_count"]), (0, 0))
+
+    # {
+    #   責務: [_pem_with_aux: テスト用の信頼付きPEMを組み立てる（公開CA証明書の複製で、秘密値ではない）]
+    #   処理: [1: DERをbase64で折り返す; 2: BEGIN/ENDのTRUSTED行で囲む]
+    #   引数: [der: 証明書DERと追加情報を連結したバイト列]
+    #   戻り値: [str: ASCIIの信頼付きPEM本文]
+    # }
+    @staticmethod
+    def _pem_with_aux(der: bytes) -> str:
+        body = base64.encodebytes(der).decode("ascii")
+        return "-----BEGIN TRUSTED CERTIFICATE-----\n" + body + "-----END TRUSTED CERTIFICATE-----\n"
+
+    # {
+    #   責務: [test_capath_non_ca_certificate_is_not_counted: CA属性のない証明書だけのcapathを実CAとして数えない]
+    #   処理: [1: 証明書1件を持つハッシュ名ファイルだけのcapathを用意する; 2: SSLが読み込むCAが0件のとき不合格になることを確認する]
+    #   引数: []
+    #   戻り値: [None: 非CA証明書を実CAとして数えて合格にすると試験失敗]
+    # }
+    def test_capath_non_ca_certificate_is_not_counted(self):
+        import certifi
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        certificate = context.get_ca_certs(binary_form=True)[0]
+        checker = PythonTrustCheck()
+        # CA属性を持たない証明書は、SSLのCA一覧には現れず、ca_countは0になる。
+        not_ca = Mock()
+        not_ca.get_ca_certs.return_value = []
+        with tempfile.TemporaryDirectory(prefix="kadocalcio-non-ca-") as directory:
+            (Path(directory) / "1234abcd.0").write_text(ssl.DER_cert_to_PEM_cert(certificate), encoding="ascii")
+            empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            paths = ssl.DefaultVerifyPaths(None, directory, "KADOCALCIO_TEST_CA_FILE", "", "KADOCALCIO_TEST_CA_DIR", directory)
+            with (
+                patch("scripts.tools.python_trust_check.ssl.create_default_context", return_value=empty),
+                patch("scripts.tools.python_trust_check.ssl.get_default_verify_paths", return_value=paths),
+                patch("scripts.tools.python_trust_check.ssl.SSLContext", return_value=not_ca),
+                patch.object(checker, "REMOVED_ROOT_SHA256", "0" * 64),
+            ):
+                report = checker.system_store_report()
+            self.assertEqual(report["capath_ca_count"], 0)
+            self.assertFalse(report["ok"])
