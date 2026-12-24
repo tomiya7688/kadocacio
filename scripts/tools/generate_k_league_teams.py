@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import random
-import shutil
 from pathlib import Path
 
 from scripts.core.paths import PROJECT_ROOT, TEAMS_DIR, TEMPLATE_DIR
@@ -15,6 +13,11 @@ from scripts.core.stat_scale import (
 )
 from scripts.team.team_editor_data import STAT_FIELDS, validate_payload
 from scripts.team.team_template_profile import generation_field_targets, profile_label
+from scripts.tools.cli_atomic_write import atomic_write_bytes, atomic_write_text
+from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_parser import ContractArgumentParser
+from scripts.tools.cli_progress import CliProgress
+from scripts.tools.cli_runner import run_mutation
 from scripts.tools.generate_original_league_teams import make_team
 
 
@@ -187,6 +190,59 @@ def league_template_payload(plan: list[dict]) -> dict:
     return {"リーグ一覧": leagues, "トーナメント一覧": []}
 
 
+# {
+#   責務: [generated_destination: 生成計画の一件について書込み先のチームファイルを返す]
+#   処理: [1: 出力先の親フォルダとチームのフォルダ名を結ぶ; 2: チーム名のファイル名を付ける]
+#   引数: [entry: 生成計画の一件; output_root: チームの親フォルダ]
+#   戻り値: [Path: 書込み先のチームファイル]
+# }
+def generated_destination(entry: dict, output_root: Path) -> Path:
+    return output_root / str(entry["folder_name"]) / f"{entry['team_name']}.json"
+
+
+# {
+#   責務: [check_destinations: 書く前に生成先の既存ファイルを検査し、上書き不可なら1件も書かせない]
+#   処理: [1: 上書き指定があれば何もしない; 2: 各生成先が既にあれば最初の一件で例外にする]
+#   引数: [plan: 生成計画; output_root: チームの親フォルダ; overwrite: 既存ファイルを上書きするか]
+#   戻り値: [None: 衝突がなければ何もしない。衝突はFileExistsError]
+# }
+def check_destinations(plan: list[dict], output_root: Path, *, overwrite: bool) -> None:
+    if overwrite:
+        return
+    for entry in plan:
+        destination = generated_destination(entry, output_root)
+        if destination.exists():
+            raise FileExistsError(f"既存ファイルを保護しました（--overwrite で上書き）: {destination}")
+
+
+# {
+#   責務: [_store: 生成内容を途中状態を残さずファイルへ書く]
+#   処理: [1: バイト列はそのまま書く; 2: 文字列は既存と同じUTF-8のテキストとして書く]
+#   引数: [path: 書込み先; content: 書く内容（バイト列または文字列）]
+#   戻り値: [None: ファイルを置き換える。失敗はOSError]
+# }
+def _store(path: Path, content: bytes | str) -> None:
+    if isinstance(content, bytes):
+        atomic_write_bytes(path, content)
+    else:
+        atomic_write_text(path, content, encoding="utf-8")
+
+
+# {
+#   責務: [write_generation: 生成計画からチームとリーグテンプレートを書く。dry-runでは書かずに対象だけ記録する]
+#   処理: [1: 生成先の衝突を書く前に検査する; 2: 全チームの内容を書く前に作って検証する; 3: dry-runでなければ書き、書き終えた対象だけを記録する; 4: 最後にリーグテンプレートを書く]
+#   引数: [
+#     plan: 生成計画,
+#     output_root: チームの親フォルダ,
+#     template_path: リーグテンプレートの出力先,
+#     editor_options: 能力値の表示設定,
+#     seed: 生成の乱数種,
+#     overwrite: 既存の生成先を上書きするか,
+#     dry_run: 書かないか,
+#     progress: 書込み対象の記録
+#   ]
+#   戻り値: [None: 書込みまたは記録のみ。衝突・生成の失敗は例外]
+# }
 def write_generation(
     plan: list[dict],
     *,
@@ -195,28 +251,48 @@ def write_generation(
     editor_options: dict,
     seed: int,
     overwrite: bool,
+    dry_run: bool = False,
+    progress: CliProgress | None = None,
 ) -> None:
+    progress = progress or CliProgress()
+    check_destinations(plan, output_root, overwrite=overwrite)
+    writes: list[tuple[Path, bytes | str]] = []
     for entry in plan:
-        destination = output_root / str(entry["folder_name"]) / f"{entry['team_name']}.json"
-        if destination.exists() and not overwrite:
-            raise FileExistsError(f"既存ファイルを保護しました: {destination}")
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination = generated_destination(entry, output_root)
         source_path = entry.get("source_path")
         if isinstance(source_path, Path):
-            shutil.copy2(source_path, destination)
+            writes.append((destination, source_path.read_bytes()))
         else:
             payload = make_generated_payload(entry, editor_options, seed=seed)
-            destination.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-            )
-    template_path.parent.mkdir(parents=True, exist_ok=True)
-    template_path.write_text(
-        json.dumps(league_template_payload(plan), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            writes.append((destination, json.dumps(payload, ensure_ascii=False, indent=2) + "\n"))
+    template_text = json.dumps(league_template_payload(plan), ensure_ascii=False, indent=2) + "\n"
+
+    for destination, content in writes:
+        progress.current = destination
+        if not dry_run:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            _store(destination, content)
+        progress.changed.append(destination)
+    progress.current = template_path
+    if not dry_run:
+        template_path.parent.mkdir(parents=True, exist_ok=True)
+        _store(template_path, template_text)
+    progress.changed.append(template_path)
+
+
+# {
+#   責務: [build_parser: 開発用K1〜K9生成の引数を共通契約の形で登録する]
+#   処理: [1: 生成の引数を登録; 2: 共通契約の引数を付ける（--overwriteは生成先の上書きと--outputの上書きを兼ねる）]
+#   引数: []
+#   戻り値: [ContractArgumentParser: 引数の解析器]
+# }
+def build_parser() -> ContractArgumentParser:
+    parser = ContractArgumentParser(
+        "generate k-league-teams",
+        description="K1～K9用の開発チームとリーグテンプレートを生成します",
+        dry_run_help="何も書かずに生成計画と書込み予定を表示します（--write と同時指定不可）",
+        overwrite_help="生成先の同名チームファイルを上書きし、--output の既存ファイルも上書きします",
     )
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="K1～K9用の開発チームとリーグテンプレートを生成します")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--names-file", type=Path, help="Ollama等で作ったチーム名JSONを使用します")
     parser.add_argument("--leagues", type=int, help="生成リーグ数（1～999）")
@@ -224,42 +300,61 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=20260901)
     parser.add_argument("--output-root", type=Path, default=TEAMS_DIR)
     parser.add_argument("--template-path", type=Path, default=DEFAULT_TEMPLATE_PATH)
-    parser.add_argument("--write", action="store_true", help="省略時は生成計画だけを表示します")
-    parser.add_argument("--overwrite", action="store_true", help="生成先の同名ファイルを上書きします")
+    parser.add_argument(
+        "--write", action="store_true", help="チームとリーグテンプレートを書き出します（省略時は計画だけ表示）"
+    )
     return parser
 
 
+# {
+#   責務: [main: K1～K9の生成を共通契約で実行し、結果を出力する]
+#   処理: [1: 引数を解析し--writeと--dry-runの同時指定を拒否する; 2: 書かない指定を既定の計画表示にそろえる; 3: 計画・編集用データ・書込みを実行して結果を出す]
+#   引数: [argv: 引数列。Noneならsys.argv]
+#   戻り値: [int: 終了コード]
+# }
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    config = load_generation_config(args.config)
-    plan = build_generation_plan(
-        config,
-        league_count=args.leagues,
-        teams_per_league=args.teams,
-        names_path=args.names_file,
-    )
-    counts = {
-        league: len([entry for entry in plan if entry["league_name"] == league])
-        for league in dict.fromkeys(entry["league_name"] for entry in plan)
-    }
-    print(f"生成計画: {len(counts)}リーグ / {len(plan)}チーム")
-    print(" / ".join(f"{league} {amount}" for league, amount in counts.items()))
-    if not args.write:
-        print("プレビューのみです。書き出す場合は --write を指定してください。")
-        return 0
-    editor_options = load_json(EDITOR_OPTIONS_PATH)
-    if not isinstance(editor_options, dict):
-        raise ValueError("editor_options.jsonが不正です")
-    write_generation(
-        plan,
-        output_root=args.output_root,
-        template_path=args.template_path,
-        editor_options=editor_options,
-        seed=args.seed,
-        overwrite=args.overwrite,
-    )
-    print(f"保存完了: {args.output_root} / {args.template_path}")
-    return 0
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.write and args.dry_run:
+        parser.error("--write と --dry-run は同時に指定できません")
+    # 既定（--write なし）は計画だけを表示するため、dry-runとして扱う。
+    args.dry_run = args.dry_run or not args.write
+
+    # {
+    #   責務: [operation: 生成計画を作り、書込みをwrite_generationへ任せて要約を返す]
+    #   処理: [1: 設定から計画を作る; 2: 既定では計画表示の警告を付ける; 3: 編集用データを読み、書込みまたは記録を行う]
+    #   引数: [progress: 処理位置と変更対象の記録]
+    #   戻り値: [tuple: 要約・説明・警告]
+    # }
+    def operation(progress: CliProgress):
+        config = load_generation_config(args.config)
+        plan = build_generation_plan(
+            config,
+            league_count=args.leagues,
+            teams_per_league=args.teams,
+            names_path=args.names_file,
+        )
+        editor_options = load_json(EDITOR_OPTIONS_PATH)
+        if not isinstance(editor_options, dict):
+            raise ValueError("editor_options.jsonが不正です")
+        write_generation(
+            plan,
+            output_root=args.output_root,
+            template_path=args.template_path,
+            editor_options=editor_options,
+            seed=args.seed,
+            overwrite=args.overwrite,
+            dry_run=args.dry_run,
+            progress=progress,
+        )
+        leagues = len({entry["league_name"] for entry in plan})
+        warnings = [] if args.write else [
+            CliIssue("argument", "--write", "plan-only", "既定は計画だけを表示します。書き出すには --write を指定")
+        ]
+        verb = "変更予定" if args.dry_run else "生成完了"
+        return {"leagues": leagues, "teams": len(plan)}, f"{verb}: {leagues}リーグ / {len(plan)}チーム", warnings
+
+    return run_mutation("generate k-league-teams", args, operation)
 
 
 if __name__ == "__main__":

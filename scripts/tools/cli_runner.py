@@ -85,7 +85,7 @@ def _execute(command: str, args: argparse.Namespace, operation: Callable) -> Cli
         if args.debug:
             traceback.print_exc(file=sys.stderr)
         rule, result.exit_code = _classify(error)
-        summary, message = {}, "失敗しました（ファイルは変更していません）"
+        summary, message = dict(progress.details), "失敗しました（ファイルは変更していません）"
         if progress.changed and not args.dry_run:
             result.exit_code = ExitCode.PARTIAL
             message = "一部のファイルを変更した後で失敗しました"
