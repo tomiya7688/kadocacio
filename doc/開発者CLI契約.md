@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 最初の一区切りです。能力値スケール、チームメタデータ、チームIDの3つの移行ツールに適用しました。他のツールは未適用です。
-- 最終確認日: 2026-12-23
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）と、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）に適用しました。評価・シミュレーション、生成、配布系は未適用です。
+- 最終確認日: 2026-12-24
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
 ## 共通の引数
@@ -14,10 +14,36 @@
 | `--json` | 結果を1つのJSONとして標準出力へ書きます。引数の誤りや失敗もJSONです。 |
 | `--dry-run` | 何も書かず、変更する予定の対象を表示します。 |
 | `--output <ファイル>` | 結果JSONをファイルにも書きます。変換したデータの出力先ではありません。 |
-| `--overwrite` | `--output` の既存ファイルを上書きします。指定がなければ、処理を始める前に終了コード2で止まります。 |
+| `--overwrite` | `--output` の既存ファイルを上書きします。指定がなければ、処理を始める前に終了コード2で止まります。`generate_k_league_teams` では、生成先の既存チームファイルを上書きする従来の意味も兼ねます（1つの指定で両方に効きます）。 |
 | `--debug` | 失敗時にstack traceを標準エラーへ表示します。通常は表示しません。 |
 
-`--dry-run` では `--output` のファイルも書きません。その旨を警告に出します。`--help` はJSON指定があっても通常の文章を表示します。
+`--dry-run` では `--output` のファイルも書きません。その旨を警告に出します。
+
+`--output` が変更対象と重なる時は、`--dry-run` と `--overwrite` の有無によらず、変更の前に終了コード2（`output-conflicts`）で断ります。結果ファイルは書きません。パスは絶対パスに解決し、Windowsでは大文字小文字の違いを同じとみなします。重なるとみなす対象は次のとおりです。
+
+| ツール | 入力を読む前に検査する対象 | 計画ができ次第、変更の前に検査する対象 |
+| --- | --- | --- |
+| `generate_k_league_teams` | `--config`、`--names-file`、編集用データ、`--template-path` | 設定の「既存チーム参照」のフォルダの中（設定を読んだ直後）、生成先のファイルと、生成先のチームフォルダの中 |
+| `generate_original_league_teams` | `--leagues-path`、`--teams-root` 配下のA・Bフォルダの中 | なし |
+| `reseed_k_league_teams` | チェックポイント、`--template`、`--backup-root` の中 | 移動計画の移動元・移動先のフォルダの中 |
+| `migrate_stat_scale` | `--root` の中 | なし |
+| `migrate_team_metadata` | `--teams-root` 配下の対象フォルダの中 | なし |
+| `migrate_team_ids` | `--teams-root` の中、参照ファイル、参照ファイルを列挙するフォルダの中（`--no-reference-update` なら参照は対象外） | なし |
+
+全ての検査が終わる前に失敗した場合（設定やチェックポイントが読めないなど）は、すでに存在する `--output` へ結果を書きません。`output-not-checked` の警告を出し、終了コードは元の失敗のまま保ちます。存在しない `--output` には、失敗の結果を書きます。検査を行わない処理が成功した場合も、すでに存在する `--output` へは書きません。
+
+`--help` はJSON指定があっても通常の文章を表示します。
+
+## 既定の動作と書く指定
+
+書込み系は、既定の動作がツールごとに違います。呼出元の後方互換を保つため、従来の既定は変えていません。
+
+| ツール | 既定 | 書く指定 | 同時指定 |
+| --- | --- | --- | --- |
+| `migrate_stat_scale`、`migrate_team_metadata`、`migrate_team_ids` | 書く | `--dry-run` で書かない | - |
+| `generate_original_league_teams` | 書く | `--dry-run` で書かない | - |
+| `generate_k_league_teams` | 計画だけ表示（結果の `dry_run` は true、`artifacts` は `would_modify`。生成先に既存ファイルがあれば終了コード0で `destination-exists` の警告を出す） | `--write` | `--write` と `--dry-run` の同時指定は終了コード2 |
+| `reseed_k_league_teams` | 移動計画だけ表示（同上） | `--apply` | `--apply` と `--dry-run` の同時指定は終了コード2 |
 
 ## JSONの項目
 
@@ -27,7 +53,7 @@
 | --- | --- | --- |
 | `status` | 文字列 | `pass`（成功）、`fail`（失敗）、`partial`（一部を変更した後の失敗） |
 | `command` | 文字列 | `migrate stat-scale` などのコマンド名 |
-| `summary` | オブジェクト | `message`（人向けの1行目と同じ文）、`dry_run`、`changed`（対象ファイル数）。ツール固有の件数（`examined`、`mapped_ids`）も入ります。引数や出力先の誤りでは `message` だけです。 |
+| `summary` | オブジェクト | `message`（人向けの1行目と同じ文）、`dry_run`、`changed`（対象ファイル数）。ツール固有の件数（`examined`、`mapped_ids`、`teams`、`moves` など）も入ります。`reseed_k_league_teams` は `backup`（復旧用バックアップの場所）も入ります。引数や出力先の誤りでは `message` だけです。 |
 | `warnings` | 配列 | 下の4項目を持つ警告 |
 | `errors` | 配列 | 下の4項目を持つエラー |
 | `artifacts` | 配列 | `path` と `action`（`modified`、`would_modify`、`report`） |
@@ -44,23 +70,28 @@
 | --- | --- | --- |
 | 0 | 成功 | なし |
 | 1 | 検証失敗（入力データが不正） | `invalid-json`、`invalid-encoding`、`invalid-data` |
-| 2 | 使い方の誤り（argparseの2と同じ） | `invalid-usage`、`output-exists`、`output-is-directory` |
+| 2 | 使い方の誤り（argparseの2と同じ） | `invalid-usage`、`output-exists`、`output-is-directory`、`output-conflicts` |
 | 3 | 実行失敗（ファイルは変更していない） | `io-error`、`interrupted`、`unexpected-error` |
 | 4 | 部分成功（一部を変更した後の失敗） | 失敗の原因の分類名 |
 
 終了コード4では、`artifacts` が書き終えた対象を示し、`errors[].path` が失敗した対象を示します。
 
+`generate_k_league_teams` は、生成先に既存のチームファイルがあり、上書き指定がない場合は、終了コード3（`io-error`）で止まります。生成先の衝突は、書く前に全件を検査するため、1件も書きません。`generate_original_league_teams` は、既存のA・Bチームを `--overwrite` の指定がなくても上書きします（従来どおりの既定です）。
+
 ## dry-runと本実行
 
-計画と書込みは同じ関数を通ります。各移行関数は `dry_run` を受け取り、書込みの直前だけを分岐します。そのため、dry-runの対象一覧は本実行の対象一覧と一致します。
+計画と書込みは同じ関数を通ります。各関数は `dry_run` を受け取り、書込みの直前だけを分岐します。そのため、dry-runの対象一覧は本実行の対象一覧と一致します。
+
+`generate_k_league_teams` は、dry-runでも内容の生成と検証を行います。生成先の衝突は、dry-runでは失敗にせず警告にします（`--write` には `--overwrite` が必要という案内を出します）。本実行では衝突があれば1件も書かずに終了コード3で止まります。`reseed_k_league_teams` は、dry-runでも移動計画の検証を行います。
 
 ## 設計の判断
 
 | 判断 | 採用案 | 代替案と採用しなかった理由 |
 | --- | --- | --- |
 | `--output` の意味 | 結果JSONの保存先 | 変換後データの保存先。3ツールとも元の場所を書き換える業務ロジックで、参照ファイルの更新もあるため、変換処理の作り直しが必要になります。 |
-| 失敗の扱い | 途中で止め、部分成功を終了コード4で示す | 全件を事前検査してから書く、または元に戻す方式。変換の業務ロジックを変えるため、今回は行いません。 |
-| 既定の動作 | `--dry-run` がなければ書き込む（従来どおり） | 既定を計画表示にする案。呼出元の後方互換を壊します。 |
+| 失敗の扱い | 途中で止め、部分成功を終了コード4で示す。ただし `reseed_k_league_teams` は元へ戻す | 全件を事前検査してから書く、または全件を元に戻す方式。移行ツールは変換の業務ロジックを変えるため、今回は行いません。再配置は戻す処理があるため、戻し切れた時は変更なし（終了コード3）として報告します。 |
+| 既定の動作 | 移行ツールと `generate_original_league_teams` は従来どおり書く（`--dry-run` で書かない）。`generate_k_league_teams` と `reseed_k_league_teams` は従来どおり計画だけ表示する | 既定を計画表示にする案。移行ツールの呼出元の後方互換を壊します。生成と再配置は従来の既定が計画表示なので、契約に合わせても互換は保たれます。 |
+| `--overwrite` の兼用 | `generate_k_league_teams` では生成先の上書きと `--output` の上書きを兼ねる | 別名の引数を足す案。既存の呼出し（`--overwrite`）の意味を変えないため、兼用にし、helpと本書に両方を書きます。 |
 | 失敗分類 | 4種類の非0コード | すべて1。CIが「直すべきデータ」と「環境の失敗」を区別できません。 |
 
 ## 実装の場所
@@ -68,17 +99,21 @@
 `scripts/tools/` の次のモジュールが共通部分です（標準ライブラリだけを使います）。
 
 - `cli_exit_code.py`、`cli_issue.py`、`cli_result.py`: 出力モデル
-- `cli_progress.py`: 変更対象と失敗位置の記録
+- `cli_progress.py`: 変更対象と失敗位置、結果へ足す補足（`details`）、出力先の検査が済んだかの記録
 - `cli_parser.py`: 共通引数と引数誤りのJSON化
 - `cli_render.py`: 人向けとJSONの出力
 - `cli_runner.py`: 実行、失敗分類、`--output`
 - `cli_atomic_write.py`: 同じフォルダの一時ファイルへ書いてから置き換える原子的な書込み。元の内容は書込み失敗時も変わりません
+- `__init__.py`: 読み込まれるpygameの起動文を標準出力に出さないよう、一括で抑止します（JSON出力を壊さないため）
 
-テストは `tests/test_developer_cli_contract.py` です。
+テストは `tests/test_developer_cli_contract.py`（移行ツール）と `tests/test_developer_cli_write_tools.py`（書込み系3ツール）です。
 
 ## 制約
 
-- 3ツールの書込みと `--output` の結果ファイルは、`cli_atomic_write.py` で同じフォルダの一時ファイルへ書いてから置き換えます。書込み途中で失敗したファイルは元の内容のまま残り、`artifacts` に含まれません。一部のファイルを変えた後の失敗は終了コード4で示し、変更済みは `artifacts` に入ります。
+- 移行ツールの書込みと `--output` の結果ファイルは、`cli_atomic_write.py` で同じフォルダの一時ファイルへ書いてから置き換えます。書込み途中で失敗したファイルは元の内容のまま残り、`artifacts` に含まれません。一部のファイルを変えた後の失敗は終了コード4で示し、変更済みは `artifacts` に入ります。置換の直後に中断された場合も、書込み前後のファイルの識別情報（番号・更新時刻・大きさ）を比べ、置き換わっていれば `artifacts` に入れます。`--output` の結果ファイルの書込み中に中断された時も、結果JSONは出力します。置換の前に止まったら `report` は `artifacts` に入れず、置換の後なら入れます。変更済みがあれば終了コード4、無ければ中断の分類（終了コード3、`interrupted`）にします。
+- `generate_k_league_teams` は、チームとリーグテンプレートを書く前に、全チームの内容を作って検証します。生成先の衝突（上書き指定なし）も書く前に全件検査し、本実行では1件も書かずに終了コード3で止まります。計画表示（`--write` なし）では衝突で失敗させず、終了コード0と `destination-exists` の警告（件数と最初の1件のパス）を返します。 計画の中で生成先が重なる時（`./` や大文字小文字の違いを含む）は、計画表示でも本実行でも、書く前に終了コード1（`invalid-data`）で断ります。
+- `reseed_k_league_teams` は、コピー・テンプレート更新・移動元の削除の途中で失敗したら、作ったコピー先を消し、移動元を戻し、テンプレートを元に戻します。戻し切れた時は `artifacts` を空にし、終了コード3（失敗分類による）で「変更していない」と報告します。元へ戻す復旧は、移動元を同じフォルダの一時ファイル経由で置き換えるため、途中で失敗しても壊れたファイルを移動元の名前では残しません。テンプレートは書換えの前に復旧対象へ入れるため、書換えの直後に中断されても戻します。内容が開始時と同じ（置換の前に失敗した）場合は書き戻さず、変更なしとして扱います。戻せなかった対象（復旧に失敗した対象を含む。存在の有無によらず）は必ず `artifacts` に入り、1件以上あれば終了コード4にします。`errors[].path` にその一つを示します。件数は `summary.changed` と `artifacts` の件数が一致します。復旧用バックアップの場所は `summary.backup` に入ります。バックアップの途中で失敗した時は、フォルダを作った後なら場所を入れ、フォルダを作る前の失敗なら入れません（存在しない場所を示さないため）。復旧の一時ファイルは同じフォルダに一意な名前を排他的に確保するので、同名の既存ファイルを上書きしません。移行ツールの一時ファイルも同じ方式です。
+- `generate_original_league_teams` は、`--teams-root` と `--leagues-path` で書込み先を変えられます（既定はリポジトリの `teams/` と `leagues.json`）。テストは一時フォルダで行い、実データには触れません。
 - `migrate_team_metadata` は、`--teams-root` で対象の親フォルダを指定できます。省略時はリポジトリの `teams/` です。
 - `migrate_team_ids` は、`--no-reference-update` がなければ、実際のリーグ定義とセーブの参照も更新します。`--teams-root` に別のフォルダを指定しても同じです。
 - 対象フォルダがない場合は、従来どおり終了コード0で、警告を出します。
@@ -88,7 +123,7 @@
 | ツール | 状況 |
 | --- | --- |
 | `migrate_stat_scale`、`migrate_team_metadata`、`migrate_team_ids` | 適用済み |
-| `generate_k_league_teams`、`reseed_k_league_teams`、`generate_original_league_teams` | 未適用（書込み系） |
+| `generate_k_league_teams`、`reseed_k_league_teams`、`generate_original_league_teams` | 適用済み（書込み系。既定の動作は上の表のとおり） |
 | `developer_league_evaluator`、`ai_evaluator`、`league_stress_test` | 未適用（評価・シミュレーション） |
 | `distribution_layout` | 未適用（build/package） |
 | `context_docs`、`godot_*_contract`、`godot_stat_usage` | 未適用（生成） |

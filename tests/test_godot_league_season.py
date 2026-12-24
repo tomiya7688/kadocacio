@@ -66,14 +66,23 @@ def test_counts_meet_minimums(document: dict) -> None:
     assert counts["steps"] >= 600
 
 
+# {
+#   責務: [test_both_pk_outcomes_appear_in_playoffs: 同点でPK結果のある入替戦に、下位が勝つ場合と上位が勝つ場合の両方があることを確かめる]
+#   処理: [1: 全シナリオの各操作の状態から、入替戦の記録と試合を対応させる; 2: 同点でPK結果がある入替戦だけ結果を集める; 3: 両方の結果があることを確かめる]
+#   引数: [document: 参照fixtureの結果]
+#   戻り値: [None: 検証に失敗するとassertionで落ちる]
+# }
 def test_both_pk_outcomes_appear_in_playoffs(document: dict) -> None:
-    # 入替戦の同点は、下位が勝つ場合と上位が勝つ場合の両方を含むことを、結果の辞書から確かめます。
-    outcomes = {
-        event["promoted"]
-        for scenario in document["scenarios"]
-        for step in scenario["steps"]
-        for event in step["state"]["promotion_events"]
-    }
+    outcomes = set()
+    for scenario in document["scenarios"]:
+        for step in scenario["steps"]:
+            fixtures = {str(fixture["id"]): fixture for fixture in step["state"]["fixtures"]}
+            for event in step["state"]["promotion_events"]:
+                fixture = fixtures.get(str(event["fixture_id"]))
+                if fixture is None or "home_penalties" not in fixture:
+                    continue
+                if fixture.get("home_score") == fixture.get("away_score"):
+                    outcomes.add(event["promoted"])
     assert outcomes == {True, False}
 
 

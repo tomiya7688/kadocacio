@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.115
+
+チームを生成・再配置する3つの開発ツールを、共通のCLI契約に合わせました（#115）。
+
+追加したファイル
+
+- tests/test_developer_cli_write_tools.py
+
+  チーム生成と再配置の計画表示、衝突、途中失敗からの復旧を確かめる。
+
+変更したファイル
+
+- scripts/tools/generate_k_league_teams.py
+
+  書く前に全件の衝突を検査し、結果を共通の形で返す。計画表示では既存ファイルを警告で知らせる。
+
+- scripts/tools/generate_original_league_teams.py
+
+  --dry-run、--json、出力先の指定に対応する。--helpで生成が動く不具合を直す。
+
+- scripts/tools/reseed_k_league_teams.py
+
+  途中で失敗した時に元へ戻し、戻せない対象が残れば終了コード4で知らせる。
+
+- scripts/tools/cli_parser.py
+
+  --overwriteの説明をツールごとに変えられるようにする。
+
+- scripts/tools/cli_progress.py
+
+  バックアップの場所など、結果へ足す補足を持てるようにする。書込みの直後に中断しても、変更した対象を記録する。
+
+- scripts/tools/cli_runner.py
+
+  失敗した時も補足を結果に残す。出力先が安全と確かめる前に失敗したら、既存ファイルへ結果を書かない。
+
+- scripts/tools/migrate_stat_scale.py、scripts/tools/migrate_team_ids.py、scripts/tools/migrate_team_metadata.py
+
+  結果の出力先が移行の対象と重なる時は、変更の前に断る。
+
+- scripts/tools/__init__.py
+
+  pygameの起動文が標準出力のJSONに混ざらないようにする。
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧を作り直す。
+
+- doc/開発者CLI契約.md
+
+  生成と再配置の終了コード、上書き、復旧の扱いを書く。
+
+- doc/開発者ツール対応表.md
+
+  3つのツールを契約へ対応済みに変える。
+
+- doc/クラス一覧.md
+
+  出力先の衝突を表す例外クラスを載せる。
+
+- tests/test_godot_league_season.py
+
+  同点でPKになった入替戦だけで、両方の結果を確かめる。
+
+---
+
 ver 0.7.114
 
 トーナメント、入替戦、日付の進行、結果の記録、年度の切替をGodotへ移植しました（#136の第二段）。
