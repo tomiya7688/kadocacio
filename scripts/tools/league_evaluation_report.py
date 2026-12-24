@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean
 
+from scripts.tools.cli_atomic_write import atomic_write_text
+
 
 def append_jsonl(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -30,11 +32,16 @@ def read_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+# {
+#   責務: [write_json_atomic: 評価の進行ファイルと要約を、途中状態を残さずJSONとして書く]
+#   処理: [1: 親フォルダを作る; 2: 同じフォルダの一意な一時ファイル経由の共通の原子的な書込みで置き換える]
+#   引数: [path: 書込み先; payload: 書く辞書]
+#   戻り値: [None: 対象を置き換える。失敗時は元の内容を残し、OSErrorなどを送出する]
+# }
 def write_json_atomic(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    # 固定名の一時ファイルは利用者の同名ファイルを壊すため使いません。
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _percentile(values: list[float], ratio: float) -> float:
@@ -45,12 +52,26 @@ def _percentile(values: list[float], ratio: float) -> float:
 
 
 def _team_aggregate(rows: list[dict]) -> list[dict]:
-    teams: dict[str, dict] = defaultdict(lambda: {
-        "team_id": "", "team_name": "", "matches": 0,
-        "won": 0, "drawn": 0, "lost": 0, "goals_for": 0, "goals_against": 0,
-        "shots_for": 0, "shots_against": 0, "possession": [], "remaining_stamina": [],
-        "crowded_ratio": [], "team_width": [], "takeaways": 0, "turnovers": 0,
-    })
+    teams: dict[str, dict] = defaultdict(
+        lambda: {
+            "team_id": "",
+            "team_name": "",
+            "matches": 0,
+            "won": 0,
+            "drawn": 0,
+            "lost": 0,
+            "goals_for": 0,
+            "goals_against": 0,
+            "shots_for": 0,
+            "shots_against": 0,
+            "possession": [],
+            "remaining_stamina": [],
+            "crowded_ratio": [],
+            "team_width": [],
+            "takeaways": 0,
+            "turnovers": 0,
+        }
+    )
     for row in rows:
         for side, other in (("home", "away"), ("away", "home")):
             team_id = str(row.get(f"{side}_id", ""))
@@ -86,16 +107,20 @@ def _team_aggregate(rows: list[dict]) -> list[dict]:
                 item["turnovers"] += int(telemetry.get("turnovers", 0))
     output = []
     for item in teams.values():
-        output.append({
-            key: value for key, value in item.items()
-            if key not in {"possession", "remaining_stamina", "crowded_ratio", "team_width"}
-        } | {
-            "goal_difference": item["goals_for"] - item["goals_against"],
-            "average_possession_share": mean(item["possession"]) if item["possession"] else 0.0,
-            "average_remaining_stamina": mean(item["remaining_stamina"]) if item["remaining_stamina"] else 0.0,
-            "average_crowded_ratio": mean(item["crowded_ratio"]) if item["crowded_ratio"] else 0.0,
-            "average_team_width": mean(item["team_width"]) if item["team_width"] else 0.0,
-        })
+        output.append(
+            {
+                key: value
+                for key, value in item.items()
+                if key not in {"possession", "remaining_stamina", "crowded_ratio", "team_width"}
+            }
+            | {
+                "goal_difference": item["goals_for"] - item["goals_against"],
+                "average_possession_share": mean(item["possession"]) if item["possession"] else 0.0,
+                "average_remaining_stamina": mean(item["remaining_stamina"]) if item["remaining_stamina"] else 0.0,
+                "average_crowded_ratio": mean(item["crowded_ratio"]) if item["crowded_ratio"] else 0.0,
+                "average_team_width": mean(item["team_width"]) if item["team_width"] else 0.0,
+            }
+        )
     return sorted(output, key=lambda item: (-item["won"], -item["goal_difference"], item["team_name"]))
 
 
@@ -153,7 +178,11 @@ def write_csv_reports(output_dir: Path, rows: list[dict]) -> None:
         }
         for row in rows
     ]
-    for name, records in (("team_summary.csv", team_rows), ("commands.csv", command_rows), ("performance.csv", performance_rows)):
+    for name, records in (
+        ("team_summary.csv", team_rows),
+        ("commands.csv", command_rows),
+        ("performance.csv", performance_rows),
+    ):
         path = output_dir / name
         if not records:
             path.write_text("", encoding="utf-8-sig")

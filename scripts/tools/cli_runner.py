@@ -12,6 +12,7 @@ from typing import Callable, Iterable
 
 from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_exit_code import ExitCode
+from scripts.tools.cli_failure import CliFailure
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_progress import CliProgress, _file_identity
 from scripts.tools.cli_render import emit
@@ -64,11 +65,13 @@ def ensure_output_separate(output: str | None, targets: Iterable[str | Path], fo
 
 # {
 #   責務: [_classify: 例外を安定した分類名と終了コードへ対応付ける]
-#   処理: [1: 文字コードとJSON構文を先に判定; 2: データ不正・入出力・中断・その他を判定する]
+#   処理: [1: 呼出し側が分類を指定した失敗はその分類名と終了コードを使う; 2: 文字コードとJSON構文を先に判定; 3: データ不正・入出力・中断・その他を判定する]
 #   引数: [error: 発生した例外]
 #   戻り値: [tuple: 分類名と終了コード]
 # }
 def _classify(error: BaseException) -> tuple[str, ExitCode]:
+    if isinstance(error, CliFailure):
+        return error.rule, error.code
     if isinstance(error, UnicodeError):
         return "invalid-encoding", ExitCode.VALIDATION
     if isinstance(error, json.JSONDecodeError):

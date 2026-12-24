@@ -40,6 +40,7 @@ Forbidden / avoid:
 - `check_changed_format.py`
 - `cli_atomic_write.py`
 - `cli_exit_code.py`
+- `cli_failure.py`
 - `cli_issue.py`
 - `cli_parser.py`
 - `cli_progress.py`
