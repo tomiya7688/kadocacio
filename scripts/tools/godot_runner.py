@@ -110,6 +110,27 @@ def run_smoke(engine: Path, project: Path, timeout: float, headless: bool) -> in
 
 
 # {
+#   責務: [_run_league_season_check: リーグ進行の照合を隔離fixtureで実行し、原本の不変を確かめます]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: 実行の後で原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: Godot照合の終了コード（成功は0）]
+# }
+def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_season_fixture import write_fixture as write_league_season_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    # リーグ進行のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合します。
+    oracle, fingerprints = write_league_season_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_season_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SEASON_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
 #   責務: [run_team_checks: チーム関連のGodot検査を、オラクル後の原本検査と合わせて順に実行する]
 #   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ追加の3検査を順に実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -164,7 +185,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
-    return 0
+    return _run_league_season_check(engine, project, timeout)
 
 
 def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:
