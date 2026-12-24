@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.114
+
+トーナメント、入替戦、日付の進行、結果の記録、年度の切替をGodotへ移植しました（#136の第二段）。
+
+追加したファイル
+
+- godot/scripts/league/league_season_state.gd（.uidを含む）
+
+  リーグの進行状態を1か所で持つ。
+
+- godot/scripts/league/league_tournament_rules.gd（.uidを含む）
+
+  参加チーム、組み合わせ、次の回戦、PK戦の結果を決める。
+
+- godot/scripts/league/league_promotion_rules.gd（.uidを含む）
+
+  入替戦を作り、結果に応じて所属リーグを入れ替える。
+
+- godot/scripts/league/league_season_progress.gd（.uidを含む）
+
+  日付を進め、試合結果を記録し、年度を切り替える。
+
+- godot/tests/league_season_tests.gd（.uidを含む）
+
+  Pythonの結果と2620検査で照合する。
+
+- scripts/tools/godot_league_season_fixture.py
+
+  Pythonの実処理から24シナリオの照合データを作る。
+
+- tests/test_godot_league_season.py
+
+  照合データの内容と、元データを変えないことを確かめる。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  リーグ進行の検査を登録。
+
+- tests/test_godot_runner.py
+
+  検査の登録数を更新。
+
+- scripts/tools/CONTEXT.md
+
+  照合データの生成器を反映。
+
+- doc/Godotリーグ進行.md
+
+  第二段の設計とPythonとの差を追記。
+
+- doc/Godot移行.md
+
+  #136の進捗を更新。
+
+- doc/クラス一覧.md
+
+  追加した4クラスを記載。
+
+- godot/README.md
+
+  リーグ進行の移植状況を更新。
+
+---
+
 ver 0.7.113
 
 実行中のPythonの版と証明書の状態を、読み取りだけで調べるツールを追加しました（#153）。
