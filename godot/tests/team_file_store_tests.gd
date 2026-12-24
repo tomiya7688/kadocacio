@@ -12,6 +12,7 @@ var _failures: int = 0
 var _oracle: Dictionary = {}
 var _id_counter: int = 0
 var _known: Dictionary = {}
+var _skipped: int = 0
 
 
 # {
@@ -38,6 +39,7 @@ func _initialize() -> void:
 	_test_same_entry()
 	_test_atomic_writes()
 	_test_case_names_on_disk()
+	_test_links_and_hidden()
 	TeamIdentity.set_id_generator(Callable())
 	_finish()
 
@@ -456,6 +458,110 @@ func _reset_base(base: String, target: String) -> void:
 
 
 # {
+#   責務: [_make_link: 試験フォルダの中にファイルへのリンクを作ります。作れない環境では理由を返します]
+#   処理: [1: Windowsはmklink、それ以外はlnを実行します; 2: 終了コードが0なら空の理由を、それ以外は理由を返します]
+#   引数: [link: 作るリンクのOS絶対パス; target: リンク先のOS絶対パス（存在しなくてもよい）]
+#   戻り値: [String: 作れた時は空、作れなかった時は終了コードを含む理由]
+# }
+func _make_link(link: String, target: String) -> String:
+	# Linuxでは作れないことを失敗として扱い、Windowsでは権限不足の場合だけ飛ばせるようにします。
+	var code: int = -1
+	if OS.get_name() == "Windows":
+		code = OS.execute("cmd", ["/c", "mklink", link.replace("/", "\\"), target.replace("/", "\\")])
+	else:
+		code = OS.execute("ln", ["-s", target, link])
+	if code == 0:
+		return ""
+	return "リンクを作れません（終了コード %d）" % code
+
+
+# {
+#   責務: [_test_links_and_hidden: リンク先をルート外へ書いたり消したりしないことと、隠し項目の一覧を確かめます]
+#   処理: [1: 一時名が壊れたリンクでも外へ書かないことを確かめます; 2: 保存先の壊れたリンクは番号付けで避けることを確かめます; 3: リンクの削除と元ファイルへの指定を拒否することを確かめます; 4: Windowsの隠し属性の項目が一覧に出ることを確かめます]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録し、飛ばした検査の数を出力します]
+# }
+func _test_links_and_hidden() -> void:
+	var root: String = ProjectSettings.globalize_path(RUN_ROOT + "/links")
+	var teams: String = root + "/teams"
+	var outside: String = root + "/outside"
+	_remove_tree(root)
+	DirAccess.make_dir_recursive_absolute(teams)
+	DirAccess.make_dir_recursive_absolute(outside)
+	var outside_new: String = outside + "/new.json"
+	var reason: String = _make_link(teams + "/A.json.tmp", outside_new)
+	if reason.is_empty():
+		var written: Dictionary = TeamFileStore.write_json_atomic(teams + "/A.json", {"x": 1})
+		_expect(written["ok"] as bool, "write succeeds when the usual temporary name is a dangling link")
+		_expect(not FileAccess.file_exists(outside_new), "a dangling temporary link does not lead the write outside the root")
+	else:
+		_link_check_unavailable(reason, "temporary link")
+	var store: TeamFileStore = TeamFileStore.new(teams, PackedStringArray())
+	var id_one: String = "team:00000000-0000-4000-8000-000000000001"
+	var id_two: String = "team:00000000-0000-4000-8000-000000000002"
+	reason = _make_link(teams + "/Q.json", outside + "/q.json")
+	if reason.is_empty():
+		var saved: Dictionary = store.save({"チーム情報": {"チーム名": "Q"}, "チームID": id_one}, "")
+		_expect(saved["ok"] as bool and str(saved["path"]) == "Q (2).json", "a dangling candidate link is not overwritten")
+		_expect(not FileAccess.file_exists(outside + "/q.json"), "saving does not write through a dangling candidate link")
+	else:
+		_link_check_unavailable(reason, "candidate link")
+	_write_text(outside + "/keep.json", "keep\n")
+	reason = _make_link(teams + "/L.json", outside + "/keep.json")
+	if reason.is_empty():
+		var removed: Dictionary = store.delete("L.json")
+		_expect(not (removed["ok"] as bool), "delete refuses a file that is a link")
+		_expect(FileAccess.get_file_as_string(outside + "/keep.json") == "keep\n", "the outside target survives a refused delete")
+	else:
+		_link_check_unavailable(reason, "delete link")
+	reason = _make_link(teams + "/S.json", outside + "/keep.json")
+	if reason.is_empty():
+		var from_link: Dictionary = store.save({"チーム情報": {"チーム名": "S"}, "チームID": id_two}, "S.json")
+		_expect(not (from_link["ok"] as bool), "save refuses a link as its source")
+		_expect(FileAccess.get_file_as_string(outside + "/keep.json") == "keep\n", "the outside target survives a refused save")
+	else:
+		_link_check_unavailable(reason, "save source link")
+	_check_hidden_attribute(store, teams)
+
+
+# {
+#   責務: [_link_check_unavailable: リンクを作れなかった検査を、Linuxでは失敗、Windowsでは飛ばして数えます]
+#   処理: [1: Windows以外なら失敗として記録します; 2: Windowsなら飛ばした数を増やし理由を出力します]
+#   引数: [reason: リンクを作れなかった理由; label: 検査の名前]
+#   戻り値: [void: 飛ばした数は_skippedに加えます]
+# }
+func _link_check_unavailable(reason: String, label: String) -> void:
+	# CIのLinuxでは必ず実行されるため、作れないことを失敗として検出します。
+	if OS.get_name() != "Windows":
+		_expect(false, label + ": " + reason)
+		return
+	_skipped += 1
+	print("SKIPPED (%s): %s" % [label, reason])
+
+
+# {
+#   責務: [_check_hidden_attribute: Windowsで隠し属性を付けたチームJSONが一覧に出ることを確かめます]
+#   処理: [1: Windows以外は飛ばして数えます; 2: 属性を付けたファイルを一覧し、名前が出るか確かめます]
+#   引数: [store: 一覧に使うストア; teams: teamsのOS絶対パス]
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _check_hidden_attribute(store: TeamFileStore, teams: String) -> void:
+	# 隠し属性は Windows だけの概念なので、他のOSでは飛ばして件数に入れます。
+	if OS.get_name() != "Windows":
+		_skipped += 1
+		print("SKIPPED (hidden attribute): Windowsではありません")
+		return
+	var path: String = teams + "/Attr.json"
+	_write_text(path, "{\"チーム情報\": {\"チーム名\": \"Attr\"}}\n")
+	OS.execute("cmd", ["/c", "attrib", "+h", path.replace("/", "\\")])
+	var found: bool = false
+	for entry: Dictionary in store.scan_folder("")["entries"] as Array:
+		if str(entry["path"]) == "Attr.json":
+			found = true
+	_expect(found, "a file with the hidden attribute is listed")
+
+
+# {
 #   責務: [_sorted_names: フォルダ直下のファイル名を並べ替えて返します]
 #   処理: [1: ファイル名を取得します; 2: 並べ替えます]
 #   引数: [folder: OS絶対パス]
@@ -651,5 +757,6 @@ func _expect(condition: bool, detail: String) -> void:
 # }
 func _finish() -> void:
 	# 出力の行は runner が照合する固定の見出しです。
+	print("KADOCALCIO_TEAM_FILE_SKIPPED: %d" % _skipped)
 	print("KADOCALCIO_TEAM_FILE_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)

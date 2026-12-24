@@ -88,7 +88,8 @@ func save(payload: Dictionary, source_relative: String = "", folder_name: Varian
 	var old_parent: String = old_rel.get_base_dir()
 	var old_listing: PackedStringArray = _listed_names(old_parent) if not old_rel.is_empty() else PackedStringArray()
 	var counter: int = 2
-	while FileAccess.file_exists(_absolute(candidate)) and not is_same_entry(candidate, old_rel, old_listing):
+	# フォルダや壊れたリンクの名前も使用中として数え、リンク先へ書き込まないようにします。
+	while _is_taken(_absolute(candidate)) and not is_same_entry(candidate, old_rel, old_listing):
 		candidate = _join(folder_rel, "%s (%d).json" % [base_name.left(base_name.length() - 5), counter])
 		counter += 1
 	var written: Dictionary = write_json_atomic(_absolute(candidate), payload)
@@ -317,10 +318,35 @@ static func _unused_sibling(path: String, suffix: String) -> String:
 	# 既存のファイルを一時名や退避名で上書きしないよう、空いている名前だけを使います。
 	var candidate: String = path + suffix
 	var counter: int = 2
-	while FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(candidate):
+	while _is_taken(candidate):
 		candidate = "%s%s%d" % [path, suffix, counter]
 		counter += 1
 	return candidate
+
+
+# {
+#   責務: [_is_taken: 絶対パスの名前が、ファイル・フォルダ・リンクのいずれかで既に使われているかを返します]
+#   処理: [1: ファイルかフォルダとして存在するか確かめます; 2: 壊れたリンクもあるかを親フォルダの列挙で確かめます]
+#   引数: [absolute: 確かめるOS絶対パス]
+#   戻り値: [bool: 何かが使っていればtrue]
+# }
+static func _is_taken(absolute: String) -> bool:
+	# FileAccess.file_exists は壊れたリンクを見つけないため、リンクは別に確かめます。
+	return FileAccess.file_exists(absolute) or DirAccess.dir_exists_absolute(absolute) or _is_link_entry(absolute)
+
+
+# {
+#   責務: [_is_link_entry: 絶対パスの項目が、リンクやジャンクションそのものかを返します]
+#   処理: [1: 親フォルダを開きます; 2: 末尾の名前がリンクかを確かめます; 3: 親が無ければfalseを返します]
+#   引数: [absolute: 確かめるOS絶対パス]
+#   戻り値: [bool: 項目がリンクならtrue（リンク先の有無は問いません）]
+# }
+static func _is_link_entry(absolute: String) -> bool:
+	# リンク先が無い壊れたリンクも、ファイルとして見えないだけで実体は存在するため true にします。
+	var dir: DirAccess = DirAccess.open(absolute.get_base_dir())
+	if dir == null:
+		return false
+	return dir.is_link(absolute.get_file())
 
 
 # {
@@ -432,7 +458,11 @@ func _check_file(relative: String) -> Dictionary:
 		return {"ok": false, "path": "", "error": NOT_JSON}
 	if _has_link(list.slice(0, list.size() - 1)):
 		return {"ok": false, "path": "", "error": OUTSIDE_OPERATION}
-	return {"ok": true, "path": "/".join(list), "error": ""}
+	var path: String = "/".join(list)
+	# 最後の項目がリンクなら、読み書きや削除がルート外の実体に及ぶため拒否します。
+	if _is_link_entry(_absolute(path)):
+		return {"ok": false, "path": "", "error": OUTSIDE_OPERATION}
+	return {"ok": true, "path": path, "error": ""}
 
 
 # {

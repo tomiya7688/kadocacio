@@ -203,6 +203,25 @@ def scenarios() -> list[dict]:
             ],
         },
         {
+            "name": "hidden_file_is_listed",
+            "seed": {
+                "teams/.Hidden.json": text_of(team("H")),
+                "teams/B.json": text_of(team("B")),
+            },
+            "ids": [],
+            "steps": [
+                {"op": "scan", "folder": ""},
+            ],
+        },
+        {
+            "name": "folder_name_collision_is_numbered",
+            "seed": {"teams/A.json/": ""},
+            "ids": [1],
+            "steps": [
+                {"op": "save", "payload": team("A")},
+            ],
+        },
+        {
             "name": "float_integer_is_known_difference",
             "seed": {},
             "ids": [1],
