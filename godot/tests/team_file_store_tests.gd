@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_test_path_guards()
 	_test_same_entry()
 	_test_atomic_writes()
+	_test_content_checks()
 	_test_case_names_on_disk()
 	_test_links_and_hidden()
 	TeamIdentity.set_id_generator(Callable())
@@ -377,14 +378,37 @@ func _test_atomic_writes() -> void:
 	_remove_tree(base)
 	DirAccess.make_dir_recursive_absolute(base)
 	_reset_base(base, target)
-	var move_away_fails: Callable = func(from: String, to: String) -> int:
+	var copy_fails: Callable = func(from: String, to: String) -> int:
 		if to.begins_with(target + ".bak"):
 			return ERR_FILE_CANT_WRITE
+		return DirAccess.copy_absolute(from, to)
+	var result: Dictionary = TeamFileStore.write_json_atomic(target, {"x": 2}, Callable(), copy_fails)
+	_expect(not (result["ok"] as bool), "failure to copy the original aside is reported")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original survives a failed copy")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "no copy or temporary file remains after a failed copy")
+
+	_reset_base(base, target)
+	var truncating_copy: Callable = func(from: String, to: String) -> int:
+		var whole: PackedByteArray = FileAccess.get_file_as_bytes(from)
+		var file: FileAccess = FileAccess.open(to, FileAccess.WRITE)
+		file.store_buffer(whole.slice(0, whole.size() / 2))
+		file.close()
+		return OK
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, Callable(), truncating_copy)
+	_expect(not (result["ok"] as bool), "a copy that is cut short is reported as a failure")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original stays when the copy is cut short")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "truncated copy and temporary file are removed")
+
+	_reset_base(base, target)
+	var seen: Array = []
+	var record_then_rename: Callable = func(from: String, to: String) -> int:
+		if to == target:
+			seen.append(FileAccess.get_file_as_string(target))
 		return DirAccess.rename_absolute(from, to)
-	var result: Dictionary = TeamFileStore.write_json_atomic(target, {"x": 2}, move_away_fails)
-	_expect(not (result["ok"] as bool), "failure to move the original away is reported")
-	_expect(FileAccess.get_file_as_string(target) == "old\n", "original survives a failed move away")
-	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "no backup or temporary file remains after a failed move away")
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, record_then_rename)
+	_expect(result["ok"] as bool, "overwrite with the recording rename succeeds")
+	_expect(seen == ["old\n"], "original content is still at the target when the rename is called")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "success leaves only the target after the copy is removed")
 
 	_reset_base(base, target)
 	var place_fails: Callable = func(from: String, to: String) -> int:
@@ -393,21 +417,35 @@ func _test_atomic_writes() -> void:
 		return DirAccess.rename_absolute(from, to)
 	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_fails)
 	_expect(not (result["ok"] as bool), "failure to place the new file is reported")
-	_expect(FileAccess.get_file_as_string(target) == "old\n", "original is restored when placing the new file fails")
-	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "temporary file is removed after the restore")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original stays in place when placing the new file fails")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "temporary file and copy are removed after the failed placing")
+
+	_reset_base(base, target)
+	var place_removes_then_fails: Callable = func(from: String, to: String) -> int:
+		if to == target and from.ends_with(".tmp"):
+			DirAccess.remove_absolute(target)
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.rename_absolute(from, to)
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_removes_then_fails)
+	_expect(not (result["ok"] as bool), "failure is reported when the placing removed the target first")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "the copy is moved back to the target")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "only the target remains after the restore")
 
 	_reset_base(base, target)
 	var place_and_restore_fail: Callable = func(from: String, to: String) -> int:
+		if to == target and from.ends_with(".tmp"):
+			DirAccess.remove_absolute(target)
+			return ERR_FILE_CANT_WRITE
 		if to == target:
 			return ERR_FILE_CANT_WRITE
 		return DirAccess.rename_absolute(from, to)
 	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_and_restore_fail)
 	var kept: Array = result["kept"] as Array
 	_expect(not (result["ok"] as bool), "failure is reported when the restore also fails")
-	_expect(kept.size() == 2, "backup and temporary file are kept and reported")
+	_expect(kept.size() == 2, "copy and temporary file are kept and reported")
 	_expect(not FileAccess.file_exists(target), "target is absent only while the restore fails")
 	if kept.size() == 2:
-		_expect(FileAccess.get_file_as_string(kept[0] as String) == "old\n", "original content is kept at the reported backup")
+		_expect(FileAccess.get_file_as_string(kept[0] as String) == "old\n", "original content is kept at the reported copy")
 		_expect(FileAccess.file_exists(kept[1] as String), "the reported temporary file exists")
 
 	_reset_base(base, target)
@@ -416,6 +454,35 @@ func _test_atomic_writes() -> void:
 	_expect((result["kept"] as Array).is_empty(), "success leaves no backup")
 	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "success leaves only the target")
 	_expect(FileAccess.get_file_as_string(target) == "{\n  \"x\": 2\n}\n", "overwrite writes the new content")
+
+
+# {
+#   責務: [_test_content_checks: 書いた内容と複製の照合が、一致・切れた内容・同じ長さで違う内容・無いファイルを正しく区別することを確かめます]
+#   処理: [1: _holds_bytesに一致・切れた・同じ長さの別内容・無いファイルを渡す; 2: _same_contentに同じ・違う・無い元を渡す]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _test_content_checks() -> void:
+	var base: String = ProjectSettings.globalize_path(RUN_ROOT + "/content_checks")
+	_remove_tree(base)
+	DirAccess.make_dir_recursive_absolute(base)
+	var path: String = base + "/c.json"
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("abcd")
+	file.close()
+	_expect(TeamFileStore._holds_bytes(path, "abcd".to_utf8_buffer()), "matching bytes are accepted")
+	_expect(not TeamFileStore._holds_bytes(path, "abc".to_utf8_buffer()), "a cut-short file is rejected")
+	_expect(not TeamFileStore._holds_bytes(path, "wxyz".to_utf8_buffer()), "same-length different content is rejected")
+	_expect(not TeamFileStore._holds_bytes(base + "/missing.json", "abcd".to_utf8_buffer()), "a missing file is rejected")
+	var copy_path: String = base + "/copy.json"
+	DirAccess.copy_absolute(path, copy_path)
+	_expect(TeamFileStore._same_content(path, copy_path), "identical files are the same content")
+	file = FileAccess.open(copy_path, FileAccess.WRITE)
+	file.store_string("wxyz")
+	file.close()
+	_expect(not TeamFileStore._same_content(path, copy_path), "same-length different files are not the same content")
+	_expect(not TeamFileStore._same_content(base + "/missing.json", copy_path), "a missing original is not the same content")
+	_remove_tree(base)
 
 
 # {

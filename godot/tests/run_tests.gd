@@ -134,6 +134,11 @@ func _test_preferences() -> void:
 	preferences.cpu_limit = 25
 	_expect(repository.save_preferences(path, preferences) == OK, "atomic save replaces existing config")
 	_expect(repository.load_preferences(path).cpu_limit == 25 and repository.diagnostic.is_empty(), "reload/reset diagnostic")
+	# 固定名の<path>.tmpに既存ファイルがあっても、保存でその内容を消さないことを確かめる。
+	var fixed_temporary: String = path + ".tmp"
+	_write(fixed_temporary, "keep")
+	_expect(repository.save_preferences(path, preferences) == OK and FileAccess.get_file_as_string(fixed_temporary) == "keep", "fixed temporary name is not overwritten")
+	_expect(DirAccess.remove_absolute(fixed_temporary) == OK, "remove fixed temporary decoy")
 	preferences = UiPreferences.from_payload({"CPU使用率上限": "nan", "リーグ裏試合モード": "unknown", "GPU描画": "false", "ウィンドウサイズ": "bad", "全画面": "true"})
 	_expect(preferences.cpu_limit == 100 and preferences.window_size_index == 1 and preferences.gpu_rendering and not preferences.fullscreen, "malformed preferences safe")
 	_expect(UiPreferences.from_payload({"CPU使用率上限": -10, "ウィンドウサイズ": -1}).cpu_limit == 10, "CPU lower clamp")
