@@ -344,3 +344,19 @@ class PythonTrustCheckTests(unittest.TestCase):
         ):
             self.assertFalse(checker.collect_report()["ok"])
             bundle.assert_called_once_with("certifi", "2026.10.19")
+
+    # {
+    #   責務: [test_unknown_argument_exits_with_usage_error: 引数誤りを終了コード2で拒否し、診断を実行しない]
+    #   処理: [1: 未知の引数で入口を呼ぶ; 2: SystemExitの終了コードと診断の未実行を確認する]
+    #   引数: []
+    #   戻り値: [None: 引数誤りが合格扱いになるか診断を実行すると試験失敗]
+    # }
+    def test_unknown_argument_exits_with_usage_error(self):
+        # 文書の「終了コード2は引数誤り」を裏付ける。引数を無視して診断を走らせない。
+        with (
+            patch.object(PythonTrustCheck, "collect_report", side_effect=AssertionError("must not run")),
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit) as usage,
+        ):
+            trust_check_main(["--unknown"])
+        self.assertEqual(usage.exception.code, 2)
