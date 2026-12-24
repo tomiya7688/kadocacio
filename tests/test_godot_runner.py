@@ -221,9 +221,9 @@ class GodotRunnerTests(unittest.TestCase):
 
     def test_team_checks_always_verify_source_fingerprints(self):
         for status in (0, 1):
-            with self.subTest(status=status), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"})), patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {"league": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status) as checked:
+            with self.subTest(status=status), patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})), patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"})), patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {"league": "hash"})), patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {"team_file": "hash"})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", return_value=status) as checked:
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
-                self.assertEqual(unchanged.call_args_list, [call({"file": "hash"}), call({"editor": "hash"}), call({"league": "hash"})] if status == 0 else [call({"file": "hash"})])
+                self.assertEqual(unchanged.call_args_list, [call({"file": "hash"}), call({"editor": "hash"}), call({"team_file": "hash"}), call({"league": "hash"})] if status == 0 else [call({"file": "hash"})])
                 if status == 0:
                     self.assertIn("res://tests/league_schedule_tests.gd", checked.call_args_list[-1].args[0])
         with patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):
