@@ -377,14 +377,25 @@ func _test_atomic_writes() -> void:
 	_remove_tree(base)
 	DirAccess.make_dir_recursive_absolute(base)
 	_reset_base(base, target)
-	var move_away_fails: Callable = func(from: String, to: String) -> int:
+	var copy_fails: Callable = func(from: String, to: String) -> int:
 		if to.begins_with(target + ".bak"):
 			return ERR_FILE_CANT_WRITE
+		return DirAccess.copy_absolute(from, to)
+	var result: Dictionary = TeamFileStore.write_json_atomic(target, {"x": 2}, Callable(), copy_fails)
+	_expect(not (result["ok"] as bool), "failure to copy the original aside is reported")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original survives a failed copy")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "no copy or temporary file remains after a failed copy")
+
+	_reset_base(base, target)
+	var seen: Array = []
+	var record_then_rename: Callable = func(from: String, to: String) -> int:
+		if to == target:
+			seen.append(FileAccess.get_file_as_string(target))
 		return DirAccess.rename_absolute(from, to)
-	var result: Dictionary = TeamFileStore.write_json_atomic(target, {"x": 2}, move_away_fails)
-	_expect(not (result["ok"] as bool), "failure to move the original away is reported")
-	_expect(FileAccess.get_file_as_string(target) == "old\n", "original survives a failed move away")
-	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "no backup or temporary file remains after a failed move away")
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, record_then_rename)
+	_expect(result["ok"] as bool, "overwrite with the recording rename succeeds")
+	_expect(seen == ["old\n"], "original content is still at the target when the rename is called")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "success leaves only the target after the copy is removed")
 
 	_reset_base(base, target)
 	var place_fails: Callable = func(from: String, to: String) -> int:
@@ -393,21 +404,35 @@ func _test_atomic_writes() -> void:
 		return DirAccess.rename_absolute(from, to)
 	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_fails)
 	_expect(not (result["ok"] as bool), "failure to place the new file is reported")
-	_expect(FileAccess.get_file_as_string(target) == "old\n", "original is restored when placing the new file fails")
-	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "temporary file is removed after the restore")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "original stays in place when placing the new file fails")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "temporary file and copy are removed after the failed placing")
+
+	_reset_base(base, target)
+	var place_removes_then_fails: Callable = func(from: String, to: String) -> int:
+		if to == target and from.ends_with(".tmp"):
+			DirAccess.remove_absolute(target)
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.rename_absolute(from, to)
+	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_removes_then_fails)
+	_expect(not (result["ok"] as bool), "failure is reported when the placing removed the target first")
+	_expect(FileAccess.get_file_as_string(target) == "old\n", "the copy is moved back to the target")
+	_expect(_sorted_names(base) == PackedStringArray(["A.json"]), "only the target remains after the restore")
 
 	_reset_base(base, target)
 	var place_and_restore_fail: Callable = func(from: String, to: String) -> int:
+		if to == target and from.ends_with(".tmp"):
+			DirAccess.remove_absolute(target)
+			return ERR_FILE_CANT_WRITE
 		if to == target:
 			return ERR_FILE_CANT_WRITE
 		return DirAccess.rename_absolute(from, to)
 	result = TeamFileStore.write_json_atomic(target, {"x": 2}, place_and_restore_fail)
 	var kept: Array = result["kept"] as Array
 	_expect(not (result["ok"] as bool), "failure is reported when the restore also fails")
-	_expect(kept.size() == 2, "backup and temporary file are kept and reported")
+	_expect(kept.size() == 2, "copy and temporary file are kept and reported")
 	_expect(not FileAccess.file_exists(target), "target is absent only while the restore fails")
 	if kept.size() == 2:
-		_expect(FileAccess.get_file_as_string(kept[0] as String) == "old\n", "original content is kept at the reported backup")
+		_expect(FileAccess.get_file_as_string(kept[0] as String) == "old\n", "original content is kept at the reported copy")
 		_expect(FileAccess.file_exists(kept[1] as String), "the reported temporary file exists")
 
 	_reset_base(base, target)

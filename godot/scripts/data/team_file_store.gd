@@ -253,15 +253,16 @@ static func load_payload_file(absolute: String) -> Dictionary:
 
 
 # {
-#   責務: [write_json_atomic: 値をJSON文字列として未使用の一時ファイルへ書き、既存の目的ファイルは退避してから置き換えます]
-#   処理: [1: 未使用の一時名へ書き、書込みを確認します; 2: 既存の目的ファイルを未使用の退避名へ改名します; 3: 一時ファイルを目的のパスへ改名します; 4: 失敗時は退避先を目的のパスへ戻します。戻せなければ退避先と一時ファイルを残して場所を報告します; 5: 成功後に退避先を消します。消せなくても保存は成功のままにし、残した退避先を報告します]
-#   引数: [path: 置き換える先のOS絶対パス; value: 書き出すJSON互換の値; rename: 改名の実装（引数は元のパスと先のパス、戻り値はError）。空ならDirAccess.rename_absoluteを使います。試験で失敗を起こすために差し替えます]
-#   戻り値: [Dictionary: ok・error・kept（残した退避先や一時ファイルのOS絶対パスの配列。残らなければ空）。失敗時も元の内容はどこかに残ります]
-#   補足: [Windowsの DirAccess.rename は先のファイルを先に消すため、退避してから置き換えて元の内容を守ります。退避名と一時名は既存のファイルと重ならず、.jsonで終わりません]
+#   責務: [write_json_atomic: 値をJSON文字列として未使用の一時ファイルへ書き、既存の目的ファイルは保存先に置いたまま複製してから置き換えます]
+#   処理: [1: 未使用の一時名へ書き、書込みを確認します; 2: 既存の目的ファイルを未使用の複製名へ複製します（保存先には触れません）; 3: 一時ファイルを目的のパスへ改名します; 4: 改名に失敗したら保存先の有無で戻し方を決めます。保存先が残っていれば一時ファイルと複製を消し、無ければ複製を保存先へ戻します; 5: 成功後に複製を消します。消せなくても保存は成功のままにし、残した複製を報告します]
+#   引数: [path: 置き換える先のOS絶対パス; value: 書き出すJSON互換の値; rename: 改名の実装（引数は元のパスと先のパス、戻り値はError）。空ならDirAccess.rename_absoluteを使います。試験で失敗を起こすために差し替えます; copy: 複製の実装（引数は元のパスと先のパス、戻り値はError）。空ならDirAccess.copy_absoluteを使います。試験で失敗を起こすために差し替えます]
+#   戻り値: [Dictionary: ok・error・kept（残した複製や一時ファイルのOS絶対パスの配列。残らなければ空）。失敗時も元の内容はどこかに残ります]
+#   補足: [保存先は改名の直前まで元の内容のまま残します。Windowsの DirAccess.rename は先のファイルを先に消すため、改名が失敗して保存先が無い時だけ複製を戻します。複製名と一時名は既存のファイルと重ならず、.jsonで終わりません]
 # }
-static func write_json_atomic(path: String, value: Variant, rename: Callable = Callable()) -> Dictionary:
-	# 改名の実装を差し替えられるようにし、途中で失敗する場合も試験で再現できるようにします。
+static func write_json_atomic(path: String, value: Variant, rename: Callable = Callable(), copy: Callable = Callable()) -> Dictionary:
+	# 改名と複製の実装を差し替えられるようにし、途中で失敗する場合も試験で再現できるようにします。
 	var mover: Callable = rename if rename.is_valid() else Callable(DirAccess, "rename_absolute")
+	var duplicator: Callable = copy if copy.is_valid() else Callable(DirAccess, "copy_absolute")
 	var temporary: String = _unused_sibling(path, DEFAULT_TEMPORARY_SUFFIX)
 	var file: FileAccess = FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
@@ -272,37 +273,60 @@ static func write_json_atomic(path: String, value: Variant, rename: Callable = C
 	if write_error != OK:
 		DirAccess.remove_absolute(temporary)
 		return _atomic_result(false, error_string(write_error), [])
-	# 既存の目的ファイルは、置き換えの前に退避名へ移します。移せなければ元に触れず終えます。
+	# 既存の目的ファイルは保存先に置いたまま複製します。複製に失敗したら、作りかけを消して元に触れず終えます。
 	var backup: String = ""
 	if FileAccess.file_exists(path):
 		backup = _unused_sibling(path, DEFAULT_BACKUP_SUFFIX)
-		var moved_away: int = mover.call(path, backup)
-		if moved_away != OK:
-			DirAccess.remove_absolute(temporary)
-			return _atomic_result(false, error_string(moved_away), [])
+		var copied: int = duplicator.call(path, backup)
+		if copied != OK:
+			return _atomic_result(false, error_string(copied), _remove_files([temporary, backup]))
 	var placed: int = mover.call(temporary, path)
 	if placed != OK:
-		if backup.is_empty():
-			DirAccess.remove_absolute(temporary)
-			return _atomic_result(false, error_string(placed), [])
-		# 退避した元の内容を目的のパスへ戻します。戻せた時は一時ファイルだけを消します。
-		var restored: int = mover.call(backup, path)
-		if restored == OK:
-			DirAccess.remove_absolute(temporary)
-			return _atomic_result(false, error_string(placed), [])
-		return _atomic_result(false, "%s。元の内容は %s に残しました（一時ファイル: %s）" % [error_string(restored), backup, temporary], [backup, temporary])
+		return _after_failed_place(path, temporary, backup, placed, mover)
 	if backup.is_empty():
 		return _atomic_result(true, "", [])
-	# 新しい内容が置かれた後に退避先を消します。消せない時も保存は成功のままで、残した場所を報告します。
-	if DirAccess.remove_absolute(backup) != OK:
-		return _atomic_result(true, "", [backup])
-	return _atomic_result(true, "", [])
+	# 新しい内容が置かれた後に複製を消します。消せない時も保存は成功のままで、残した場所を報告します。
+	return _atomic_result(true, "", _remove_files([backup]))
+
+
+# {
+#   責務: [_after_failed_place: 改名に失敗した後の保存先を、残っている内容に合わせて戻します]
+#   処理: [1: 保存先が残っていれば、保存先は元の内容のままなので一時ファイルと複製を消して失敗を返す; 2: 保存先が無く複製も無ければ一時ファイルを消して失敗を返す; 3: 保存先が無く複製がある時は複製を保存先へ改名して戻し、戻せたら一時ファイルを消す; 4: 戻せなければ両方の場所を報告する]
+#   引数: [path: 保存先のOS絶対パス; temporary: 一時ファイルのパス; backup: 複製のパス（無ければ空）; placed: 改名のエラー; mover: 改名の実装]
+#   戻り値: [Dictionary: ok・error・kept。必ず失敗のok]
+# }
+static func _after_failed_place(path: String, temporary: String, backup: String, placed: int, mover: Callable) -> Dictionary:
+	if FileAccess.file_exists(path):
+		return _atomic_result(false, error_string(placed), _remove_files([temporary, backup]))
+	if backup.is_empty():
+		return _atomic_result(false, error_string(placed), _remove_files([temporary]))
+	# 保存先が先に消されていた時は、複製を保存先へ戻して元の内容を守ります。
+	var restored: int = mover.call(backup, path)
+	if restored == OK:
+		return _atomic_result(false, error_string(placed), _remove_files([temporary]))
+	return _atomic_result(false, "%s。元の内容は %s に残しました（一時ファイル: %s）" % [error_string(restored), backup, temporary], [backup, temporary])
+
+
+# {
+#   責務: [_remove_files: 一時ファイルや複製を消し、消せなかった場所を返します]
+#   処理: [1: 空の名前と存在しない名前は飛ばす; 2: 存在するファイルを消す; 3: 消せなかった名前を集める]
+#   引数: [paths: 消すOS絶対パスの一覧]
+#   戻り値: [Array: 消せなかったOS絶対パスの一覧。全部消せれば空]
+# }
+static func _remove_files(paths: Array) -> Array:
+	var leftover: Array = []
+	for item: String in paths:
+		if item.is_empty() or not FileAccess.file_exists(item):
+			continue
+		if DirAccess.remove_absolute(item) != OK:
+			leftover.append(item)
+	return leftover
 
 
 # {
 #   責務: [_atomic_result: 書き換えの結果を、成否・説明・残した場所の鍵で作ります]
 #   処理: [1: 与えられた値を決まった鍵へ入れます]
-#   引数: [is_ok: 成否; error: 失敗の説明; kept: 残した退避先や一時ファイルのOS絶対パス]
+#   引数: [is_ok: 成否; error: 失敗の説明; kept: 残した複製や一時ファイルのOS絶対パス]
 #   戻り値: [Dictionary: ok・error・kept]
 # }
 static func _atomic_result(is_ok: bool, error: String, kept: Array) -> Dictionary:
