@@ -149,6 +149,22 @@ func _below(limit: int) -> int:
 #   引数: [minimum: 区間の始点; maximum: 区間の終点。始点より小さくてもよい]
 #   戻り値: [float: 変換した乱数。端点の丸めは浮動小数点演算に従う]
 # }
+# {
+#   責務: [randrange: 0以上limit未満の整数を、Python の randrange(limit) と同じ棄却法で返します]
+#   処理: [1: limitが正の整数であることを確かめます; 2: 内部の棄却法で値を引きます]
+#   引数: [limit: 上限（含まない）。正の整数]
+#   戻り値: [int: 0以上limit未満の整数]
+# }
+func randrange(limit: int) -> int:
+	return _below(limit)
+
+
+# {
+#   責務: [uniform: 下限と上限の間の一様な実数を返します]
+#   処理: [1: 有限な境界であることを確かめます; 2: 一様乱数を範囲へ写します]
+#   引数: [minimum: 下限; maximum: 上限]
+#   戻り値: [float: 下限以上上限以下の実数]
+# }
 func uniform(minimum: float, maximum: float) -> float:
 	# 演算順序もPython参照実装と揃え、丸め差を増やさない。
 	assert(is_finite(minimum) and is_finite(maximum))

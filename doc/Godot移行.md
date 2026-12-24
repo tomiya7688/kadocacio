@@ -144,7 +144,10 @@
 - 照合: `scripts/tools/godot_team_file_fixture.py`が一時フォルダでPythonの実処理を動かし、`team_file_store_tests.gd`が165検査で同じ操作をGodotで行って照合します（失敗0）。隠し項目（先頭のドットと Windows の隠し属性）は一覧に含め、Pythonと一致させます（`hidden_file_is_listed`・`hidden_folder_is_scanned`）。Godot の既定の列挙は隠し項目を含まないため、列挙では `include_hidden` を明示します。リンクの4検査は、Windowsで権限によりリンクを作れない時は飛ばして件数を出し、Linux CIでは必ず実行して失敗を検出します。書式はPythonの`json.dump(indent=2, ensure_ascii=False)`と同じ文字列で比べ、キーの順・日本語・改行のエスケープまで確かめます。保存したファイルは既存の`TeamJsonRepository`で読めることも確かめます。
 - 既知の差（第二段）: 整数値の実数は整数の表記で書きます（`11.0`は`11`）。Godotの読込は整数と実数を区別しないためです。読込失敗の説明文は、Pythonの解析器の文言と一致しません。リンクはルートの内側を指すものも拒否します（Pythonは内側への参照を受け入れることを実測で確認）。大文字小文字だけの改名は、同じ実体を消さない設計です（Pythonも今回の観測では残りました）。フォルダ名（`A.json/`）や壊れたリンクの名前は使用中として数え、`A (2).json`を選びます（Pythonの`path.exists()`と同じ）。保存元・削除対象の最後の項目がリンクなら拒否します。移行用の決定的ID（UUID5）は、保存の経路では使われないため移植していません。
 - 既知の差（第二段・書き込み）: 元のファイルが無い、またはフォルダの時、Godotは何も書かずに失敗します。Pythonは新しいファイルを書いてから元の削除で失敗するため、新しいファイルが残ります（`save_missing_or_folder_source`で照合）。Pythonは一時名（`名前.json.tmp`）がフォルダなどで塞がれていると書込みで失敗しますが、Godotは未使用の一時名を選ぶため同じ失敗は起きません（この失敗は試験fixtureから外し、退避と戻しの失敗は`team_file_store_tests.gd`で改名を差し替えて確かめます）。削除は、フォルダを指定すると失敗します（Pythonも失敗するため一致）。
-- 未移植: 壊れたデータの修復、新規チームの雛形、編集画面、日本語入力（IME）、数値のキー入力と長押し、ユニフォームの描画編集です。このため #138 は続行中です。
+- 完了（第三段・ひな形と修復）: 新規チームのひな形（初期・ランダム・目標値の3モード）と選手の追加を`team_editor_template.gd`へ、壊れたチームの修復を`team_editor_repair.gd`へ移植しました。生成プロファイルの配分は`team_editor_profile.gd`です。乱数は`PythonRandomStream`で引数として受け取り、Pythonと同じ消費順にします。
+- 照合（第三段）: `scripts/tools/godot_team_repair_fixture.py`がPythonの`create_team_template`・`add_default_player`・`repair_payload`の結果と、その後の乱数の値を作り、`run_team_repair_checks.gd`が596検査で照合します（失敗0）。修復の場合分けは59件、ひな形は合成データだけで作ります（ひな形172件、選手追加3件、保存の往復2件）。チームの保存と読込は、`TeamFileStore`で一時フォルダへ保存し`TeamJsonRepository`で読めることを確かめます。
+- 既知の差（第三段）: `TeamEditorNumber.py_text`は整数値の実数を整数の表記で書きます（`2.0`は`2`）。Pythonの`str(2.0)`は`2.0`です。そのため、選手IDや名前、戦術などに小数の整数値を手で入れたJSONでは、修復の出力が一致しません（fixtureには未収録。通常の保存データは文字列か整数で、影響しません）。能力の`1e999`などの入力では、既存の正規化が`Exponent too high`の警告を出しますが、結果はPythonと一致します。
+- 未移植: 編集画面、日本語入力（IME）、数値のキー入力と長押し、ユニフォームの描画編集です。このため #138 は続行中です。
 
 ## 移行時の契約
 

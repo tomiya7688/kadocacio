@@ -58,6 +58,28 @@ static func as_int(value: Variant) -> int:
 #   引数: [value: JSONから読んだ値]
 #   戻り値: [Variant: 有限なfloat、または解釈できない場合のnull]
 # }
+# {
+#   責務: [py_round: 有限な実数をPythonのround(x)と同じく最も近い整数へ丸め、.5は偶数側へ寄せます]
+#   処理: [1: 床値と小数部を求めます; 2: 小数部が0.5なら偶数側を選びます; 3: それ以外は近い側を選びます]
+#   引数: [value: 有限な実数]
+#   戻り値: [int: 丸めた整数]
+# }
+static func py_round(value: float) -> int:
+	var floor_value: float = floorf(value)
+	var fraction: float = value - floor_value
+	if fraction > 0.5:
+		return int(floor_value) + 1
+	if fraction < 0.5:
+		return int(floor_value)
+	return int(floor_value) if fmod(floor_value, 2.0) == 0.0 else int(floor_value) + 1
+
+
+# {
+#   責務: [optional_number: 有限な数値へ変換し、変換できない値はnullで返します]
+#   処理: [1: 数値へ変換します; 2: 非有限ならnullを返します]
+#   引数: [value: 任意の入力値]
+#   戻り値: [Variant: 有限な実数またはnull]
+# }
 static func optional_number(value: Variant) -> Variant:
 	# Pythonの_numberと同じく、非有限値は未指定と同じ扱いにします。
 	var number: float = to_number(value)
