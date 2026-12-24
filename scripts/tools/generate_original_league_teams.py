@@ -10,10 +10,15 @@ from scripts.core.paths import PROJECT_ROOT
 from scripts.match.skill_system import ALL_SKILLS
 from scripts.core.stat_scale import current_scale_metadata, legacy_player_stat
 from scripts.team.team_editor_data import FORMATION_TEMPLATES, STAT_FIELDS, STAT_GROUPS, validate_payload
+from scripts.tools.cli_atomic_write import atomic_write_text
+from scripts.tools.cli_parser import ContractArgumentParser
+from scripts.tools.cli_progress import CliProgress
+from scripts.tools.cli_runner import run_mutation
 
 
 ROOT = PROJECT_ROOT
 TEAMS_ROOT = ROOT / "teams"
+LEAGUES_PATH = ROOT / "leagues.json"
 A_DIR = TEAMS_ROOT / "kadoka_original_A"
 B_DIR = TEAMS_ROOT / "kadoka_original_B"
 
@@ -260,14 +265,28 @@ def make_team(division: str, team_index: int, spec: tuple[str, str, int, str]) -
     return payload
 
 
-def write_team(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+# {
+#   責務: [planned_team_files: A・Bの元チームの書込み先と内容を書かずに作る]
+#   処理: [1: Aの定義を順に作る; 2: Bの定義を順に作る; 3: 書込み先とペアにして返す]
+#   引数: [teams_root: チームの親フォルダ]
+#   戻り値: [list: (書込み先のPath, チームのdict) の組の一覧]
+# }
+def planned_team_files(teams_root: Path) -> list[tuple[Path, dict]]:
+    planned: list[tuple[Path, dict]] = []
+    for folder, division, specs in ((A_DIR, "A", A_TEAMS), (B_DIR, "B", B_TEAMS)):
+        for index, spec in enumerate(specs):
+            planned.append((teams_root / folder.name / f"{spec[0]}.json", make_team(division, index, spec)))
+    return planned
 
 
-def update_leagues() -> None:
-    path = ROOT / "leagues.json"
-    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+# {
+#   責務: [league_payload: 既存のリーグ定義にA・Bのリーグと所属チームを反映した内容を作る]
+#   処理: [1: リーグ定義を読む; 2: AとBのリーグを無ければ作り上位リーグを設定する; 3: 所属は既存ファイルと書込み予定の和集合を名前順に並べる]
+#   引数: [leagues_path: リーグ定義のファイル; teams_root: チームの親フォルダ; planned: 書込み予定のチームファイル]
+#   戻り値: [dict: 書き込むリーグ定義の全体]
+# }
+def league_payload(leagues_path: Path, teams_root: Path, planned: list[tuple[Path, dict]]) -> dict:
+    payload = json.loads(leagues_path.read_text(encoding="utf-8-sig"))
     definitions = payload.setdefault("リーグ一覧", [])
     by_name = {str(entry.get("リーグ名")): entry for entry in definitions}
     for league_name, upper, color in (("Aリーグ", "", "#E35D5B"), ("Bリーグ", "Aリーグ", "#4C83D1")):
@@ -277,25 +296,70 @@ def update_leagues() -> None:
             definitions.append(entry)
             by_name[league_name] = entry
         by_name[league_name]["上位リーグ"] = upper
-    by_name["Aリーグ"]["所属チーム"] = [
-        f"json:kadoka_original_A/{path.name}" for path in sorted(A_DIR.glob("*.json"), key=lambda item: item.name.casefold())
-    ]
-    by_name["Bリーグ"]["所属チーム"] = [
-        f"json:kadoka_original_B/{path.name}" for path in sorted(B_DIR.glob("*.json"), key=lambda item: item.name.casefold())
-    ]
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for league_name, folder in (("Aリーグ", A_DIR), ("Bリーグ", B_DIR)):
+        folder_path = teams_root / folder.name
+        names = {path.name for path in folder_path.glob("*.json")}
+        names |= {path.name for path, _ in planned if path.parent == folder_path}
+        by_name[league_name]["所属チーム"] = [
+            f"json:{folder.name}/{name}" for name in sorted(names, key=str.casefold)
+        ]
+    return payload
 
 
-def main() -> None:
-    A_DIR.mkdir(parents=True, exist_ok=True)
-    B_DIR.mkdir(parents=True, exist_ok=True)
-    for index, spec in enumerate(A_TEAMS):
-        write_team(A_DIR / f"{spec[0]}.json", make_team("A", index, spec))
-    for index, spec in enumerate(B_TEAMS):
-        write_team(B_DIR / f"{spec[0]}.json", make_team("B", index, spec))
-    update_leagues()
-    print(f"A: {len(list(A_DIR.glob('*.json')))} teams / B: {len(list(B_DIR.glob('*.json')))} teams")
+# {
+#   責務: [write_original_teams: 元チームとリーグ定義を書く。dry-runでは書かずに対象だけ記録する]
+#   処理: [1: 書込み内容を全部作って検証する; 2: dry-runでなければ各チームを書き、書き終えた対象を記録する; 3: 最後にリーグ定義を書く]
+#   引数: [teams_root: チームの親フォルダ; leagues_path: リーグ定義のファイル; dry_run: 書かないか; progress: 書込み対象の記録]
+#   戻り値: [None: 書込みまたは記録のみ。失敗は例外]
+# }
+def write_original_teams(
+    teams_root: Path, leagues_path: Path, *, dry_run: bool = False, progress: CliProgress | None = None
+) -> None:
+    progress = progress or CliProgress()
+    planned = planned_team_files(teams_root)
+    leagues_text = json.dumps(league_payload(leagues_path, teams_root, planned), ensure_ascii=False, indent=2) + "\n"
+    for path, payload in planned:
+        progress.current = path
+        if not dry_run:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        progress.changed.append(path)
+    progress.current = leagues_path
+    if not dry_run:
+        atomic_write_text(leagues_path, leagues_text)
+    progress.changed.append(leagues_path)
+
+
+# {
+#   責務: [main: 試作の元チーム生成を共通契約で実行し、結果を出力する]
+#   処理: [1: 引数を解析する（既定の場所は従来どおり）; 2: 書込みを実行するかdry-runで記録だけにする; 3: 結果を出力する]
+#   引数: [argv: 引数列。Noneならsys.argv]
+#   戻り値: [int: 終了コード]
+# }
+def main(argv: list[str] | None = None) -> int:
+    parser = ContractArgumentParser(
+        "generate original-league-teams",
+        description="A/Bの元チームとリーグ定義を決定的に生成します",
+        dry_run_help="何も書かずに書込み予定を表示します",
+    )
+    parser.add_argument("--teams-root", type=Path, default=TEAMS_ROOT, help="チームの親フォルダ（既定はリポジトリのteams）")
+    parser.add_argument("--leagues-path", type=Path, default=LEAGUES_PATH, help="リーグ定義のJSON（既定はleagues.json）")
+    args = parser.parse_args(argv)
+
+    # {
+    #   責務: [operation: 元チームとリーグ定義の書込みを実行して要約を返す]
+    #   処理: [1: 書込みまたは記録を行う; 2: A・Bの件数を要約にする]
+    #   引数: [progress: 処理位置と変更対象の記録]
+    #   戻り値: [tuple: 要約・説明・警告]
+    # }
+    def operation(progress: CliProgress):
+        write_original_teams(args.teams_root, args.leagues_path, dry_run=args.dry_run, progress=progress)
+        counts = {"teams_a": len(A_TEAMS), "teams_b": len(B_TEAMS)}
+        verb = "変更予定" if args.dry_run else "生成完了"
+        return counts, f"{verb}: A {len(A_TEAMS)}チーム / B {len(B_TEAMS)}チーム", []
+
+    return run_mutation("generate original-league-teams", args, operation)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

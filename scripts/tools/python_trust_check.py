@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import importlib
 import importlib.metadata
@@ -22,6 +23,11 @@ from typing import ClassVar
 class PythonTrustCheck:
     # certifiが除去したemSign ECC Root CA - G3のDER SHA-256。CAの名前では照合しない。
     REMOVED_ROOT_SHA256 = "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b"
+    # 通常のCERTIFICATEと、OpenSSLの信頼付きPEM（TRUSTED CERTIFICATE）の1ブロックを囲む。
+    CERTIFICATE_BLOCK_PATTERN = (
+        rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----"
+        rb"|-----BEGIN TRUSTED CERTIFICATE-----.*?-----END TRUSTED CERTIFICATE-----"
+    )
     # CVE-2026-115557の中間CA鍵拒否を含む、Python公式案内の各系列の修正版。
     CPYTHON_TLS_MINIMUM_PATCH: ClassVar[dict[tuple[int, int], int]] = {
         (3, 11): 18,
@@ -100,24 +106,30 @@ class PythonTrustCheck:
 
     # {
     #   責務: [ca_file_report: 同じ読込データから証明書とファイルSHAを確認する]
-    #   処理: [1: 実ファイルと全PEMブロックを読み込む; 2: SSL解析と既知ルートの照合を行う]
+    #   処理: [1: 実ファイルを解決して読み込む（循環リンクは読込失敗にする）; 2: 通常と信頼付きのPEMから証明書DERを取り出す; 3: SSL解析と既知ルートの照合を行う]
     #   引数: [path: 検査するCAファイルまたはハッシュ名リンク]
-    #   戻り値: [dict: 実パス・SHA・CA数と合否。不完全なPEMや読込失敗は例外]
+    #   戻り値: [dict: 実パス・SHA・CA数と合否。不完全なPEM・不正なDER・読込失敗は例外]
     # }
     def ca_file_report(self, path: Path) -> dict:
-        bundle = Path(path).resolve()
+        try:
+            bundle = Path(path).resolve()
+        except RuntimeError as error:
+            # 3.12以前の循環リンクはRuntimeErrorになるため、他の読込失敗と同じOSErrorへ揃える。
+            raise OSError(f"Cannot resolve CA path: {path}: {error}") from error
         bundle_bytes = bundle.read_bytes()
-        # PEM外の国際化コメントを許し、途中で壊れた証明書は黙って省略しない。
-        blocks = re.findall(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", bundle_bytes, re.DOTALL)
-        if not blocks or len(blocks) != bundle_bytes.count(b"-----BEGIN CERTIFICATE-----"):
-            raise ValueError(f"Incomplete or missing certificate PEM: {bundle}")
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.load_verify_locations(cadata=b"\n".join(blocks).decode("ascii"))
-        # get_ca_certsはCA属性を持たない証明書を除くため、照合は全PEMのDERで行う。
-        affected = any(
-            hashlib.sha256(ssl.PEM_cert_to_DER_cert(block.decode("ascii"))).hexdigest() == self.REMOVED_ROOT_SHA256
-            for block in blocks
+        # PEM外の国際化コメントを許し、通常と信頼付きの証明書を両方数える。途中で壊れた証明書は黙って省略しない。
+        blocks = re.findall(self.CERTIFICATE_BLOCK_PATTERN, bundle_bytes, re.DOTALL)
+        marker_count = bundle_bytes.count(b"-----BEGIN CERTIFICATE-----") + bundle_bytes.count(
+            b"-----BEGIN TRUSTED CERTIFICATE-----"
         )
+        if not blocks or len(blocks) != marker_count:
+            raise ValueError(f"Incomplete or missing certificate PEM: {bundle}")
+        ders = [self._certificate_der(block) for block in blocks]
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        # 信頼付きPEMはcadataで受け付けないため、取り出した証明書DERだけを通常のPEMへ直して読み込む。
+        context.load_verify_locations(cadata="\n".join(ssl.DER_cert_to_PEM_cert(der) for der in ders))
+        # get_ca_certsはCA属性を持たない証明書を除くため、照合は全証明書のDERで行う。
+        affected = any(hashlib.sha256(der).hexdigest() == self.REMOVED_ROOT_SHA256 for der in ders)
         return {
             "ca_count": len(context.get_ca_certs(binary_form=True)),
             "certificate_count": len(blocks),
@@ -126,6 +138,47 @@ class PythonTrustCheck:
             "path": str(bundle),
             "sha256": hashlib.sha256(bundle_bytes).hexdigest(),
         }
+
+    # {
+    #   責務: [_certificate_der: PEMブロック一つから証明書DERだけを取り出す]
+    #   処理: [1: 通常のPEMは標準の変換で取り出す; 2: 信頼付きPEMは先頭のDER要素の長さで証明書部分を切り出す]
+    #   引数: [block: 正規表現で得たPEMブロック（ヘッダーとフッターを含む）]
+    #   戻り値: [bytes: 証明書DER。壊れたbase64・不正な長さ・SEQUENCEでないDERはValueError]
+    # }
+    @staticmethod
+    def _certificate_der(block: bytes) -> bytes:
+        if not block.startswith(b"-----BEGIN TRUSTED CERTIFICATE-----"):
+            return ssl.PEM_cert_to_DER_cert(block.decode("ascii"))
+        # 信頼付きPEMは証明書DERの後ろに信頼情報（CertAux）が続くため、先頭要素の長さだけを使う。
+        body = re.sub(rb"-----(?:BEGIN|END) TRUSTED CERTIFICATE-----", b"", block)
+        der = base64.b64decode(b"".join(body.split()), validate=True)
+        return der[: PythonTrustCheck._der_element_length(der)]
+
+    # {
+    #   責務: [_der_element_length: DERの先頭SEQUENCEの全長（ヘッダー込み）を求める]
+    #   処理: [1: タグがSEQUENCEか確かめる; 2: 短形式・長形式の長さを読み、DERの最小表現だけを許可する; 3: 実データに収まるか確かめる]
+    #   引数: [der: 先頭に証明書を持つDERバイト列]
+    #   戻り値: [int: 先頭要素の全長。末尾に続く信頼情報は含めない]
+    # }
+    @staticmethod
+    def _der_element_length(der: bytes) -> int:
+        if len(der) < 2 or der[0] != 0x30:
+            raise ValueError("Trusted certificate does not start with a DER SEQUENCE")
+        first = der[1]
+        if first < 0x80:
+            header, content = 2, first
+        else:
+            count = first & 0x7F
+            if count == 0 or count > 4 or len(der) < 2 + count:
+                raise ValueError("Invalid DER length in trusted certificate")
+            header = 2 + count
+            length_bytes = der[2:header]
+            content = int.from_bytes(length_bytes, "big")
+            if content < 0x80:
+                raise ValueError("Non-minimal DER length in trusted certificate")
+        if header + content > len(der):
+            raise ValueError("Truncated DER certificate in trusted PEM")
+        return header + content
 
     # {
     #   責務: [bundle_report: 指定パッケージの実バージョンと実CAファイルを検査する]
@@ -181,6 +234,8 @@ class PythonTrustCheck:
                 item.setdefault("errors", []).append(f"{entry}: {type(error).__name__}: {error}")
                 continue
             item["checked_files"] += 1
+            # SSLがCAとして読み込んだ件数だけを積む。CA属性のない証明書は0件のまま。
+            item["ca_count"] += report["ca_count"]
             item["ok"] = item["ok"] and report["ok"]
             if report["removed_root_present"]:
                 item["removed_root_files"].append(str(entry))
@@ -197,7 +252,7 @@ class PythonTrustCheck:
         directories = []
         # Windowsの存在しない既定capathは適用外。明示した空文字や不在パスは拒否する。
         for directory in specification.split(os.pathsep) if explicit or specification else []:
-            item = {"path": directory, "checked_files": 0, "removed_root_files": [], "ok": True}
+            item = {"path": directory, "checked_files": 0, "ca_count": 0, "removed_root_files": [], "ok": True}
             directories.append(item)
             try:
                 self._scan_capath_entries(item, directory)
@@ -222,7 +277,11 @@ class PythonTrustCheck:
             paths = ssl.get_default_verify_paths()
             result["default_verify_paths"] = paths._asdict()
             result["capath"] = self.capath_report(paths)
-            result["ok"] = result["ok"] and result["capath"]["ok"]
+            # CAファイルが無くても、capathのハッシュ名CAが実在すれば信頼ストアとして数える。
+            result["capath_ca_count"] = sum(item["ca_count"] for item in result["capath"]["directories"])
+            # 両方とも0件の時だけ空ストアとし、除去対象ルートの残存はどちら側でも不合格にする。
+            store_ok = not result["removed_root_present"] and (result["ca_count"] > 0 or result["capath_ca_count"] > 0)
+            result["ok"] = store_ok and result["capath"]["ok"]
             return result
         except (OSError, ValueError) as error:
             return {"ok": False, "error": f"{type(error).__name__}: {error}"}
