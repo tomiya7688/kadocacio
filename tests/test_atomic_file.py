@@ -2,12 +2,13 @@
 
 import json
 import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.core.atomic_file import atomic_write_bytes, atomic_write_text
+from scripts.core.atomic_file import _attach_note, atomic_write_bytes, atomic_write_text
 from scripts.league.league_manager import LeagueManager
 from scripts.league.league_templates import DEFAULT_TEMPLATE_ID, save_template_payload
 from scripts.team.team_data import discover_team_choices
@@ -133,12 +134,108 @@ class AtomicFileCoreTests(unittest.TestCase):
     # }
     def test_skips_temporary_names_already_taken(self):
         target = self.folder / "taken.txt"
-        taken = self.folder / "taken.txt.aaaa.tmp"
+        taken = self.folder / ".aaaa.tmp"
         taken.write_text("残すべき内容", encoding="utf-8")
         with patch("scripts.core.atomic_file.secrets.token_hex", side_effect=["aaaa", "bbbb"]):
             atomic_write_text(target, "新しい内容")
         self.assertEqual(taken.read_text(encoding="utf-8"), "残すべき内容")
         self.assertEqual(target.read_text(encoding="utf-8"), "新しい内容")
+
+    # {
+    #   責務: [test_temporary_name_is_shorter_than_long_target_name: 日本語80字の保存先名でも一時名が保存先名より短い]
+    #   処理: [1: 日本語80字に.jsonを付けた保存先を用意する; 2: 書込み中にフォルダの名前を記録する; 3: 一時名が保存先名より短く、保存先名が255バイト以内であることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_temporary_name_is_shorter_than_long_target_name(self):
+        target = self.folder / ("あ" * 80 + ".json")
+        seen: list[str] = []
+
+        # {
+        #   責務: [record_and_write: 書込み中の一時ファイル名を記録してから書く]
+        #   処理: [1: 保存先以外のフォルダの名前を記録する; 2: 内容を書く]
+        #   引数: [handle: 書込み先; content: 書く内容]
+        #   戻り値: [None: 書込みを行う]
+        # }
+        def record_and_write(handle, content):
+            seen.extend(item.name for item in self.folder.iterdir() if item != target)
+            handle.write(content)
+
+        atomic_write_text(target, "内容", writer=record_and_write)
+        self.assertEqual(len(seen), 1)
+        self.assertLess(len(seen[0].encode("utf-8")), len(target.name.encode("utf-8")))
+        self.assertLessEqual(len(target.name.encode("utf-8")), 255)
+
+    # {
+    #   責務: [test_read_only_target_follows_os_rules: 読取専用の保存先への保存は、Windowsでは失敗しLinuxでは成功する]
+    #   処理: [1: 読取専用の保存先を作り終了時に属性を戻す; 2: 保存する; 3: Windowsは元の例外と元の内容、Linuxは新しい内容を確かめ、一時ファイルが残らないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: OSごとの期待と違えば失敗する]
+    # }
+    def test_read_only_target_follows_os_rules(self):
+        target = self.folder / "readonly.txt"
+        target.write_text("元の内容", encoding="utf-8")
+        os.chmod(target, stat.S_IREAD)
+        self.addCleanup(os.chmod, target, stat.S_IREAD | stat.S_IWRITE)
+        if os.name == "nt":
+            with self.assertRaises(PermissionError):
+                atomic_write_text(target, "新しい内容")
+            self.assertEqual(target.read_text(encoding="utf-8"), "元の内容")
+        else:
+            atomic_write_text(target, "新しい内容")
+            self.assertEqual(target.read_text(encoding="utf-8"), "新しい内容")
+        self.assertEqual(temporary_files(self.folder), [])
+
+    # {
+    #   責務: [test_original_exception_survives_failed_cleanup: 一時ファイルの後始末が失敗しても元の例外と元の内容を残す]
+    #   処理: [1: 置換と一時ファイルの削除をそれぞれ失敗させる; 2: 保存する; 3: 元の例外が出ること、注記に残った一時ファイルの場所があること、元の内容が残ることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_original_exception_survives_failed_cleanup(self):
+        target = self.folder / "keep.txt"
+        target.write_text("元の内容", encoding="utf-8")
+        with (
+            patch("os.replace", side_effect=PermissionError("元の例外")),
+            patch.object(Path, "unlink", side_effect=OSError("後始末失敗")),
+        ):
+            with self.assertRaises(PermissionError) as caught:
+                atomic_write_text(target, "新しい内容")
+        self.assertEqual(str(caught.exception), "元の例外")
+        # 注記はadd_noteがある版（3.11以降）でだけ付く。無い版でも元の例外が出ることは上の確認で保証する。
+        if hasattr(caught.exception, "add_note"):
+            self.assertIn("一時ファイルを消せませんでした", "\n".join(caught.exception.__notes__))
+        self.assertEqual(target.read_text(encoding="utf-8"), "元の内容")
+
+    # {
+    #   責務: [test_exception_without_add_note_keeps_original: add_noteが無い例外でも元の例外を隠さない]
+    #   処理: [1: add_noteを無効にした例外型で置換を失敗させる; 2: 後始末も失敗させる; 3: 元の例外型と内容が残ることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_exception_without_add_note_keeps_original(self):
+        class WithoutNote(PermissionError):
+            add_note = None
+
+        target = self.folder / "plain.txt"
+        target.write_text("元の内容", encoding="utf-8")
+        with (
+            patch("os.replace", side_effect=WithoutNote("元の例外")),
+            patch.object(Path, "unlink", side_effect=OSError("後始末失敗")),
+        ):
+            with self.assertRaises(WithoutNote) as caught:
+                atomic_write_text(target, "新しい内容")
+        self.assertEqual(str(caught.exception), "元の例外")
+        self.assertEqual(target.read_text(encoding="utf-8"), "元の内容")
+
+    # {
+    #   責務: [test_attach_note_skips_when_add_note_missing: add_noteが無いオブジェクトへ注記を付けても失敗しない]
+    #   処理: [1: add_noteを持たないオブジェクトへ注記を付ける; 2: 例外が出ないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 例外が出れば失敗する]
+    # }
+    def test_attach_note_skips_when_add_note_missing(self):
+        _attach_note(object(), "注記")
 
 
 # {

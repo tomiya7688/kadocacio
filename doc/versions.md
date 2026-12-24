@@ -152,6 +152,18 @@ ver 0.7.117
 
   画面設定を、未使用の一時名から置き換えて保存する。
 
+- godot/scripts/data/team_file_store.gd
+
+  保存先を置いたまま複製してから置き換え、保存中に終了しても元のファイルが無くならないようにする。
+
+- godot/tests/team_file_store_tests.gd
+
+  複製・置き換え・戻しの失敗で、元の内容が残ることを確かめる。
+
+- godot/README.md
+
+  チームファイルの検査数を直す。
+
 - godot/tests/run_tests.gd
 
   画面設定の保存が、同名の一時ファイルを壊さないことを確かめる。

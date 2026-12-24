@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import subprocess
 import tempfile
 import unittest
@@ -298,6 +299,24 @@ class GodotRunnerTests(unittest.TestCase):
                 ):
                     self.assertEqual(runner._run_league_save_check(Path("engine"), Path("project"), 5), status)
                 verify.assert_called_once_with(oracle.parent / "godot_saves", {})
+
+    def test_league_save_failure_is_printed_even_when_stdout_cannot_encode_it(self):
+        # WindowsのCIは標準出力がcp1252のため、日本語の理由でも落ちずに失敗を返すことを確かめます。
+        raw = io.BytesIO()
+        stdout = io.TextIOWrapper(raw, encoding="cp1252")
+        completed = subprocess.CompletedProcess(["engine"], 0, "FAIL: 枠\nKADOCALCIO_LEAGUE_SAVE_TESTS:", "")
+        with tempfile.TemporaryDirectory() as folder:
+            oracle = Path(folder) / "oracle.json"
+            oracle.write_text("{}", encoding="utf-8")
+            with (
+                patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=(oracle, {})),
+                patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=["new: 枠が変わりました"]),
+                patch.object(runner.subprocess, "run", return_value=completed),
+                patch("sys.stdout", stdout),
+            ):
+                self.assertEqual(runner._run_league_save_check(Path("engine"), Path("project"), 5), 1)
+            stdout.flush()
+        self.assertIn(b"FAIL: new: \\u67a0", raw.getvalue())
 
     def test_tackle_checks_run_the_tackle_script_with_the_fixture(self):
         with patch("scripts.tools.godot_tackle_fixture.write_tackle_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
