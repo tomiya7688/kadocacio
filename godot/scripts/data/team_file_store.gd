@@ -267,12 +267,16 @@ static func write_json_atomic(path: String, value: Variant, rename: Callable = C
 	var file: FileAccess = FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		return _atomic_result(false, error_string(FileAccess.get_open_error()), [])
-	file.store_string(to_json_text(value) + "\n")
+	# 書いたバイト列を後で照合するため、保存前に文字列からバイト列を作ります。
+	var bytes: PackedByteArray = (to_json_text(value) + "\n").to_utf8_buffer()
+	file.store_buffer(bytes)
 	var write_error: Error = file.get_error()
 	file.close()
-	if write_error != OK:
+	# close時のフラッシュ失敗（ディスク満杯など）は get_error で見えないので、読み直して内容を確かめます。
+	if write_error != OK or not _holds_bytes(temporary, bytes):
 		DirAccess.remove_absolute(temporary)
-		return _atomic_result(false, error_string(write_error), [])
+		var reason: Error = write_error if write_error != OK else ERR_FILE_CANT_WRITE
+		return _atomic_result(false, error_string(reason), [])
 	# 既存の目的ファイルは保存先に置いたまま複製します。複製に失敗したら、作りかけを消して元に触れず終えます。
 	var backup: String = ""
 	if FileAccess.file_exists(path):
@@ -280,6 +284,9 @@ static func write_json_atomic(path: String, value: Variant, rename: Callable = C
 		var copied: int = duplicator.call(path, backup)
 		if copied != OK:
 			return _atomic_result(false, error_string(copied), _remove_files([temporary, backup]))
+		# 複製が途中で切れていても保存先は元のままなので、複製を消して失敗を返します。
+		if not _same_content(path, backup):
+			return _atomic_result(false, error_string(ERR_FILE_CANT_WRITE), _remove_files([temporary, backup]))
 	var placed: int = mover.call(temporary, path)
 	if placed != OK:
 		return _after_failed_place(path, temporary, backup, placed, mover)
@@ -287,6 +294,29 @@ static func write_json_atomic(path: String, value: Variant, rename: Callable = C
 		return _atomic_result(true, "", [])
 	# 新しい内容が置かれた後に複製を消します。消せない時も保存は成功のままで、残した場所を報告します。
 	return _atomic_result(true, "", _remove_files([backup]))
+
+
+# {
+#   責務: [_holds_bytes: ファイルの内容が期待するバイト列と完全に一致するかを確かめます]
+#   処理: [1: ファイルが無ければ偽; 2: 中身を読み、長さと各バイトが一致するかを比べます]
+#   引数: [path: 確かめるOS絶対パス; expected: 期待するバイト列]
+#   戻り値: [bool: 一致すればtrue]
+# }
+static func _holds_bytes(path: String, expected: PackedByteArray) -> bool:
+	if not FileAccess.file_exists(path):
+		return false
+	return FileAccess.get_file_as_bytes(path) == expected
+
+
+# {
+#   責務: [_same_content: 二つのファイルの内容が同じかをSHA-256で比べます]
+#   処理: [1: どちらかのダイジェストが空なら失敗として偽; 2: 二つのダイジェストが同じかを比べます]
+#   引数: [path: 比べる元のOS絶対パス; other: 比べる先のOS絶対パス]
+#   戻り値: [bool: 同じ内容ならtrue]
+# }
+static func _same_content(path: String, other: String) -> bool:
+	var digest: String = FileAccess.get_sha256(path)
+	return not digest.is_empty() and digest == FileAccess.get_sha256(other)
 
 
 # {
