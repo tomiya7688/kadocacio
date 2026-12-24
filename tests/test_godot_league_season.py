@@ -67,13 +67,17 @@ def test_counts_meet_minimums(document: dict) -> None:
 
 
 def test_both_pk_outcomes_appear_in_playoffs(document: dict) -> None:
-    # 入替戦の同点は、下位が勝つ場合と上位が勝つ場合の両方を含むことを、結果の辞書から確かめます。
-    outcomes = {
-        event["promoted"]
-        for scenario in document["scenarios"]
-        for step in scenario["steps"]
-        for event in step["state"]["promotion_events"]
-    }
+    # 同点でPK結果のある入替戦だけを数え、下位が勝つ場合と上位が勝つ場合の両方があることを確かめます。
+    outcomes = set()
+    for scenario in document["scenarios"]:
+        for step in scenario["steps"]:
+            fixtures = {str(fixture["id"]): fixture for fixture in step["state"]["fixtures"]}
+            for event in step["state"]["promotion_events"]:
+                fixture = fixtures.get(str(event["fixture_id"]))
+                if fixture is None or "home_penalties" not in fixture:
+                    continue
+                if fixture.get("home_score") == fixture.get("away_score"):
+                    outcomes.add(event["promoted"])
     assert outcomes == {True, False}
 
 

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_exit_code import ExitCode
@@ -19,6 +20,46 @@ from scripts.tools.cli_result import CliResult
 
 # 壊れた入力データが原因とみなす例外。
 DATA_ERRORS = (ValueError, TypeError, KeyError, AttributeError)
+
+
+# {
+#   責務: [OutputConflictError: 結果ファイルの出力先が変更対象と重なったことを、書込み前の中止として伝える]
+#   処理: [1: 重なった対象の表示名を文字列として保持する; 2: _executeが使い方の誤り（終了コード2）へ変換する]
+#   フィールド: [message: 重なった対象の表示名]
+#   副作用: [なし。例外を投げるだけで、ファイルには触れない]
+#   補足: [変更処理より前に投げること。投げた時点で何も書いていない前提]
+# }
+class OutputConflictError(Exception):
+    pass
+
+
+# {
+#   責務: [_normalized: パスを比較用の正規形にする（大文字小文字・相対表記の違いを同一とみなす）]
+#   処理: [1: 絶対パスへ解決する; 2: OSの規則で大文字小文字を正規化する]
+#   引数: [path: 比較するパス]
+#   戻り値: [Path: 比較用の正規形]
+# }
+def _normalized(path: str | Path) -> Path:
+    return Path(os.path.normcase(str(Path(path).resolve())))
+
+
+# {
+#   責務: [ensure_output_separate: 結果ファイルの出力先が変更対象と重ならないことを、書込み前に確かめる]
+#   処理: [1: 出力先が無ければ何もしない; 2: 変更対象のどれかと同じパスなら例外にする; 3: 出力先が書込み先フォルダの中なら例外にする]
+#   引数: [output: --outputの値（無ければNone）; targets: 変更対象のパス; folders: 中へ書かない書込み先フォルダ（バックアップ先など）]
+#   戻り値: [None: 重ならない。重なればOutputConflictError]
+# }
+def ensure_output_separate(output: str | None, targets: Iterable[str | Path], folders: Iterable[str | Path] = ()) -> None:
+    if not output:
+        return
+    out = _normalized(output)
+    for target in targets:
+        if _normalized(target) == out:
+            raise OutputConflictError(str(target))
+    for folder in folders:
+        normalized = _normalized(folder)
+        if out == normalized or normalized in out.parents:
+            raise OutputConflictError(str(folder))
 
 
 # {
@@ -81,6 +122,11 @@ def _execute(command: str, args: argparse.Namespace, operation: Callable) -> Cli
     try:
         summary, message, warnings = operation(progress)
         result.warnings.extend(warnings)
+    except OutputConflictError as error:
+        # 変更の前に止めたので、ファイルは変更していない。
+        result.exit_code = ExitCode.USAGE
+        result.errors.append(CliIssue("output", str(args.output), "output-conflicts", f"変更対象と重なります: {error}"))
+        summary, message = dict(progress.details), "出力先が変更対象と重なるため中止しました（ファイルは変更していません）"
     except (Exception, KeyboardInterrupt) as error:
         if args.debug:
             traceback.print_exc(file=sys.stderr)
@@ -112,7 +158,11 @@ def run_mutation(command: str, args: argparse.Namespace, operation: Callable) ->
         result = CliResult(command, ExitCode.USAGE, {"message": "出力先の指定に誤りがあります"}, errors=[issue])
     else:
         result = _execute(command, args, operation)
-        if args.output and args.dry_run:
+        conflicted = any(item.rule == "output-conflicts" for item in result.errors)
+        if conflicted:
+            # 出力先が変更対象と重なる時は、結果ファイルで対象を上書きしないよう書かない。
+            pass
+        elif args.output and args.dry_run:
             result.warnings.append(
                 CliIssue("output", args.output, "dry-run-no-output", "dry-runのため結果ファイルは書きません")
             )

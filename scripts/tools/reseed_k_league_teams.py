@@ -14,7 +14,7 @@ from scripts.tools.cli_atomic_write import atomic_write_bytes, atomic_write_text
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
-from scripts.tools.cli_runner import run_mutation
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 
 DEFAULT_TEMPLATE_PATH = PROJECT_ROOT / "league_templates" / "K1-K9.json"
@@ -148,6 +148,8 @@ def updated_template(template: dict, plan: list[dict]) -> dict:
 #   戻り値: [None: バックアップを作る。失敗はOSError]
 # }
 def backup_reseed_sources(plan: list[dict], backup_directory: Path, teams_root: Path) -> None:
+    # 計画が空でも manifest.json を書けるように、先にバックアップのフォルダを作る。
+    backup_directory.mkdir(parents=True, exist_ok=True)
     for entry in plan:
         source = entry["source"]
         relative = source.relative_to(teams_root)
@@ -254,10 +256,14 @@ def _restore_removed_sources(
     failures: list[tuple[Path, OSError]] = []
     for entry in moves:
         source = entry["source"]
-        backup = backup_directory / "teams" / source.relative_to(teams_root)
-        if source.exists() or not backup.exists():
+        if source.exists():
+            # 移動されていない対象は、そのままにする。
             continue
+        backup = backup_directory / "teams" / source.relative_to(teams_root)
         try:
+            if not backup.exists():
+                # 移動元も退避先も無いので、戻せない対象として記録する。
+                raise FileNotFoundError(f"移動元もバックアップも見つかりません: {backup}")
             source.parent.mkdir(parents=True, exist_ok=True)
             _restore_file(backup, source)
         except OSError as error:
@@ -463,10 +469,15 @@ def main(argv: list[str] | None = None) -> int:
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
+        progress.current = args.checkpoint
         checkpoint = load_json_object(args.checkpoint)
+        progress.current = args.template
         template = load_json_object(args.template)
         plan = build_reseed_plan(checkpoint, template, teams_root=args.teams_root)
         moves = [entry for entry in plan if entry["move_required"]]
+        # 結果ファイルが移動元・移動先・テンプレート・バックアップ先の中と重なれば、書く前に断る（dry-runでも同じ）。
+        targets = [*[e["source"] for e in moves], *[e["destination"] for e in moves], args.template]
+        ensure_output_separate(args.output, targets, folders=[args.backup_root])
         apply_reseed_plan(
             plan,
             template,
