@@ -670,6 +670,11 @@ if __name__ == "__main__":
     unittest.main()
 
 
+# {
+#   責務: [WriteGuardTests: 書込み前の出力先・生成先・読込み対象の検査を試験する]
+#   フィールド: [root: 一時フォルダ（WriteToolCaseから継承）]
+#   副作用: [一時フォルダへ書く。実データには触れない]
+# }
 class WriteGuardTests(WriteToolCase):
     # {
     #   責務: [test_generate_k_rejects_output_on_template: 生成のテンプレートを結果ファイルにすると、書かずに終了コード2で断る]
