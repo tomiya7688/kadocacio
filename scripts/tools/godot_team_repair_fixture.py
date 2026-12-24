@@ -82,13 +82,23 @@ def template_cases() -> list[dict]:
                         for profile_id in profiles:
                             rng = random.Random(int(seed))
                             team = editor.create_team_template(
-                                mode, target=target, spread=spread, rng=rng, profile_id=profile_id,
+                                mode,
+                                target=target,
+                                spread=spread,
+                                rng=rng,
+                                profile_id=profile_id,
                             )
-                            cases.append({
-                                "mode": mode, "seed": seed, "spread": spread,
-                                "target": target, "profile": profile_id,
-                                "output": team, "after": probe(rng),
-                            })
+                            cases.append(
+                                {
+                                    "mode": mode,
+                                    "seed": seed,
+                                    "spread": spread,
+                                    "target": target,
+                                    "profile": profile_id,
+                                    "output": team,
+                                    "after": probe(rng),
+                                }
+                            )
     finally:
         editor.new_team_id = original
     return cases
@@ -103,14 +113,15 @@ def template_cases() -> list[dict]:
 def add_player_cases() -> list[dict]:
     # 初期値の追加は乱数を引かないことを、後続値で確かめます。
     cases: list[dict] = []
-    for seed, (label, ids, numbers) in zip(ADD_SEEDS, (
-        ("empty", [], []),
-        ("gaps", ["2", "5"], ["1", "3"]),
-        ("full", ["1", "2"], ["1", "2"]),
-    )):
-        payload = {"選手一覧": [
-            {"選手ID": identifier, "背番号": number} for identifier, number in zip(ids, numbers)
-        ]}
+    for seed, (label, ids, numbers) in zip(
+        ADD_SEEDS,
+        (
+            ("empty", [], []),
+            ("gaps", ["2", "5"], ["1", "3"]),
+            ("full", ["1", "2"], ["1", "2"]),
+        ),
+    ):
+        payload = {"選手一覧": [{"選手ID": identifier, "背番号": number} for identifier, number in zip(ids, numbers)]}
         before = deepcopy(payload)
         rng = random.Random(int(seed))
         index = editor.add_default_player(payload, rng)
@@ -246,14 +257,16 @@ def repair_fixture_cases() -> list[dict]:
         if value != before:
             raise ValueError(f"repair must not change its input: {name}")
         issues = editor.validate_payload(repaired)
-        cases.append({
-            "name": name,
-            "seed": seed,
-            "input": before,
-            "output": repaired,
-            "issues": [{"path": issue.path, "message": issue.message} for issue in issues],
-            "after": probe(rng),
-        })
+        cases.append(
+            {
+                "name": name,
+                "seed": seed,
+                "input": before,
+                "output": repaired,
+                "issues": [{"path": issue.path, "message": issue.message} for issue in issues],
+                "after": probe(rng),
+            }
+        )
     return cases
 
 
