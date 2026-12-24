@@ -22,6 +22,40 @@ ver num.num.num
 
 ---
 
+ver 0.7.113
+
+実行中のPythonの版と証明書の状態を、読み取りだけで調べるツールを追加しました（#153）。
+
+追加したファイル
+
+- scripts/tools/python_trust_check.py
+
+  CPython・pip・certifiの版と、除去済みルート証明書の有無を調べ、JSONと終了コードで返す。
+
+- tests/test_python_trust_check.py
+
+  合格・版不足・未対応の系列・壊れた証明書・引数誤りの判定を確かめる。
+
+- doc/Python証明書対応.md
+
+  使い方、結果の見方、検査の範囲、起動時に強制しない理由を説明する。
+
+変更したファイル
+
+- doc/クラス一覧.md
+
+  PythonTrustCheckを追加。
+
+- doc/開発者ツール対応表.md
+
+  証明書の確認ツールを追加。
+
+- scripts/tools/CONTEXT.md
+
+  ツールの追加を反映。
+
+---
+
 ver 0.7.112
 
 リーグの日程と順位表の計算をGodotへ移植し、Pythonの結果と照合するようにしました（#136の第一段）。
