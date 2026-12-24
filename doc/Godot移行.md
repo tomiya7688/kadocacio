@@ -125,6 +125,12 @@
 - 能力値: スキルは試合中の一時的な状態だけを変え、選手定義の能力値は書き換えません。
 - 範囲外: 発動時の演出と音、旧Python版を含む数値バランスの変更は行っていません。
 
+## #136 の進捗
+
+- 完了（第一段・日程と順位表）: 総当りの組合せ、節日の割当て、複数所属チームの日程衝突の解消、入替戦の日、順位表の計算を、Node無しの`league_schedule_rules.gd`と`league_standings_rules.gd`へ移植しました。詳細は[Godotリーグ進行](Godotリーグ進行.md)です。
+- 照合: `scripts/tools/godot_league_schedule_fixture.py`がPythonの結果（総当り22・入替戦日40・日程96・順位144ケース）を作り、`league_schedule_tests.gd`が307検査で照合します（失敗0）。
+- 未移植: トーナメント、入替戦の作成と結果処理、日付進行と結果記録、セーブの保存・読込・旧形式の移行、年度履歴です。このため #136 は続行中です。
+
 ## #138 の進捗
 
 - 完了（第一段・編集サービス）: 画面に依存しない編集処理を移植しました。入力の正規化は`team_editor_normalizer.gd`、保存前の検証は`team_editor_validator.gd`、フォーメーションの割当は`team_editor_formation.gd`、ファイル名とフォルダ名の安全化は`team_editor_filename.gd`です。GUIとCLIが同じ処理を使えるよう、Nodeと入出力を持ちません。

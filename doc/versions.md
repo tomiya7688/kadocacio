@@ -22,6 +22,44 @@ ver num.num.num
 
 ---
 
+ver 0.7.112
+
+リーグの日程と順位表の計算をGodotへ移植し、Pythonの結果と照合するようにしました（#136の第一段）。
+
+追加したファイル
+
+- godot/scripts/league/league_schedule_rules.gd
+
+  総当り・節日・複数所属の日程衝突・入替戦日を計算する
+
+- godot/scripts/league/league_standings_rules.gd
+
+  消化済みの試合から順位表を計算する
+
+- godot/tests/league_schedule_tests.gd / scripts/tools/godot_league_schedule_fixture.py
+
+  Pythonの参照結果を作り、Godotの計算と307検査で照合する
+
+- tests/test_godot_league_schedule.py
+
+  参照データの生成が決定的で、実クラスと一致することを確かめる
+
+- doc/Godotリーグ進行.md
+
+  リーグ進行の移植範囲と未移植の項目をまとめた設計書
+
+変更したファイル
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  Godotの検査の流れへリーグ日程の照合を追加した
+
+- godot/README.md / doc/Godot移行.md / doc/クラス一覧.md
+
+  対応表・進捗・クラス一覧へリーグ日程と順位表を追加した
+
+---
+
 ver 0.7.111
 
 「不動の体幹」を試合の接触処理へつなぎ、全40スキルが照合用の条件で実際に発動することを検査するようにしました（#133・#134）。
