@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Sequence
@@ -51,14 +52,31 @@ def engine_command(engine: Path, project: Path, *args: str) -> list[str]:
     return [str(engine), "--path", str(project), *args]
 
 
+# {
+#   責務: [_print_safely: 標準出力の文字コードで表せない文字があっても、落ちずに出力します]
+#   処理: [1: 表せない文字だけをbackslashreplaceで置き換えます; 2: 出力します]
+#   引数: [text: 出力する文字列; end: 末尾に付ける文字列]
+#   戻り値: [None: 標準出力へ書きます]
+# }
+def _print_safely(text: str, end: str = "\n") -> None:
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), end=end)
+
+
+# {
+#   責務: [run_checked: Godotを実行し、終了コード・エラー行・完了の印で成否を判定します]
+#   処理: [1: 実行して出力を表示します; 2: 終了コードとエラー行を調べます; 3: 完了の印を確かめます]
+#   引数: [command: 実行する引数列; timeout: 制限時間（秒）; markers: 出力に必要な印]
+#   戻り値: [int: 成功は0、失敗は非0]
+# }
 def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
     """Godot can log import/script errors and still exit 0; fail on either."""
     result = subprocess.run(
         list(command), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=timeout, check=False,
     )
-    print(result.stdout, end="")
-    print(result.stderr, end="")
+    _print_safely(result.stdout, end="")
+    _print_safely(result.stderr, end="")
     output = result.stdout + result.stderr
     if result.returncode or ERROR_LINE.search(output):
         return result.returncode or 1
@@ -126,6 +144,33 @@ def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int
             engine, project, "--headless", "--script", "res://tests/league_season_tests.gd",
             "--", "--oracle", str(oracle),
         ), timeout, ("KADOCALCIO_LEAGUE_SEASON_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_league_save_check: リーグのセーブ処理を隔離fixtureで照合し、Godotの保存をPythonで読み返します]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: Godotが書いたセーブを参照で読み返し、原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: 成功は0、照合か読み返しの失敗は非0]
+# }
+def _run_league_save_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_save_fixture import verify_godot_saves, write_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_fixture()
+    try:
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_league_save_checks.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SAVE_TESTS:",))
+        if status:
+            return status
+        document = json.loads(oracle.read_text(encoding="utf-8"))
+        problems = verify_godot_saves(oracle.parent / "godot_saves", document)
+        for problem in problems:
+            _print_safely(f"FAIL: {problem}")
+        return 1 if problems else 0
     finally:
         assert_sources_unchanged(fingerprints)
 
@@ -220,7 +265,10 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
-    return _run_league_season_check(engine, project, timeout)
+    status = _run_league_season_check(engine, project, timeout)
+    if status:
+        return status
+    return _run_league_save_check(engine, project, timeout)
 
 
 def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:
