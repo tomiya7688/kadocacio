@@ -373,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 生成計画を作り、書込みをwrite_generationへ任せて要約を返す]
-    #   処理: [1: 出力先を入力、参照フォルダ、生成先の順に検査しながら計画を作る; 2: 既定では計画表示の警告を付ける; 3: 編集用データを読み、書込みまたは記録を行う]
+    #   処理: [1: 出力先を入力、参照フォルダ、生成先とそのフォルダの順に検査しながら計画を作る; 2: 既定では計画表示の警告を付ける; 3: 編集用データを読み、書込みまたは記録を行う]
     #   引数: [progress: 処理位置と変更対象の記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
@@ -398,7 +398,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("editor_options.jsonが不正です")
         destinations = [generated_destination(entry, args.output_root) for entry in plan]
         # 結果ファイルが生成物・テンプレートと重なれば、書く前に断る（計画表示でも同じ）。
-        ensure_output_separate(args.output, destinations)
+        # 生成先のフォルダ内のJSONはチームとして読まれるので、ファイルだけでなくフォルダの中も断る。
+        ensure_output_separate(args.output, destinations, folders=[path.parent for path in destinations])
         progress.output_checked = True
         existing = existing_destinations(plan, args.output_root)
         write_generation(

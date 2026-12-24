@@ -967,6 +967,21 @@ class OutputGuardTests(WriteToolCase):
             self.assert_conflict(gk, ["--config", path, *self.k_args()], self.root / "source" / "Reference" / "report.json")
 
     # {
+    #   責務: [test_generate_k_rejects_output_in_destination_folder: 生成先のチームフォルダの中へは書かず、生成先の親フォルダ直下は許す]
+    #   処理: [1: 計画表示・dry-run・本実行で生成先フォルダ内の出力先を断ることを確認する; 2: output_root直下へは書けることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_k_rejects_output_in_destination_folder(self):
+        inside = self.root / "teams" / "KadokaOriginalK1" / "report.json"
+        for extra in ([], ["--dry-run"], ["--write"]):
+            self.assert_conflict(gk, [*self.k_args(), *extra], inside)
+        allowed = self.root / "teams" / "report.json"
+        code, out, _ = invoke(gk, *self.k_args(), "--write", "--output", allowed, "--json")
+        self.assertEqual(code, int(ExitCode.SUCCESS), out)
+        self.assertTrue(allowed.is_file())
+
+    # {
     #   責務: [test_generate_original_rejects_output_in_team_folders: A・Bのチームフォルダの中へは書かない]
     #   処理: [1: リーグ定義を置く; 2: A・Bのフォルダの中の出力先を断ることを確認する]
     #   引数: []

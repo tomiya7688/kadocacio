@@ -23,7 +23,7 @@
 
 | ツール | 入力を読む前に検査する対象 | 計画ができ次第、変更の前に検査する対象 |
 | --- | --- | --- |
-| `generate_k_league_teams` | `--config`、`--names-file`、編集用データ、`--template-path` | 設定の「既存チーム参照」のフォルダの中（設定を読んだ直後）、生成先のファイル |
+| `generate_k_league_teams` | `--config`、`--names-file`、編集用データ、`--template-path` | 設定の「既存チーム参照」のフォルダの中（設定を読んだ直後）、生成先のファイルと、生成先のチームフォルダの中 |
 | `generate_original_league_teams` | `--leagues-path`、`--teams-root` 配下のA・Bフォルダの中 | なし |
 | `reseed_k_league_teams` | チェックポイント、`--template`、`--backup-root` の中 | 移動計画の移動元・移動先のフォルダの中 |
 | `migrate_stat_scale` | `--root` の中 | なし |
