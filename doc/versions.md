@@ -22,6 +22,60 @@ ver num.num.num
 
 ---
 
+ver 0.7.117
+
+セーブ、テンプレート、チーム、ユニフォーム、画面設定の保存を、固定名の一時ファイルを使わない安全な置き換えにそろえました。
+
+追加したファイル
+
+- scripts/core/atomic_file.py
+
+  未使用の名前の一時ファイルへ書いてから、保存先を置き換える。
+
+- tests/test_atomic_file.py
+
+  同名の一時ファイルを壊さないこと、置き換えの失敗で元の内容が残ることを確かめる。
+
+変更したファイル
+
+- scripts/league/league_manager.py
+
+  リーグのセーブを共通の置き換え処理で保存する。
+
+- scripts/league/league_templates.py
+
+  リーグテンプレートを共通の置き換え処理で保存する。
+
+- scripts/team/team_editor_data.py
+
+  チームファイルと、旧IDを参照するファイルを共通の置き換え処理で保存する。
+
+- scripts/team/uniform_data.py
+
+  ユニフォームを共通の置き換え処理で書き出す。
+
+- scripts/tools/cli_atomic_write.py
+
+  書込みの本体を共通の処理へ移し、道具用の薄い入口にする。
+
+- godot/scripts/data/ui_preferences_repository.gd
+
+  画面設定を、未使用の一時名から置き換えて保存する。
+
+- godot/tests/run_tests.gd
+
+  画面設定の保存が、同名の一時ファイルを壊さないことを確かめる。
+
+- doc/Godot移行.md
+
+  Pythonの一時名の説明を今の動作に直す。
+
+- scripts/core/CONTEXT.md
+
+  追加したファイルを一覧へ載せる。
+
+---
+
 ver 0.7.116
 
 チームファイルの保存、改名、移動、削除、一覧をGodotへ移植しました（#138の第二段）。
