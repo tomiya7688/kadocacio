@@ -131,6 +131,48 @@ def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int
 
 
 # {
+#   責務: [_run_team_editor_check: チーム編集処理の照合を隔離fixtureで実行し、原本の不変を確かめます]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_editor_tests.gd を実行します; 3: 実行の前後で原本の指紋を照合します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_editor_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_editor_fixture import write_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    # 編集用のfixtureは隔離フォルダへ書き、書き出し後の検査で原本の不変を照合してから終了します。
+    oracle, fingerprints = write_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_editor_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_EDITOR_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_team_file_check: チームファイル操作の照合を隔離fixtureで実行し、原本の不変を確かめます]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_file_store_tests.gd を実行します; 3: 実行の前後で原本の指紋を照合します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_file_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_file_fixture import write_fixture as write_team_file_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    # チームファイル操作のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合してから実行します。
+    oracle, fingerprints = write_team_file_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_file_store_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_FILE_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
 #   責務: [run_team_checks: チーム関連のGodot検査を、オラクル後の原本検査と合わせて順に実行する]
 #   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ追加の3検査を順に実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -159,17 +201,10 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         ), timeout, (marker,))
         if status:
             return status
-    from scripts.tools.godot_team_editor_fixture import write_fixture
-
-    # 編集用のfixtureは隔離フォルダへ書き、書き出し後の検査で原本の不変を照合してから終了します。
-    oracle, fingerprints = write_fixture()
-    try:
-        status = run_checked(engine_command(
-            engine, project, "--headless", "--script", "res://tests/team_editor_tests.gd",
-            "--", "--oracle", str(oracle),
-        ), timeout, ("KADOCALCIO_TEAM_EDITOR_TESTS:",))
-    finally:
-        assert_sources_unchanged(fingerprints)
+    status = _run_team_editor_check(engine, project, timeout)
+    if status:
+        return status
+    status = _run_team_file_check(engine, project, timeout)
     if status:
         return status
     from scripts.tools.godot_league_schedule_fixture import write_fixture as write_league_schedule_fixture
