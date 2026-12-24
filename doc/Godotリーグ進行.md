@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: Python版 `LeagueManager` のリーグ進行を、表示と分けた型付きGDScriptへ段階的に移します。
-- 状態: 第一段（日程と順位表の純粋計算）と第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）を移植済みです。セーブの保存・読込・旧形式の移行、リーグ編集、`simulate_fixture` は未移植です。
-- 最終確認日: 2026-12-24
+- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）を移植済みです。リーグ編集と `simulate_fixture` は未移植です。
+- 最終確認日: 2026-12-25
 - 関連文書: [Godot移行](Godot移行.md)、[Godot移行の対応表](../godot/README.md)、対象Issue [#136](https://github.com/tomiya7688/kadocacio/issues/136)
 
 ## 適用範囲
@@ -43,7 +43,7 @@
 - `last_results` は `(リーグ, 回戦, ホーム名)` で並べます。Godotの `sort_custom` は安定ではないため、元の順番を最後の比較キーにします。
 - 年度履歴へ入れる値は複製します。後から元の状態を変えても履歴は変わりません。
 - `fulltime` が厳密に `true` でない結果は無視します。同じ試合への二重の結果は、最初の一件だけを適用します。
-- 保存は行いません。変更の有無は `save_requests`（代用品の保存回数）で比べ、実ファイルへは触れません。
+- 進行の処理は保存を行いません。変更の有無は `save_requests`（代用品の保存回数）で比べます。保存は第三段の `LeagueSaveStore` を呼出し元が使います。
 
 ## 検証
 
@@ -58,8 +58,67 @@
 - Godot側: `godot/tests/league_schedule_tests.gd` を `python -m scripts.tools.godot_runner test` の中で実行し、全ケースを照合します。
 - Python側: `tests/test_godot_league_schedule.py` が、生成の決定性と実クラスとの一致を検査します。
 
+## 第三段: セーブ
+
+| Python参照 | Godot側（`godot/scripts/league/`） | 責務 |
+|---|---|---|
+| `save_migrations.py` | `league_save_format.gd` | 形式版の判定・検証・v0からv1への移行。ファイルに触れず、入力を変えません。 |
+| `_apply_state` / `_state_payload` | `league_save_codec.gd` | セーブ辞書と `LeagueSeasonState` の相互変換。既定値・丸め・型の選別を合わせます。 |
+| `refresh_teams` / `_migrate_stale_team_ids` / `_update_team_snapshots` / `create_new_save`（状態の部分） | `league_team_refresh.gd` | 保存チームの優先、旧IDの置換、所属の補正、日程の作り直し、新規枠の初期状態。 |
+| `team_snapshot_from_choice` / `team_choice_from_snapshot` | `league_team_snapshot.gd` | チームスナップショットの作成と復元。 |
+| `_safe_save_stem` / `_backup_before_migration` / JSON読込 | `league_save_files.gd` | 名前の整形、範囲とリンクの検査、厳密な読込、上書きしない複製。 |
+| `list_saves` の診断 | `league_save_diagnostics.gd` | 一覧の表示値と読み込めない理由。 |
+| `_prepare_save_directory` / `_load_state` / `save` / `load_save` / `create_new_save` / `delete_save` | `league_save_store.gd` | 置き場の操作と、使用中の枠の管理。 |
+
+`LeagueSaveStore` は、置き場のフォルダ、既定のテンプレート、外部のチーム選択肢を引数で受け取ります。置き場の既定値はなく、実データを勝手に指しません。テンプレートファイルの読み書き（`league_templates.py`）は移植していないため、旧IDを置き換えてもテンプレートファイルは書き換えません。
+
+### 流れ
+
+```mermaid
+flowchart TD
+    A[読込] --> B{読めて形式が正しいか}
+    B -- いいえ --> F[failed_save_pathだけを記録]
+    B -- はい --> C{旧形式か}
+    C -- はい --> D[自動セーブ.json.v0.bak を作る]
+    D -- 失敗 --> F
+    C -- いいえ --> E[状態へ変換]
+    D --> E
+    E -- 失敗 --> F
+    E --> G[save_pathを切替え、チームを結び付けて保存]
+```
+
+### 安全の条件
+
+- 読めない・不正・未来の版のセーブは `save_path` を変えません。使用中の枠そのものが壊れた場合も、`save_path` と `failed_save_path` が同じ間は書きません。
+- バックアップは、既にあれば上書きしません。作れない場合は移行も保存もしません。
+- 使用中の枠を削除すると保存先が空になり、次の保存で復活しません。
+- 読込と削除は置き場直下の `.json` の名前だけを受け付けます。`..`・区切り・絶対パス・ドライブ指定・リンクを拒否します。
+- 新規作成は既存の名前を上書きせず、`_2` から番号を付けます。
+- 書込みは `TeamFileStore.write_json_atomic` を使います。失敗すると元のセーブが残り、`last_save_error` に理由が入ります。
+
+### Python参照との意図した違い
+
+- セーブの未知の最上位キーは、捨てずに書き戻します。
+- 保存済みのチームスナップショットは作り直さず、そのまま書き戻します。無い参加チームの分だけを作ります。Pythonは毎回作り直すため、知らない項目が落ちます。
+- 相対パスや置き場内の絶対パスは、Pythonと違いファイル名へ切り詰めず拒否します。
+- 進行処理が扱えない形（定義や所属の型の違い）、不正なUTF-8、NUL、`NaN` などの非標準JSONは、壊れたセーブとして扱います。
+- JSONの整数値の実数は整数と区別できません。`format_version` の `1.0` は受け付け、保存時は `50.0` を `50` と書きます。2の53乗を超える整数は精度が落ちます。
+- チームの復元はGodotのチーム入力の検証を使います。データ内のチームIDの形式はPythonより厳しく拒否し、一覧に「保存チームを復元できません」と出します。
+- 一覧は、状態へ変換できない枠も読み込めない理由に含めます。更新時刻は秒単位で、同じ時刻は名前順です。
+
+### 性能
+
+`StrictJsonReader` と `TeamFileStore.to_json_text` は文字単位の処理です。2026-12-25に6.6MBのセーブ（999リーグ、30年の結果）で測ると、読込が約21秒、書出しが約12秒でした。一覧は全枠を読むため、大きなセーブが多いほど時間がかかります。高速化は未着手です。
+
+### 検証（第三段）
+
+- 参照データ: `scripts/tools/godot_league_save_fixture.py` が、実際の `LeagueManager` を一時フォルダへ差し替えて実行します。実データは、旧形式の `league_state.json` の複製だけを読みます。
+- Godot側: `godot/tests/run_league_save_checks.gd` が値で照合し、守る条件を試験します。ファイルのリンクを作れない環境（Windowsの権限）では、その検査を飛ばして件数を出します。
+- 逆方向: Godotが書いた3種のセーブを、`verify_godot_saves` がPythonで読み直して比べます。
+- Python側: `tests/test_godot_league_saves.py` が参照データの生成と読み直しの失敗分岐を検査します。
+
 ## 未移植（後続の段）
 
-- `LeagueManager.save()` と、セーブの読込・旧形式の移行（`save_migrations.py`）
 - `simulate_fixture`（試合の実行。結果の入力は移植済みの `apply_headless_results` / `record_result` で受けます）
-- リーグとトーナメントの編集
+- リーグとトーナメントの編集、テンプレートファイルの読み書き
+- セーブを扱う画面と、通常の入口の切替え

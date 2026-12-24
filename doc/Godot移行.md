@@ -131,7 +131,9 @@
 - 照合: `scripts/tools/godot_league_schedule_fixture.py`がPythonの結果（総当り22・入替戦日40・日程96・順位144ケース）を作り、`league_schedule_tests.gd`が307検査で照合します（失敗0）。
 - 完了（第二段・トーナメント・入替戦・日付進行）: トーナメントの組合せと進行、入替戦の作成と結果、日付進行、結果記録、年度切替を、`league_tournament_rules.gd`・`league_promotion_rules.gd`・`league_season_progress.gd`・`league_season_state.gd`へ移植しました。保存はせず、変更の有無を代用品の保存回数で比べます。
 - 照合（第二段）: `scripts/tools/godot_league_season_fixture.py`が実際のPythonメソッドから24シナリオ・752操作の結果を作り、`league_season_tests.gd`が2620検査で照合します（失敗0）。
-- 未移植: セーブの保存・読込・旧形式の移行、`simulate_fixture`、リーグ編集です。このため #136 は続行中です。
+- 完了（第三段・セーブ）: 形式の移行、状態との相互変換、一覧の診断、読込・保存・新規作成・削除、移行前のバックアップ、チームスナップショットの作成と復元を移植しました。壊れたセーブは上書きしません。
+- 照合（第三段）: `scripts/tools/godot_league_save_fixture.py`が一時フォルダで実際の`LeagueManager`を動かし、`run_league_save_checks.gd`が照合します。Godotが書いたセーブはPythonで読み直して確かめます。
+- 未移植: `simulate_fixture`、リーグ編集、テンプレートファイルの読み書き、セーブの画面です。このため #136 は続行中です。
 
 ## #138 の進捗
 
