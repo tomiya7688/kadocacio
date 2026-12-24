@@ -58,6 +58,19 @@ def _discard_temporary(temporary: Path) -> OSError | None:
 
 
 # {
+#   責務: [_attach_note: 例外に注記を付ける。Python 3.10以前では注記を付けず、元の例外をそのまま保つ]
+#   処理: [1: add_noteがあれば注記を付ける; 2: 無ければ何もしない]
+#   引数: [error: 注記を付ける元の例外; message: 注記の文章]
+#   戻り値: [None: 例外を変えない]
+#   補足: [add_noteは3.11以降にだけあるため、無い版でAttributeErrorが元の例外を隠さないよう判定する]
+# }
+def _attach_note(error: BaseException, message: str) -> None:
+    add_note = getattr(error, "add_note", None)
+    if add_note is not None:
+        add_note(message)
+
+
+# {
 #   責務: [_replace_with_temporary: 一時ファイルへ内容を書いてから対象へ置き換える]
 #   処理: [1: 一時ファイルを作る; 2: 内容を書いて保存する; 3: 既存の対象があれば権限を写す; 4: 対象へ置き換える; 5: 失敗時は一時ファイルを消して例外を再送出する]
 #   引数: [path: 置換先; content: 書く内容; binary: バイト列で書くか; encoding: 文字列の文字コード;
@@ -88,7 +101,7 @@ def _replace_with_temporary(
         # 後始末の失敗で元の例外を隠さず、消せなかった一時ファイルの場所を注記に残す。
         cleanup_error = _discard_temporary(temporary)
         if cleanup_error is not None:
-            error.add_note(f"一時ファイルを消せませんでした: {temporary} ({cleanup_error})")
+            _attach_note(error, f"一時ファイルを消せませんでした: {temporary} ({cleanup_error})")
         raise
 
 

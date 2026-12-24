@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.core.atomic_file import atomic_write_bytes, atomic_write_text
+from scripts.core.atomic_file import _attach_note, atomic_write_bytes, atomic_write_text
 from scripts.league.league_manager import LeagueManager
 from scripts.league.league_templates import DEFAULT_TEMPLATE_ID, save_template_payload
 from scripts.team.team_data import discover_team_choices
@@ -195,14 +195,47 @@ class AtomicFileCoreTests(unittest.TestCase):
     def test_original_exception_survives_failed_cleanup(self):
         target = self.folder / "keep.txt"
         target.write_text("元の内容", encoding="utf-8")
-        with patch("os.replace", side_effect=PermissionError("元の例外")), patch.object(
-            Path, "unlink", side_effect=OSError("後始末失敗")
+        with (
+            patch("os.replace", side_effect=PermissionError("元の例外")),
+            patch.object(Path, "unlink", side_effect=OSError("後始末失敗")),
         ):
             with self.assertRaises(PermissionError) as caught:
                 atomic_write_text(target, "新しい内容")
         self.assertEqual(str(caught.exception), "元の例外")
-        self.assertIn("一時ファイルを消せませんでした", "\n".join(caught.exception.__notes__))
+        # 注記はadd_noteがある版（3.11以降）でだけ付く。無い版でも元の例外が出ることは上の確認で保証する。
+        if hasattr(caught.exception, "add_note"):
+            self.assertIn("一時ファイルを消せませんでした", "\n".join(caught.exception.__notes__))
         self.assertEqual(target.read_text(encoding="utf-8"), "元の内容")
+
+    # {
+    #   責務: [test_exception_without_add_note_keeps_original: add_noteが無い例外でも元の例外を隠さない]
+    #   処理: [1: add_noteを無効にした例外型で置換を失敗させる; 2: 後始末も失敗させる; 3: 元の例外型と内容が残ることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 条件を満たさないと失敗する]
+    # }
+    def test_exception_without_add_note_keeps_original(self):
+        class WithoutNote(PermissionError):
+            add_note = None
+
+        target = self.folder / "plain.txt"
+        target.write_text("元の内容", encoding="utf-8")
+        with (
+            patch("os.replace", side_effect=WithoutNote("元の例外")),
+            patch.object(Path, "unlink", side_effect=OSError("後始末失敗")),
+        ):
+            with self.assertRaises(WithoutNote) as caught:
+                atomic_write_text(target, "新しい内容")
+        self.assertEqual(str(caught.exception), "元の例外")
+        self.assertEqual(target.read_text(encoding="utf-8"), "元の内容")
+
+    # {
+    #   責務: [test_attach_note_skips_when_add_note_missing: add_noteが無いオブジェクトへ注記を付けても失敗しない]
+    #   処理: [1: add_noteを持たないオブジェクトへ注記を付ける; 2: 例外が出ないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 例外が出れば失敗する]
+    # }
+    def test_attach_note_skips_when_add_note_missing(self):
+        _attach_note(object(), "注記")
 
 
 # {
