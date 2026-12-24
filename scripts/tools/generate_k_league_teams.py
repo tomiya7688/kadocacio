@@ -58,6 +58,17 @@ def source_team_paths(config: dict, league_number: int, teams_root: Path = TEAMS
     return sorted(source.glob("*.json"), key=lambda path: path.name.casefold()) if source.is_dir() else []
 
 
+# {
+#   責務: [source_team_folders: 設定が参照する既存チームのフォルダを返す（次の生成でチームとして読まれる場所）]
+#   処理: [1: 設定の既存チーム参照のうち空でないフォルダ名をチームの親フォルダへ結ぶ]
+#   引数: [config: 生成設定; teams_root: チームの親フォルダ]
+#   戻り値: [list[Path]: 参照フォルダ（存在しないものも含む）]
+# }
+def source_team_folders(config: dict, teams_root: Path) -> list[Path]:
+    folders = config.get("既存チーム参照", {}).values()
+    return [teams_root / str(folder).strip() for folder in folders if str(folder).strip()]
+
+
 def build_generation_plan(
     config: dict,
     *,
@@ -311,17 +322,13 @@ def write_generation(
             writes.append((destination, json.dumps(payload, ensure_ascii=False, indent=2) + "\n"))
     template_text = json.dumps(league_template_payload(plan), ensure_ascii=False, indent=2) + "\n"
 
-    for destination, content in writes:
+    for destination, content in [*writes, (template_path, template_text)]:
         progress.current = destination
-        if not dry_run:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            _store(destination, content)
-        progress.changed.append(destination)
-    progress.current = template_path
-    if not dry_run:
-        template_path.parent.mkdir(parents=True, exist_ok=True)
-        _store(template_path, template_text)
-    progress.changed.append(template_path)
+        if dry_run:
+            progress.changed.append(destination)
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        progress.record_write(destination, lambda: _store(destination, content))
 
 
 # {
@@ -366,18 +373,23 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 生成計画を作り、書込みをwrite_generationへ任せて要約を返す]
-    #   処理: [1: 設定から計画を作る; 2: 既定では計画表示の警告を付ける; 3: 編集用データを読み、書込みまたは記録を行う]
+    #   処理: [1: 出力先を入力、参照フォルダ、生成先の順に検査しながら計画を作る; 2: 既定では計画表示の警告を付ける; 3: 編集用データを読み、書込みまたは記録を行う]
     #   引数: [progress: 処理位置と変更対象の記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
+        # 引数だけで分かる対象は、入力を読む前に検査する（読込みの失敗で上書きしないため）。
+        inputs = [args.config, args.names_file or args.config, EDITOR_OPTIONS_PATH, args.template_path]
+        ensure_output_separate(args.output, inputs)
         progress.current = args.config
         config = load_generation_config(args.config)
+        ensure_output_separate(args.output, [], folders=source_team_folders(config, TEAMS_DIR))
         progress.current = args.names_file or args.config
         plan = build_generation_plan(
             config,
             league_count=args.leagues,
             teams_per_league=args.teams,
+            teams_root=TEAMS_DIR,
             names_path=args.names_file,
         )
         progress.current = EDITOR_OPTIONS_PATH
@@ -386,7 +398,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("editor_options.jsonが不正です")
         destinations = [generated_destination(entry, args.output_root) for entry in plan]
         # 結果ファイルが生成物・テンプレートと重なれば、書く前に断る（計画表示でも同じ）。
-        ensure_output_separate(args.output, [*destinations, args.template_path])
+        ensure_output_separate(args.output, destinations)
+        progress.output_checked = True
         existing = existing_destinations(plan, args.output_root)
         write_generation(
             plan,

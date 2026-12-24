@@ -23,7 +23,7 @@ from scripts.tools.cli_atomic_write import atomic_write_bytes
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_progress import CliProgress
-from scripts.tools.cli_runner import run_mutation
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 
 def _decode_json_bytes(raw: bytes) -> tuple[str, bytes]:
@@ -141,16 +141,38 @@ def migrate_team_tree(
         if not had_aliases:
             fields.append((TEAM_ID_ALIASES_KEY, aliases))
         progress.current = path
-        if _append_root_fields(path, fields, dry_run=dry_run):
-            progress.changed.append(path)
+        progress.record_write(path, lambda: _append_root_fields(path, fields, dry_run=dry_run))
 
     for reference in dict.fromkeys(Path(path) for path in reference_paths):
         progress.current = reference
-        if reference.is_file() and _replace_reference_ids(reference, replacements, dry_run=dry_run):
-            progress.changed.append(reference)
+        if reference.is_file():
+            progress.record_write(
+                reference, lambda: _replace_reference_ids(reference, replacements, dry_run=dry_run)
+            )
     return replacements
 
 
+# {
+#   責務: [default_reference_directories: 参照ファイルを列挙するフォルダを返す]
+#   処理: [1: 利用者データとリポジトリ直下のテンプレート・セーブのフォルダを並べる]
+#   引数: []
+#   戻り値: [list[Path]: フォルダ（存在しないものも含む）]
+# }
+def default_reference_directories() -> list[Path]:
+    return [
+        LEAGUE_TEMPLATE_DIR,
+        LEAGUE_SAVE_DIR,
+        PROJECT_ROOT / "league_templates",
+        PROJECT_ROOT / "league_save",
+    ]
+
+
+# {
+#   責務: [default_reference_paths: チームIDを参照するファイルの一覧を返す]
+#   処理: [1: 固定のリーグ定義と状態を並べる; 2: 列挙フォルダのJSONを足して重複を除く]
+#   引数: []
+#   戻り値: [list[Path]: 参照ファイル]
+# }
 def default_reference_paths() -> list[Path]:
     root = PROJECT_ROOT
     paths = [
@@ -159,12 +181,7 @@ def default_reference_paths() -> list[Path]:
         root / "leagues.json",
         root / "league_state.json",
     ]
-    for directory in (
-        LEAGUE_TEMPLATE_DIR,
-        LEAGUE_SAVE_DIR,
-        root / "league_templates",
-        root / "league_save",
-    ):
+    for directory in default_reference_directories():
         if directory.is_dir():
             paths.extend(directory.glob("*.json"))
     return list(dict.fromkeys(Path(path) for path in paths))
@@ -184,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 移行を実行して要約を作る]
-    #   処理: [1: 対象フォルダ不在を警告にする; 2: 参照ファイルを列挙; 3: 移行を実行して件数を返す]
+    #   処理: [1: 対象フォルダ不在を警告にする; 2: 参照ファイルを列挙し、出力先が対象と重ならないことを確かめる; 3: 移行を実行して件数を返す]
     #   引数: [progress: 処理位置と対象の記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
@@ -195,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
             else [CliIssue("argument", str(args.teams_root), "missing-root", "対象フォルダがありません")]
         )
         references = [] if args.no_reference_update else default_reference_paths()
+        directories = [] if args.no_reference_update else default_reference_directories()
+        ensure_output_separate(args.output, references, folders=[args.teams_root, *directories])
+        progress.output_checked = True
         replacements = migrate_team_tree(args.teams_root, references, dry_run=args.dry_run, progress=progress)
         verb = "Would migrate" if args.dry_run else "Migrated"
         return {"mapped_ids": len(replacements)}, f"{verb} {len(replacements)} team IDs", warnings

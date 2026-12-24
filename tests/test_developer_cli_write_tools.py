@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -13,6 +14,11 @@ from unittest.mock import patch
 
 from scripts.tools import generate_k_league_teams as gk
 from scripts.tools import reseed_k_league_teams as rs
+from scripts.tools import cli_runner
+from scripts.tools import generate_original_league_teams as go
+from scripts.tools import migrate_stat_scale as mss
+from scripts.tools import migrate_team_ids as mti
+from scripts.tools import migrate_team_metadata as mtm
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_progress import CliProgress
 
@@ -293,10 +299,10 @@ class GenerateOriginalContractTests(WriteToolCase):
 
 
 # {
-#   責務: [ReseedContractTests: Kリーグ再配置の計画・適用・復旧・部分成功を検証する]
-#   フィールド: []
+#   責務: [ReseedFixtureCase: 再配置の試験に使う入力と引数を用意する基底クラス]
+#   フィールド: [root: 一時フォルダ; teams: チームの親フォルダ; template: テンプレート; backup: バックアップ先; checkpoint: 評価結果; ids: チームID]
 # }
-class ReseedContractTests(WriteToolCase):
+class ReseedFixtureCase(WriteToolCase):
     # {
     #   責務: [setUp: 再配置の入力（チーム4件、テンプレート、評価チェックポイント）を一時フォルダに作る]
     #   処理: [1: チームファイルを作る; 2: テンプレートを作る; 3: 評価後の所属を作る]
@@ -368,6 +374,12 @@ class ReseedContractTests(WriteToolCase):
             self.backup,
         ]
 
+
+# {
+#   責務: [ReseedContractTests: Kリーグ再配置の計画・適用・復旧・部分成功を検証する]
+#   フィールド: []
+# }
+class ReseedContractTests(ReseedFixtureCase):
     # {
     #   責務: [test_dry_run_then_apply: dry-runは無変更で、適用は同じ対象を移動しバックアップを残す]
     #   処理: [1: dry-runの無変更を確認する; 2: 適用の対象が一致することを確認する; 3: 移動とバックアップの有無を確認する]
@@ -666,10 +678,6 @@ class ReseedContractTests(WriteToolCase):
         self.assertFalse(missing.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # {
 #   責務: [WriteGuardTests: 書込み前の出力先・生成先・読込み対象の検査を試験する]
 #   フィールド: [root: 一時フォルダ（WriteToolCaseから継承）]
@@ -793,3 +801,323 @@ class WriteGuardTests(WriteToolCase):
         data = json.loads(result.stdout)
         self.assertEqual((result.returncode, data["errors"][0]["rule"]), (int(ExitCode.VALIDATION), "invalid-json"))
         self.assertEqual(Path(data["errors"][0]["path"]), leagues)
+
+
+# {
+#   責務: [interrupt_after: 本物の書込みを終えた直後に中断する差し替え関数を作る]
+#   処理: [1: 本物を呼ぶ; 2: 書込み先が指定の条件に合えば中断を起こす]
+#   引数: [real: 本物の書込み関数; matches: 書込み先を受けて中断するかを返す関数]
+#   戻り値: [function: 差し替え用の関数]
+# }
+def interrupt_after(real, matches):
+    # {
+    #   責務: [wrapper: 書いてから条件に合えば中断する]
+    #   処理: [1: 本物を呼ぶ; 2: 条件に合えばKeyboardInterruptを投げる]
+    #   引数: [path: 書込み先; content: 書く内容; kwargs: 文字コードなどの引数]
+    #   戻り値: [None: 書込みを行う。条件に合えば中断]
+    # }
+    def wrapper(path, content, **kwargs):
+        real(path, content, **kwargs)
+        if matches(Path(path)):
+            raise KeyboardInterrupt
+
+    return wrapper
+
+
+# {
+#   責務: [OutputGuardTests: 結果ファイルが既存データを壊さないことを試験する]
+#   フィールド: [root: 一時フォルダ（WriteToolCaseから継承）]
+# }
+class OutputGuardTests(WriteToolCase):
+    # {
+    #   責務: [k_args: 一時フォルダへ向けたK生成の引数を作る]
+    #   処理: [1: 2リーグ2チームの生成先とテンプレートを一時フォルダへ向ける]
+    #   引数: []
+    #   戻り値: [list: 引数の一覧]
+    # }
+    def k_args(self):
+        return ["--leagues", "2", "--teams", "2", "--output-root", self.root / "teams",
+                "--template-path", self.root / "t.json"]
+
+    # {
+    #   責務: [reseed_missing_args: 無いチェックポイントと、一時フォルダだけを向いた再配置の引数を作る]
+    #   処理: [1: 入力・チーム・退避先を一時フォルダへ向ける]
+    #   引数: []
+    #   戻り値: [list: 引数の一覧]
+    # }
+    def reseed_missing_args(self):
+        return [self.root / "none.json", "--template", self.root / "t.json", "--teams-root", self.root / "teams",
+                "--backup-root", self.root / "backup"]
+
+    # {
+    #   責務: [assert_not_checked: 検査前の失敗では既存の出力先を変えず、警告して元の終了コードを保つことを確かめる]
+    #   処理: [1: 終了コードと警告の分類を比べる; 2: 出力先の内容が変わっていないことを比べる]
+    #   引数: [result: invokeの戻り値; target: 出力先; code: 期待する終了コード]
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def assert_not_checked(self, result, target: Path, code: ExitCode):
+        actual, out, _ = result
+        data = json.loads(out)
+        self.assertEqual(target.read_text(encoding="utf-8"), "keep")
+        self.assertEqual(actual, int(code), out)
+        self.assertIn("output-not-checked", [w["rule"] for w in data["warnings"]])
+        self.assertNotIn("report", [a["action"] for a in data["artifacts"]])
+
+    # {
+    #   責務: [test_early_failure_keeps_argument_targets: 設定が読めなくても、テンプレートと同じ出力先は先に断る]
+    #   処理: [1: 無い設定と既存テンプレートの出力先で実行する; 2: 終了コード2と無変更を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_early_failure_keeps_argument_targets(self):
+        template = write_json(self.root / "t.json", "keep")
+        code, out, _ = invoke(
+            gk, "--config", self.root / "none.json", *self.k_args(), "--write", "--overwrite",
+            "--output", template, "--json",
+        )
+        self.assertEqual(template.read_text(encoding="utf-8"), "keep")
+        self.assertEqual((code, json.loads(out)["errors"][0]["rule"]), (int(ExitCode.USAGE), "output-conflicts"))
+
+    # {
+    #   責務: [test_unchecked_failure_keeps_existing_output: 検査の終わる前の失敗は、既存の出力先へ書かない]
+    #   処理: [1: K生成は無い設定で、再配置は無いチェックポイントで実行する; 2: 無変更と警告を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_unchecked_failure_keeps_existing_output(self):
+        target = write_json(self.root / "other.json", "keep")
+        options = ["--overwrite", "--output", target, "--json"]
+        result = invoke(gk, "--config", self.root / "none.json", *self.k_args(), "--write", *options)
+        self.assert_not_checked(result, target, ExitCode.EXECUTION)
+        result = invoke(rs, *self.reseed_missing_args(), "--apply", *options)
+        self.assert_not_checked(result, target, ExitCode.EXECUTION)
+
+    # {
+    #   責務: [test_unchecked_failure_writes_new_output: 存在しない出力先には、従来どおり失敗の結果を書く]
+    #   処理: [1: 無いチェックポイントで実行する; 2: 結果ファイルの内容を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_unchecked_failure_writes_new_output(self):
+        target = self.root / "report.json"
+        code, _, _ = invoke(rs, *self.reseed_missing_args(), "--apply", "--output", target)
+        self.assertEqual(code, int(ExitCode.EXECUTION))
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["status"], "fail")
+
+    # {
+    #   責務: [test_tool_without_check_keeps_existing_output: 検査を呼び忘れたツールが成功しても、既存の出力先へは書かない]
+    #   処理: [1: 検査しない処理をrun_mutationで実行する; 2: 無変更と警告を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_tool_without_check_keeps_existing_output(self):
+        target = write_json(self.root / "other.json", "keep")
+        args = argparse.Namespace(output=str(target), overwrite=True, dry_run=False, debug=False, json=True)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli_runner.run_mutation("x", args, lambda progress: ({}, "ok", []))
+        self.assert_not_checked((code, out.getvalue(), ""), target, ExitCode.SUCCESS)
+
+    # {
+    #   責務: [assert_conflict: 出力先を変更対象の中にすると、書かずに終了コード2で断ることを確かめる]
+    #   処理: [1: 実行前の全ファイルを控える; 2: 終了コードと分類と無変更を比べる]
+    #   引数: [module: CLIモジュール; args: 引数; target: 出力先]
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def assert_conflict(self, module, args, target: Path):
+        before = snapshot(self.root)
+        code, out, _ = invoke(module, *args, "--overwrite", "--output", target, "--json")
+        self.assertEqual(snapshot(self.root), before, str(target))
+        self.assertEqual((code, json.loads(out)["errors"][0]["rule"]), (int(ExitCode.USAGE), "output-conflicts"))
+
+    # {
+    #   責務: [test_generate_k_rejects_output_in_source_folder: 参照する既存チームのフォルダの中へは書かない]
+    #   処理: [1: 参照フォルダを持つ設定とチームの親フォルダを一時フォルダに作る; 2: その中の出力先を断ることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_k_rejects_output_in_source_folder(self):
+        config = json.loads(gk.DEFAULT_CONFIG_PATH.read_text(encoding="utf-8-sig"))
+        config["既存チーム参照"] = {"1": "Reference"}
+        path = write_json(self.root / "config.json", config)
+        (self.root / "source" / "Reference").mkdir(parents=True)
+        with patch.object(gk, "TEAMS_DIR", self.root / "source"):
+            self.assert_conflict(
+                gk, ["--config", path, *self.k_args()], self.root / "source" / "Reference" / "report.json"
+            )
+
+    # {
+    #   責務: [test_generate_original_rejects_output_in_team_folders: A・Bのチームフォルダの中へは書かない]
+    #   処理: [1: リーグ定義を置く; 2: A・Bのフォルダの中の出力先を断ることを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_original_rejects_output_in_team_folders(self):
+        leagues = write_json(self.root / "leagues.json", {"リーグ一覧": []})
+        args = ["--teams-root", self.root / "teams", "--leagues-path", leagues]
+        for folder in ("kadoka_original_A", "kadoka_original_B"):
+            self.assert_conflict(go, args, self.root / "teams" / folder / "report.json")
+
+    # {
+    #   責務: [test_migrations_reject_output_on_targets: 移行ツールは、対象のJSONと列挙するフォルダの中へは書かない]
+    #   処理: [1: 対象のチームを置く; 2: 3ツールで対象と同じ出力先、フォルダの中の出力先を断ることを確認する; 3: 参照ファイルも断る]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_migrations_reject_output_on_targets(self):
+        folder = self.root / "teams" / "kadoka_original_A"
+        team = write_json(folder / "a.json", {"選手一覧": []})
+        reference = write_json(self.root / "leagues.json", {"リーグ一覧": []})
+        with patch.object(mti, "default_reference_paths", return_value=[reference]):
+            for module, option in ((mss, "--root"), (mtm, "--teams-root"), (mti, "--teams-root")):
+                for target in (team, folder / "report.json"):
+                    self.assert_conflict(module, [option, self.root / "teams"], target)
+            self.assert_conflict(mti, ["--teams-root", self.root / "teams"], reference)
+
+    # {
+    #   責務: [assert_interrupted: 置換後の中断は変更として、置換前の中断は変更なしとして記録することを確かめる]
+    #   処理: [1: 終了コードと変更件数を比べる; 2: 分類がinterruptedであることを比べる]
+    #   引数: [result: invokeの戻り値; code: 期待する終了コード; changed: 期待する変更件数]
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def assert_interrupted(self, result, code: ExitCode, changed: int):
+        actual, out, _ = result
+        data = json.loads(out)
+        self.assertEqual((actual, data["summary"]["changed"], len(data["artifacts"])), (int(code), changed, changed))
+        self.assertEqual(data["errors"][0]["rule"], "interrupted")
+
+    # {
+    #   責務: [test_generate_k_records_interrupted_replacement: K生成はチームとテンプレートの置換直後の中断も記録する]
+    #   処理: [1: 1件目のチームの直後に中断する; 2: テンプレートの直後に中断する; 3: 置換前の中断は記録しない]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_generate_k_records_interrupted_replacement(self):
+        args = [*self.k_args(), "--write", "--overwrite", "--json"]
+        with patch.object(gk, "atomic_write_text", side_effect=KeyboardInterrupt), patch.object(
+            gk, "atomic_write_bytes", side_effect=KeyboardInterrupt
+        ):
+            self.assert_interrupted(invoke(gk, *args), ExitCode.EXECUTION, 0)
+        with patch.object(gk, "atomic_write_text", interrupt_after(gk.atomic_write_text, lambda p: True)), patch.object(
+            gk, "atomic_write_bytes", interrupt_after(gk.atomic_write_bytes, lambda p: True)
+        ):
+            self.assert_interrupted(invoke(gk, *args), ExitCode.PARTIAL, 1)
+        (self.root / "t.json").unlink(missing_ok=True)
+        template = interrupt_after(gk.atomic_write_text, lambda p: p.name == "t.json")
+        with patch.object(gk, "atomic_write_text", template):
+            self.assert_interrupted(invoke(gk, *args), ExitCode.PARTIAL, 5)
+
+    # {
+    #   責務: [test_other_tools_record_interrupted_replacement: 元チーム生成と移行ツールも置換直後の中断を記録する]
+    #   処理: [1: 1件目の書込み直後に中断する; 2: 終了コード4と1件の記録を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_other_tools_record_interrupted_replacement(self):
+        leagues = write_json(self.root / "leagues.json", {"リーグ一覧": []})
+        with patch.object(go, "atomic_write_text", interrupt_after(go.atomic_write_text, lambda p: True)):
+            result = invoke(go, "--teams-root", self.root / "go", "--leagues-path", leagues, "--json")
+        self.assert_interrupted(result, ExitCode.PARTIAL, 1)
+        for module, name, option in (
+            (mss, "atomic_write_text", "--root"),
+            (mti, "atomic_write_bytes", "--teams-root"),
+            (mtm, None, "--teams-root"),
+        ):
+            root = self.root / module.__name__.rsplit(".", 1)[-1]
+            write_json(root / "kadoka_original_A" / "a.json", {"選手一覧": []})
+            if name:
+                patcher = patch.object(module, name, interrupt_after(getattr(module, name), lambda p: True))
+            else:
+                real = Path.replace
+                patcher = patch.object(Path, "replace", interrupt_after(real, lambda p: p.suffix == ".tmp"))
+            extra = ["--no-reference-update"] if module is mti else []
+            with patcher:
+                result = invoke(module, option, root, *extra, "--json")
+            self.assert_interrupted(result, ExitCode.PARTIAL, 1)
+
+
+# {
+#   責務: [ReseedFailureTests: 再配置の書込み前の失敗と失敗位置の記録を試験する]
+#   フィールド: [root: 一時フォルダ; teams: チームの親フォルダ; template: テンプレート; checkpoint: 評価結果]
+# }
+class ReseedFailureTests(ReseedFixtureCase):
+    # {
+    #   責務: [apply: 再配置を適用してJSONを返す]
+    #   処理: [1: --applyと--jsonで実行する; 2: 出力を読む]
+    #   引数: [extra: 追加の引数]
+    #   戻り値: [tuple: 終了コードと結果のdict]
+    # }
+    def apply(self, *extra):
+        code, out, _ = invoke(rs, *self.args(), "--apply", "--json", *extra)
+        return code, json.loads(out)
+
+    # {
+    #   責務: [test_template_write_failure_is_no_change: テンプレートを置換できず元のままなら、変更なしと報告する]
+    #   処理: [1: テンプレートの書込みと復旧の書込みを失敗させる; 2: 終了コード3と空の記録と無変更を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_template_write_failure_is_no_change(self):
+        before = snapshot(self.teams) | {"template": self.template.read_bytes()}
+        with patch.object(rs, "atomic_write_text", side_effect=self.fail_on("K1-K2.json", rs.atomic_write_text)), \
+                patch.object(rs, "atomic_write_bytes", side_effect=OSError("書けない")):
+            code, data = self.apply()
+        self.assertEqual((code, data["summary"]["changed"], data["artifacts"]), (int(ExitCode.EXECUTION), 0, []))
+        self.assertEqual(Path(data["errors"][0]["path"]), self.template)
+        self.assertEqual(snapshot(self.teams) | {"template": self.template.read_bytes()}, before)
+
+    # {
+    #   責務: [fail_on: 指定の名前への書込みだけ失敗する差し替え関数を作る]
+    #   処理: [1: 第1引数か第2引数のファイル名が一致すれば例外にする; 2: それ以外は本物を呼ぶ]
+    #   引数: [name: 失敗させるファイル名; real: 本物の関数]
+    #   戻り値: [function: 差し替え用の関数]
+    # }
+    def fail_on(self, name: str, real):
+        # {
+        #   責務: [wrapper: 名前が一致する時だけ失敗する]
+        #   処理: [1: 第1引数の名前を比べる; 2: 一致しなければ本物を呼ぶ]
+        #   引数: [first: 対象; rest: 残りの引数; kwargs: キーワード引数]
+        #   戻り値: [object: 本物の戻り値]
+        # }
+        def wrapper(first, *rest, **kwargs):
+            if Path(first).name == name:
+                raise OSError("失敗")
+            return real(first, *rest, **kwargs)
+
+        return wrapper
+
+    # {
+    #   責務: [test_error_path_names_the_actual_target: 移動元の不在・移動先の衝突・退避の失敗で、実際の対象を示す]
+    #   処理: [1: 退避のコピーを失敗させる; 2: 移動先に別ファイルを置く; 3: 移動元を消す; 4: 各回のerrors[].pathを確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_error_path_names_the_actual_target(self):
+        gamma = self.teams / "KadokaOriginalK2" / "Gamma.json"
+        with patch.object(rs.shutil, "copy2", side_effect=self.fail_on("Gamma.json", rs.shutil.copy2)):
+            _, data = self.apply()
+        self.assertEqual(Path(data["errors"][0]["path"]), gamma)
+        destination = write_json(self.teams / "KadokaOriginalK1" / "Gamma.json", {})
+        _, data = self.apply()
+        self.assertEqual(Path(data["errors"][0]["path"]), destination)
+        destination.unlink()
+        gamma.unlink()
+        _, data = self.apply()
+        self.assertEqual(Path(data["errors"][0]["path"]), gamma)
+
+    # {
+    #   責務: [test_rejects_output_in_team_folders: 移動元・移動先のフォルダの中へは書かない]
+    #   処理: [1: 各フォルダの中の出力先で実行する; 2: 終了コード2と無変更を確認する]
+    #   引数: []
+    #   戻り値: [None: 検証に失敗すると例外]
+    # }
+    def test_rejects_output_in_team_folders(self):
+        for folder in ("KadokaOriginalK1", "KadokaOriginalK2"):
+            before = snapshot(self.root)
+            code, data = self.apply("--output", self.teams / folder / "report.json")
+            self.assertEqual(snapshot(self.root), before)
+            self.assertEqual((code, data["errors"][0]["rule"]), (int(ExitCode.USAGE), "output-conflicts"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -78,7 +78,15 @@ def team_path_from_id(team_id: str, teams_root: Path) -> Path:
     return teams_root / relative
 
 
-def build_reseed_plan(checkpoint: dict, template: dict, *, teams_root: Path = TEAMS_DIR) -> list[dict]:
+# {
+#   責務: [build_reseed_plan: 評価後の所属からチームの移動計画を作る]
+#   処理: [1: 評価とテンプレートのチーム集合を照合する; 2: リーグ順に移動元と移動先を決める; 3: 移動先が重なれば対象を記録して断る]
+#   引数: [checkpoint: 評価結果; template: リーグテンプレート; teams_root: チームの親フォルダ; progress: 任意の失敗位置の記録]
+#   戻り値: [list[dict]: 移動計画。不整合はValueError]
+# }
+def build_reseed_plan(
+    checkpoint: dict, template: dict, *, teams_root: Path = TEAMS_DIR, progress: CliProgress | None = None
+) -> list[dict]:
     evaluated = k_league_memberships(checkpoint_competition_template(checkpoint))
     configured = k_league_memberships(template)
     evaluated_ids = membership_team_ids(evaluated)
@@ -99,6 +107,8 @@ def build_reseed_plan(checkpoint: dict, template: dict, *, teams_root: Path = TE
             source = team_path_from_id(team_id, teams_root)
             destination = teams_root / f"KadokaOriginalK{league_number}" / source.name
             if destination in destinations:
+                if progress is not None:
+                    progress.current = destination
                 raise ValueError(f"再配置先が重複しています: {destination}")
             destinations.add(destination)
             plan.append({
@@ -113,12 +123,21 @@ def build_reseed_plan(checkpoint: dict, template: dict, *, teams_root: Path = TE
     return plan
 
 
-def validate_reseed_files(plan: list[dict]) -> None:
+# {
+#   責務: [validate_reseed_files: 書く前に移動元の存在と移動先の衝突を検査する]
+#   処理: [1: 移動元を記録して存在を確かめる; 2: 移動先を記録して別ファイルが無いことを確かめる]
+#   引数: [plan: 再配置計画; progress: 任意の失敗位置の記録]
+#   戻り値: [None: 問題が無ければ何もしない。不在はFileNotFoundError、衝突はFileExistsError]
+# }
+def validate_reseed_files(plan: list[dict], progress: CliProgress | None = None) -> None:
+    progress = progress or CliProgress()
     for entry in plan:
         source = entry["source"]
         destination = entry["destination"]
+        progress.current = source
         if not source.is_file():
             raise FileNotFoundError(f"チームファイルが見つかりません: {source}")
+        progress.current = destination
         if destination.exists() and destination != source:
             raise FileExistsError(f"再配置先に別ファイルがあります: {destination}")
 
@@ -144,14 +163,19 @@ def updated_template(template: dict, plan: list[dict]) -> dict:
 # {
 #   責務: [backup_reseed_sources: 再配置する元ファイルと移動内容を復旧用に保存する]
 #   処理: [1: 計画の全移動元をバックアップのteamsへコピーする; 2: 移動の一覧をmanifest.jsonへ原子的に書く]
-#   引数: [plan: 再配置計画; backup_directory: バックアップのフォルダ; teams_root: チームの親フォルダ]
+#   引数: [plan: 再配置計画; backup_directory: バックアップのフォルダ; teams_root: チームの親フォルダ; progress: 任意の失敗位置の記録]
 #   戻り値: [None: バックアップを作る。失敗はOSError]
 # }
-def backup_reseed_sources(plan: list[dict], backup_directory: Path, teams_root: Path) -> None:
+def backup_reseed_sources(
+    plan: list[dict], backup_directory: Path, teams_root: Path, progress: CliProgress | None = None
+) -> None:
+    progress = progress or CliProgress()
+    progress.current = backup_directory
     # 計画が空でも manifest.json を書けるように、先にバックアップのフォルダを作る。
     backup_directory.mkdir(parents=True, exist_ok=True)
     for entry in plan:
         source = entry["source"]
+        progress.current = source
         relative = source.relative_to(teams_root)
         backup_path = backup_directory / "teams" / relative
         backup_path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,6 +191,7 @@ def backup_reseed_sources(plan: list[dict], backup_directory: Path, teams_root: 
             for entry in plan if entry["move_required"]
         ],
     }
+    progress.current = backup_directory / "manifest.json"
     atomic_write_text(backup_directory / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
@@ -273,7 +298,7 @@ def _restore_removed_sources(
 
 # {
 #   責務: [_restore_template: 書き換えたテンプレートを開始時の内容、または不存在へ戻す]
-#   処理: [1: 開始時にあったなら退避したバイト列を書き戻す; 2: 無かったなら作られたファイルを消す]
+#   処理: [1: 開始時にあって内容が変わっていれば退避したバイト列を書き戻す（同じなら書かない）; 2: 無かったなら作られたファイルを消す]
 #   引数: [template_path: テンプレート; template_existed: 開始時にあったか; template_backup: テンプレートの退避先]
 #   戻り値: [list: 戻せなかった場合は (テンプレート, 例外) の一覧、成功時は空]
 # }
@@ -282,7 +307,10 @@ def _restore_template(
 ) -> list[tuple[Path, OSError]]:
     try:
         if template_existed:
-            atomic_write_bytes(template_path, template_backup.read_bytes())
+            original = template_backup.read_bytes()
+            # 置換の前に失敗した時は元のままなので、同じ原因で失敗し得る書込みをしない。
+            if not template_path.is_file() or template_path.read_bytes() != original:
+                atomic_write_bytes(template_path, original)
         elif template_path.exists():
             template_path.unlink()
     except OSError as error:
@@ -356,7 +384,7 @@ def apply_reseed_plan(
     progress: CliProgress | None = None,
 ) -> Path | None:
     progress = progress or CliProgress()
-    validate_reseed_files(plan)
+    validate_reseed_files(plan, progress)
     moves = [entry for entry in plan if entry["move_required"]]
     if dry_run:
         # 本実行と同じ順（コピー先、テンプレート、移動元）で予定を記録する。
@@ -367,11 +395,12 @@ def apply_reseed_plan(
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     backup_directory = backup_root / f"k_reseed_{stamp}"
-    backup_reseed_sources(plan, backup_directory, teams_root)
+    backup_reseed_sources(plan, backup_directory, teams_root, progress)
     progress.details["backup"] = str(backup_directory)
     template_backup = backup_directory / "league_template.json"
     template_existed = template_path.exists()
     if template_existed:
+        progress.current = template_path
         shutil.copy2(template_path, template_backup)
 
     created_destinations: list[Path] = []
@@ -464,20 +493,23 @@ def main(argv: list[str] | None = None) -> int:
 
     # {
     #   責務: [operation: 評価所属の読込み・計画・適用を行い要約を返す]
-    #   処理: [1: チェックポイントとテンプレートを読む; 2: 再配置計画を作る; 3: 適用またはdry-runの記録を行う; 4: 要約と既定時の警告を作る]
+    #   処理: [1: 出力先を入力と退避先について検査してから読む; 2: 再配置計画を作り、移動元・移動先のフォルダを検査する; 3: 適用またはdry-runの記録を行う; 4: 要約と既定時の警告を作る]
     #   引数: [progress: 処理位置・変更対象・バックアップの記録]
     #   戻り値: [tuple: 要約・説明・警告]
     # }
     def operation(progress: CliProgress):
+        # 引数だけで分かる対象は、入力を読む前に検査する（読込みの失敗で上書きしないため）。
+        ensure_output_separate(args.output, [args.checkpoint, args.template], folders=[args.backup_root])
         progress.current = args.checkpoint
         checkpoint = load_json_object(args.checkpoint)
         progress.current = args.template
         template = load_json_object(args.template)
-        plan = build_reseed_plan(checkpoint, template, teams_root=args.teams_root)
+        plan = build_reseed_plan(checkpoint, template, teams_root=args.teams_root, progress=progress)
         moves = [entry for entry in plan if entry["move_required"]]
-        # 結果ファイルが移動元・移動先・テンプレート・バックアップ先の中と重なれば、書く前に断る（dry-runでも同じ）。
-        targets = [*[e["source"] for e in moves], *[e["destination"] for e in moves], args.template]
-        ensure_output_separate(args.output, targets, folders=[args.backup_root])
+        # 移動元・移動先のフォルダの中はチームとして読まれるので、書く前に断る（dry-runでも同じ）。
+        folders = [entry[key].parent for entry in plan for key in ("source", "destination")]
+        ensure_output_separate(args.output, [], folders=folders)
+        progress.output_checked = True
         apply_reseed_plan(
             plan,
             template,
