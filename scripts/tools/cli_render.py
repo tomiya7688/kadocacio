@@ -14,14 +14,25 @@ ACTION_LABELS = {"modified": "変更済み", "would_modify": "変更予定", "re
 
 
 # {
-#   責務: [_write_line: コンソールの文字コードで表せない文字があっても出力を失敗させない]
-#   処理: [1: 出力先の文字コードで表せない文字を置き換える; 2: 改行を付けて書く]
+#   責務: [to_console_text: 出力先の文字コードで表せない文字があっても出力を失敗させない]
+#   処理: [1: 出力先のencodingを決める（無ければUTF-8）; 2: 表せない文字をbackslashreplaceで置き換える; 3: 変換後の文字列を返す]
+#   引数: [text: 出力する文字列; encoding: 出力先のencoding（Noneなら省略）]
+#   戻り値: [str: 出力先のencodingで必ず書ける文字列。UTF-8で表せる文字は変わらない]
+# }
+def to_console_text(text: str, encoding: str | None) -> str:
+    # 出力先がencodingを持たない時（StringIOなど）はUTF-8として扱う
+    target = encoding or "utf-8"
+    return text.encode(target, errors="backslashreplace").decode(target)
+
+
+# {
+#   責務: [_write_line: 一行を出力先の文字コードで安全に書く]
+#   処理: [1: 出力先のencodingで変換する; 2: 改行を付けて書く]
 #   引数: [stream: 出力先; text: 一行の文字列]
 #   戻り値: [None: streamへ書く]
 # }
 def _write_line(stream: TextIO, text: str) -> None:
-    encoding = getattr(stream, "encoding", None) or "utf-8"
-    stream.write(text.encode(encoding, errors="replace").decode(encoding) + "\n")
+    stream.write(to_console_text(text + "\n", getattr(stream, "encoding", None)))
 
 
 # {

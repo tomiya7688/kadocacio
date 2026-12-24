@@ -7,7 +7,7 @@ import sys
 
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
-from scripts.tools.cli_render import emit
+from scripts.tools.cli_render import emit, to_console_text
 from scripts.tools.cli_result import CliResult
 
 
@@ -51,6 +51,18 @@ class ContractArgumentParser(argparse.ArgumentParser):
             raw = raw[: raw.index("--")]
         self.json_requested = any(len(item) > 2 and "--json".startswith(item) for item in raw)
         return super().parse_args(args, namespace)
+
+    # {
+    #   責務: [_print_message: --helpと引数誤りの文面を、出力先の文字コードで表せる形にして書く]
+    #   処理: [1: 出力先がNoneなら標準エラーにする（argparseと同じ）; 2: 出力先で表せない文字だけをbackslashreplaceにして書く]
+    #   引数: [message: 書く文面; file: 出力先のストリーム。Noneなら標準エラー]
+    #   戻り値: [None: 出力先へ書く。空の文面なら何もしない]
+    # }
+    def _print_message(self, message, file=None):
+        if not message:
+            return
+        stream = sys.stderr if file is None else file
+        stream.write(to_console_text(message, getattr(stream, "encoding", None)))
 
     # {
     #   責務: [error: 引数誤りを指定の形式で報告する]
