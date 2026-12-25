@@ -306,6 +306,71 @@ func repair() -> int:
 
 
 # {
+#   責務: [place_player: 選択中の選手を陣形のマスへ配置し、既存の選手と位置を入れ替えます]
+#   処理: [1: TeamEditorFormationPlace で配置します; 2: 値が変わった時だけ未保存にします]
+#   引数: [x: 配置先のX; y: 配置先のY（11はGK枠）]
+#   戻り値: [String: 画面に出す案内文。選手がいなければ空]
+# }
+func place_player(x: int, y: int) -> String:
+	var result: Dictionary = TeamEditorFormationPlace.place(players(), selected_player, x, y)
+	if (result["changed"] as bool):
+		dirty = true
+	return str(result["message"])
+
+
+# {
+#   責務: [uniform: 編集中のユニフォームを正規化して返し、内容に書き戻します（未保存にはしません）]
+#   処理: [1: チーム情報を整えます; 2: 正規化した結果を保存内容へ入れます]
+#   引数: []
+#   戻り値: [Dictionary: 正規化済みのユニフォーム（保存内容と同じ参照）]
+# }
+func uniform() -> Dictionary:
+	var info_values: Dictionary = info()
+	var normalized: Dictionary = UniformDecoder.normalize(info_values.get("ユニフォーム"))
+	info_values["ユニフォーム"] = normalized
+	return normalized
+
+
+# {
+#   責務: [edit_uniform: ユニフォームの描画操作を1つ行い、変わった時だけ未保存にします]
+#   処理: [1: 操作名で TeamUniformEdit の処理を選びます; 2: 変わった時だけ未保存にします]
+#   引数: [action: paint・fill・mirror・reset のいずれか; part: 部位名; color: 描画色（paintとfillで使う）; x: 横の位置（paintで使う）; y: 縦の位置（paintで使う）]
+#   戻り値: [bool: 内容が変わればtrue。未知の操作は何もせずfalse]
+# }
+func edit_uniform(action: String, part: String, color: String, x: int = 0, y: int = 0) -> bool:
+	var target: Dictionary = uniform()
+	var changed: bool = false
+	match action:
+		"paint":
+			changed = TeamUniformEdit.paint(target, part, x, y, color)
+		"fill":
+			changed = TeamUniformEdit.fill(target, part, color)
+		"mirror":
+			changed = TeamUniformEdit.mirror(target, part)
+		"reset":
+			changed = TeamUniformEdit.reset_part(target, part)
+	if changed:
+		dirty = true
+	return changed
+
+
+# {
+#   責務: [set_uniform: 読み込んだユニフォームを内容へ入れ、変わった時だけ未保存にします]
+#   処理: [1: 読込済みの内容を複製して入れます; 2: 前後の内容が違えば未保存にします]
+#   引数: [uniform_value: 検証済みのユニフォーム]
+#   戻り値: [bool: 内容が変わればtrue]
+# }
+func set_uniform(uniform_value: Dictionary) -> bool:
+	var info_values: Dictionary = info()
+	var before: Variant = info_values.get("ユニフォーム")
+	info_values["ユニフォーム"] = uniform_value.duplicate(true)
+	var changed: bool = before != info_values["ユニフォーム"]
+	if changed:
+		dirty = true
+	return changed
+
+
+# {
 #   責務: [_assign: 辞書の値が変わる時だけ書き込み、未保存にします]
 #   処理: [1: 同じ文字列なら何もしません]
 #   引数: [target: 書き込み先; key: 項目名; value: 新しい文字列]

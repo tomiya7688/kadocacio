@@ -83,7 +83,8 @@ func _run() -> void:
 	_expect(view.session.draft.current_player()["シュート力"] == "230" and view.session.draft.dirty, "stat step")
 	_check_bounds(view)
 	await _capture("player-stats.png")
-	await _click(players.section_buttons[players.sections.size() - 1])
+	# 陣形の区分を末尾に足したため、スキルは末尾から2番目です。
+	await _click(players.section_buttons[players.sections.size() - 2])
 	var skill: String = TeamEditorDraft.skill_names()[0] as String
 	await _click(players.skills[skill] as CheckBox)
 	_expect((view.session.draft.current_player()["スキル"] as Array).has(skill), "skill check")

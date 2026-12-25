@@ -19,6 +19,8 @@ var fields: Dictionary = {}
 var type_select: OptionButton
 var skills: Dictionary = {}
 var position_label: Label
+var formation_grid: TeamEditorFormationGrid
+var formation_template: OptionButton
 var _type_count: int = 0
 
 
@@ -53,6 +55,7 @@ func _init(target_session: TeamEditorSession = null) -> void:
 			_add_field(grid, key)
 		_add_section(tabs, stack, group, grid)
 	_add_section(tabs, stack, "スキル", _build_skills())
+	_add_section(tabs, stack, "陣形", _build_formation())
 	show_section(0)
 
 
@@ -77,6 +80,7 @@ func show_section(index: int) -> void:
 func refresh() -> void:
 	if session.draft == null:
 		return
+	formation_grid.queue_redraw()
 	var player: Dictionary = session.draft.current_player()
 	_refresh_list()
 	var missing: bool = player.is_empty()
@@ -201,6 +205,31 @@ func _build_skills() -> Control:
 		grid.add_child(check)
 	return column
 
+
+# {
+#   責務: [_build_formation: 陣形の区分を作ります（マスのドラッグ・クリック・キーボード配置と、ひな形の適用）]
+#   処理: [1: 配置の格子を作り、選手一覧と選択を渡します; 2: ひな形の選択と適用を並べます]
+#   引数: []
+#   戻り値: [Control: 区分の部品]
+# }
+func _build_formation() -> Control:
+	var column: VBoxContainer = VBoxContainer.new()
+	formation_grid = TeamEditorFormationGrid.new()
+	formation_grid.players_source = func() -> Array: return session.draft.players() if session.draft != null else []
+	formation_grid.selected_source = func() -> int: return session.draft.selected_player if session.draft != null else -1
+	formation_grid.place_requested.connect(func(x: int, y: int) -> void: session.place_player(x, y))
+	formation_grid.select_requested.connect(func(index: int) -> void:
+		session.draft.selected_player = index
+		session.edited(false))
+	# ひな形の行は格子の上に置き、下端で切れないようにします。
+	var shape: HBoxContainer = HBoxContainer.new()
+	column.add_child(shape)
+	formation_template = TeamEditorWidgets.options("陣形", (TeamEditorContract.values()["formation_templates"] as Dictionary).keys())
+	shape.add_child(formation_template)
+	shape.add_child(TeamEditorWidgets.button("ひな形を適用", func() -> void:
+		session.edited(session.draft.apply_formation(TeamEditorWidgets.value_of(formation_template)))))
+	column.add_child(formation_grid)
+	return column
 
 # {
 #   責務: [_grid: 区分に使う格子を作ります]

@@ -21,6 +21,7 @@ var message: String = "既存チームを開くか、テンプレートから新
 var is_error: bool = false
 var pending_delete: String = ""
 var confirm_back: bool = false
+var _pending_overwrite: String = ""
 var files_changed: bool = false
 var partial_paths: PackedStringArray = PackedStringArray()
 var store_factory: Callable
@@ -290,6 +291,7 @@ func request_close() -> bool:
 func edited(did_change: bool = true) -> void:
 	if did_change:
 		confirm_back = false
+		_pending_overwrite = ""
 	changed.emit()
 
 
@@ -443,6 +445,97 @@ func _leftover_text(result: Dictionary) -> String:
 	for path: Variant in result["leftover"] as Array:
 		text += "\n残った退避ファイル: " + str(path)
 	return text
+
+
+# {
+#   責務: [place_player: 選択中の選手を陣形のマスへ配置し、案内を出します]
+#   処理: [1: 配置の前後の選手一覧を比べて変わったかを決めます; 2: 下書きで配置します; 3: 案内文を出し、変わった時だけ編集として扱います]
+#   引数: [x: 配置先のX; y: 配置先のY（11はGK枠）]
+#   戻り値: [void: 下書きと案内を更新します]
+# }
+func place_player(x: int, y: int) -> void:
+	if draft == null:
+		return
+	var before: Array = draft.players().duplicate(true)
+	var text: String = draft.place_player(x, y)
+	if text != "":
+		_tell(text)
+	edited(draft.players() != before)
+
+
+# {
+#   責務: [uniform_root: ユニフォームのフォルダ（データの基準の下のuniforms）を返します]
+#   処理: [1: 書込先の基準フォルダへ uniforms を付けます]
+#   引数: []
+#   戻り値: [String: 絶対パスのフォルダ]
+# }
+func uniform_root() -> String:
+	return locations.data_root.path_join("uniforms")
+
+
+# {
+#   責務: [uniform_files: 読込できるユニフォームのファイル一覧を名前順で返します]
+#   処理: [1: フォルダが無ければ空を返します; 2: 「.uniform.json」で終わるファイルを名前の大文字小文字を区別せず並べます]
+#   引数: []
+#   戻り値: [PackedStringArray: 絶対パスの一覧]
+# }
+func uniform_files() -> PackedStringArray:
+	var names: PackedStringArray = PackedStringArray()
+	var dir: DirAccess = DirAccess.open(uniform_root())
+	if dir == null:
+		return names
+	for entry: String in dir.get_files():
+		if entry.ends_with(".uniform.json"):
+			names.append(uniform_root().path_join(entry))
+	names.sort()
+	return names
+
+
+# {
+#   責務: [export_uniform: 下書きのユニフォームを書き出します。同名の既存ファイルは、確認の二度押し（同じ保存先で2回目）の時だけ置き換えます]
+#   処理: [1: 下書きが無ければ何もしません; 2: 既存の同名ファイルがあり未確認なら、保存先を覚えて確認を促します; 3: 確認済みの同じ保存先なら置き換えて書き出します]
+#   引数: []
+#   戻り値: [Dictionary: ok、exists（確認待ちの時true）、message（案内文）]
+# }
+func export_uniform() -> Dictionary:
+	if draft == null:
+		return {"ok": false, "exists": false, "message": ""}
+	var name: String = str(draft.info().get("チーム名", ""))
+	var target: String = uniform_root().path_join(TeamUniformFile.safe_filename(name))
+	var overwrite: bool = _pending_overwrite == target
+	var result: Dictionary = TeamUniformFile.write(uniform_root(), name, draft.uniform(), overwrite)
+	if result["exists"] as bool:
+		_pending_overwrite = target
+		var text: String = "同じ名前のユニフォームがあります。もう一度書出しを押すと置き換えます"
+		_tell(text, true)
+		return {"ok": false, "exists": true, "message": text}
+	_pending_overwrite = ""
+	if not (result["ok"] as bool):
+		var failed: String = "書き出せません: " + str(result["error"])
+		_tell(failed, true)
+		return {"ok": false, "exists": false, "message": failed}
+	var saved: String = "%s へユニフォームを書き出しました" % str(result["path"]).get_file()
+	_tell(saved)
+	return {"ok": true, "exists": false, "message": saved}
+
+
+# {
+#   責務: [import_uniform: 指定のユニフォームファイルを読み、下書きへ入れます]
+#   処理: [1: 下書きが無ければ何もしません; 2: 読込処理で検証します; 3: 成功なら内容を入れ、変わった時だけ未保存にします]
+#   引数: [path: 読むファイルの絶対パス]
+#   戻り値: [bool: 読み込めたらtrue]
+# }
+func import_uniform(path: String) -> bool:
+	if draft == null:
+		return false
+	var result: Dictionary = TeamUniformFile.read(uniform_root(), path)
+	if not (result["ok"] as bool):
+		_tell("読み込めません: " + str(result["error"]), true)
+		return false
+	var changed_now: bool = draft.set_uniform(result["uniform"] as Dictionary)
+	_tell("%s を読み込みました" % path.get_file())
+	edited(changed_now)
+	return true
 
 
 # {

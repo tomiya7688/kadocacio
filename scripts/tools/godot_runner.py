@@ -235,6 +235,23 @@ def _run_team_repair_check(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [_run_formation_uniform_check: 陣形とユニフォームの編集・入出力をPython参照のfixtureで照合する]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_formation_uniform_tests.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_formation_uniform_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_formation_uniform_fixture import write_fixture as write_formation_fixture
+
+    # 入力は合成データと隔離フォルダだけで、チーム原本や実ユニフォームは開きません。
+    oracle = write_formation_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/team_formation_uniform_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_FORMATION_UNIFORM_TESTS:",))
+
+
+# {
 #   責務: [_run_team_screen_check: チームエディタの状態と画面の検査を、一時フォルダだけを使って順に実行します]
 #   処理: [1: ログ領域の下に一時フォルダを作ります; 2: 状態、画面の順に実行し、失敗した時点で返します]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -247,6 +264,7 @@ def _run_team_screen_check(engine: Path, project: Path, timeout: float) -> int:
         for script, marker in (
             ("team_editor_session_tests.gd", "KADOCALCIO_TEAM_EDITOR_SESSION_TESTS:"),
             ("team_editor_screen_tests.gd", "KADOCALCIO_TEAM_EDITOR_SCREEN_TESTS:"),
+            ("team_formation_screen_tests.gd", "KADOCALCIO_FORMATION_SCREEN_TESTS:"),
         ):
             status = run_checked(engine_command(
                 engine, project, "--headless", "--script", f"res://tests/{script}", "--", "--data-root", temporary,
@@ -279,7 +297,7 @@ def _run_team_parser_checks(engine: Path, project: Path, timeout: float) -> int:
 # {
 #   責務: [run_team_checks: チーム関連のGodot検査を、オラクル後の原本検査と合わせて順に実行する]
 #   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ後続の検査を順に実行]
-#   補足: [後続の検査は、検証・復号・保存庫・編集・チームファイル・修復・編集画面（状態と画面の2段）・日程・リーグ進行・セーブの順です]
+#   補足: [後続の検査は、検証・復号・保存庫・編集・チームファイル・修復・陣形とユニフォーム・編集画面の順です]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
 #   戻り値: [int: 全検査成功0、最初の非0終了コードをそのまま返す]
 # }
@@ -299,7 +317,11 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
     status = _run_team_parser_checks(engine, project, timeout)
     if status:
         return status
-    for stage in (_run_team_editor_check, _run_team_file_check, _run_team_repair_check, _run_team_screen_check):
+    stages = (
+        _run_team_editor_check, _run_team_file_check, _run_team_repair_check,
+        _run_formation_uniform_check, _run_team_screen_check,
+    )
+    for stage in stages:
         status = stage(engine, project, timeout)
         if status:
             return status
