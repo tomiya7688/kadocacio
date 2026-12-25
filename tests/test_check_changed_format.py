@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -396,3 +397,83 @@ def test_real_ruff_checks_changed_files(repo):
     assert module.main(["--base", base], root=repo, run_ruff=real_runner) == module.EXIT_OK
     commit_files(repo, "broken", {"formatted.py": "x=  1\n"})
     assert module.main(["--base", base], root=repo, run_ruff=real_runner) == module.EXIT_UNFORMATTED
+
+
+# {
+#   責務: [_json_run: --jsonつきで確認し、終了コードとJSONの結果を返す]
+#   処理: [1: --json付きで判定する; 2: 標準出力を一つのJSONとして読む]
+#   引数: [repo: 試験用リポジトリ; base: 基準; capsys: 標準出力の捕捉; runner: ruffの呼出し]
+#   戻り値: [tuple[int, dict]: 終了コードとJSONの結果]
+# }
+def _json_run(repo, base, capsys, runner):
+    code = module.main(["--base", base, "--json"], root=repo, run_ruff=runner)
+    return code, json.loads(capsys.readouterr().out)
+
+
+# {
+#   責務: [test_json_keeps_pass_and_unformatted_exit_codes: --jsonでも通過0と未整形1が人向けと同じ終了コードになることを確認する]
+#   処理: [1: 未整形のまま変更して1を確認する; 2: JSONのstatusとerrorsを確認する; 3: 整形して0になることを確認する]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準出力の捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_json_keeps_pass_and_unformatted_exit_codes(repo, capsys):
+    base = git(repo, "rev-parse", "HEAD").strip()
+    commit_files(repo, "break", {"formatted.py": "y=  1\n"})
+    code, payload = _json_run(repo, base, capsys, fake_runner(repo, []))
+    assert code == module.EXIT_UNFORMATTED
+    assert payload["status"] == "fail"
+    assert payload["errors"][0]["rule"] == "unformatted"
+    commit_files(repo, "fix", {"formatted.py": "y = 1\n"})
+    code, payload = _json_run(repo, base, capsys, fake_runner(repo, []))
+    assert code == module.EXIT_OK
+    assert payload["status"] == "pass"
+    assert payload["summary"]["checked"] == 1
+
+
+# {
+#   責務: [test_json_reports_legacy_files_as_warnings: 基準で未整形だった既存ファイルを警告として出し、終了コードは0のままにすることを確認する]
+#   処理: [1: 未整形のまま既存ファイルを変更する; 2: 警告の分類と終了コード0を確認する]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準出力の捕捉]
+#   戻り値: [None: 対象外の扱いが違えば試験失敗]
+# }
+def test_json_reports_legacy_files_as_warnings(repo, capsys):
+    base = git(repo, "rev-parse", "HEAD").strip()
+    commit_files(repo, "touch", {"legacy.py": "legacy=  2\n"})
+    code, payload = _json_run(repo, base, capsys, fake_runner(repo, []))
+    assert code == module.EXIT_OK
+    assert payload["warnings"][0]["rule"] == "legacy-unformatted-skipped"
+    assert payload["summary"]["skipped_legacy"] == 1
+
+
+# {
+#   責務: [test_abort_cases_keep_exit_two_in_both_formats: 中止になる場合が人向けとJSONで同じ終了コード2になることを確認する]
+#   処理: [1: 不正な基準・ruff未導入・設定なし・時間切れ・未知の終了コードを作る; 2: 人向けとJSONの両方で2を確認する]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準出力の捕捉; monkeypatch: 設定ファイルの一時削除]
+#   戻り値: [None: 中止の判定が違えば試験失敗]
+# }
+def test_abort_cases_keep_exit_two_in_both_formats(repo, capsys, monkeypatch):
+    base = git(repo, "rev-parse", "HEAD").strip()
+    commit_files(repo, "break", {"formatted.py": "y=  1\n"})
+
+    def unknown_code(arguments, stdin):
+        if list(arguments) == ["--version"]:
+            return subprocess.CompletedProcess(arguments, 0, b"", b"")
+        return subprocess.CompletedProcess(arguments, 3, b"", b"")
+
+    cases = {
+        "bad-base": ("nosuchref", fake_runner(repo, [])),
+        "ruff-missing": (base, fake_runner(repo, [], version_code=1)),
+        "timeout": (base, fake_runner(repo, [], timeout=True)),
+        "unknown-exit": (base, unknown_code),
+    }
+    for name, (ref, runner) in cases.items():
+        assert module.main(["--base", ref], root=repo, run_ruff=runner) == module.EXIT_ERROR, name
+        capsys.readouterr()
+        code, payload = _json_run(repo, ref, capsys, runner)
+        assert code == module.EXIT_ERROR, name
+        assert payload["status"] == "fail", name
+        assert payload["errors"][0]["rule"] == "check-aborted", name
+
+    (repo / "ruff.toml").unlink()
+    assert module.main(["--base", base, "--json"], root=repo, run_ruff=fake_runner(repo, [])) == module.EXIT_ERROR
+    assert json.loads(capsys.readouterr().out)["errors"][0]["rule"] == "check-aborted"
