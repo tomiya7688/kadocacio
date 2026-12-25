@@ -221,9 +221,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 11段（元・検証・復号・保存庫・編集・チームファイル・修復・日程・リーグ進行・セーブ・
+        # 13段（元・検証・復号・保存庫・編集・チームファイル・修復・画面の状態・画面・日程・リーグ進行・セーブ・
         # リーグ編集）のどれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
-        stage_count = 11
+        stage_count = 13
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
