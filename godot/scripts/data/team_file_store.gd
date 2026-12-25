@@ -406,49 +406,105 @@ static func _is_link_entry(absolute: String) -> bool:
 
 
 # {
+#   責務: [_escape_pattern: 文字列の中に引用符・反斜線・制御文字があるかを探す、共有の正規表現です]
+#   処理: [1: 初回の参照で一度だけ作ります; 2: 以後は同じ正規表現を使い回します]
+#   フィールド: [_escape_pattern: 引用符・反斜線・U+0000からU+001Fの文字を一つでも含むかを判定するRegEx（未作成ならnull）]
+#   副作用: [初回の _write_string 呼び出しで静的な変数へ作成した正規表現を保持します]
+# }
+static var _escape_pattern: RegEx = null
+
+# {
+#   責務: [_indent_cache: 段下げの文字列を深さごとに保存し、毎回作り直さないようにします]
+#   処理: [1: 添字が深さを表し、初期値は深さ0の空文字列です; 2: 足りない深さは _indent が追加します]
+#   フィールド: [_indent_cache: 深さ n の段下げ（"  " を n 回並べた文字列）の配列]
+#   副作用: [_indent が必要に応じて要素を追加します]
+# }
+static var _indent_cache: PackedStringArray = PackedStringArray([""])
+
+
+# {
 #   責務: [to_json_text: 値を Python の json.dump(indent=2, ensure_ascii=False) と同じ書式の文字列にします]
-#   処理: [1: 辞書は挿入順のまま、配列は要素順のまま書きます; 2: 整数値の実数は整数の表記にします; 3: 文字列は非ASCIIを残し、制御文字だけ\uXXXXにします]
+#   処理: [1: 出力の断片を一つの PackedStringArray へ順に足します; 2: 最後に一度だけ連結します]
 #   引数: [value: JSON互換の値]
 #   戻り値: [String: 末尾の改行を含まない書式付きJSON文字列]
 # }
 static func to_json_text(value: Variant) -> String:
-	# Godotの既定の書式は鍵を並べ替えるため、Pythonと同じ書き方を自前で行います。
-	return _write_value(value, 0)
+	# 再帰ごとに文字列を作り直すと大きな文書で遅いため、断片を一つの配列へ足して最後に連結します。
+	var out: PackedStringArray = []
+	_write_value(value, 0, out)
+	return "".join(out)
 
 
 # {
-#   責務: [_write_value: 一つの値を、指定の段下げで書式付きの文字列にします]
-#   処理: [1: 辞書と配列は子要素を再帰的に書きます; 2: 数値・文字列・真偽・空を型に応じて書きます]
-#   引数: [value: 書く値; depth: 現在の段下げの深さ]
-#   戻り値: [String: 書式付きの文字列]
+#   責務: [_indent: 指定の深さの段下げ文字列を返します]
+#   処理: [1: キャッシュに無い深さは、一つ浅い段下げに "  " を足して保存します; 2: キャッシュの値を返します]
+#   引数: [depth: 段下げの深さ（0以上）]
+#   戻り値: [String: "  " を depth 回並べた文字列]
 # }
-static func _write_value(value: Variant, depth: int) -> String:
+static func _indent(depth: int) -> String:
+	# 深さが増えた分だけ、キャッシュの末尾へ段下げを足します。
+	while _indent_cache.size() <= depth:
+		_indent_cache.append("  ".repeat(_indent_cache.size()))
+	return _indent_cache[depth]
+
+
+# {
+#   責務: [_write_value: 一つの値を、指定の段下げで書式付きの断片として out へ足します]
+#   処理: [1: 辞書と配列は子要素を再帰的に足します; 2: 数値・文字列・真偽・空を型に応じて足します]
+#   引数: [value: 書く値; depth: 現在の段下げの深さ; out: 断片を足す出力配列]
+#   戻り値: [void: out へ断片を追加します]
+# }
+static func _write_value(value: Variant, depth: int, out: PackedStringArray) -> void:
 	# 空の辞書と配列は Python と同じく {} と [] にします。
 	if value is Dictionary:
 		var dict: Dictionary = value as Dictionary
 		if dict.is_empty():
-			return "{}"
-		var lines: PackedStringArray = []
-		for key: Variant in dict.keys():
-			lines.append("  ".repeat(depth + 1) + _write_string(str(key)) + ": " + _write_value(dict[key], depth + 1))
-		return "{\n" + ",\n".join(lines) + "\n" + "  ".repeat(depth) + "}"
+			out.append("{}")
+			return
+		out.append("{\n")
+		var keys: Array = dict.keys()
+		for index: int in keys.size():
+			# 二つ目以降の要素の前に区切りの改行を入れます。
+			if index > 0:
+				out.append(",\n")
+			var key: Variant = keys[index]
+			out.append(_indent(depth + 1))
+			out.append(_write_string(str(key)))
+			out.append(": ")
+			_write_value(dict[key], depth + 1, out)
+		out.append("\n")
+		out.append(_indent(depth))
+		out.append("}")
+		return
 	if value is Array:
 		var items: Array = value as Array
 		if items.is_empty():
-			return "[]"
-		var parts: PackedStringArray = []
-		for item: Variant in items:
-			parts.append("  ".repeat(depth + 1) + _write_value(item, depth + 1))
-		return "[\n" + ",\n".join(parts) + "\n" + "  ".repeat(depth) + "]"
+			out.append("[]")
+			return
+		out.append("[\n")
+		for index: int in items.size():
+			# 二つ目以降の要素の前に区切りの改行を入れます。
+			if index > 0:
+				out.append(",\n")
+			out.append(_indent(depth + 1))
+			_write_value(items[index], depth + 1, out)
+		out.append("\n")
+		out.append(_indent(depth))
+		out.append("]")
+		return
 	if value == null:
-		return "null"
+		out.append("null")
+		return
 	if value is bool:
-		return "true" if value else "false"
+		out.append("true" if value else "false")
+		return
 	if value is int:
-		return str(value)
+		out.append(str(value))
+		return
 	if value is float:
-		return _write_float(value as float)
-	return _write_string(str(value))
+		out.append(_write_float(value as float))
+		return
+	out.append(_write_string(str(value)))
 
 
 # {
@@ -468,34 +524,47 @@ static func _write_float(number: float) -> String:
 
 # {
 #   責務: [_write_string: 文字列をJSONの文字列へ変換します。非ASCIIと/は残します]
-#   処理: [1: 引用符と反斜線を書き換えます; 2: 改行・タブ等の制御文字を、Pythonと同じ書式にします]
+#   処理: [1: 引用符・反斜線・制御文字を含まなければ両端に引用符を付けて即返します; 2: 含む場合だけ、その文字を書き換えて残りの区間と連結します]
 #   引数: [text: 変換する文字列]
 #   戻り値: [String: 両端に引用符を付けた文字列]
 # }
 static func _write_string(text: String) -> String:
-	# 一文字ずつ見て、Pythonの json が書き換える文字だけを書き換えます。
-	var out: String = "\""
+	# 大半の文字列は書き換えが要らないため、先に正規表現で有無を確かめます。
+	if _escape_pattern == null:
+		_escape_pattern = RegEx.create_from_string("[\"\\\\\\x00-\\x1f]")
+	if _escape_pattern.search(text) == null:
+		return "\"" + text + "\""
+	# 書き換えが要る文字の間は、元の文字列の区間をそのまま断片として足します。
+	var parts: PackedStringArray = ["\""]
+	var run_start: int = 0
 	for index: int in text.length():
 		var code: int = text.unicode_at(index)
+		if code >= 0x20 and code != 0x22 and code != 0x5c:
+			continue
+		# 書き換えが要る文字の前までの区間を先に足します。
+		if index > run_start:
+			parts.append(text.substr(run_start, index - run_start))
+		run_start = index + 1
 		if code == 0x22:
-			out += "\\\""
+			parts.append("\\\"")
 		elif code == 0x5c:
-			out += "\\\\"
+			parts.append("\\\\")
 		elif code == 0x0a:
-			out += "\\n"
+			parts.append("\\n")
 		elif code == 0x0d:
-			out += "\\r"
+			parts.append("\\r")
 		elif code == 0x09:
-			out += "\\t"
+			parts.append("\\t")
 		elif code == 0x08:
-			out += "\\b"
+			parts.append("\\b")
 		elif code == 0x0c:
-			out += "\\f"
-		elif code < 0x20:
-			out += "\\u%04x" % code
+			parts.append("\\f")
 		else:
-			out += text.substr(index, 1)
-	return out + "\""
+			parts.append("\\u%04x" % code)
+	if text.length() > run_start:
+		parts.append(text.substr(run_start, text.length() - run_start))
+	parts.append("\"")
+	return "".join(parts)
 
 
 # {
