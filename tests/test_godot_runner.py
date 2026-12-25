@@ -221,9 +221,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 9段（元・検証・復号・保存庫・編集・チームファイル・日程・リーグ進行・セーブ）の
+        # 10段（元・検証・復号・保存庫・編集・チームファイル・修復・日程・リーグ進行・セーブ）の
         # どれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
-        stage_count = 9
+        stage_count = 10
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
@@ -236,6 +236,7 @@ class GodotRunnerTests(unittest.TestCase):
                     patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})),
                     patch("scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {})),
                     patch("scripts.tools.godot_team_file_fixture.write_fixture", return_value=(Path("team_file"), {})),
+                    patch("scripts.tools.godot_team_repair_fixture.write_fixture", return_value=Path("repair")),
                     patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {})),
                     patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {})),
                     patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=(Path("save"), {})),
@@ -269,11 +270,12 @@ class GodotRunnerTests(unittest.TestCase):
                     "scripts.tools.godot_league_season_fixture.write_fixture",
                     return_value=(Path("season"), {"season": "hash"}),
                 ),
+                patch("scripts.tools.godot_team_repair_fixture.write_fixture", return_value=Path("repair")),
                 patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
                 patch.object(runner, "run_checked", return_value=status) as checked,
             ):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
-                # 実行順は 元 → 編集 → チームファイル → 日程 → リーグ進行 → セーブ です。
+                # 実行順は 元 → 編集 → チームファイル → 修復 → 日程 → リーグ進行 → セーブ です。
                 # 失敗した時は最初の段だけを照合して止まります。
                 stages = ("file", "editor", "team_file", "league", "season", "save")
                 expected = [call({name: "hash"}) for name in (stages if status == 0 else stages[:1])]

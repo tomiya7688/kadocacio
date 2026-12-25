@@ -22,7 +22,7 @@ ver num.num.num
 
 ---
 
-ver 0.7.119
+ver 0.7.121
 
 大きなリーグのセーブの読み書きを速くしました（#136）。
 
@@ -39,6 +39,170 @@ ver 0.7.119
 - doc/Godotリーグ進行.md
 - godot/README.md
 - doc/versions.md
+
+---
+
+ver 0.7.120
+
+配布物の検査と課題資料の道具を共通のCLI契約に合わせ、固定名の一時ファイルをなくしました（#115）。
+
+追加したファイル
+
+- scripts/tools/cli_failure.py
+
+  道具の失敗を、共通の結果の形にまとめる。
+
+- tests/test_cli_console_encoding.py
+
+  日本語を表せない文字コードでも、使い方と引数の誤りを表示できることを試験する。
+
+- tests/test_context_pack_cli.py
+
+  課題資料の道具のCLI契約を試験する。
+
+- tests/test_distribution_layout_cli.py
+
+  配布物の道具のCLI契約を試験する。
+
+- tests/test_fixed_temp_file_writes.py
+
+  同じ名前のファイルを上書きしないことを試験する。
+
+変更したファイル
+
+- scripts/tools/cli_parser.py
+
+  使い方の表示で、表せない文字があっても落ちないようにする。
+
+- scripts/tools/cli_render.py
+
+  表せない文字の置き換えを1つの関数にまとめ、元の文字が分かる形で出す。
+
+- scripts/tools/cli_runner.py
+
+  失敗のまとめ方を共通の処理に合わせる。
+
+- scripts/tools/context_pack.py
+
+  課題資料の作成を共通のCLI契約に合わせる。
+
+- scripts/tools/distribution_layout.py
+
+  配布物の配置と検査を共通のCLI契約に合わせる。
+
+- scripts/tools/godot_team_oracle_repository.py
+
+  固定名の一時ファイルを使わずに書き込む。
+
+- scripts/tools/league_evaluation_report.py
+
+  固定名の一時ファイルを使わずに書き込む。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧を更新する。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- doc/開発者CLI契約.md
+
+  契約に合わせた道具と、文字の置き換え方を書く。
+
+- doc/開発者ツール対応表.md
+
+  契約に合わせた道具の状態を更新する。
+
+---
+
+ver 0.7.119
+
+チームエディタの新しいチームのひな形、選手の追加、壊れたデータの修復をGodotへ移植しました（#138の第三段）。
+
+追加したファイル
+
+- scripts/team/team_editor_data.py
+
+  修復結果に現行の尺度情報を付け、辞書でない入力も保存後に能力値が再換算されないようにしました。
+
+- godot/scripts/data/team_editor_template.gd
+
+  新しいチームのひな形（初期・ランダム・目標値）の作成と、選手の追加を行う。
+
+- godot/scripts/data/team_editor_repair.gd
+
+  壊れたチームのデータを、使える値へ直す。
+
+- godot/scripts/data/team_editor_profile.gd
+
+  能力の生成に使う配分を計算する。
+
+- godot/scripts/data/ の上記3ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_team_repair_checks.gd（.uidを含む）
+
+  ひな形・追加・修復の結果と乱数の順番を、Pythonの結果と照合する。
+
+- scripts/tools/godot_team_repair_fixture.py
+
+  照合用のデータを合成データから作る。
+
+- tests/test_godot_team_repair.py
+
+  照合用データの作成を試験する。
+
+変更したファイル
+
+- godot/scripts/core/python_random_stream.gd
+
+  Pythonと同じ整数の乱数を外から使えるようにする。
+
+- godot/scripts/data/team_editor_normalizer.gd
+
+  能力の尺度の情報を外から使えるようにする。
+
+- godot/scripts/data/team_editor_number.gd
+
+  Pythonと同じ丸め方を加える。
+
+- godot/scripts/data/team_editor_validator.gd
+
+  修復から検証の処理を使えるようにする。
+
+- godot/data/team_editor_contract.json
+
+  ひな形と修復に使う値を加える。
+
+- scripts/tools/godot_team_editor_contract.py
+
+  ひな形と修復に使う値を書き出す。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査へ、ひな形と修復の検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が10段になったことに合わせる。
+
+- doc/Godot移行.md
+
+  ひな形と修復の範囲、照合の方法、既知の差を書く。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- godot/README.md
+
+  移植の対応表へ、ひな形と修復を加える。
 
 ---
 

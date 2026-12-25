@@ -40,6 +40,7 @@ Forbidden / avoid:
 - `check_changed_format.py`
 - `cli_atomic_write.py`
 - `cli_exit_code.py`
+- `cli_failure.py`
 - `cli_issue.py`
 - `cli_parser.py`
 - `cli_progress.py`
@@ -98,6 +99,7 @@ Forbidden / avoid:
 - `godot_team_oracle.py`
 - `godot_team_oracle_repository.py`
 - `godot_team_reference_builder.py`
+- `godot_team_repair_fixture.py`
 - `godot_team_synthetic_cases.py`
 - `godot_throw_in_fixture.py`
 - `godot_ui_contract.py`

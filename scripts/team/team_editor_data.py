@@ -577,6 +577,8 @@ def apply_formation(payload: dict, formation: str, templates: dict | None = None
 def repair_payload(payload: object, rng: random.Random | None = None) -> dict:
     rng = rng or random.Random()
     repaired = normalize_editor_payload(payload)
+    # 辞書でない入力は正規化が尺度情報を付けないため、現行の尺度を付けて旧尺度と誤認されないようにします。
+    repaired.setdefault(STAT_SCALE_METADATA_KEY, current_scale_metadata())
     info = repaired["チーム情報"]
     for key, default in TEAM_DEFAULTS.items():
         if key not in info or (key == "チーム名" and not str(info.get(key, "")).strip()):
