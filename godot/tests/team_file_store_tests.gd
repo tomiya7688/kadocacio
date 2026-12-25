@@ -30,6 +30,8 @@ func _initialize() -> void:
 	for entry: Dictionary in _oracle["known_differences"] as Array:
 		_known[entry["name"]] = entry
 	_test_writer()
+	_test_writer_layout()
+	_test_writer_round_trip()
 	_test_identity()
 	for case: Dictionary in _oracle["cases"] as Array:
 		_run_case(case)
@@ -76,6 +78,76 @@ func _test_writer() -> void:
 	var value: Dictionary = {"b": 1, "a": [], "c": {}, "d": "日本/\"x\"\n\t\u0001", "e": 11.0}
 	var expected: String = "{\n  \"b\": 1,\n  \"a\": [],\n  \"c\": {},\n  \"d\": \"日本/\\\"x\\\"\\n\\t\\u0001\",\n  \"e\": 11\n}"
 	_expect(TeamFileStore.to_json_text(value) == expected, "writer matches python json.dump layout")
+
+
+# {
+#   責務: [_test_writer_layout: 入れ子・空の要素・エスケープ・数値・真偽・nullの書式が、期待する行の並びと一致することを確かめます]
+#   処理: [1: 期待する行を一行ずつ書いた配列を作ります; 2: 同じ値を書き、行を改行で連結した文字列と比べます]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _test_writer_layout() -> void:
+	# 期待する行は Python の json.dumps(indent=2, ensure_ascii=False) の書式を手で写したものです。
+	var value: Dictionary = {
+		"入れ子": {"配列": [1, -2, {"空": {}}, []], "日本": "漢字かな"},
+		"文字": "a\"b\\c\nd\te\bf\fg\u0001h\u001fi/j",
+		"数": [50.0, 0.1, NAN, 3, true, false, null],
+	}
+	var lines: PackedStringArray = [
+		"{",
+		"  \"入れ子\": {",
+		"    \"配列\": [",
+		"      1,",
+		"      -2,",
+		"      {",
+		"        \"空\": {}",
+		"      },",
+		"      []",
+		"    ],",
+		"    \"日本\": \"漢字かな\"",
+		"  },",
+		"  \"文字\": \"a\\\"b\\\\c\\nd\\te\\bf\\fg\\u0001h\\u001fi/j\",",
+		"  \"数\": [",
+		"    50,",
+		"    0.1,",
+		"    null,",
+		"    3,",
+		"    true,",
+		"    false,",
+		"    null",
+		"  ]",
+		"}",
+	]
+	_expect(TeamFileStore.to_json_text(value) == "\n".join(lines), "writer lays out nested values and escapes like python")
+	_expect(TeamFileStore.to_json_text({}) == "{}", "empty dictionary is written as {}")
+	_expect(TeamFileStore.to_json_text([]) == "[]", "empty array is written as []")
+	_expect(TeamFileStore.to_json_text("\"") == "\"\\\"\"", "a top-level string is quoted and escaped")
+
+
+# {
+#   責務: [_test_writer_round_trip: 数千要素の文書を書いて読み戻すと、元の値と一致することを確かめます]
+#   処理: [1: 入れ子の辞書・配列・日本語・エスケープ・実数を含む文書を作ります; 2: to_json_textで書きStrictJsonReaderで読みます; 3: 読めた値を元の値と比べます]
+#   引数: []
+#   戻り値: [void: 失敗時は試験失敗を記録します]
+# }
+func _test_writer_round_trip() -> void:
+	# 文字列の書き換えと数値の書式が大きな文書でも崩れないことを、読み戻しで確かめます。
+	var items: Array = []
+	for index: int in 3000:
+		items.append({
+			"id": index,
+			"名前": "選手%d \"x\"\n\t\\" % index,
+			"値": index * 0.5,
+			"割合": 1.0 / 3.0,
+			"tags": ["a", "日本", ""],
+			"空": {},
+		})
+	var doc: Dictionary = {"data": items}
+	var parsed: Dictionary = StrictJsonReader.parse(TeamFileStore.to_json_text(doc))
+	var read_error: String = str(parsed["error"])
+	_expect(read_error.is_empty(), "large document is read back without an error")
+	if read_error.is_empty():
+		_expect(_same_json(parsed["data"], doc), "large document round-trips to the same values")
 
 
 # {

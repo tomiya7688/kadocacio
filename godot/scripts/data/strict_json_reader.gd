@@ -5,6 +5,11 @@
 class_name StrictJsonReader
 extends RefCounted
 
+# 速い全体検査で使う正規表現を、初回だけ作って再利用する静的変数です。
+static var _token_regex: RegEx
+static var _string_regex: RegEx
+static var _trailing_comma_regex: RegEx
+
 
 # {
 #   責務: [read_file: 指定ファイルを読み取り専用で開き、厳密JSON解析へ渡します]
@@ -23,14 +28,17 @@ static func read_file(path: String) -> Dictionary:
 
 # {
 #   責務: [parse: BOMを許容し、非標準トークンと構文不正を位置付きの結果へ変換します]
-#   処理: [1: 先頭BOMを除いてトークンを検査します; 2: Godot本解析で構造を検査します; 3: 読込値または1始まりのエラー行を返します]
+#   処理: [1: 先頭BOMを除き、速い全体検査で通らない入力だけ字句を位置付きで検査します; 2: Godot本解析で構造を検査します; 3: 読込値または1始まりのエラー行を返します]
 #   引数: [text: JSONの本文。Object復元やチーム固有の検証は行いません]
 #   戻り値: [Dictionary: 成功はdataと空error・line=0、失敗はdata=nullと説明・1始まりのline]
 # }
 static func parse(text: String) -> Dictionary:
 	# Godot本解析が受理してしまう末尾カンマなどを、標準JSONの段階で拒否します。
 	text = text.trim_prefix("\ufeff")
-	var invalid: int = _invalid_token(text)
+	# 速い全体検査が通った入力は、遅い字句検査の位置算出を省きます。
+	var invalid: int = -1
+	if not _fast_accept(text):
+		invalid = _invalid_token(text)
 	if invalid >= 0:
 		return {"data": null, "error": "JSONのトークンが不正です", "line": text.substr(0, invalid).count("\n") + 1}
 	# 事前検査は字句だけを扱い、コロン欠落や構造の整合性は本解析へ任せます。
@@ -40,6 +48,37 @@ static func parse(text: String) -> Dictionary:
 		# 本解析は0始まりなので、事前検査と利用者向け診断の1始まりに揃えます。
 		return {"data": null, "error": parser.get_error_message(), "line": parser.get_error_line() + 1}
 	return {"data": parser.data, "error": "", "line": 0}
+
+
+# {
+#   責務: [_fast_accept: 標準JSONの字句だけで構成された入力を正規表現で速く判定し、遅い字句検査を省けるかを決めます]
+#   処理: [1: 正規表現を未作成なら一度だけ作ります; 2: 文字列・区切り・スカラーで本文全体が覆われるか確認します; 3: 文字列の中身を除いた本文に末尾カンマがないか確認します]
+#   引数: [text: BOMを除いたJSON本文]
+#   戻り値: [bool: trueなら_invalid_tokenは必ず-1を返します。falseは遅い字句検査で位置を求める必要がある入力です]
+#   補足: [RegEx.subは照合エラー時に空文字列を返すため、番兵が残ることを成功条件にして誤受理を防ぎます]
+# }
+static func _fast_accept(text: String) -> bool:
+	# 正規表現は毎回作らず、初回に作った静的変数を使い回します。
+	if _token_regex == null:
+		# 正しい文字列の表記は、遅い経路の_string_endと同じ規則で書きます。
+		var string_pattern: String = "\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\/bfnrt]|\\\\u(?:[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|(?![dD][89a-fA-F])[0-9a-fA-F]{4}))*\""
+		# 区切りと空白の並びは、遅い経路と同じ文字集合で作ります。
+		var delimiter_pattern: String = "[{}\\[\\],: \\t\\n\\r]+"
+		# スカラーは区切りの直前までを1トークンとして扱います。
+		var scalar_pattern: String = "(?:null|true|false|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![^{}\\[\\],:\" \\t\\n\\r])"
+		_token_regex = RegEx.create_from_string("(?:%s|%s|%s)" % [string_pattern, delimiter_pattern, scalar_pattern])
+		_string_regex = RegEx.create_from_string(string_pattern)
+		_trailing_comma_regex = RegEx.create_from_string(",[ \\t\\n\\r]*[}\\]]")
+	# 番兵は照合対象に含まれない制御文字で、照合エラー時の空文字列と正常な全置換を区別するために末尾へ付けます。
+	var sentinel: String = String.chr(1)
+	# 番兵だけが残れば全文字がトークンで覆われたとみなし、それ以外は遅い経路に位置を求めさせます。
+	if _token_regex.sub(text + sentinel, "", true) != sentinel:
+		return false
+	# 文字列の中身は構造と無関係なので、空の文字列に置き換えてから末尾カンマを探します。番兵が残らなければ照合エラーとして拒否します。
+	var structure: String = _string_regex.sub(text + sentinel, "\"\"", true)
+	if not structure.ends_with(sentinel):
+		return false
+	return _trailing_comma_regex.search(structure) == null
 
 
 # {

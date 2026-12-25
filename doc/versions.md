@@ -22,6 +22,26 @@ ver num.num.num
 
 ---
 
+ver 0.7.121
+
+大きなリーグのセーブの読み書きを速くしました（#136）。
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/data/strict_json_reader.gd
+- godot/scripts/data/team_file_store.gd
+- godot/tests/team_payload_validation_tests.gd
+- godot/tests/team_file_store_tests.gd
+- doc/Godotリーグ進行.md
+- godot/README.md
+- doc/versions.md
+
+---
+
 ver 0.7.120
 
 配布物の検査と課題資料の道具を共通のCLI契約に合わせ、固定名の一時ファイルをなくしました（#115）。
