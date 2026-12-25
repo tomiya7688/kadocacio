@@ -158,9 +158,7 @@ def test_write_fixture_writes_only_to_isolated_root(tmp_path: Path, monkeypatch:
     assert before, "原本の指紋が空ではないこと"
 
 
-def test_write_fixture_checks_sources_even_when_writing_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_write_fixture_checks_sources_even_when_writing_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # 書出しが失敗しても、原本の確認が必ず行われることを確かめます。
     monkeypatch.setattr(fixture, "FIXTURE_ROOT", tmp_path / "out")
     checked: list[dict] = []
