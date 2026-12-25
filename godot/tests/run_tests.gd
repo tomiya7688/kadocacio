@@ -38,7 +38,12 @@ func _run() -> void:
 	_expect(_app.current_route == "league_editor", "Enter selects route")
 	await _key(KEY_ENTER)
 	_expect(_app.current_route == "menu", "Enter returns from unavailable route")
-	for route: String in ["league_start", "team_editor"]:
+	_app.show_route("team_editor")
+	await _settle()
+	_expect(_app.page is GodotTeamEditorView and (_app.page as GodotTeamEditorView).list_panel.list.has_focus(), "team editor route")
+	_app.show_route("menu")
+	await _settle()
+	for route: String in ["league_start"]:
 		_app.show_route(route)
 		await _settle()
 		_expect(_app.page is MigrationNoticeView, "unavailable scene: " + route)

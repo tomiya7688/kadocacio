@@ -43,6 +43,12 @@ func _ready() -> void:
 		_request_exit.call_deferred()
 
 
+# {
+#   責務: [show_route: 指定した画面へ切り替えます]
+#   処理: [1: 前の画面を外します; 2: シーンを作り、画面ごとの状態とシグナルをつなぎます]
+#   引数: [route: 画面の名前]
+#   戻り値: [void: 画面を切り替えます]
+# }
 func show_route(route: String) -> void:
 	if (settings != null and settings.visible) or not ROUTES.has(route):
 		return
@@ -53,6 +59,9 @@ func show_route(route: String) -> void:
 	page = (ROUTES[route] as PackedScene).instantiate() as Control
 	if page is GodotMatchTestView:
 		(page as GodotMatchTestView).catalog = catalog
+	elif page is GodotTeamEditorView:
+		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
+		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
 	_content.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if page is GodotMainMenuView:
@@ -65,10 +74,26 @@ func show_route(route: String) -> void:
 		var match_view: GodotMatchTestView = page as GodotMatchTestView
 		match_view.back_requested.connect(show_route.bind("menu"))
 		match_view.home.search.grab_focus()
+	elif page is GodotTeamEditorView:
+		var editor_view: GodotTeamEditorView = page as GodotTeamEditorView
+		editor_view.back_requested.connect(_leave_team_editor)
+		editor_view.focus_start()
 	else:
 		var notice: MigrationNoticeView = page as MigrationNoticeView
 		notice.back_requested.connect(show_route.bind("menu"))
 		notice.back_button.grab_focus()
+
+
+# {
+#   責務: [_leave_team_editor: チームエディタからメニューへ戻り、書き換えがあれば試合テスト用の一覧を読み直します]
+#   処理: [1: ファイルを書き換えた時だけ再探索します; 2: メニューを表示します]
+#   引数: []
+#   戻り値: [void: 画面を切り替えます]
+# }
+func _leave_team_editor() -> void:
+	if (page as GodotTeamEditorView).session.files_changed:
+		catalog = TeamJsonRepository.new().discover(MigrationPaths.team_roots())
+	show_route("menu")
 
 
 func open_settings() -> void:
@@ -94,11 +119,19 @@ func close_settings() -> void:
 		focused.grab_focus()
 
 
+# {
+#   責務: [_input: Escで設定画面を開閉します]
+#   処理: [1: 変換中の入力欄では何もしません; 2: 設定を開閉します]
+#   引数: [event: 入力イベント]
+#   戻り値: [void: 扱った入力は消費します]
+# }
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.is_pressed() or event.is_echo():
 		return
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if focused is LineEdit and (focused as LineEdit).has_ime_text():
+		return
+	if focused is TextEdit and (focused as TextEdit).has_ime_text():
 		return
 	if focused is OptionButton and (focused as OptionButton).get_popup().visible:
 		return
