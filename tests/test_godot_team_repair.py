@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import random
 
 import pytest
 
+from scripts.core.stat_scale import STAT_SCALE_METADATA_KEY, current_scale_metadata
 from scripts.team import team_editor_data as editor
 from scripts.tools import godot_team_repair_fixture as repair_fixture
 
@@ -25,7 +27,10 @@ def test_fixture_covers_every_template_mode(document: dict) -> None:
 def test_template_plan_covers_every_profile_in_target_mode() -> None:
     # 目標モードは全プロファイルを使い、使われない軸だけを畳むことを確かめます。
     profile_ids = ["balanced", "physical"]
-    plan = {entry[0]: entry[1:] for entry in repair_fixture.template_plan(profile_ids)}
+    plan: dict = {}
+    for entry in repair_fixture.template_plan(profile_ids):
+        # 同じモードの行が複数あるため、先に現れた行を基準の行とします。
+        plan.setdefault(entry[0], entry[1:])
     assert plan["target"][3] == tuple(profile_ids)
     assert plan["initial"][1] == ("中",)
     assert plan["random"][2] == (2979,)
@@ -77,3 +82,20 @@ def test_mutate_and_set_player_helpers() -> None:
     changed = repair_fixture.mutate(lambda payload: repair_fixture._set_player(payload, 0, "名前", "変更"))
     assert changed["選手一覧"][0]["名前"] == "変更"
     assert repair_fixture.base_team()["選手一覧"][0]["名前"] == base["選手一覧"][0]["名前"]
+
+
+@pytest.mark.parametrize("payload", [None, 5, "文字列", [1, 2]])
+def test_non_dict_repair_carries_current_scale_metadata(payload: object) -> None:
+    # 辞書でない入力の修復結果にも現行の尺度情報が付き、読み直しても能力値が再換算されないことを確かめます。
+    repaired = editor.repair_payload(payload, random.Random("scale"))
+    assert repaired[STAT_SCALE_METADATA_KEY] == current_scale_metadata()
+    again = editor.normalize_editor_payload(repaired)
+    for before, after in zip(repaired["選手一覧"], again["選手一覧"]):
+        for field in editor.STAT_FIELDS:
+            assert after[field] == before[field]
+
+
+def test_template_edge_targets_are_in_the_fixture(document: dict) -> None:
+    # 1e20・-1e20・2979.7 の目標値が参照に入り、Godot検査で照合されることを確かめます。
+    targets = {case["target"] for case in document["template"] if case["mode"] == "target"}
+    assert {1e20, -1e20, 2979.7} <= targets

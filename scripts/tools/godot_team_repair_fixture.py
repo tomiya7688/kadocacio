@@ -19,6 +19,7 @@ TEMPLATE_MODES = ("initial", "random", "target")
 TEMPLATE_SEEDS = ("1", "42", "7")
 TEMPLATE_SPREADS = ("小", "中", "大")
 TEMPLATE_TARGETS = (0, 1, 2750, 2979, 5499, 5500)
+TEMPLATE_EDGE_TARGETS = (1e20, -1e20, 2979.7)
 ADD_SEEDS = ("21", "22", "23")
 REPAIR_SEED_BASE = 1000
 
@@ -59,6 +60,8 @@ def template_plan(profile_ids: list[str]) -> list[tuple]:
         ("initial", ("1",), ("中",), (2979,), ("balanced",)),
         ("random", TEMPLATE_SEEDS, TEMPLATE_SPREADS, (2979,), ("balanced",)),
         ("target", ("42",), TEMPLATE_SPREADS, TEMPLATE_TARGETS, tuple(profile_ids)),
+        # 範囲外の目標や小数の目標は、範囲制限を先にしてから整数にします（1e20 は上限へ収まる）。
+        ("target", ("42",), ("中",), TEMPLATE_EDGE_TARGETS, ("balanced",)),
     ]
 
 
@@ -278,12 +281,18 @@ def repair_fixture_cases() -> list[dict]:
 # }
 def round_trip_cases() -> list[dict]:
     # 保存の往復は、ひな形と修復結果の両方が試合側へ届くことを確かめる入力です。
-    healthy = repair_fixture_cases()[0]
+    by_name = {case["name"]: case for case in repair_fixture_cases()}
     template = editor.create_team_template("target", target=2979, spread="中", rng=random.Random("rt"), profile_id="balanced")
-    return [
-        {"name": "修復済み", "payload": healthy["output"]},
+    items = [
+        {"name": "修復済み", "payload": by_name["healthy"]["output"]},
         {"name": "ひな形", "payload": template},
     ]
+    # 辞書でない入力の修復結果も、保存して読み直した後に能力値が変わらないことを確かめます。
+    # Godot側は入力と乱数の種から修復し直して保存するため、入力と種も記録します。
+    for name in ("none_payload", "number_payload", "text_payload", "list_payload"):
+        case = by_name[name]
+        items.append({"name": name, "payload": case["output"], "input": case["input"], "seed": case["seed"]})
+    return items
 
 
 # {

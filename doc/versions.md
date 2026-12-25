@@ -102,6 +102,10 @@ ver 0.7.119
 
 追加したファイル
 
+- scripts/team/team_editor_data.py
+
+  修復結果に現行の尺度情報を付け、辞書でない入力も保存後に能力値が再換算されないようにしました。
+
 - godot/scripts/data/team_editor_template.gd
 
   新しいチームのひな形（初期・ランダム・目標値）の作成と、選手の追加を行う。
