@@ -62,22 +62,32 @@ def place_cases() -> list[dict]:
         _case(
             "小数の配置Yは役割を控えにする",
             [player("A", "3", "4", "MF"), player("B", "5", "5", "FW")],
-            0, 5, 5, old_y_text="5.0",
+            0,
+            5,
+            5,
+            old_y_text="5.0",
         ),
         _case(
             "全角数字の配置Yは役割を決める",
             [player("A", "3", "５", "MF"), player("B", "5", "5", "FW")],
-            0, 5, 5,
+            0,
+            5,
+            5,
         ),
         _case(
             "前後の空白を含む配置は整数として読む",
             [player("A", "3", " 4 ", "MF"), player("B", "5", "5", "FW")],
-            0, 5, 5,
+            0,
+            5,
+            5,
         ),
         _case(
             "配置の項目がない選手は0として扱う",
             [player("A", "0", "0"), player("B", "5", "5", "MF")],
-            0, 5, 5, drop_x=True,
+            0,
+            5,
+            5,
+            drop_x=True,
         ),
         _case("名前がない選手は選手と案内する", [{"ポジションX": "1", "ポジションY": "1"}], 0, 4, 4),
     ]
@@ -116,24 +126,49 @@ def _place_holder(players: list, selected: int) -> SimpleNamespace:
 def uniform_cases() -> list[dict]:
     # 色はパレットと同じ値だけを使い、操作の順番で結果が変わることも確かめます。
     return [
-        {"name": "1画素の色変更", "team": {"チーム情報": {}}, "ops": [
-            ["color", "#2463A7"], ["pixel", ["胸", 2, 3]],
-        ]},
-        {"name": "部位の全面塗りと左右反転", "team": {"チーム情報": {}}, "ops": [
-            ["part", "左腕"], ["color", "S"], ["pixel", ["左腕", 0, 0]], ["color", "#F1C232"],
-            ["fill", None], ["mirror", None],
-        ]},
-        {"name": "選択部位の初期化", "team": {"チーム情報": {}}, "ops": [
-            ["part", "右脚"], ["color", "P"], ["fill", None], ["reset", None],
-        ]},
+        {
+            "name": "1画素の色変更",
+            "team": {"チーム情報": {}},
+            "ops": [
+                ["color", "#2463A7"],
+                ["pixel", ["胸", 2, 3]],
+            ],
+        },
+        {
+            "name": "部位の全面塗りと左右反転",
+            "team": {"チーム情報": {}},
+            "ops": [
+                ["part", "左腕"],
+                ["color", "S"],
+                ["pixel", ["左腕", 0, 0]],
+                ["color", "#F1C232"],
+                ["fill", None],
+                ["mirror", None],
+            ],
+        },
+        {
+            "name": "選択部位の初期化",
+            "team": {"チーム情報": {}},
+            "ops": [
+                ["part", "右脚"],
+                ["color", "P"],
+                ["fill", None],
+                ["reset", None],
+            ],
+        },
         {
             "name": "壊れた入力は既定色で補う",
             "team": {"チーム情報": {"ユニフォーム": {"パーツ": {"胸": [["x", None]], "左脚": "not rows"}}}},
             "ops": [["part", "胸"]],
         },
-        {"name": "小文字の色は大文字にする", "team": {"チーム情報": {}}, "ops": [
-            ["color", "#d84442"], ["pixel", ["右腕", 1, 1]],
-        ]},
+        {
+            "name": "小文字の色は大文字にする",
+            "team": {"チーム情報": {}},
+            "ops": [
+                ["color", "#d84442"],
+                ["pixel", ["右腕", 1, 1]],
+            ],
+        },
     ]
 
 
@@ -192,8 +227,8 @@ def export_and_load_cases(work: Path) -> dict:
         '{"形式": "別の形式", "バージョン": 1, "ユニフォーム": {}}',
         '{"形式": "カドカルチョユニフォーム", "バージョン": 1, "ユニフォーム": {"パーツ": {}}}',
         '{"形式": "カドカルチョユニフォーム", "バージョン": 1, "ユニフォーム": {"パーツ": {"胸": [["#GG0000"]]}}}',
-        '[1, 2]',
-        '{',
+        "[1, 2]",
+        "{",
     ]
     loads = []
     for index, text in enumerate(texts):
@@ -238,15 +273,17 @@ def fixture_document() -> dict:
     placement = []
     for case in place_cases():
         result = python_place(case)
-        placement.append({
-            "name": case["name"],
-            "players": _input_players(case),
-            "selected": case["selected"],
-            "x": case["x"],
-            "y": case["y"],
-            "expected_players": result["players"],
-            "expected_message": result["message"],
-        })
+        placement.append(
+            {
+                "name": case["name"],
+                "players": _input_players(case),
+                "selected": case["selected"],
+                "x": case["x"],
+                "y": case["y"],
+                "expected_players": result["players"],
+                "expected_message": result["message"],
+            }
+        )
     uniform = []
     for case in uniform_cases():
         uniform.append({"name": case["name"], "team": case["team"], "ops": case["ops"], "expected": python_uniform(case)})
