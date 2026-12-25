@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: Python版 `LeagueManager` のリーグ進行を、表示と分けた型付きGDScriptへ段階的に移します。
-- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）、第四段（リーグ編集とテンプレート）を移植済みです。`simulate_fixture` とセーブの画面は未移植です。
+- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）、第四段（リーグ編集とテンプレート）、第五段（描画なしの1試合の計算と結果の記録）を移植済みです。セーブの画面と、並列処理・時計同期・進捗キュー・CPU制限・telemetry（#137）は未移植です。
 - 最終確認日: 2026-12-25
 - 関連文書: [Godot移行](Godot移行.md)、[Godot移行の対応表](../godot/README.md)、対象Issue [#136](https://github.com/tomiya7688/kadocacio/issues/136)
 
@@ -147,7 +147,43 @@ flowchart TD
 - 編集の途中で定義の保存に失敗すると、理由を返して止まります。それまでの変更はメモリ上に残ります（Pythonの例外時と同じです）。
 - 照合の方法と、Pythonと同じにした注意点は[Godot移行](Godot移行.md)の「#136 の進捗」にあります。
 
+## 第五段: 描画なしの1試合と結果の記録
+
+Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_league_match` を通る部分）を、Node無しの `league_match_simulator.gd`（`LeagueMatchSimulator`）へ移します。描画・並列処理・時計同期・進捗キュー・CPU制限・telemetryは#137の範囲で、入れていません。
+
+| Python参照 | Godot側 | 責務 |
+|---|---|---|
+| `scripts/core/match_seed.py` の `league_fixture_seed` | `LeagueMatchSimulator.fixture_seed_text` | 「試合ID:ホーム名:アウェイ名」のSHA256の先頭8バイトを大端の符号なし64bitとして、桁あふれせず10進文字列にします。 |
+| `scripts/league/league_manager.py` の `simulate_fixture` | `LeagueMatchSimulator.simulate_fixture` | 消化済みなら計算せず結果を返し、チームが無ければ0-0、それ以外は1試合を計算して `LeagueSeasonProgress.apply_headless_results` で記録します。 |
+| `scripts/league/league_simulation_workers.py` の `_run_headless_league_match` | `LeagueMatchSimulator.play_match` | 試合入力（会場HOME・固定刻み・刻み上限・文字列の種）を作り、`MatchKernel` の START・刻み表の登録・STEP を、FULLTIMEか刻み上限まで行います。 |
+
+- 試合入力は `MatchKernel.from_input` に渡し、拒否された時は理由を結果に入れて記録しません（`finish_reason` は `rejected`）。
+- 刻み上限は既定で18000（Pythonの `MAX_FULL_MATCH_STEPS`）です。引数で変えられ、カーネルの上限も同じ値にします。
+- 完了していない試合（刻み上限）は `LeagueSeasonProgress.apply_headless_results` が記録しません（Pythonの `fulltime` の判定と同じです）。
+
+### 結果の値
+
+| キー | 取得元 |
+|---|---|
+| `home_score` / `away_score` / `home_shots` / `away_shots` / `home_possession` / `away_possession` / `game_time` / `fulltime` | 観測（`MatchKernel.observe` の `snapshot`） |
+| `goal_scorers` | `MatchKernel._state` の `goal_scorers`（公開観測に無いため、読むだけです。試合側は変更しません） |
+| `engine_steps` | 呼出し側の刻み数 |
+| `finish_reason` | `fulltime` または `step_limit`。拒否時は `rejected` で、理由は `failure` に入ります |
+
+### 既知の差
+
+- `game_time` を結果に加えています（Pythonの試合結果に含まれる値のため）。
+- `goal_scorers` は `_state` を読んで取得します。公開観測に無いための例外です。
+- 得点・統計がPythonの同じ試合と一致することは検査していません（試合全体のPython照合はまだありません）。
+
+### 検証
+
+- `scripts/tools/godot_league_match_fixture.py` が、Pythonの `league_fixture_seed` で種の期待値（日本語名・空文字・2^63以上の値を含む）を作ります。`godot/tests/league_match_simulator_tests.gd` が照合します。
+- 同じ試合を刻み上限400で2回計算して結果が一致すること、消化済みは再計算しないこと、チーム欠落は0-0になること、刻み上限では記録されないこと、壊れたチームの試合は理由つきで拒否して記録しないこと、会場がHOMEで渡ることを確かめます。
+- 通し1試合を1回だけ計算し、記録・試合統計・直近の結果が入ることを確かめます（同じ試合は再計算しないことも確かめます）。
+- 実行はgodot_runnerの `run_league_match_simulator_checks` です。
+
 ## 未移植（後続の段）
 
-- `simulate_fixture`（試合の実行。結果の入力は移植済みの `apply_headless_results` / `record_result` で受けます）
+- 並列処理・独立時計・進捗キュー・CPU制限・telemetry（#137）
 - セーブを扱う画面と、通常の入口の切替え

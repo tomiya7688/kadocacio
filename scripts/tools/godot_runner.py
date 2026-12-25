@@ -829,6 +829,26 @@ def run_full_run_checks(engine: Path, project: Path, timeout: float) -> int:
     ), max(timeout, FULL_RUN_MIN_TIMEOUT), ("KADOCALCIO_MATCH_FULL_RUN_TESTS:",))
 
 
+# 描画なしのリーグ1試合（通し1回を含む）の検査。1試合の計算は数分かかるため、既定の--timeoutより長い下限を設ける。
+LEAGUE_MATCH_MIN_TIMEOUT = 1200.0
+
+
+# {
+#   責務: [run_league_match_simulator_checks: リーグ試合の描画なし計算（種・記録・消化済み・欠落・刻み上限・会場・通し1試合）をPython参照の種のfixtureで検査する]
+#   処理: [1: 種の期待値fixtureを書き出す; 2: Godotの検査を--oracle付きで実行する; 3: 終了コードを返す]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: 検査の終了コード（成功は0）]
+# }
+def run_league_match_simulator_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_match_fixture import write_fixture
+
+    oracle = write_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_match_simulator_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_MATCH_SIMULATOR_TESTS:",))
+
+
 # {
 #   責務: [run_venue_role_checks: 会場役割（HOME・AWAY・NEUTRAL）のチーム・全選手への写しと交代の引継ぎを実Godotで検査する]
 #   処理: [1: 参照fixtureなしで venue_role_tests.gd を実行（Pythonの会場分岐と交代規則の照合で、試合全体のPython照合ではない）]
@@ -877,7 +897,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_venue_role_checks, run_manager_ai_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_venue_role_checks, run_manager_ai_checks):
         status = check(engine, project, timeout)
         if status:
             return status
