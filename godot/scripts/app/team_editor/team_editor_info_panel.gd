@@ -195,9 +195,10 @@ func _replace_description(text: String) -> void:
 
 # {
 #   責務: [_stored_description: 保持している紹介文を、入力欄と同じ改行表記で返します]
-#   処理: [1: CRLFをLFへそろえます]
+#   処理: [1: CRLFをLFへそろえます; 2: 単独のCRも、TextEditが入力欄で扱うLFへそろえます（欄と同じ表記で比べるため）]
 #   引数: []
 #   戻り値: [String: 紹介文。項目が無ければ空]
 # }
 func _stored_description() -> String:
-	return str(session.draft.info().get("チーム紹介", "")).replace("\r\n", "\n")
+	# 先にCRLFを一つのLFにしてから、残る単独のCRをLFにします。順を逆にすると改行が二つになります。
+	return str(session.draft.info().get("チーム紹介", "")).replace("\r\n", "\n").replace("\r", "\n")

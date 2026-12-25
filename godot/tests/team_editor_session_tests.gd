@@ -40,6 +40,11 @@ func _initialize() -> void:
 	_test_partial_save_leftover()
 	_test_partial_save_case()
 	_test_last_playable_delete()
+	_test_resume_padded_id()
+	_test_partial_retry_after_leftover()
+	_test_description_single_cr()
+	_test_list_playable_reason()
+	_test_delete_target_change()
 	print("KADOCALCIO_TEAM_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -631,3 +636,114 @@ func _expect(condition: Variant, description: String) -> void:
 	if not (condition is bool and condition as bool):
 		_failures += 1
 		push_error("Assertion failed: " + description)
+
+
+# {
+#   責務: [_test_resume_padded_id: 前後に空白のあるチームIDの部分保存を、同じIDとして回収・上書きできることを確かめます]
+#   処理: [1: 空白付きIDの部分保存を置き、そのファイルを部分保存として覚えます; 2: 同じIDで同じ名前へ保存します; 3: 番号付きの別ファイルが出来ず上書きされることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_resume_padded_id() -> void:
+	var session: TeamEditorSession = _session("resume_padded")
+	session.create("initial", "", "中", "balanced")
+	session.draft.payload[TeamIdentity.ID_KEY] = "team:resume-1"
+	var teams: String = session.locations.write_root
+	_write(teams.path_join("乙.json"), _team_text("乙", " team:resume-1 "))
+	session.partial_paths = PackedStringArray(["乙.json"])
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(session.save(), "padded: the partial file is resumed: " + session.message)
+	_expect(not FileAccess.file_exists(teams.path_join("乙 (2).json")), "padded: no numbered copy is made")
+	_expect(FileAccess.get_file_as_string(teams.path_join("乙.json")).contains("\"チームID\": \"team:resume-1\""), "padded: the file has the team id")
+
+
+# {
+#   責務: [_test_partial_retry_after_leftover: 回収に失敗した部分保存を、後の保存で再試行して消せることを確かめます]
+#   処理: [1: A→Bの改名で旧ファイルの削除を失敗させ、Bを部分保存で残します; 2: Cへ保存し、Bの回収だけを失敗させます; 3: 削除できる状態で再保存しBが消えることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_retry_after_leftover() -> void:
+	var session: TeamEditorSession = _session("partial_retry")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "retry: first save " + session.message)
+	var teams: String = session.locations.write_root
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/甲.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(not session.save(), "retry: A to B fails: " + session.message)
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/乙.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "丙")
+	_expect(session.save(), "retry: save to C succeeds with B left: " + session.message)
+	_expect(FileAccess.file_exists(teams.path_join("乙.json")), "retry: B is left")
+	_use_store(session, Callable())
+	_expect(session.save(), "retry: save again: " + session.message)
+	_expect(not FileAccess.file_exists(teams.path_join("乙.json")), "retry: B is removed on the next save")
+
+
+# {
+#   責務: [_test_description_single_cr: 単独のCRを含む紹介文を開いて確定しても、未保存にならず元の値も変わらないことを確かめます]
+#   処理: [1: 単独のCRを含む紹介文を下書きに置き、情報パネルへ反映します; 2: 変更の無い確定を行います; 3: 未保存でなく値が同じことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_description_single_cr() -> void:
+	var session: TeamEditorSession = _session("description_cr")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム紹介", "a\rb")
+	var panel: TeamEditorInfoPanel = TeamEditorInfoPanel.new(session)
+	session.changed.connect(panel.refresh)
+	panel.refresh()
+	session.draft.dirty = false
+	panel.commit_input()
+	_expect(not session.draft.dirty, "cr: confirming an unedited single CR description makes no change")
+	_expect(session.draft.info().get("チーム紹介", "") == "a\rb", "cr: the stored description is kept as it was")
+	panel.free()
+
+
+# {
+#   責務: [_test_list_playable_reason: 編集用の指摘が無くても試合側の検証で弾かれるチームは、読込可能と表示しないことを確かめます]
+#   処理: [1: 試合側で読めないIDのチームを置きます; 2: 一覧で選び詳細を見ます; 3: 読み込めないという理由を表示し、読込可能と出ないことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_list_playable_reason() -> void:
+	var session: TeamEditorSession = _session("list_playable")
+	_write(session.locations.write_root.path_join("乙.json"), _team_text("乙", "x"))
+	session.refresh()
+	var panel: TeamEditorListPanel = TeamEditorListPanel.new(session)
+	panel.refresh()
+	_expect(panel.select_path("乙.json"), "list: the team is listed")
+	_expect(panel.details.text.contains("試合には読み込めません"), "list: a team the match rejects is not called playable: " + panel.details.text)
+	_expect(not panel.details.text.contains("試合に読込可能"), "list: no playable line for a team the match rejects")
+	panel.free()
+
+
+# {
+#   責務: [_test_delete_target_change: 削除の確認後に別のチームを選び直したら、確認が取り消されることを確かめます]
+#   処理: [1: 甲の削除を一度押します; 2: 乙を選び甲を選び直します; 3: 一度目は消えず、もう一度で消えることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_delete_target_change() -> void:
+	var session: TeamEditorSession = _session("delete_target")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "target: save first team " + session.message)
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(session.save(), "target: save second team " + session.message)
+	var teams: String = session.locations.write_root
+	_expect(session.back(), "target: back to the list")
+	var panel: TeamEditorListPanel = TeamEditorListPanel.new(session)
+	session.changed.connect(panel.refresh)
+	panel.refresh()
+	panel.select_path("甲.json")
+	_expect(not session.delete("甲.json") and session.pending_delete == "甲.json", "target: the first press asks for confirmation")
+	panel.select_path("乙.json")
+	panel.select_path("甲.json")
+	_expect(not session.delete("甲.json") and FileAccess.file_exists(teams.path_join("甲.json")), "target: after reselecting, one press does not delete")
+	_expect(session.delete("甲.json") and not FileAccess.file_exists(teams.path_join("甲.json")), "target: the second press deletes")
+	panel.free()

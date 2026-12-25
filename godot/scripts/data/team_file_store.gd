@@ -170,8 +170,8 @@ func _matching_resume(candidate: String) -> String:
 
 # {
 #   責務: [_is_resumable: 相対パスのファイルが通常のチームJSONで、今回と同じチームIDかを返します。ファイルは変更しません]
-#   処理: [1: 相対パスを検証し、リンクやフォルダを除きます; 2: JSONを厳密に読み、チームIDを比べます; 3: 読めない・IDが違う・空のIDは偽とします]
-#   引数: [relative: teamsからの相対パス; team_id: 今回のチームID]
+#   処理: [1: 相対パスを検証し、リンクやフォルダを除きます; 2: JSONを厳密に読み、保存されたチームIDを TeamIdentity.normalize_team_id で検証・正規化します; 3: 正規化後のIDが今回のIDと同じかを比べます。読めない・不正・空・別IDは偽とします]
+#   引数: [relative: teamsからの相対パス; team_id: 今回のチームID（保存時に正規化済み）]
 #   戻り値: [bool: 同じIDの通常ファイルならtrue]
 # }
 func _is_resumable(relative: String, team_id: String) -> bool:
@@ -187,7 +187,11 @@ func _is_resumable(relative: String, team_id: String) -> bool:
 	if not (document["error"] as String).is_empty():
 		return false
 	var data: Variant = document["data"]
-	return data is Dictionary and str((data as Dictionary).get(TeamIdentity.ID_KEY, "")) == team_id
+	if not (data is Dictionary):
+		return false
+	# 前後の空白は同じIDとして扱うため、比べる前に正規化します。不正なIDは拒否されます。
+	var stored: Dictionary = TeamIdentity.normalize_team_id((data as Dictionary).get(TeamIdentity.ID_KEY, ""))
+	return (stored["ok"] as bool) and ((stored["id"] as String) == team_id)
 
 
 # {
