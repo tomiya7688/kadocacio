@@ -9,6 +9,7 @@ signal changed
 
 const DELETE_LAST: String = "最後の試合可能チームは削除できません。先に別チームを完成・保存してください"
 const UNSAVED: String = "未保存です。保存するか、もう一度「破棄して戻る」を押してください"
+const UNSAVED_CLOSE: String = "未保存です。閉じる前に保存するか、もう一度閉じるを押してください"
 
 var locations: TeamEditorLocations
 var root_index: int = 0
@@ -186,7 +187,7 @@ func delete(relative: String) -> bool:
 
 # {
 #   責務: [save: 編集中の内容を書込先へ保存し、必要なら改名・移動します]
-#   処理: [1: 内容の複製を保存庫へ渡します; 2: 失敗時は下書きを変えず理由と残った退避ファイルを示します; 3: 成功時は保存後の内容と場所を採用します]
+#   処理: [1: 内容の複製を、優先される場所を避ける保存庫へ渡します; 2: 失敗時は下書きを変えず理由と残った退避ファイルを示し、新しいファイルが残れば書き換えありにします; 3: 成功時は保存後の内容と場所を採用し、試合側の検証も通る時だけ読込可能と案内します]
 #   引数: []
 #   戻り値: [bool: 保存できればtrue]
 # }
@@ -197,11 +198,13 @@ func save() -> bool:
 	# 保存庫は引数を書き換えるため、失敗しても下書きが変わらないように複製を渡します。
 	var team: Dictionary = draft.payload.duplicate(true)
 	var store: TeamFileStore = store_factory.call(locations.write_root, locations.reference_files()) as TeamFileStore
+	store.reserved_roots = locations.priority_roots()
 	var result: Dictionary = store.save(team, old, draft.folder)
 	if not result["ok"]:
 		var reason: String = "保存できません: " + (result["error"] as String)
 		if not (result["path"] as String).is_empty():
 			reason += "\n新しいファイルは残っています: " + (result["path"] as String)
+			files_changed = true
 		_tell(reason + _leftover_text(result), true)
 		changed.emit()
 		return false
@@ -219,13 +222,17 @@ func save() -> bool:
 	var kind: String = "新規保存" if old.is_empty() else "上書き保存"
 	if not old.is_empty() and old != draft.source_relative:
 		kind = "ファイル名・保存フォルダを更新"
+	# 編集用の検証は試合側より緩いため、読込可能の案内には試合側の検証も使います。
+	var rejected: PackedStringArray = draft.match_errors()
 	var suffix: String = "試合に読込可能" if count == 0 else "エラー%d件のまま途中保存" % count
+	if count == 0 and not rejected.is_empty():
+		suffix = "試合には読み込めません: " + rejected[0]
 	var text: String = "%s を%sしました（%s）" % [draft.source_relative, kind, suffix]
 	var skipped: Array = (result["references"] as Dictionary).get("skipped", []) as Array
 	for item: Dictionary in skipped:
 		text += "\n参照を更新できません: %s（%s）" % [item["path"], item["reason"]]
 	text += _leftover_text(result)
-	_tell(text, count > 0 or not skipped.is_empty() or not (result["leftover"] as Array).is_empty())
+	_tell(text, count > 0 or not rejected.is_empty() or not skipped.is_empty() or not (result["leftover"] as Array).is_empty())
 	changed.emit()
 	return true
 
@@ -250,6 +257,21 @@ func back() -> bool:
 	_tell("チーム一覧へ戻りました")
 	changed.emit()
 	return true
+
+
+# {
+#   責務: [request_close: ウィンドウを閉じてよいかを返します。未保存なら一度確認します]
+#   処理: [1: 一覧表示中・未変更・確認済みなら許可します; 2: それ以外は確認状態にして理由を案内します（backと確認を共有します）]
+#   引数: []
+#   戻り値: [bool: 閉じてよければtrue]
+# }
+func request_close() -> bool:
+	if draft == null or not draft.dirty or confirm_back:
+		return true
+	confirm_back = true
+	_tell(UNSAVED_CLOSE, true)
+	changed.emit()
+	return false
 
 
 # {

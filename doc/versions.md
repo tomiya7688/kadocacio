@@ -93,11 +93,13 @@ Godot版のチームエディタで、チームの一覧・新規作成・編集
 - godot/scripts/app/bootstrap.gd
 - godot/scripts/app/main_menu_view.gd
 - godot/scripts/data/migration_paths.gd
+- godot/scripts/data/team_file_store.gd
 - godot/tests/run_tests.gd
 - scripts/tools/godot_runner.py
 - scripts/tools/godot_team_editor_contract.py
 - tests/test_godot_runner.py
 - doc/versions.md
+- tests/test_godot_team_editor.py
 
 ---
 
@@ -114,6 +116,7 @@ Godot版に、リーグと大会の編集とテンプレートの読み書きを
 - godot/tests/run_league_editor_checks.gd
 - godot/tests/run_league_editor_checks.gd.uid
 - scripts/tools/godot_league_editor_fixture.py
+- tests/test_godot_league_editor.py
 
 変更したファイル
 

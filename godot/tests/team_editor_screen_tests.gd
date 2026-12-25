@@ -101,6 +101,7 @@ func _run() -> void:
 	await _capture("issues.png")
 	await _click(view.issue_panel.repair_button)
 	_expect(view.session.draft.issues().is_empty() and view.tab_buttons[2].text == "問題 0件", "repair button")
+	_expect(view.issue_panel.summary.text.contains("試合に読み込めます"), "a valid team is shown as loadable: " + view.issue_panel.summary.text)
 	await _key(KEY_ESCAPE)
 	_expect(app.settings.visible, "Esc opens settings")
 	await _key(KEY_ESCAPE)
@@ -113,6 +114,10 @@ func _run() -> void:
 	await _check_open_stays_clean(view, data_root)
 	_expect(list.select_path("画面.json"), "saved team selected for the title")
 	await _check_title(view)
+	await _check_pending_input(view, data_root)
+	await _check_player_rows(view)
+	await _check_issue_claim(view, data_root)
+	await _check_window_close(app, view)
 	_expect(list.select_path("画面.json"), "saved team selected again")
 	await _click(list.delete_button)
 	_expect(view.session.message.contains("最後の試合可能チーム"), "last team protected on screen")
@@ -156,6 +161,161 @@ func _check_open_stays_clean(view: GodotTeamEditorView, data_root: String) -> vo
 		DirAccess.remove_absolute(teams.path_join(name))
 	view.session.refresh()
 	view.refresh()
+
+
+# {
+#   責務: [_check_pending_input: 反映待ちの紹介文が、戻る・保存の前に確定し、切り詰め後も編集位置が残ることを確かめます]
+#   処理: [1: 入力直後に戻ると確認になることを確かめます; 2: 入力直後の保存が内容を含むことを確かめます; 3: 上限を超える入力の後の位置を確かめます]
+#   引数: [view: 一覧表示中の画面; data_root: 一時のデータ基準]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_pending_input(view: GodotTeamEditorView, data_root: String) -> void:
+	await _open(view, "画面.json")
+	var description: TextEdit = view.info_panel.description
+	description.text = "戻る直前の紹介"
+	view.back_button.pressed.emit()
+	_expect(view.session.draft != null and view.session.confirm_back, "back sees the pending description")
+	await _settle()
+	await _discard(view)
+	await _open(view, "画面.json")
+	description.text = "保存直前の紹介"
+	view.save_button.pressed.emit()
+	_expect(FileAccess.get_file_as_string(data_root.path_join("teams/画面.json")).contains("保存直前の紹介"), "save includes the pending description")
+	await _settle()
+	_expect(not view.session.draft.dirty, "nothing is left pending after save")
+	description.text = "あ\n".repeat(1500)
+	await _settle()
+	description.grab_focus()
+	description.set_caret_line(1000)
+	description.set_caret_column(0)
+	description.center_viewport_to_caret()
+	await _settle()
+	var scrolled: float = description.scroll_vertical
+	description.insert_text_at_caret("x".repeat(1500))
+	await _settle()
+	_expect(description.text.length() == TeamEditorDraft.DESCRIPTION_LIMIT, "description is cut at the limit")
+	_expect(description.get_caret_line() == 1000 and description.get_caret_column() == 1500, "caret survives the cut: %d,%d" % [description.get_caret_line(), description.get_caret_column()])
+	_expect(scrolled > 0.0 and description.scroll_vertical > 0.0, "scroll survives the cut: %s -> %s" % [scrolled, description.scroll_vertical])
+	await _discard(view)
+
+
+# {
+#   責務: [_check_player_rows: 空の選手行も削除でき、選手がいない時だけ削除を止めることを確かめます]
+#   処理: [1: 先頭を空の行にして削除します; 2: 一覧を空にします]
+#   引数: [view: 一覧表示中の画面]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_player_rows(view: GodotTeamEditorView) -> void:
+	await _open(view, "画面.json")
+	await _click(view.tab_buttons[1])
+	var players: TeamEditorPlayerPanel = view.player_panel
+	view.session.draft.players()[0] = {}
+	view.session.draft.selected_player = 0
+	view.session.edited()
+	await _settle()
+	_expect(not players.delete_button.disabled, "an empty row can be deleted")
+	await _click(players.delete_button)
+	_expect(view.session.draft.players().size() == 10, "empty row removed")
+	view.session.draft.players().clear()
+	view.session.edited()
+	await _settle()
+	_expect(players.delete_button.disabled, "delete is disabled without players")
+	await _discard(view)
+
+
+# {
+#   責務: [_check_issue_claim: 試合側が拒否するIDのチームで、読み込めると表示しないことを確かめます]
+#   処理: [1: 不正なIDのファイルを置いて開きます; 2: 問題の見出しを確かめ、ファイルを消します]
+#   引数: [view: 一覧表示中の画面; data_root: 一時のデータ基準]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_issue_claim(view: GodotTeamEditorView, data_root: String) -> void:
+	var path: String = data_root.path_join("teams/不正ID.json")
+	var team: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(data_root.path_join("teams/画面.json"))) as Dictionary
+	team["チームID"] = "bad"
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(team))
+	file.close()
+	view.session.refresh()
+	view.refresh()
+	await _open(view, "不正ID.json")
+	await _click(view.tab_buttons[2])
+	var summary: String = view.issue_panel.summary.text
+	_expect(not summary.contains("試合に読み込めます") and summary.contains("チームID"), "invalid id is not claimed loadable: " + summary)
+	await _discard(view)
+	DirAccess.remove_absolute(path)
+	view.session.refresh()
+	view.refresh()
+
+
+# {
+#   責務: [_check_window_close: 未保存の間はウィンドウを閉じる操作が一度止まり、理由が見えることを確かめます]
+#   処理: [1: 終了を記録する関数へ差し替えます; 2: 未変更・未保存・設定画面の表示中・反映待ちを順に閉じます]
+#   引数: [app: 起動中の画面全体; view: 一覧表示中の画面]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_window_close(app: KadocalcioBootstrap, view: GodotTeamEditorView) -> void:
+	_expect((app.get("quit_action") as Callable) == Callable(app, "_request_exit"), "closing uses the normal exit")
+	var quits: Array = []
+	app.set("quit_action", func() -> void: quits.append(true))
+	_expect(not auto_accept_quit, "the app decides how to close the window")
+	await _open(view, "画面.json")
+	await _close(app)
+	_expect(quits.size() == 1, "a clean draft closes at once")
+	var plus: Button = (view.info_panel.fields["ゾーン手前"] as TeamEditorField).plus
+	await _click(plus)
+	await _close(app)
+	_expect(quits.size() == 1 and view.session.draft != null, "the first close keeps the unsaved draft")
+	_expect(view.message.text.contains("閉じる") and view.back_button.text == "破棄して戻る", "the reason is shown: " + view.message.text)
+	await _close(app)
+	_expect(quits.size() == 2, "the second close quits")
+	await _click(plus)
+	await _key(KEY_ESCAPE)
+	await _close(app)
+	_expect(quits.size() == 2, "editing restarts the confirmation")
+	_expect((view.message.is_visible_in_tree() and view.message.text.contains("閉じる")) or (app.settings.visible and app.settings.status.text.contains("閉じる")), "the reason is visible over settings")
+	if app.settings.visible:
+		await _key(KEY_ESCAPE)
+	await _click(view.save_button)
+	view.info_panel.description.text = "閉じる直前の紹介"
+	app.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 2 and view.session.draft != null and view.session.draft.dirty, "close sees the pending description")
+	await _settle()
+	await _discard(view)
+
+
+# {
+#   責務: [_open: 一覧のファイルを選んで開きます]
+#   処理: [1: 選択して開くボタンを押します]
+#   引数: [view: 一覧表示中の画面; name: 相対パス]
+#   戻り値: [void: 編集状態になります]
+# }
+func _open(view: GodotTeamEditorView, name: String) -> void:
+	_expect(view.list_panel.select_path(name), "listed " + name)
+	await _click(view.list_panel.open_button)
+
+
+# {
+#   責務: [_discard: 編集中なら、確認を含めて一覧へ戻ります]
+#   処理: [1: 一覧へ戻るまで最大2回押します]
+#   引数: [view: 画面]
+#   戻り値: [void: 一覧表示になります]
+# }
+func _discard(view: GodotTeamEditorView) -> void:
+	for attempt: int in 2:
+		if view.session.draft != null:
+			await _click(view.back_button)
+
+
+# {
+#   責務: [_close: ウィンドウを閉じる要求を送ります]
+#   処理: [1: エンジンと同じ通知を配り、反映を待ちます]
+#   引数: [app: 起動中の画面全体]
+#   戻り値: [void: 通知を送ります]
+# }
+func _close(app: KadocalcioBootstrap) -> void:
+	app.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await _settle()
 
 
 # {

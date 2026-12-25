@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamFileStore: 呼び出し元が指定したチームフォルダの中で、チームJSONの保存・改名・フォルダ移動・削除・一覧を行います。画面には依存しません]
-#   フィールド: [_root: 操作を許可するチームフォルダのOS絶対パス（末尾の/なし）; _reference_files: 旧ID置換の対象として呼び出し元が渡したJSONの絶対パス一覧]
+#   フィールド: [_root: 操作を許可するチームフォルダのOS絶対パス（末尾の/なし）; _reference_files: 旧ID置換の対象として呼び出し元が渡したJSONの絶対パス一覧; reserved_roots: 読込側でこのフォルダより優先されるチームフォルダ。同じ相対パスは保存先に選びません]
 # }
 class_name TeamFileStore
 extends RefCounted
@@ -16,6 +16,7 @@ const SOURCE_MISSING: String = "元のファイルがありません（フォル
 
 var _root: String = ""
 var _reference_files: PackedStringArray = PackedStringArray()
+var reserved_roots: PackedStringArray = PackedStringArray()
 
 
 # {
@@ -43,7 +44,7 @@ func root_path() -> String:
 
 # {
 #   責務: [save: チームpayloadを保存し、必要なら改名・フォルダ移動を行います。旧IDを新IDへ置き換えます]
-#   処理: [1: 元ファイルがあるか何も書く前に確かめます; 2: 所属リーグ欄を消し永続IDを用意します; 3: 元ファイルの位置とフォルダを決めます; 4: 同名なら番号を付けて候補を決めます; 5: 一時ファイルへ書いてから置き換えます; 6: 成功後に旧ファイルを消し、旧IDを置換します]
+#   処理: [1: 元ファイルがあるか何も書く前に確かめます; 2: 所属リーグ欄を消し永続IDを用意します; 3: 元ファイルの位置とフォルダを決めます; 4: 同名か、reserved_rootsに同じ相対パスがあれば番号を付けて候補を決めます（元ファイル自身の名前は変えません）; 5: 一時ファイルへ書いてから置き換えます; 6: 成功後に旧ファイルを消し、旧IDを置換します]
 #   引数: [payload: 保存するチーム辞書。この関数の中で「所属リーグ」を削除し、チームIDと別名を書き込みます（Pythonと同じ）; source_relative: 元ファイルのteamsからの相対パス。空なら新規保存; folder_name: 保存先フォルダ名。nullなら元ファイルのフォルダ、なければ直下]
 #   戻り値: [Dictionary: ok・path（保存先の相対パス）・id（永続ID）・error（失敗時の説明）・references（旧ID置換の結果）・leftover（置き換えの後に消せず残した退避先などのOS絶対パス。通常は空）。失敗時は元ファイルを残します]
 #   補足: [元ファイルが無い、またはフォルダの時は何も書かずに失敗します。Pythonは新しいファイルを書いてから削除で失敗するため、ここは既知の差です]
@@ -89,7 +90,8 @@ func save(payload: Dictionary, source_relative: String = "", folder_name: Varian
 	var old_listing: PackedStringArray = _listed_names(old_parent) if not old_rel.is_empty() else PackedStringArray()
 	var counter: int = 2
 	# フォルダや壊れたリンクの名前も使用中として数え、リンク先へ書き込まないようにします。
-	while _is_taken(_absolute(candidate)) and not is_same_entry(candidate, old_rel, old_listing):
+	# 優先される場所と同じ相対パスは読込側で隠れるため、使用中として扱います。
+	while not is_same_entry(candidate, old_rel, old_listing) and (_is_taken(_absolute(candidate)) or _is_reserved(candidate)):
 		candidate = _join(folder_rel, "%s (%d).json" % [base_name.left(base_name.length() - 5), counter])
 		counter += 1
 	var written: Dictionary = write_json_atomic(_absolute(candidate), payload)
@@ -106,6 +108,19 @@ func save(payload: Dictionary, source_relative: String = "", folder_name: Varian
 	if not old_legacy.is_empty():
 		references = TeamReferenceUpdater.replace_in_files(_reference_files, old_legacy, identity["id"] as String)
 	return _save_result(true, candidate, identity["id"] as String, "", references, leftover)
+
+
+# {
+#   責務: [_is_reserved: 相対パスが、優先されるチームフォルダで使われているかを返します]
+#   処理: [1: reserved_rootsの各フォルダで、同じ相対パスの項目を調べます]
+#   引数: [relative: teamsフォルダからの相対パス]
+#   戻り値: [bool: どれかにあればtrue。ファイルは変更しません]
+# }
+func _is_reserved(relative: String) -> bool:
+	for root: String in reserved_roots:
+		if _is_taken(ProjectSettings.globalize_path(root).path_join(relative)):
+			return true
+	return false
 
 
 # {

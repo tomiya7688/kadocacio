@@ -67,7 +67,7 @@ def _numeric_bounds() -> dict:
 
 # {
 #   責務: [build: 編集サービスが使う項目一覧とフォーメーション雛形を、Python正本の値から導出します]
-#   処理: [1: team_editor_dataの定数を読みます; 2: 雛形の座標をJSON配列へ直し、契約の版番号と共に返します]
+#   処理: [1: team_editor_dataの定数を読みます; 2: 雛形の座標をJSON配列へ直し、契約の版番号と共に返します; 3: スキルの絞り込みが空なら、画面と同じく全スキルにします]
 #   引数: []
 #   戻り値: [dict: contract_version・team_fields・player_required_fields・stat_fields・formation_templatesを持つ新しい辞書]
 # }
@@ -88,7 +88,7 @@ def build() -> dict:
             "generation_profiles": list(_EDITOR_OPTIONS.get("generation_profiles", [])),
             "team_templates": list(_EDITOR_OPTIONS.get("team_templates", [])),
             "spread_options": list(_EDITOR_OPTIONS.get("spread_options", [])),
-            "skills": [name for name in _EDITOR_OPTIONS.get("skills", ALL_SKILLS) if name in ALL_SKILLS],
+            "skills": [name for name in _EDITOR_OPTIONS.get("skills", ALL_SKILLS) if name in ALL_SKILLS] or list(ALL_SKILLS),
         },
         "stat_groups": {group: list(fields) for group, fields in STAT_GROUPS.items()},
         "numeric_bounds": _numeric_bounds(),

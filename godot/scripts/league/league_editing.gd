@@ -446,15 +446,14 @@ func upper_league(league_name: String) -> String:
 
 
 # {
-#   責務: [set_upper_league: リーグの上位リーグを設定します。循環や開幕後の変更は拒否します]
-#   処理: [1: 存在と自己参照を確かめます; 2: 上位の連鎖をたどって循環を検査します; 3: 上位を書き換え、入替戦と順位の記録を消して保存します]
-#   引数: [league_name: 対象のリーグ名; upper_league: 新しい上位リーグ名（空なら無し）]
-#   戻り値: [String: 失敗の説明（成功は空）]
+#   責務: [_upper_league_problem: 上位リーグの候補を設定できない理由を、保存せずに検査して返します]
+#   処理: [1: 対象リーグの存在を確かめます; 2: 上位の存在と自己参照を確かめます; 3: 開幕後でないかを確かめます; 4: 上位の連鎖をたどって循環を検査します]
+#   引数: [league_name: 対象のリーグ名; upper: 整えた新しい上位リーグ名（空なら無し）]
+#   戻り値: [String: 設定できない理由（設定できる時は空）]
 # }
-func set_upper_league(league_name: String, upper_league_name: String) -> String:
+func _upper_league_problem(league_name: String, upper: String) -> String:
 	if not _state.league_names().has(league_name):
 		return "リーグが見つかりません"
-	var upper: String = LeagueTemplateFiles.py_strip(upper_league_name)
 	if not upper.is_empty() and not _state.league_names().has(upper):
 		return "上位リーグが見つかりません"
 	if upper == league_name:
@@ -468,6 +467,20 @@ func set_upper_league(league_name: String, upper_league_name: String) -> String:
 			return "リーグの上下関係が循環します"
 		visited[cursor] = true
 		cursor = upper_league(cursor)
+	return ""
+
+
+# {
+#   責務: [set_upper_league: リーグの上位リーグを設定します。循環や開幕後の変更は拒否し、保存の失敗はその理由を返します]
+#   処理: [1: 整えた上位名を_upper_league_problemで検査します; 2: 問題があればその理由を返します; 3: 上位を書き換え、入替戦と順位の記録を消して保存します; 4: 保存に失敗すれば理由を返します]
+#   引数: [league_name: 対象のリーグ名; upper_league_name: 新しい上位リーグ名（空なら無し）]
+#   戻り値: [String: 失敗の説明（成功は空）]
+# }
+func set_upper_league(league_name: String, upper_league_name: String) -> String:
+	var upper: String = LeagueTemplateFiles.py_strip(upper_league_name)
+	var problem: String = _upper_league_problem(league_name, upper)
+	if not problem.is_empty():
+		return problem
 	var target: Dictionary = _state.league_definition(league_name)
 	target["上位リーグ"] = upper
 	var kept: Array = []
@@ -485,7 +498,7 @@ func set_upper_league(league_name: String, upper_league_name: String) -> String:
 
 # {
 #   責務: [cycle_upper_league: 上位リーグを候補の中で順に回し、最初に設定できたものにします]
-#   処理: [1: 空と他のリーグを候補にします; 2: 今の位置から amount ずつ進めて候補を試します; 3: 設定できれば成功、全部だめなら失敗します]
+#   処理: [1: 空と他のリーグを候補にします; 2: 今の位置から amount ずつ進めます; 3: 検査で設定できない候補は読み飛ばします; 4: 検査を通った最初の候補の保存結果をそのまま返します; 5: 候補が全て不可なら失敗します]
 #   引数: [league_name: 対象のリーグ名; amount: 進める数（負も可）]
 #   戻り値: [String: 失敗の説明（成功は空）]
 # }
@@ -498,8 +511,11 @@ func cycle_upper_league(league_name: String, amount: int) -> String:
 	var start: int = choices.find(current) if choices.has(current) else 0
 	for offset: int in range(1, choices.size() + 1):
 		var candidate: String = str(choices[posmod(start + amount * offset, choices.size())])
-		if set_upper_league(league_name, candidate).is_empty():
-			return ""
+		# 検査で設定できない候補（循環・開幕後など）だけを読み飛ばします。
+		if not _upper_league_problem(league_name, candidate).is_empty():
+			continue
+		# 検査を通った候補は保存まで行います。保存の失敗は次の候補へ進まず、その理由をそのまま返します。
+		return set_upper_league(league_name, candidate)
 	return "有効な上位リーグを設定できません"
 
 

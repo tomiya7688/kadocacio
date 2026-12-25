@@ -70,7 +70,7 @@ func show_section(index: int) -> void:
 
 # {
 #   責務: [refresh: 下書きの選手一覧と選択中の選手を表示へ反映します]
-#   処理: [1: 一覧の行を合わせます; 2: 選択中の選手の欄を更新し、選手がいなければ操作を止めます]
+#   処理: [1: 一覧の行を合わせます; 2: 選択中の選手の欄を更新し、中身のある選手がいなければ編集を止めます; 3: 一覧が空の時だけ削除を止めます]
 #   引数: []
 #   戻り値: [void: 下書きが無ければ何もしません]
 # }
@@ -80,7 +80,8 @@ func refresh() -> void:
 	var player: Dictionary = session.draft.current_player()
 	_refresh_list()
 	var missing: bool = player.is_empty()
-	delete_button.disabled = missing
+	# 空の行も削除できるようにします。
+	delete_button.disabled = session.draft.players().is_empty()
 	type_select.disabled = missing
 	for key: String in fields:
 		var field: TeamEditorField = fields[key] as TeamEditorField
@@ -149,8 +150,7 @@ func _build_sidebar() -> void:
 	formation = TeamEditorWidgets.options("陣形", (TeamEditorContract.values()["formation_templates"] as Dictionary).keys())
 	shape.add_child(formation)
 	apply_button = TeamEditorWidgets.button("陣形を適用", func() -> void:
-		session.draft.apply_formation(TeamEditorWidgets.value_of(formation))
-		session.edited())
+		session.edited(session.draft.apply_formation(TeamEditorWidgets.value_of(formation))))
 	shape.add_child(apply_button)
 
 
@@ -188,8 +188,7 @@ func _build_skills() -> Control:
 	for entry: Array in [["全選択", true], ["全解除", false]]:
 		var enabled: bool = entry[1] as bool
 		actions.add_child(TeamEditorWidgets.button(entry[0] as String, func() -> void:
-			session.draft.set_all_skills(enabled)
-			session.edited()))
+			session.edited(session.draft.set_all_skills(enabled))))
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 4
 	column.add_child(grid)
