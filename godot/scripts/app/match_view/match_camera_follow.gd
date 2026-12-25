@@ -58,6 +58,17 @@ func target_focal(speed: int) -> float:
 
 
 # {
+#   責務: [blend_focal: 焦点距離だけを目標へ指数的に近付けます（注視点は動かしません）]
+#   処理: [1: 目標の焦点距離へ一定の割合で近付けます]
+#   引数: [dt: 経過秒; speed: 速度倍率]
+#   戻り値: [void]
+#   補足: [一時停止中もズーム変更を画角へ反映するため、Pythonのupdate_cameraと同じく毎フレーム呼びます]
+# }
+func blend_focal(dt: float, speed: int) -> void:
+	focal_length += (target_focal(speed) - focal_length) * (1.0 - exp(-dt * 2.4))
+
+
+# {
 #   責務: [update: 1フレーム分だけカメラをボールへ近付けます]
 #   処理: [1: 焦点距離を指数的に近付けます; 2: 中央の不感帯を超えた分だけ追います; 3: 速度を上限内にしてピッチ内へ収めます]
 #   引数: [dt: 経過秒; ball: ボールの試合座標（x, y）; speed: 速度倍率]
@@ -68,7 +79,7 @@ func update(dt: float, ball: Vector2, speed: int) -> void:
 	var low: Vector2 = area.position + MARGIN
 	var high: Vector2 = area.end - MARGIN
 	var desired: Vector2 = ball.clamp(low, high)
-	focal_length += (target_focal(speed) - focal_length) * (1.0 - exp(-dt * 2.4))
+	blend_focal(dt, speed)
 	var zoom_out: float = (FOCAL_LENGTHS[1] as float) - focal_length
 	var dead_zone: Vector2 = Vector2(clampf(88.0 + zoom_out * 0.48, 40.0, 205.0), clampf(68.0 + zoom_out * 0.36, 32.0, 160.0))
 	var error: Vector2 = desired - focus

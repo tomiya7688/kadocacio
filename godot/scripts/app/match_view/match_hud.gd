@@ -213,7 +213,10 @@ func show_frame(frame: MatchFrame, zoom: float) -> void:
 	var half: String = "後半" if frame.second_half else "前半"
 	var clock: String = "%s %02d:%02d" % [half, seconds / 60, seconds % 60]
 	_announce(clock_label, clock, "試合時計 " + clock)
-	banner_label.text = "一時停止" if frame.paused else (frame.banner if frame.banner_timer > 0 else "")
+	if result_panel.visible:
+		banner_label.text = ""
+	else:
+		banner_label.text = "一時停止" if frame.paused else (frame.banner if frame.banner_timer > 0 else "")
 	var pause_text: String = "再開 (P)" if frame.paused else "一時停止 (P)"
 	if pause_button.text != pause_text:
 		pause_button.text = pause_text
