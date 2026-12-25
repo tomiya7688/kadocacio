@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）と `godot_*_contract` は未適用です。
-- 最終確認日: 2026-12-25
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）と `godot_*_contract` は未適用です。
+- 最終確認日: 2026-12-26
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
 ## 共通の引数
@@ -31,6 +31,7 @@
 | `migrate_team_ids` | `--teams-root` の中、参照ファイル、参照ファイルを列挙するフォルダの中（`--no-reference-update` なら参照は対象外） | なし |
 | `distribution_layout`（`stage`） | `--source-root` の元ファイル3件と、配布フォルダの中（配置先の名前を含む） | なし（配置先は入力の段階で検査） |
 | `context_pack` | `task_selection.json`（設定ファイル） | 資料フォルダ `context/<番号>/` の中と、四つの資料ファイル（Issueを取得した後） |
+| `team_adjust` | 対象のチームファイル | なし |
 
 全ての検査が終わる前に失敗した場合（設定やチェックポイントが読めないなど）は、すでに存在する `--output` へ結果を書きません。`output-not-checked` の警告を出し、終了コードは元の失敗のまま保ちます。存在しない `--output` には、失敗の結果を書きます。検査を行わない処理が成功した場合も、すでに存在する `--output` へは書きません。
 
@@ -53,6 +54,8 @@
 | `godot_stat_usage` | 表示のみ（`--write` で保存） | `--write` と `--dry-run` の同時指定で保存しない（`--dry-run` は `--write` と同時のみ） | `--dry-run` を `--write` なしで使うと終了コード2 |
 | `league_stress_test` | 実行（ゲームを起動） | `--dry-run` で起動しない | - |
 | `check_changed_format` | 検査だけ（書かない） | - | 読むだけのため `--dry-run` は持たない |
+| `team_adjust show` | 読むだけ（書かない） | - | `--write` などは使えない（終了コード2） |
+| `team_adjust adjust` | 計画だけ表示（書かない） | `--write` で元のチームファイルを置き換える | `--write` と `--dry-run` の同時指定は終了コード2 |
 
 ## JSONの項目
 
@@ -131,6 +134,7 @@
 - `distribution_layout stage` は、元ファイルが1件でも無ければ、1件も書かずに終了コード3（`io-error`）で止まります。`validate` は配布フォルダを書きません。
 - `context_pack` は、GitHubの取得失敗を `gh-failed`、開いたIssueが無い時を `no-issue`、除外ラベルだけの時を `no-runnable-issue`（いずれも終了コード3）、`task_selection.json` の不正を終了コード1（`invalid-data` または `invalid-json`）で返します。`--output` は読む前の `task_selection.json` と、書く前の資料の4ファイルに重ならないことを確かめます。
 
+- `team_adjust` は、チームファイルを元の場所で置き換えます（一時ファイル経由）。チーム登録の保存（別フォルダへの移動や参照の更新を伴う `save_editor_payload`）は使いません。調整後が検証に通らない時は保存せず、終了コード1（`invalid-data`）で止まります。`show` は検証の問題があれば終了コード1で、要約も `summary` に入ります。範囲外の基準値・選手の位置・カテゴリIDは終了コード2です。乱数の種（`--seed`）は省略時にCLIが1つ決め、結果の `summary.seed` と計画の説明文に出します。計画で出た種を `--seed <値> --write` に渡すと、同じ結果を保存します。負の種は終了コード2です。
 - `check_changed_format` は、人向けとJSONで同じ終了コード（0通過・1未整形・2中止）を返します。`--output` は持ちません（読むだけで、CIは標準出力を使います）。中止の2は契約の3（実行失敗）ではなく、既存のCI判定を維持するためです。
 - `godot_stat_usage` の中止（読込・構文の失敗）は、既存の呼出し互換のため終了コード2のままです。契約の3には合わせていません。`--output` は持ちません（生成物そのものが結果です）。
 - `context_docs` の人向けの表示は、契約の形（1行目が要約、続いて件数と変更予定）になりました。`generate_context_docs` は従来の呼出し用に残しています。
@@ -147,6 +151,7 @@
 | `distribution_layout` | 適用済み（`stage` と `validate`。既定の動作は上の表） |
 | `godot_*_contract` | 未適用（生成） |
 | `context_docs`、`godot_stat_usage` | 適用済み（`context_docs` は既定で書きます。`godot_stat_usage` の中止は2のままです） |
+| `team_adjust`（`show`、`adjust`） | 適用済み（`--json`、`--dry-run`、`--output`、`--write`、`--seed`。GUIの自動調整と同じサービスを使う） |
 | `static_analysis`、`coverage_gate`、`git_workflow` | 未適用 |
 | `context_pack` | 適用済み（既定は書く。`--dry-run` で書かない） |
 | `check_changed_format` | 適用済み（`--json` のみ。終了コードは0・1・2のまま） |
