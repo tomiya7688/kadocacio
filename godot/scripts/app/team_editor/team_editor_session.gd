@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamEditorSession: チームの一覧・新規作成・読込・保存・改名・削除と、確認が必要な操作の状態を、画面に依存せず管理します]
-#   フィールド: [locations: 開ける場所; root_index: 表示中の場所（0が書込先）; folder: 表示中の相対フォルダ; folders: 直下フォルダ名; entries: 直下のチーム; draft: 編集中の内容（一覧表示中はnull）; message: 利用者への案内; is_error: 案内が失敗や注意ならtrue; pending_delete: 削除確認中の相対パス; confirm_back: 破棄の確認中ならtrue; files_changed: ファイルを書き換えたらtrue; store_factory: 保存庫の生成（検査で差し替えます）; rng: 新規作成の乱数源]
+#   フィールド: [locations: 開ける場所; root_index: 表示中の場所（0が書込先）; folder: 表示中の相対フォルダ; folders: 直下フォルダ名; entries: 直下のチーム; draft: 編集中の内容（一覧表示中はnull）; message: 利用者への案内; is_error: 案内が失敗や注意ならtrue; pending_delete: 削除確認中の相対パス; confirm_back: 破棄の確認中ならtrue; files_changed: ファイルを書き換えたらtrue; partial_paths: 部分保存で残したファイルの相対パス（次の保存で回収・上書きの対象にします）; store_factory: 保存庫の生成（検査で差し替えます）; rng: 新規作成の乱数源]
 # }
 class_name TeamEditorSession
 extends RefCounted
@@ -22,6 +22,7 @@ var is_error: bool = false
 var pending_delete: String = ""
 var confirm_back: bool = false
 var files_changed: bool = false
+var partial_paths: PackedStringArray = PackedStringArray()
 var store_factory: Callable
 var rng: PythonRandomStream = PythonRandomStream.new(str(randi()))
 
@@ -164,7 +165,7 @@ func delete(relative: String) -> bool:
 		changed.emit()
 		return false
 	var store: TeamFileStore = _store()
-	if (entry["issues"] as Array).is_empty() and _playable_count(store) <= 1:
+	if _is_playable(entry) and _playable_count(store) <= 1:
 		_tell(DELETE_LAST, true)
 		changed.emit()
 		return false
@@ -187,7 +188,7 @@ func delete(relative: String) -> bool:
 
 # {
 #   責務: [save: 編集中の内容を書込先へ保存し、必要なら改名・移動します]
-#   処理: [1: 内容の複製を、優先される場所を避ける保存庫へ渡します; 2: 失敗時は下書きを変えず理由と残った退避ファイルを示し、新しいファイルが残れば書き換えありにします; 3: 成功時は保存後の内容と場所を採用し、試合側の検証も通る時だけ読込可能と案内します]
+#   処理: [1: 内容の複製を、優先される場所を避ける保存庫へ渡します; 2: 失敗時は理由と残った退避ファイルを示し、新しいファイルが残れば書き換えありにします。その新しいファイルのパスとIDを次の保存のために覚えます（下書きの内容は変えません。IDが無い時だけ残したIDを採用します）; 3: 成功時は保存後の内容と場所を採用します。部分保存のうち回収できずに残ったものだけを次の保存のために残します。試合側の検証も通る時だけ読込可能と案内します]
 #   引数: []
 #   戻り値: [bool: 保存できればtrue]
 # }
@@ -199,12 +200,15 @@ func save() -> bool:
 	var team: Dictionary = draft.payload.duplicate(true)
 	var store: TeamFileStore = store_factory.call(locations.write_root, locations.reference_files()) as TeamFileStore
 	store.reserved_roots = locations.priority_roots()
+	# 前回の部分保存で残したファイルを、今回の保存で上書きや回収の対象にします。
+	store.resume_relatives = partial_paths
 	var result: Dictionary = store.save(team, old, draft.folder)
 	if not result["ok"]:
 		var reason: String = "保存できません: " + (result["error"] as String)
 		if not (result["path"] as String).is_empty():
 			reason += "\n新しいファイルは残っています: " + (result["path"] as String)
 			files_changed = true
+			_remember_partial(result)
 		_tell(reason + _leftover_text(result), true)
 		changed.emit()
 		return false
@@ -214,6 +218,8 @@ func save() -> bool:
 	draft.load_issues = []
 	draft.dirty = false
 	confirm_back = false
+	# 回収できずに残った部分保存だけを、次の保存で再試行できるよう覚えておきます。
+	partial_paths = _kept_partials(store, partial_paths, result["leftover"] as Array)
 	files_changed = true
 	root_index = 0
 	folder = draft.folder
@@ -253,6 +259,7 @@ func back() -> bool:
 		return false
 	draft = null
 	confirm_back = false
+	partial_paths = PackedStringArray()
 	refresh()
 	_tell("チーム一覧へ戻りました")
 	changed.emit()
@@ -310,6 +317,8 @@ func _start(next: TeamEditorDraft) -> void:
 	draft = next
 	pending_delete = ""
 	confirm_back = false
+	# 前のチームの部分保存を次のチームへ持ち越さないよう、回収の対象を空にします。
+	partial_paths = PackedStringArray()
 
 
 # {
@@ -336,17 +345,91 @@ func _entry(relative: String) -> Dictionary:
 
 
 # {
-#   責務: [_playable_count: 書込先全体で指摘の無いチーム数を数えます]
-#   処理: [1: 全件を読み、指摘が空のものを数えます]
+#   責務: [_playable_count: 書込先全体で試合に読み込めるチーム数を数えます]
+#   処理: [1: 全件を読み、_is_playableで判定して数えます]
 #   引数: [store: 書込先の保存庫]
 #   戻り値: [int: 件数]
 # }
 func _playable_count(store: TeamFileStore) -> int:
 	var count: int = 0
 	for entry: Dictionary in store.scan_all()["entries"] as Array:
-		if (entry["issues"] as Array).is_empty():
+		if _is_playable(entry):
 			count += 1
 	return count
+
+
+# {
+#   責務: [_is_playable: 一件のチームが試合に読み込めるかを、編集用と試合側の両方の検証で判定します]
+#   処理: [1: 編集用の指摘が残るものは読み込めないとします; 2: 試合側と同じ検証（playable_reason）で指摘が無いことを確かめます]
+#   引数: [entry: 一覧の一件（path・payload・issuesを持つ辞書）]
+#   戻り値: [bool: 試合に読み込めるならtrue]
+# }
+func _is_playable(entry: Dictionary) -> bool:
+	if not (entry["issues"] as Array).is_empty():
+		return false
+	return playable_reason(entry).is_empty()
+
+
+# {
+#   責務: [playable_reason: 一件のチームを試合側の検証で調べ、最初の理由を返します]
+#   処理: [1: 相対パス付きで試合側と同じ検証を行います; 2: 最初の指摘を「項目: 説明」の形にします（下書きの match_errors と同じ形）]
+#   引数: [entry: 一覧の一件（path・payloadを持つ辞書）]
+#   戻り値: [String: 試合に読み込めない理由。通れば空]
+# }
+func playable_reason(entry: Dictionary) -> String:
+	var diagnostics: Array[TeamDataDiagnostic] = TeamPayloadValidator.validate(entry["payload"], str(entry["path"]))
+	if diagnostics.is_empty():
+		return ""
+	var first: TeamDataDiagnostic = diagnostics[0]
+	# 下書きの match_errors と同じ「項目: 説明」の形で返します。
+	return "%s: %s" % [first.field, first.message]
+
+
+# {
+#   責務: [select_target: 選ばれている対象が、削除の確認中の対象と違う時に確認を取り消します]
+#   処理: [1: 確認中が無いか、同じ対象なら何もしません; 2: 違えば確認を解除します。通知は呼び出し側が行います]
+#   引数: [relative: 今選ばれているチームの相対パス（フォルダや選択なしは空）]
+#   戻り値: [void: pending_deleteを更新します]
+# }
+func select_target(relative: String) -> void:
+	# 同じ対象の選び直しでは確認を残し、2回押しの確認が効くようにします。
+	if pending_delete.is_empty() or pending_delete == relative:
+		return
+	pending_delete = ""
+
+
+# {
+#   責務: [_kept_partials: 部分保存の一覧のうち、保存後も回収できずに残ったファイルだけを返します]
+#   処理: [1: 保存庫のルートと相対パスを合わせた絶対パスが残ったものの一覧に入るものを残します; 2: 一覧の順を保ちます]
+#   引数: [store: 保存に使った保存庫（ルートを使います）; before: 保存前の部分保存の相対パス; leftover: 保存結果の残ったOS絶対パス]
+#   戻り値: [PackedStringArray: 次の保存で回収の対象にする相対パス]
+# }
+func _kept_partials(store: TeamFileStore, before: PackedStringArray, leftover: Array) -> PackedStringArray:
+	var kept: PackedStringArray = PackedStringArray()
+	for relative: String in before:
+		# 保存庫が残したパスと同じ書き方で比べ、別のファイルを誤って残さないようにします。
+		var absolute: String = store.root_path() + "/" + relative
+		for path: Variant in leftover:
+			if str(path) == absolute:
+				kept.append(relative)
+				break
+	return kept
+
+
+# {
+#   責務: [_remember_partial: 部分保存で残したファイルと、そのファイルに入ったIDを覚えます]
+#   処理: [1: 残ったパスを一覧に加えます（重複は入れません）; 2: 保存されたIDを下書きへ採用し、再試行で同じIDとして上書きできるようにします]
+#   引数: [result: 失敗した保存の結果（pathとidを使います）]
+#   戻り値: [void: 下書きのIDと一覧を更新します]
+# }
+func _remember_partial(result: Dictionary) -> void:
+	var partial: String = result["path"] as String
+	if not partial_paths.has(partial):
+		partial_paths.append(partial)
+	var team_id: String = str(result.get("id", ""))
+	# 下書きにIDが無い時だけ採用します。IDを持つ時は保存のたびに同じIDになるため、そのままにします。
+	if not team_id.is_empty() and str(draft.payload.get(TeamIdentity.ID_KEY, "")).is_empty():
+		draft.payload[TeamIdentity.ID_KEY] = team_id
 
 
 # {

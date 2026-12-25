@@ -161,12 +161,14 @@ func select_path(path: String) -> bool:
 
 # {
 #   責務: [_show_details: 選択中の行の説明と、読めない理由を表示します]
-#   処理: [1: ボタンの可否と削除の確認表示を合わせます; 2: チームは場所と指摘を並べます]
+#   処理: [1: 選ばれた対象が削除の確認中と違えば確認を解除します; 2: ボタンの可否と削除の確認表示を合わせます; 3: チームは場所と指摘を並べ、指摘が無い時は試合側の検証で読込可否を示します]
 #   引数: []
 #   戻り値: [void: 表示を更新します]
 # }
 func _show_details() -> void:
 	var relative: String = _selected_team()
+	# 再描画で同じ対象が選び直されただけなら確認を残し、対象が変わった時だけ取り消します。
+	session.select_target(relative)
 	open_button.disabled = _selected() < 0
 	delete_button.disabled = relative.is_empty() or not session.writable()
 	delete_button.text = "削除を確定" if not relative.is_empty() and session.pending_delete == relative else "削除"
@@ -182,7 +184,9 @@ func _show_details() -> void:
 		details.text += "\n%s\n%s" % [_team_name(entry), relative]
 		var issues: Array = entry["issues"] as Array
 		if issues.is_empty():
-			details.text += "\n試合に読込可能です。"
+			# 編集用の指摘が無くても、試合側の検証で弾かれるものは読込可能と出しません。
+			var reason: String = session.playable_reason(entry)
+			details.text += "\n試合に読込可能です。" if reason.is_empty() else "\n試合には読み込めません: " + reason
 		for issue: TeamEditorIssue in issues:
 			details.text += "\n・" + issue.to_text()
 
