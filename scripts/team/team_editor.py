@@ -34,7 +34,14 @@ from scripts.team.team_editor_data import (
 )
 from scripts.team.team_rating import category_average, rank_for_average, reload_rating_options
 from scripts.team.team_template_profile import generation_profiles, profile_label, rank_labels, target_for_rank
-from scripts.team.team_tuner import TeamTunerSession, auto_adjust_payload, payload_category_summary
+from scripts.team.team_tuner import TeamTunerSession
+from scripts.team.team_adjust_service import (
+    AdjustRequest,
+    adjust_team_payload,
+    category_summaries,
+    ensure_tuner_settings,
+    tuner_targets,
+)
 from scripts.team.uniform_editor import UniformEditor
 
 
@@ -164,37 +171,23 @@ class TeamEditor:
     def tuner_categories(self) -> tuple[dict, ...]:
         return tuple(category for category in self.tuner_options.get("categories", ()) if isinstance(category, dict))
 
+    # {
+    #   責務: [_ensure_tuner_settings: 画面の既定設定を補う。実処理はチーム調整サービスに任せる]
+    #   処理: [1: 現在のチームデータと既定設定をサービスへ渡す]
+    #   引数: []
+    #   戻り値: [dict: チームチューナー設定]
+    # }
     def _ensure_tuner_settings(self) -> dict:
-        settings = self.payload.setdefault("チームチューナー", {})
-        if not isinstance(settings, dict):
-            settings = {}
-            self.payload["チームチューナー"] = settings
-        targets = settings.setdefault("基準値ステータス", {})
-        if not isinstance(targets, dict):
-            targets = {}
-            settings["基準値ステータス"] = targets
-        default_target = int(self.tuner_options.get("default_target", round(PLAYER_STAT_DEFAULT)))
-        for category in self.tuner_categories:
-            targets.setdefault(str(category.get("id")), str(default_target))
-        settings.setdefault("裏パラメータ自動調整", bool(self.tuner_options.get("hidden_parameters_default", True)))
-        settings.setdefault("時間上限秒", str(self.tuner_options.get("default_time_limit_seconds", 15)))
-        settings.setdefault("終了条件", "時間上限")
-        settings.setdefault("評価モード", str(self.tuner_options.get("default_evaluation_mode", "精度重視")))
-        return settings
+        return ensure_tuner_settings(self.payload, self.tuner_options)
 
+    # {
+    #   責務: [_tuner_targets: 画面で使う基準値を返す。実処理はチーム調整サービスに任せる]
+    #   処理: [1: 現在のチームデータと既定設定をサービスへ渡す]
+    #   引数: []
+    #   戻り値: [dict[str, int]: カテゴリIDから基準値]
+    # }
     def _tuner_targets(self) -> dict[str, int]:
-        settings = self._ensure_tuner_settings()
-        values = settings["基準値ステータス"]
-        result: dict[str, int] = {}
-        for category in self.tuner_categories:
-            category_id = str(category.get("id"))
-            try:
-                value = int(values.get(category_id, self.tuner_options.get("default_target", round(PLAYER_STAT_DEFAULT))))
-            except (TypeError, ValueError):
-                value = int(self.tuner_options.get("default_target", round(PLAYER_STAT_DEFAULT)))
-            result[category_id] = round(max(PLAYER_STAT_MIN, min(PLAYER_STAT_MAX, value)))
-            values[category_id] = str(result[category_id])
-        return result
+        return tuner_targets(self.payload, self.tuner_options)
 
     def _available_tuner_opponents(self) -> list[dict]:
         current_source = team_relative_path(self.source_path).as_posix() if self.source_path else ""
@@ -1085,7 +1078,7 @@ class TeamEditor:
     def _draw_tuner(self, content: pygame.Rect) -> None:
         settings = self._ensure_tuner_settings()
         targets = settings["基準値ステータス"]
-        summaries = payload_category_summary(self.payload, self.tuner_categories)
+        summaries = category_summaries(self.payload, self.tuner_options)
         info = self.payload.get("チーム情報", {})
         self.game.text("チームチューナー", 20, INK, (content.left + 22, content.top + 15), bold=True)
         self.game.text(
@@ -1706,18 +1699,16 @@ class TeamEditor:
             if self.tuner_session is not None and not self.tuner_session.finished:
                 self._set_message("シミュレーション中は基準値を変更できません", ERROR_RED)
                 return
-            targets = self._tuner_targets()
-            settings = self._ensure_tuner_settings()
-            indices = [self.selected_player] if self.tuner_adjust_scope == "player" and self.current_player is not None else None
-            changes = auto_adjust_payload(
-                self.payload, targets, self.tuner_categories,
-                player_indices=indices,
-                include_hidden=bool(settings.get("裏パラメータ自動調整", True)),
+            player_scope = self.tuner_adjust_scope == "player" and self.current_player is not None
+            outcome = adjust_team_payload(
+                self.payload,
+                AdjustRequest(scope="player" if player_scope else "team", player_index=self.selected_player if player_scope else None),
+                options=self.tuner_options,
                 rng=self.rng,
             )
             self._mark_dirty()
-            scope = self.current_player.get("名前", "選択選手") if indices is not None and self.current_player else "チーム全体"
-            self._set_message(f"{scope}をタイプ・ポジションに合わせて自動調整しました（{changes}項目）", OK_GREEN)
+            scope = self.current_player.get("名前", "選択選手") if player_scope and self.current_player else "チーム全体"
+            self._set_message(f"{scope}をタイプ・ポジションに合わせて自動調整しました（{outcome.changes}項目）", OK_GREEN)
         elif action == "tuner_start":
             if validate_payload(self.payload):
                 self._set_message("先にエラータブの問題を修正してください。試合可能なチームだけチューニングできます", ERROR_RED)
