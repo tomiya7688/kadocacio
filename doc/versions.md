@@ -22,6 +22,31 @@ ver num.num.num
 
 ---
 
+ver 0.7.125
+
+Godot版で、リーグの1試合を描画なしで計算し、結果を記録できるようにしました（#136）
+
+追加したファイル
+
+- godot/scripts/league/league_match_simulator.gd
+- godot/scripts/league/league_match_simulator.gd.uid
+- godot/tests/league_match_simulator_tests.gd
+- godot/tests/league_match_simulator_tests.gd.uid
+- scripts/tools/godot_league_match_fixture.py
+- tests/test_godot_league_match_fixture.py
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+- scripts/tools/CONTEXT.md
+- tests/test_godot_runner.py
+- godot/README.md
+- doc/Godotリーグ進行.md
+- doc/Godot移行.md
+- doc/versions.md
+
+---
+
 ver 0.7.124
 
 開発ツール4つ（整形確認・文脈文書の生成・Godotの能力値調査・リーグ負荷試験）を共通のCLI契約に合わせました（#115）
