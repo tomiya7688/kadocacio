@@ -247,10 +247,11 @@ static func create_template(name: String, source_payload: Dictionary, default_pa
 
 
 # {
-#   責務: [rename_template: 個別または標準テンプレートの名前を変えて保存します]
-#   処理: [1: 名前を整え空なら失敗にします; 2: 他のテンプレートと同名でないか確かめます; 3: 今の定義を読み、新しい名前で保存します]
+#   責務: [rename_template: 個別または標準テンプレートの名前を変えて保存します。リーグ一覧・トーナメント一覧が配列でない時は、中身を失わないよう何も書かずに失敗にします]
+#   処理: [1: 名前を整え空なら失敗にします; 2: 他のテンプレートと同名でないか確かめます; 3: 保存先の生のJSONで両キーの型を確かめ、キーがあるのに配列でなければ失敗にします; 4: 今の定義を読み、新しい名前で保存します]
 #   引数: [template_id: 対象のID; name: 新しい名前; default_path: 標準の保存先; template_dir: 個別のフォルダ]
 #   戻り値: [String: 失敗の説明（成功は空）]
+#   補足: [Python参照のrename_league_templateは非配列の値をそのまま保存し失敗しません。Godot側は配列以外の一覧を[]に変えて失われるため、改名の前に拒否します]
 # }
 static func rename_template(template_id: String, name: String, default_path: String, template_dir: String) -> String:
 	var clean_name: String = py_strip(name).substr(0, MAX_NAME_LENGTH)
@@ -259,6 +260,16 @@ static func rename_template(template_id: String, name: String, default_path: Str
 	for entry: Dictionary in list_templates(default_path, template_dir):
 		if entry["id"] != template_id and entry["name"] == clean_name:
 			return "同じ名前のテンプレートが既にあります"
+	var target: Dictionary = target_path(template_id, default_path, template_dir)
+	if not target["ok"]:
+		return str(target["error"])
+	var raw: Dictionary = read_template_file(str(target["path"]))
+	if not raw["ok"]:
+		return str(raw["error"])
+	var raw_payload: Dictionary = raw["data"]
+	for key: String in ["リーグ一覧", "トーナメント一覧"]:
+		if raw_payload.has(key) and not raw_payload[key] is Array:
+			return "テンプレートの「%s」は配列にしてください" % key
 	var loaded: Dictionary = load_template(template_id, default_path, template_dir)
 	if not loaded["ok"]:
 		return str(loaded["error"])

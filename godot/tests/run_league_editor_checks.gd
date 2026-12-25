@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_remove_tree(_work)
 	DirAccess.make_dir_recursive_absolute(_work)
 	_check_template_ops()
+	_check_rename_guard()
 	for scenario: Variant in _oracle["scenarios"]:
 		_check_scenario(scenario as Dictionary)
 	print("KADOCALCIO_LEAGUE_EDITOR_TESTS: %d assertions, %d failures" % [_assertions, _failures])
@@ -68,6 +69,28 @@ func _check_template_ops() -> void:
 		var actual: Variant = _template_step(step, default_path, template_dir)
 		_expect(_same(actual, record["result"]), "テンプレート %d %s: 結果 実%s 参照%s" % [index, step["op"], JSON.stringify(actual).left(300), JSON.stringify(record["result"]).left(300)])
 		_expect_files(_snapshot(folder), record["files"] as Dictionary, "テンプレート %d %s: 書かれたファイル" % [index, step["op"]])
+
+
+# {
+#   責務: [_check_rename_guard: 一覧が配列でない標準テンプレートの改名を拒否してファイルを変えないこと、一覧のキーが無い時は改名して空の配列で保存することを確かめます]
+#   処理: [1: 一覧がオブジェクトのleagues.jsonで改名し、失敗とバイト列の不変を確かめます; 2: 一覧のキーが無いleagues.jsonで改名し、名前と空の一覧を確かめます]
+#   引数: []
+#   戻り値: [void: 検査の結果を記録します]
+# }
+func _check_rename_guard() -> void:
+	var folder: String = _work + "/rename_guard"
+	_reset(folder)
+	var default_path: String = folder + "/leagues.json"
+	var template_dir: String = folder + "/templates"
+	_write_files(folder, {"leagues.json": "{\"テンプレート名\": \"旧\", \"リーグ一覧\": {\"x\": 1}, \"トーナメント一覧\": []}"})
+	var before: PackedByteArray = FileAccess.get_file_as_bytes(default_path)
+	var error: String = LeagueTemplateFiles.rename_template("default", "新名", default_path, template_dir)
+	_expect(not error.is_empty(), "非配列の一覧: 改名を拒否する")
+	_expect(FileAccess.get_file_as_bytes(default_path) == before, "非配列の一覧: ファイルのバイト列が変わらない")
+	_write_files(folder, {"leagues.json": "{\"テンプレート名\": \"旧\", \"トーナメント一覧\": []}"})
+	error = LeagueTemplateFiles.rename_template("default", "新名", default_path, template_dir)
+	var saved: Variant = JSON.parse_string(_read_text(default_path))
+	_expect(error.is_empty() and saved is Dictionary and saved["テンプレート名"] == "新名" and saved["リーグ一覧"] is Array and (saved["リーグ一覧"] as Array).is_empty(), "キーが無い一覧: 改名でき、一覧は空の配列で保存される")
 
 
 # {
