@@ -103,6 +103,60 @@ def test_gui_auto_adjust_matches_service(tmp_path):
 
 
 # {
+#   責務: [test_service_matches_pre_refactor_path: サービスの結果が、移行前のGUIと同じ手順（基準値・裏パラメータ・既存の調整関数）の結果と一致することを確かめる]
+#   処理: [1: 同じチームを2組読む; 2: 既存の調整関数を、移行前と同じ引数で直接呼ぶ; 3: サービスの結果と値で比べる]
+#   引数: [tmp_path: 一時フォルダ]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_service_matches_pre_refactor_path(tmp_path):
+    from scripts.team.team_tuner import auto_adjust_payload
+
+    path = _copy_sample(tmp_path)
+    old_payload, _line_ending, _issues = team_adjust._read_team(path)
+    options = load_tuner_options()
+    settings = service.ensure_tuner_settings(old_payload, options)
+    auto_adjust_payload(
+        old_payload,
+        service.tuner_targets(old_payload, options),
+        service.tuner_categories(options),
+        player_indices=None,
+        include_hidden=bool(settings.get("裏パラメータ自動調整", True)),
+        rng=random.Random(SEED),
+    )
+    new_payload, _outcome = _service_result(path)
+    assert new_payload == old_payload
+
+
+# {
+#   責務: [test_gui_player_scope_matches_cli: 選手1人の範囲でGUIとCLIが同じ能力値を作ることを確かめる]
+#   処理: [1: 同じチームをGUIの選手1人の範囲で調整する; 2: CLIの--scope player --player 2 --writeで保存する; 3: 保存後の値とGUIの値を比べる]
+#   引数: [tmp_path: 一時フォルダ]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_gui_player_scope_matches_cli(tmp_path):
+    path = _copy_sample(tmp_path)
+    gui_payload, _line_ending, _issues = team_adjust._read_team(path)
+    editor = TeamEditor.__new__(TeamEditor)
+    editor.payload = gui_payload
+    editor.tuner_options = load_tuner_options()
+    editor.selected_player = 2
+    editor.tuner_adjust_scope = "player"
+    editor.tuner_session = None
+    editor.message = ""
+    editor.message_color = (0, 0, 0)
+    editor.dirty = False
+    editor.confirm_back = False
+    editor.color_picker_open = True
+    editor.rng = random.Random(SEED)
+
+    editor._perform("tuner_adjust_selected", None)
+
+    assert team_adjust.main(["adjust", str(path), "--scope", "player", "--player", "2", "--seed", str(SEED), "--write"]) == 0
+    saved, _line_ending, _issues = team_adjust._read_team(path)
+    assert saved == editor.payload
+
+
+# {
 #   責務: [test_plan_is_default_and_keeps_bytes: 既定（--writeなし）では結果を表示するだけでファイルを1バイトも変えないことを確かめる]
 #   処理: [1: 複製のSHA256を控える; 2: 既定の引数で実行する; 3: 終了コードと、SHA256の一致を確かめる]
 #   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得]
@@ -282,4 +336,8 @@ def test_subprocess_from_other_folder(tmp_path):
         timeout=120,
     )
     assert completed.returncode == 0, completed.stderr.decode("utf-8", errors="replace")
-    assert json.loads(completed.stdout.decode("utf-8"))["status"] == "pass"
+    result = json.loads(completed.stdout.decode("utf-8"))
+    assert result["status"] == "pass"
+    # 設定ファイルはカレントフォルダに依らず読まれ、フォールバックへ替わらないことを確かめる。
+    expected = len(service.tuner_categories(load_tuner_options()))
+    assert len(result["summary"]["categories"]) == expected

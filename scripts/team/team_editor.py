@@ -1075,6 +1075,12 @@ class TeamEditor:
         if len(self.players) > 10:
             self.game.text("ホイールで選手移動", 9, MUTED, (side.left + 24, side.bottom - 20))
 
+    # {
+    #   責務: [_draw_tuner: チューナー画面の基準値・要約・操作ボタンを描く]
+    #   処理: [1: 設定とカテゴリ別の要約を用意する; 2: 見出しとチーム情報を描く; 3: カテゴリごとの行とボタンを描く]
+    #   引数: [content: 描画先の領域]
+    #   戻り値: [None: 画面へ描く]
+    # }
     def _draw_tuner(self, content: pygame.Rect) -> None:
         settings = self._ensure_tuner_settings()
         targets = settings["基準値ステータス"]
@@ -1419,6 +1425,12 @@ class TeamEditor:
             target[key] = (str(target.get(key, "")) + text)[:limit]
             self._mark_dirty()
 
+    # {
+    #   責務: [_perform: 画面の操作（ボタン・入力）を、対応する状態の変更へ振り分ける]
+    #   処理: [1: ユニフォーム操作は担当へ渡す; 2: 操作名ごとにチームデータや画面の状態を変える; 3: 必要な時は表示メッセージと変更フラグを更新する]
+    #   引数: [action: 操作名; data: 操作に付随する値（無ければNone）]
+    #   戻り値: [None: 画面の状態を変更する]
+    # }
     def _perform(self, action: str, data: Any) -> None:
         if action.startswith("uniform_") and self.uniform_editor.perform(self, action, data):
             return
@@ -1700,12 +1712,11 @@ class TeamEditor:
                 self._set_message("シミュレーション中は基準値を変更できません", ERROR_RED)
                 return
             player_scope = self.tuner_adjust_scope == "player" and self.current_player is not None
-            outcome = adjust_team_payload(
-                self.payload,
-                AdjustRequest(scope="player" if player_scope else "team", player_index=self.selected_player if player_scope else None),
-                options=self.tuner_options,
-                rng=self.rng,
+            request = AdjustRequest(
+                scope="player" if player_scope else "team",
+                player_index=self.selected_player if player_scope else None,
             )
+            outcome = adjust_team_payload(self.payload, request, options=self.tuner_options, rng=self.rng)
             self._mark_dirty()
             scope = self.current_player.get("名前", "選択選手") if player_scope and self.current_player else "チーム全体"
             self._set_message(f"{scope}をタイプ・ポジションに合わせて自動調整しました（{outcome.changes}項目）", OK_GREEN)

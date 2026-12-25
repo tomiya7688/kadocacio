@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）と `godot_*_contract` は未適用です。
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）と `godot_*_contract` は未適用です。
 - 最終確認日: 2026-12-26
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
