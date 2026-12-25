@@ -47,6 +47,17 @@ func shadows_write_root(index: int) -> bool:
 
 
 # {
+#   責務: [priority_roots: 試合側の探索で書込先より優先される場所を返します]
+#   処理: [1: user_data/teamsが書込先でなければ、それを返します。後から作られる場合もあるため、有無は調べません]
+#   引数: []
+#   戻り値: [PackedStringArray: チームフォルダの絶対パス。書込先が最優先なら空]
+# }
+func priority_roots() -> PackedStringArray:
+	var first: String = data_root.path_join("user_data/teams")
+	return PackedStringArray() if write_root == first else PackedStringArray([first])
+
+
+# {
 #   責務: [reference_files: 改名で旧IDを置き換える対象を、Python版のupdate_team_file_referencesと同じ範囲で集めます]
 #   処理: [1: リーグ定義と進行の固定パスを並べます; 2: テンプレートとセーブのフォルダ直下のJSONを足します]
 #   引数: []

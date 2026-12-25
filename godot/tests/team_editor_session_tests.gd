@@ -30,6 +30,9 @@ func _initialize() -> void:
 	_test_save_failure()
 	_test_delete()
 	_test_read_only()
+	_test_shadowed_paths()
+	_test_unchanged_operations()
+	_test_loadable_claim()
 	print("KADOCALCIO_TEAM_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -167,6 +170,13 @@ func _test_save_failure() -> void:
 	_expect(session.draft.dirty and session.draft.source_relative.is_empty(), "draft stays unsaved")
 	_expect(TeamFileStore.to_json_text(session.draft.payload) == before, "draft content is unchanged")
 	_expect(session.message.contains("書き込めません") and session.message.contains("C:/leftover/team.json.bak"), "reason and leftover shown")
+	_expect(not session.files_changed, "nothing was written")
+	session.store_factory = func(root: String, references: PackedStringArray) -> TeamFileStore:
+		var store: TeamFileStore = FAILING.new(root, references) as TeamFileStore
+		store.set("partial_path", "新しい.json")
+		return store
+	_expect(not session.save() and session.files_changed, "a created file is reported as a change")
+	_expect(session.draft.dirty and session.draft.source_relative.is_empty(), "partial failure keeps the draft")
 
 
 # {
@@ -227,6 +237,112 @@ func _test_read_only() -> void:
 	_expect(catalog.teams.size() == 2 and catalog.diagnostics.is_empty(), "the saved copy is not hidden by the original: %d teams" % catalog.teams.size())
 	var exported: TeamEditorLocations = TeamEditorLocations.new(base, true)
 	_expect(not exported.shadows_write_root(1), "export: the write root overrides bundled teams and keeps the id")
+
+
+# {
+#   責務: [_test_shadowed_paths: 試合側で優先される場所の相対パスと重ならずに保存され、編集結果が試合に出ることを確かめます]
+#   処理: [1: 優先される場所と書込先にチームを置きます; 2: 開いて保存・再保存・改名・移動・新規作成をします; 3: 上書きの名前と原本の不変を確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_shadowed_paths() -> void:
+	var base: String = _root.path_join("shadow")
+	var priority: String = base.path_join("user_data/teams")
+	DirAccess.make_dir_recursive_absolute(priority.path_join("配下"))
+	DirAccess.make_dir_recursive_absolute(base.path_join("teams"))
+	var originals: Dictionary = {}
+	# IDは半角英数字だけが有効なので、順番の番号を使います。
+	for name: String in ["甲", "丙", "配下/乙", "丁"]:
+		originals[name] = _team_text(name.get_file(), "team:original-%d" % originals.size())
+		_write(priority.path_join(name + ".json"), originals[name] as String)
+	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(base, false))
+	session.select_root(1)
+	_expect(session.open("甲.json") and session.save(), "save a copy of a priority team: " + session.message)
+	_expect(session.draft.source_relative == "甲 (2).json", "the copy avoids the priority path: " + session.draft.source_relative)
+	_expect_listed(base, session, "copy")
+	session.edited(session.draft.set_team_field("ゾーン手前", "2"))
+	_expect(session.save() and session.draft.source_relative == "甲 (2).json", "saving again keeps the name")
+	session.draft.set_team_field("チーム名", "丙")
+	_expect(session.save() and session.draft.source_relative == "丙 (2).json", "rename avoids the priority path: " + session.draft.source_relative)
+	_expect_listed(base, session, "rename")
+	session.draft.set_team_field("チーム名", "乙")
+	session.draft.set_folder("配下")
+	_expect(session.save() and session.draft.source_relative == "配下/乙 (2).json", "move avoids the priority path: " + session.draft.source_relative)
+	_expect_listed(base, session, "move")
+	session.back()
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save() and session.draft.source_relative == "甲 (2).json", "create avoids the priority path: " + session.draft.source_relative)
+	_expect_listed(base, session, "create")
+	session.back()
+	_write(base.path_join("teams/丁.json"), _team_text("丁", "team:local"))
+	session.refresh()
+	_expect(session.open("丁.json") and session.save() and session.draft.source_relative == "丁.json", "overwriting keeps its own name")
+	for name: String in originals:
+		_expect(FileAccess.get_file_as_string(priority.path_join(name + ".json")) == originals[name], "priority original untouched: " + name)
+
+
+# {
+#   責務: [_test_unchanged_operations: 内容が変わらない全選択・全解除・陣形の適用が、未保存にしないことを確かめます]
+#   処理: [1: 一度適用して保存します; 2: 同じ操作を繰り返して状態を確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_unchanged_operations() -> void:
+	var session: TeamEditorSession = _session("unchanged")
+	session.create("initial", "", "中", "balanced")
+	for enabled: bool in [false, true]:
+		session.draft.set_all_skills(enabled)
+		session.save()
+		session.draft.set_all_skills(enabled)
+		_expect(not session.draft.dirty, "repeating all skills %s is not a change" % enabled)
+	session.draft.apply_formation("3-5-2")
+	_expect(session.draft.dirty, "applying another formation is a change")
+	session.save()
+	session.draft.apply_formation("3-5-2")
+	_expect(not session.draft.dirty, "repeating the formation is not a change")
+
+
+# {
+#   責務: [_test_loadable_claim: 試合側が拒否する内容を保存した時に、読込可能と案内しないことを確かめます]
+#   処理: [1: 末尾に全角空白があるIDを持たせて保存します; 2: 試合側の読込結果と案内文を比べます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_loadable_claim() -> void:
+	var session: TeamEditorSession = _session("loadable")
+	session.create("initial", "", "中", "balanced")
+	session.draft.payload["チームID"] = "team:wide\u3000"
+	_expect(session.save(), "save: " + session.message)
+	var catalog: TeamCatalog = TeamJsonRepository.new().discover(PackedStringArray([session.locations.write_root]))
+	_expect(catalog.teams.is_empty(), "the match side rejects this id")
+	_expect(not session.message.contains("試合に読込可能") and session.is_error, "save does not claim loadable: " + session.message)
+
+
+# {
+#   責務: [_team_text: 名前とIDを指定した試合可能チームのJSON文字列を作ります]
+#   処理: [1: ひな形を作り、名前とIDを入れます]
+#   引数: [name: チーム名; id: チームID]
+#   戻り値: [String: JSON文字列]
+# }
+func _team_text(name: String, id: String) -> String:
+	var team: Dictionary = TeamEditorTemplate.create("initial", null, "中", PythonRandomStream.new("1"), {}, "balanced")
+	(team["チーム情報"] as Dictionary)["チーム名"] = name
+	team["チームID"] = id
+	return TeamFileStore.to_json_text(team)
+
+
+# {
+#   責務: [_expect_listed: 保存したチームが試合側の一覧に出ることを確かめます]
+#   処理: [1: 試合側と同じ順で探索し、下書きのIDを探します]
+#   引数: [base: データ基準; session: 保存後の状態; label: 検査名]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _expect_listed(base: String, session: TeamEditorSession, label: String) -> void:
+	var catalog: TeamCatalog = TeamJsonRepository.new().discover(PackedStringArray([
+		base.path_join("user_data/teams"), base.path_join("teams")]))
+	var id: String = str(session.draft.payload.get("チームID", ""))
+	_expect(catalog.teams.any(func(team: TeamDefinition) -> bool: return team.team_id == id), "the match side lists the " + label)
 
 
 # {

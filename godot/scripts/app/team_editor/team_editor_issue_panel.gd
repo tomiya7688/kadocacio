@@ -32,12 +32,15 @@ func _init(target_session: TeamEditorSession = null) -> void:
 
 # {
 #   責務: [refresh: 現在の指摘を表示します]
-#   処理: [1: 件数と各行を書き換えます]
+#   処理: [1: 件数と各行を書き換えます; 2: 指摘が無くても試合側の検証が拒否する時は、その理由を示します]
 #   引数: [issues: 指摘の文字列]
 #   戻り値: [void: 表示を更新します]
 # }
 func refresh(issues: PackedStringArray) -> void:
 	summary.text = "エラーはありません。試合に読み込めます。" if issues.is_empty() else "%d件あります。途中保存は可能です。" % issues.size()
+	var rejected: PackedStringArray = session.draft.match_errors() if issues.is_empty() else PackedStringArray()
+	if not rejected.is_empty():
+		summary.text = "試合には読み込めません。途中保存は可能です。（%s）" % rejected[0]
 	var body: String = "\n".join(issues)
 	if text.text != body:
 		text.text = body

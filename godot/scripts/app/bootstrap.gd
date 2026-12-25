@@ -17,10 +17,19 @@ var settings: GodotSettingsOverlay
 var current_route: String = "menu"
 var _content: Control
 var _previous_focus: WeakRef
+# 閉じる操作で終了する処理です。検査では記録用へ差し替えます。
+var quit_action: Callable = _request_exit
 var _repository: UiPreferencesRepository = UiPreferencesRepository.new()
 
 
+# {
+#   責務: [_ready: 設定と一覧を読み、最初の画面と設定画面を作ります]
+#   処理: [1: ウィンドウを閉じる操作を自分で扱います; 2: 画面を組み立てます; 3: smoke指定なら終了します]
+#   引数: []
+#   戻り値: [void: 画面を作ります]
+# }
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	theme = MenuTheme.build()
 	preferences = _repository.load_preferences(MigrationPaths.preferences_path())
 	catalog = TeamJsonRepository.new().discover(MigrationPaths.team_roots())
@@ -41,6 +50,33 @@ func _ready() -> void:
 	print("KADOCALCIO_BOOTSTRAP_READY")
 	if OS.get_cmdline_user_args().has("--smoke-exit"):
 		_request_exit.call_deferred()
+
+
+# {
+#   責務: [_notification: ウィンドウを閉じる操作を受け取ります]
+#   処理: [1: 閉じる要求の通知を閉じる処理へ渡します]
+#   引数: [what: 通知の番号]
+#   戻り値: [void: 他の通知は扱いません]
+# }
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_close_window()
+
+
+# {
+#   責務: [_close_window: 未保存の編集があれば一度だけ止め、それ以外は終了します]
+#   処理: [1: チームエディタが拒否したら理由の見える状態にします; 2: 設定画面は閉じ、閉じられなければその案内欄にも理由を出します; 3: 拒否されなければ終了します]
+#   引数: []
+#   戻り値: [void: 終了するか、画面に理由を示します]
+# }
+func _close_window() -> void:
+	if page is GodotTeamEditorView and not (page as GodotTeamEditorView).request_close():
+		if settings.visible:
+			close_settings()
+		if settings.visible:
+			settings.status.text = TeamEditorSession.UNSAVED_CLOSE
+		return
+	quit_action.call()
 
 
 # {

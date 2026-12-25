@@ -130,6 +130,39 @@ func refresh() -> void:
 
 
 # {
+#   責務: [request_close: ウィンドウを閉じてよいかを返します]
+#   処理: [1: 反映待ちの入力を確定します; 2: 状態クラスの判定を返します]
+#   引数: []
+#   戻り値: [bool: 閉じてよければtrue]
+# }
+func request_close() -> bool:
+	info_panel.commit_input()
+	return session.request_close()
+
+
+# {
+#   責務: [_back: 反映待ちの入力を確定してから、一覧へ戻る操作をします]
+#   処理: [1: 入力を確定します; 2: 状態クラスへ中継します]
+#   引数: []
+#   戻り値: [void: 表示はchangedで更新します]
+# }
+func _back() -> void:
+	info_panel.commit_input()
+	session.back()
+
+
+# {
+#   責務: [_save: 反映待ちの入力を確定してから保存します]
+#   処理: [1: 入力を確定します; 2: 状態クラスへ中継します]
+#   引数: []
+#   戻り値: [void: 表示はchangedで更新します]
+# }
+func _save() -> void:
+	info_panel.commit_input()
+	session.save()
+
+
+# {
 #   責務: [_build_editor: 編集の操作列と3つの表示を作ります]
 #   処理: [1: 戻る・切替・保存を並べます; 2: 3つの表示を追加します]
 #   引数: []
@@ -138,14 +171,14 @@ func refresh() -> void:
 func _build_editor() -> void:
 	var bar: HBoxContainer = HBoxContainer.new()
 	editor.add_child(bar)
-	back_button = TeamEditorWidgets.button("一覧へ戻る", session.back)
+	back_button = TeamEditorWidgets.button("一覧へ戻る", _back)
 	bar.add_child(back_button)
 	for title: String in ["チーム情報", "選手", "問題"]:
 		var tab: Button = TeamEditorWidgets.button(title, show_tab.bind(tab_buttons.size()))
 		tab.toggle_mode = true
 		bar.add_child(tab)
 		tab_buttons.append(tab)
-	save_button = TeamEditorWidgets.button("新規JSON保存", session.save)
+	save_button = TeamEditorWidgets.button("新規JSON保存", _save)
 	bar.add_child(save_button)
 	info_panel = TeamEditorInfoPanel.new(session)
 	player_panel = TeamEditorPlayerPanel.new(session)

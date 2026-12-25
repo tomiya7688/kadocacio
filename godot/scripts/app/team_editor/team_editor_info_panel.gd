@@ -86,6 +86,16 @@ func refresh() -> void:
 
 
 # {
+#   責務: [commit_input: 通知が遅れて届く紹介文の入力を、判定の前に下書きへ書きます]
+#   処理: [1: 紹介文の変更を今すぐ反映します]
+#   引数: []
+#   戻り値: [void: 下書きが無ければ何もしません]
+# }
+func commit_input() -> void:
+	_described()
+
+
+# {
 #   責務: [_typed: 打鍵で確定した値を下書きへ書きます]
 #   処理: [1: チーム情報の項目を書き換えます]
 #   引数: [key: 項目名; value: 値]
@@ -107,7 +117,7 @@ func _stepped(key: String, delta: int) -> void:
 
 # {
 #   責務: [_described: 紹介文の確定した内容を下書きへ書きます]
-#   処理: [1: 保持している値と同じなら何もしません（textの代入でもシグナルが出るため）; 2: 上限で切って値を書き換えます]
+#   処理: [1: 保持している値と同じなら何もしません（textの代入でもシグナルが出るため）; 2: 上限で切る時は、キャレットとスクロールを保って入力欄も直します; 3: 値を書き換えます]
 #   引数: []
 #   戻り値: [void: 変更を通知します]
 # }
@@ -116,7 +126,32 @@ func _described() -> void:
 	if session.draft == null or description.text == _stored_description():
 		return
 	var text: String = TeamEditorDraft.clean_input("チーム紹介", description.text)
+	if text != description.text:
+		_replace_description(text)
 	session.edited(session.draft.set_team_field("チーム紹介", text))
+
+
+# {
+#   責務: [_replace_description: 紹介文の欄を書き換え、編集していた位置を保ちます]
+#   処理: [1: キャレットとスクロールを控えます; 2: 書き換えます; 3: 有効な範囲へ収めて戻します]
+#   引数: [text: 新しい紹介文]
+#   戻り値: [void: 入力欄だけを変えます]
+# }
+func _replace_description(text: String) -> void:
+	var line: int = description.get_caret_line()
+	var column: int = description.get_caret_column()
+	var vertical: float = description.scroll_vertical
+	var horizontal: int = description.scroll_horizontal
+	description.text = text
+	# 切り落とした行にいた場合は、末尾の行の終わりへ置きます。
+	var last: int = description.get_line_count() - 1
+	if line > last:
+		line = last
+		column = description.get_line(last).length()
+	description.set_caret_line(line)
+	description.set_caret_column(mini(column, description.get_line(line).length()))
+	description.scroll_vertical = vertical
+	description.scroll_horizontal = horizontal
 
 
 # {

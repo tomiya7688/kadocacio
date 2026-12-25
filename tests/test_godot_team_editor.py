@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import pytest
 
+from scripts.match.skill_system import ALL_SKILLS
 from scripts.team import team_editor_data as editor
 from scripts.tools import godot_team_editor_contract as contract
 from scripts.tools import godot_team_editor_fixture as fixture
@@ -20,6 +21,13 @@ def _base() -> dict:
 def test_editor_contract_is_current() -> None:
     # 導出契約の本文が正本から再生成した内容と一致し、古い契約を検査が見逃さないことを確かめます。
     assert contract.check_contract() is True
+
+
+@pytest.mark.parametrize("skills", [[], ["存在しないスキル"]])
+def test_editor_contract_skills_fall_back_to_all(monkeypatch: pytest.MonkeyPatch, skills: list[str]) -> None:
+    # 絞り込みの結果が空なら、Python版の画面と同じく全スキルを選べることを確かめます。
+    monkeypatch.setattr(contract, "_EDITOR_OPTIONS", {"skills": skills})
+    assert contract.build()["editor_options"]["skills"] == list(ALL_SKILLS)
 
 
 def test_base_team_has_no_issues() -> None:

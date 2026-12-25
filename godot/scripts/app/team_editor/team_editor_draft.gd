@@ -85,6 +85,19 @@ func issues() -> PackedStringArray:
 
 
 # {
+#   責務: [match_errors: 試合側の読込が拒否する理由を返します]
+#   処理: [1: 試合側と同じ検証を呼びます]
+#   引数: []
+#   戻り値: [PackedStringArray: 「場所: 説明」の一覧。空なら読み込めます]
+# }
+func match_errors() -> PackedStringArray:
+	var result: PackedStringArray = PackedStringArray()
+	for item: TeamDataDiagnostic in TeamPayloadValidator.validate(payload, source_relative):
+		result.append("%s: %s" % [item.field, item.message])
+	return result
+
+
+# {
 #   責務: [bounds: 数値項目の増減で使う下限と上限を、Python由来の契約から返します]
 #   処理: [1: 契約の表を引き、無い項目はPython版の既定範囲を使います]
 #   引数: [key: 項目名]
@@ -245,28 +258,37 @@ func set_skill(skill: String, enabled: bool) -> bool:
 
 # {
 #   責務: [set_all_skills: 選択中の選手のスキルを全選択または全解除します]
-#   処理: [1: 一覧を作り直して未保存にします]
+#   処理: [1: 持っているスキルの組が変わらなければ何もしません; 2: 一覧を作り直して未保存にします]
 #   引数: [enabled: 全選択ならtrue]
-#   戻り値: [void: 選手を書き換えます]
+#   戻り値: [bool: 変わればtrue]
 # }
-func set_all_skills(enabled: bool) -> void:
+func set_all_skills(enabled: bool) -> bool:
 	var player: Dictionary = current_player()
 	if player.is_empty():
-		return
-	player["スキル"] = skill_names().duplicate() if enabled else []
+		return false
+	var target: Array = skill_names().duplicate() if enabled else []
+	var held: Variant = player.get("スキル", [])
+	# 並び順だけの違いは変更とみなしません。
+	if held is Array and (held as Array).size() == target.size() and target.all(func(skill: Variant) -> bool: return (held as Array).has(skill)):
+		return false
+	player["スキル"] = target
 	dirty = true
+	return true
 
 
 # {
 #   責務: [apply_formation: 陣形のひな形を選手へ割り当てます]
-#   処理: [1: 配置サービスを呼び未保存にします]
+#   処理: [1: 配置サービスを呼びます; 2: 選手の内容が変わった時だけ未保存にします]
 #   引数: [name: ひな形の名前]
-#   戻り値: [void: 選手の配置を書き換えます]
+#   戻り値: [bool: 変わればtrue]
 # }
-func apply_formation(name: String) -> void:
-	players()
+func apply_formation(name: String) -> bool:
+	var before: Array = players().duplicate(true)
 	TeamEditorFormation.apply_formation(payload, name)
+	if players() == before:
+		return false
 	dirty = true
+	return true
 
 
 # {
