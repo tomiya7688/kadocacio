@@ -18,8 +18,9 @@ from scripts.tools.cli_result import CliResult
 class ContractArgumentParser(argparse.ArgumentParser):
     # {
     #   責務: [__init__: 書込み系CLIの共通引数を登録する]
-    #   処理: [1: コマンド名を保持; 2: json・dry-run・output・overwrite・debugを追加する（overwriteの説明は指定可能）]
-    #   引数: [command: コマンド名; dry_run_help: dry-runの説明; overwrite_help: --overwriteの説明; kwargs: ArgumentParserの引数]
+    #   処理: [1: コマンド名を保持; 2: jsonを追加する; 3: write_optionsが真なら書込み系の引数を追加する]
+    #   引数: [command: コマンド名; dry_run_help: dry-runの説明; overwrite_help: --overwriteの説明;
+    #     write_options: 書込み系（dry-run・output・overwrite・debug）を足すか（既定は真）; kwargs: ArgumentParserの引数]
     #   戻り値: [None: 解析器を初期化する]
     # }
     def __init__(
@@ -28,16 +29,19 @@ class ContractArgumentParser(argparse.ArgumentParser):
         *,
         dry_run_help: str = "何も書かずに変更予定を表示",
         overwrite_help: str = "--outputの既存ファイルを上書きする",
+        write_options: bool = True,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
         self.command = command
         self.json_requested = False
         self.add_argument("--json", action="store_true", help="結果を一つのJSONとして標準出力へ書く")
-        self.add_argument("--dry-run", action="store_true", help=dry_run_help)
-        self.add_argument("--output", help="結果JSONを書き出すファイル（dry-runでは書かない）")
-        self.add_argument("--overwrite", action="store_true", help=overwrite_help)
-        self.add_argument("--debug", action="store_true", help="失敗時にstack traceを標準エラーへ表示")
+        # 読取り専用のCLIは書込み系の引数を持たせない（契約に無い引数を増やさない）。
+        if write_options:
+            self.add_argument("--dry-run", action="store_true", help=dry_run_help)
+            self.add_argument("--output", help="結果JSONを書き出すファイル（dry-runでは書かない）")
+            self.add_argument("--overwrite", action="store_true", help=overwrite_help)
+            self.add_argument("--debug", action="store_true", help="失敗時にstack traceを標準エラーへ表示")
 
     # {
     #   責務: [parse_args: 解析に失敗してもJSON指定を判別できるようにする]

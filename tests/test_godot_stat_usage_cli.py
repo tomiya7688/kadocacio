@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from scripts.tools import godot_stat_usage as usage
 
 
@@ -136,3 +138,18 @@ def test_plain_json_summarizes_rows(tmp_path, monkeypatch, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["summary"]["rows"] == 2
     assert payload["summary"]["unused"] == []
+
+
+# {
+#   責務: [test_json_argument_conflict_is_json_usage_error: --jsonと排他指定の引数誤りをJSONで返し、終了コード2を保つことを確かめる]
+#   処理: [1: --writeと--checkを同時に--jsonで渡す; 2: 終了コード2（SystemExit）になることを確かめる; 3: 標準出力がJSON1つでinvalid-usageであることを確かめる]
+#   引数: [tmp_path: 一時フォルダ; monkeypatch: 変数の差し替え; capsys: 標準出力の捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_json_argument_conflict_is_json_usage_error(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, USED)
+    with pytest.raises(SystemExit) as info:
+        usage.main(["--json", "--write", "--check"])
+    assert info.value.code == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["errors"][0]["rule"] == "invalid-usage"

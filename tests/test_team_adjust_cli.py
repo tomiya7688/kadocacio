@@ -395,3 +395,43 @@ def test_negative_seed_is_usage_error(tmp_path, capsys):
 
     assert _sha256(path) == before
     capsys.readouterr()
+
+
+# {
+#   責務: [_count_cell_diffs: 調整前後の選手ごとに、値の違う項目を独立に数える（試験の期待値）]
+#   処理: [1: 選手の位置ごとに両側の辞書の全キーを比べる; 2: 違うキーの数を足す]
+#   引数: [before: 調整前の選手一覧; after: 調整後の選手一覧]
+#   戻り値: [int: 値が変わった選手×項目の数]
+# }
+def _count_cell_diffs(before: list, after: list) -> int:
+    total = 0
+    for old, new in zip(before, after):
+        for key in set(old) | set(new):
+            if old.get(key) != new.get(key):
+                total += 1
+    return total
+
+
+# {
+#   責務: [test_changes_count_actual_cell_changes_not_raw_adjust_return: 能力値と基準値が0の選手でも、changesが正規化後に実際に変わった項目数になることを確かめる]
+#   処理: [1: 全能力項目と全基準値を0にした選手を作る; 2: seed 5で調整する; 3: changesを独立に数えた差分と比べ、選手に変更がなければ0であることを確かめる]
+#   引数: []
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_changes_count_actual_cell_changes_not_raw_adjust_return():
+    options = load_tuner_options()
+    categories = service.tuner_categories(options)
+    fields = [field for category in categories for field in category.get("fields", ())]
+    players = [
+        {"選手ID": str(index), "名前": "零", "ポジション": "FW", **{field: "0" for field in fields}} for index in range(3)
+    ]
+    payload = {"選手一覧": players, "チームチューナー": {}}
+    targets = {str(category["id"]): 0 for category in categories}
+    before = json.loads(json.dumps(players))
+    outcome = service.adjust_team_payload(
+        payload, service.AdjustRequest(targets=targets), options=options, rng=random.Random(SEED)
+    )
+    expected = _count_cell_diffs(before, payload["選手一覧"])
+    assert outcome.changes == expected
+    if outcome.changed_players == 0:
+        assert outcome.changes == 0
