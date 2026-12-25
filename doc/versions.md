@@ -22,6 +22,96 @@ ver num.num.num
 
 ---
 
+ver 0.7.119
+
+チームエディタの新しいチームのひな形、選手の追加、壊れたデータの修復をGodotへ移植しました（#138の第三段）。
+
+追加したファイル
+
+- scripts/team/team_editor_data.py
+
+  修復結果に現行の尺度情報を付け、辞書でない入力も保存後に能力値が再換算されないようにしました。
+
+- godot/scripts/data/team_editor_template.gd
+
+  新しいチームのひな形（初期・ランダム・目標値）の作成と、選手の追加を行う。
+
+- godot/scripts/data/team_editor_repair.gd
+
+  壊れたチームのデータを、使える値へ直す。
+
+- godot/scripts/data/team_editor_profile.gd
+
+  能力の生成に使う配分を計算する。
+
+- godot/scripts/data/ の上記3ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_team_repair_checks.gd（.uidを含む）
+
+  ひな形・追加・修復の結果と乱数の順番を、Pythonの結果と照合する。
+
+- scripts/tools/godot_team_repair_fixture.py
+
+  照合用のデータを合成データから作る。
+
+- tests/test_godot_team_repair.py
+
+  照合用データの作成を試験する。
+
+変更したファイル
+
+- godot/scripts/core/python_random_stream.gd
+
+  Pythonと同じ整数の乱数を外から使えるようにする。
+
+- godot/scripts/data/team_editor_normalizer.gd
+
+  能力の尺度の情報を外から使えるようにする。
+
+- godot/scripts/data/team_editor_number.gd
+
+  Pythonと同じ丸め方を加える。
+
+- godot/scripts/data/team_editor_validator.gd
+
+  修復から検証の処理を使えるようにする。
+
+- godot/data/team_editor_contract.json
+
+  ひな形と修復に使う値を加える。
+
+- scripts/tools/godot_team_editor_contract.py
+
+  ひな形と修復に使う値を書き出す。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査へ、ひな形と修復の検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が10段になったことに合わせる。
+
+- doc/Godot移行.md
+
+  ひな形と修復の範囲、照合の方法、既知の差を書く。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- godot/README.md
+
+  移植の対応表へ、ひな形と修復を加える。
+
+---
+
 ver 0.7.118
 
 リーグのセーブの読込み・保存・移行・一覧・削除を Godot へ移しました（#136）。
