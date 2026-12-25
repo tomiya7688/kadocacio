@@ -38,7 +38,7 @@
 `--help` はJSON指定があっても通常の文章を表示します。
 
 `--json` を付けた引数の誤り（値の無いオプションや排他指定など）は、`check_changed_format`・`godot_stat_usage`・`league_stress_test` でもJSONの終了コード2になります（共通解析器 `ContractArgumentParser`）。`check_changed_format` は読むだけのため、書込み系の引数（`--dry-run`・`--output`・`--overwrite`・`--debug`）を持ちません（`write_options=False`）。
-`league_stress_test` は、環境変数（`KADOKA_STRESS_*`）の数値の誤りを終了コード2、ゲームの生成・実行・既定ログ保存の例外を終了コード3の結果にします。通常は stack trace を出さず、`--debug` 指定時だけ標準エラーへ出します。`--json` の時はゲーム中の標準出力を標準エラーへ向け、標準出力は結果のJSON1つだけです。
+`league_stress_test` は、環境変数（`KADOKA_STRESS_*`）の数値の誤りを終了コード2、ゲームの生成・実行・既定ログ保存の例外は、診断ログが残っていなければ終了コード3の結果にします。ゲームを作れた後の実行の例外で診断ログ（`LOG_DIR` のJSON）が保存済みなら、終了コード4（部分成功）にして、そのログを `artifacts` に入れます（ログを書いたため、変更なしの3と区別します）。通常は stack trace を出さず、`--debug` 指定時だけ標準エラーへ出します。`--json` の時はゲーム中の標準出力を標準エラーへ向け、標準出力は結果のJSON1つだけです。
 
 ## 既定の動作と書く指定
 
@@ -58,7 +58,7 @@
 | `league_stress_test` | 実行（ゲームを起動） | `--dry-run` で起動しない | - |
 | `check_changed_format` | 検査だけ（書かない） | - | 読むだけのため `--dry-run` は持たない |
 | `team_adjust show` | 読むだけ（書かない） | - | `--write` などは使えない（終了コード2） |
-| `team_adjust adjust` | 計画だけ表示（書かない） | `--write` で元のチームファイルを置き換える | `--write` と `--dry-run` の同時指定は終了コード2 |
+| `team_adjust adjust` | 計画だけ表示（書かない） | `--write` で元のチームファイルを置き換える。`--expect-sha256 <値>` で読んだ内容を確かめられる | `--write` と `--dry-run` の同時指定は終了コード2。`--expect-sha256` の形式誤り（16進64文字でない）と `show` での使用は終了コード2 |
 
 ## JSONの項目
 
@@ -88,7 +88,7 @@
 | 0 | 成功 | なし |
 | 1 | 検証失敗（入力データが不正） | `invalid-json`、`invalid-encoding`、`invalid-data` |
 | 2 | 使い方の誤り（argparseの2と同じ） | `invalid-usage`、`output-exists`、`output-is-directory`、`output-conflicts` |
-| 3 | 実行失敗（ファイルは変更していない） | `io-error`、`interrupted`、`unexpected-error`、`gh-failed`、`no-issue`、`no-runnable-issue` |
+| 3 | 実行失敗（ファイルは変更していない） | `io-error`、`interrupted`、`unexpected-error`、`gh-failed`、`no-issue`、`no-runnable-issue`、`input-changed`（`team_adjust` で読んだ後に内容が変わった、または消えた、`--expect-sha256` と違う）、`run-failed`（`league_stress_test` で診断ログが無い実行の例外） |
 | 4 | 部分成功（一部を変更した後の失敗） | 失敗の原因の分類名 |
 
 終了コード4では、`artifacts` が書き終えた対象を示し、`errors[].path` が失敗した対象を示します。
@@ -137,7 +137,9 @@
 - `distribution_layout stage` は、元ファイルが1件でも無ければ、1件も書かずに終了コード3（`io-error`）で止まります。`validate` は配布フォルダを書きません。
 - `context_pack` は、GitHubの取得失敗を `gh-failed`、開いたIssueが無い時を `no-issue`、除外ラベルだけの時を `no-runnable-issue`（いずれも終了コード3）、`task_selection.json` の不正を終了コード1（`invalid-data` または `invalid-json`）で返します。`--output` は読む前の `task_selection.json` と、書く前の資料の4ファイルに重ならないことを確かめます。
 
-- `team_adjust` は、チームファイルを元の場所で置き換えます（一時ファイル経由）。チーム登録の保存（別フォルダへの移動や参照の更新を伴う `save_editor_payload`）は使いません。調整後が検証に通らない時は保存せず、終了コード1（`invalid-data`）で止まります。`show` は検証の問題があれば終了コード1で、要約も `summary` に入ります。範囲外の基準値・選手の位置・カテゴリIDは終了コード2です。乱数の種（`--seed`）は省略時にCLIが1つ決め、結果の `summary.seed` と計画の説明文に出します。計画で出た種を `--seed <値> --write` に渡すと、同じ結果を保存します。負の種は終了コード2です。
+- `team_adjust` は、チームファイルを元の場所で置き換えます（一時ファイル経由）。チーム登録の保存（別フォルダへの移動や参照の更新を伴う `save_editor_payload`）は使いません。調整後が検証に通らない時は保存せず、終了コード1（`invalid-data`）で止まります。`show` は検証の問題があれば終了コード1で、要約も `summary` に入ります。範囲外の基準値・選手の位置・カテゴリIDは終了コード2です。乱数の種（`--seed`）は省略時にCLIが1つ決め、結果の `summary.seed` と計画の説明文に出します。計画で出た種を `--seed <値> --write` に渡すと、同じ結果を保存します。ただし種だけでは同じ入力とは限らないため、計画の案内文は `--seed <値> --expect-sha256 <値> --write` を示します。負の種は終了コード2です。
+
+`team_adjust` は、チームファイルを1回だけ読み、そのバイト列のSHA-256を `source_sha256`（`show` と `adjust` の `summary`）に出します。`--expect-sha256 <値>`（adjust用。16進64文字、大文字可）を付けると、読んだ内容が一致しない時は調整も保存もせず、終了コード3（`input-changed`、ファイル未変更）で止まります。`show` での使用と形式の誤りは終了コード2です。`--write` で保存する直前にも、読んだ時と同じ内容かを確かめます。違う時と消えた時は保存せず、終了コード3（`input-changed`）で止まります。ただし、確かめてから置き換えるまでの短い隙間は残ります。ロックは使わないため、この隙間に他者が書き換えると検出できません。
 - `check_changed_format` は、人向けとJSONで同じ終了コード（0通過・1未整形・2中止）を返します。`--output` は持ちません（読むだけで、CIは標準出力を使います）。中止の2は契約の3（実行失敗）ではなく、既存のCI判定を維持するためです。
 - `godot_stat_usage` の中止（読込・構文の失敗）は、既存の呼出し互換のため終了コード2のままです。契約の3には合わせていません。`--output` は持ちません（生成物そのものが結果です）。
 - `context_docs` の人向けの表示は、契約の形（1行目が要約、続いて件数と変更予定）になりました。`generate_context_docs` は従来の呼出し用に残しています。
@@ -154,7 +156,7 @@
 | `distribution_layout` | 適用済み（`stage` と `validate`。既定の動作は上の表） |
 | `godot_*_contract` | 未適用（生成） |
 | `context_docs`、`godot_stat_usage` | 適用済み（`context_docs` は既定で書きます。`godot_stat_usage` の中止は2のままです） |
-| `team_adjust`（`show`、`adjust`） | 適用済み（`--json`、`--dry-run`、`--output`、`--write`、`--seed`。GUIの自動調整と同じサービスを使う） |
+| `team_adjust`（`show`、`adjust`） | 適用済み（`--json`、`--dry-run`、`--output`、`--write`、`--seed`、`--expect-sha256`。GUIの自動調整と同じサービスを使う） |
 | `static_analysis`、`coverage_gate`、`git_workflow` | 未適用 |
 | `context_pack` | 適用済み（既定は書く。`--dry-run` で書かない） |
 | `check_changed_format` | 適用済み（`--json` のみ。終了コードは0・1・2のまま） |

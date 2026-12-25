@@ -80,8 +80,10 @@ func show_frame(frame: MatchFrame, dt: float) -> void:
 			node.setup(_colors.primary[item.side] as Color, _colors.secondary[item.side] as Color, _colors.number[item.side] as Color)
 			players.append(node)
 		players[index].show_state(item)
-	ball.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, frame.ball.z)
+	ball.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, maxf(frame.ball.z, MatchPitchSpace.BALL_RADIUS))
 	ball_shadow.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, 1.4)
-	if not frame.paused and frame.phase == "PLAYING":
+	if frame.paused or frame.phase != "PLAYING":
+		follow.blend_focal(minf(dt, 0.1), frame.speed)
+	else:
 		follow.update(minf(dt, 0.1), Vector2(frame.ball.x, frame.ball.y), frame.speed)
 	follow.apply(camera)

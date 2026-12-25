@@ -50,6 +50,7 @@ func _run() -> void:
 		_test_pause()
 		_test_space()
 		_test_camera()
+		_test_presentation()
 	_app = (load("res://scenes/app/bootstrap.tscn") as PackedScene).instantiate() as KadocalcioBootstrap
 	root.add_child(_app)
 	await _settle()
@@ -288,6 +289,49 @@ func _test_camera() -> void:
 
 
 # {
+#   責務: [_test_presentation: 結果欄中の案内、ボールの高さ、停止中のズーム、暗色の丸めを確かめます]
+#   処理: [1: 結果欄が出ている時は案内を空にすることと通常時は出ることを確かめます; 2: 地上のボールが芝に埋まらないことを確かめます; 3: 停止中もズームで焦点距離が動き注視点は動かないことを確かめます; 4: 暗色が偶数丸めになることを確かめます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_presentation() -> void:
+	var goal: MatchFrame = MatchFrame.new()
+	goal.phase = "PLAYING"
+	goal.banner = "GOAL"
+	goal.banner_timer = 1.0
+	var shown: MatchHud = MatchHud.new()
+	root.add_child(shown)
+	shown.show_frame(goal, 1.0)
+	_expect(shown.banner_label.text == "GOAL", "banner shows while no result")
+	shown.show_result("試合終了")
+	shown.show_frame(goal, 1.0)
+	_expect(shown.banner_label.text == "", "result panel clears the banner")
+	root.remove_child(shown)
+	shown.free()
+	var colors: MatchTeamColors = MatchTeamColors.from_choices({"primary": [50, 90, 130]}, {"primary": [10, 10, 10]})
+	_expect((colors.secondary["HOME"] as Color) == Color8(22, 40, 58), "darkened colours round half to even: %s" % str(colors.secondary["HOME"]))
+	var stage: MatchStage = MatchStage.new()
+	root.add_child(stage)
+	stage.setup(colors)
+	var frame: MatchFrame = MatchFrame.new()
+	frame.phase = "PLAYING"
+	frame.speed = 1
+	frame.ball = Vector3(1134, 782, 0)
+	stage.show_frame(frame, 0.0)
+	_expect(stage.ball.position.is_equal_approx(MatchPitchSpace.to_world(1134, 782, MatchPitchSpace.BALL_RADIUS)), "ball on the ground sits above the turf")
+	frame.paused = true
+	var focus: Vector2 = stage.follow.focus
+	var before: float = stage.follow.focal_length
+	stage.follow.change_zoom(1)
+	var target: float = stage.follow.target_focal(1)
+	stage.show_frame(frame, 0.5)
+	_expect(stage.follow.focal_length != before and absf(stage.follow.focal_length - target) < absf(before - target), "zoom applies while paused")
+	_expect(stage.follow.focus == focus, "paused zoom keeps the focus")
+	root.remove_child(stage)
+	stage.free()
+
+
+# {
 #   責務: [_test_flow: 選択画面から観戦を開始し、操作・配置・終了・拒否・戻るを確かめます]
 #   処理: [1: 拒否される入力の理由を確かめます; 2: 開始して操作と配置を確かめます; 3: 終了結果と戻る操作を確かめます]
 #   引数: []
@@ -321,7 +365,7 @@ func _test_flow() -> void:
 	_expect(view.hud.pause_button.has_focus() and view.hud.pause_button.accessibility_name == "一時停止", "focus and spoken name")
 	_expect(view.hud.score_label.accessibility_name == "スコア 0対0", "score spoken name")
 	_expect(view.stage.players.size() == 22, "22 players")
-	_expect(view.stage.ball.position.is_equal_approx(MatchPitchSpace.to_world(view.frame.ball.x, view.frame.ball.y, view.frame.ball.z)), "ball placed")
+	_expect(view.stage.ball.position.is_equal_approx(MatchPitchSpace.to_world(view.frame.ball.x, view.frame.ball.y, maxf(view.frame.ball.z, MatchPitchSpace.BALL_RADIUS))), "ball placed")
 	view.playback.time_budget_usec = 0
 	for index: int in 10:
 		await process_frame

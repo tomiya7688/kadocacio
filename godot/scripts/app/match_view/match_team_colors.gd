@@ -63,14 +63,14 @@ static func _color(rgb: Array) -> Color:
 
 # {
 #   責務: [_darken: 副色が無い場合の暗い色を作ります]
-#   処理: [1: 各成分を0.45倍し、18未満にしません]
+#   処理: [1: 各成分を0.45倍し、Pythonのround同様に.5は偶数側へ丸めます（TeamEditorNumber.py_round）; 2: 18未満にしません]
 #   引数: [rgb: 主色]
 #   戻り値: [Array: 暗いRGB]
 # }
 static func _darken(rgb: Array) -> Array:
 	var result: Array = []
 	for channel: Variant in rgb:
-		result.append(maxi(18, roundi((channel as float) * 0.45)))
+		result.append(maxi(18, TeamEditorNumber.py_round((channel as float) * 0.45)))
 	return result
 
 

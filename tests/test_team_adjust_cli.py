@@ -378,7 +378,7 @@ def test_given_seed_is_echoed(tmp_path, capsys):
     assert team_adjust.main(["adjust", str(path), "--seed", "123", "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["summary"]["seed"] == 123
-    assert "--seed 123 --write" in result["summary"]["message"]
+    assert f"--seed 123 --expect-sha256 {_sha256(path)} --write" in result["summary"]["message"]
 
 
 # {
@@ -435,3 +435,128 @@ def test_changes_count_actual_cell_changes_not_raw_adjust_return():
     assert outcome.changes == expected
     if outcome.changed_players == 0:
         assert outcome.changes == 0
+
+
+# {
+#   責務: [_swap_content_before_save: 調整の後・保存の前に、ファイルを別の内容へ書き換える、または消す差し替えを作る（読んだ後の変化の再現用）]
+#   処理: [1: 元の関数を控える; 2: 呼ばれたら対象ファイルを別の内容にするか消してから、元の関数を呼ぶ]
+#   引数: [path: 対象のチームファイル; mode: "changed"（末尾に改行を足す）または "deleted"（削除）]
+#   戻り値: [callable: adjust_team_payloadの差し替え]
+# }
+def _swap_content_before_save(path: Path, mode: str):
+    original = team_adjust.adjust_team_payload
+
+    def swapping(*args, **kwargs):
+        if mode == "deleted":
+            path.unlink()
+        else:
+            path.write_bytes(path.read_bytes() + b"\n")
+        return original(*args, **kwargs)
+
+    return swapping
+
+
+# {
+#   責務: [test_change_after_read_is_not_saved: 読んだ後に内容が変わった（または消えた）時は保存せず終了コード3で、相手の内容が残ることを確かめる]
+#   処理: [1: 調整の途中で対象を書き換える（または消す）; 2: --writeで実行する; 3: 終了コード3・input-changed・変更なしの報告を確かめ、相手の内容が残ることを確かめる]
+#   引数: [tmp_path: 一時フォルダ; monkeypatch: 調整関数の差し替え; capsys: 標準出力の取得; mode: 書換えか削除か]
+#   戻り値: [None: 試験結果を検証する]
+# }
+@pytest.mark.parametrize("mode", ["changed", "deleted"])
+def test_change_after_read_is_not_saved(tmp_path, monkeypatch, capsys, mode):
+    path = _copy_sample(tmp_path)
+    before = path.read_bytes()
+    monkeypatch.setattr(team_adjust, "adjust_team_payload", _swap_content_before_save(path, mode))
+
+    code = team_adjust.main(["adjust", str(path), "--seed", str(SEED), "--write", "--json"])
+
+    result = json.loads(capsys.readouterr().out)
+    assert code == 3
+    assert result["status"] == "fail"
+    assert result["errors"][0]["rule"] == "input-changed"
+    assert result["artifacts"] == []
+    if mode == "deleted":
+        assert not path.exists()
+    else:
+        assert path.read_bytes() == before + b"\n"
+
+
+# {
+#   責務: [test_expect_sha256_matches_and_is_case_insensitive: 期待するSHA-256が一致すれば保存し、大文字でも一致とみなすことを確かめる]
+#   処理: [1: 読む前の内容のSHA-256を大文字で渡す; 2: --writeで実行する; 3: 終了コード0と保存されたことを確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_expect_sha256_matches_and_is_case_insensitive(tmp_path, capsys):
+    path = _copy_sample(tmp_path)
+    before = _sha256(path)
+
+    code = team_adjust.main(["adjust", str(path), "--seed", str(SEED), "--expect-sha256", before.upper(), "--write", "--json"])
+
+    assert code == 0
+    assert _sha256(path) != before
+    assert json.loads(capsys.readouterr().out)["summary"]["source_sha256"] == before
+
+
+# {
+#   責務: [test_expect_sha256_mismatch_changes_nothing: 期待するSHA-256と違えば、計画表示も保存も終了コード3で止まりファイルが変わらないことを確かめる]
+#   処理: [1: 別の値を--expect-sha256で渡す; 2: 計画表示と--writeの両方を実行する; 3: どちらも終了コード3・input-changedで、ファイルが変わらないことを確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得; extra: 計画表示（空）か保存（--write）の追加引数]
+#   戻り値: [None: 試験結果を検証する]
+# }
+@pytest.mark.parametrize("extra", [[], ["--write"]])
+def test_expect_sha256_mismatch_changes_nothing(tmp_path, capsys, extra):
+    path = _copy_sample(tmp_path)
+    before = _sha256(path)
+
+    code = team_adjust.main(["adjust", str(path), "--seed", str(SEED), "--expect-sha256", "0" * 64, "--json", *extra])
+
+    result = json.loads(capsys.readouterr().out)
+    assert code == 3
+    assert result["errors"][0]["rule"] == "input-changed"
+    assert _sha256(path) == before
+
+
+# {
+#   責務: [test_expect_sha256_bad_format_and_show_misuse_are_usage_errors: 形式の誤りと、showでの使用は終了コード2でファイルを変えないことを確かめる]
+#   処理: [1: 64文字でない値・16進でない値を渡す; 2: showに--expect-sha256を付ける; 3: いずれも終了コード2で、ファイルが変わらないことを確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得; argv_tail: 動作と追加引数]
+#   戻り値: [None: 試験結果を検証する]
+# }
+@pytest.mark.parametrize(
+    "argv_tail",
+    [
+        ["adjust", "--expect-sha256", "abc", "--write"],
+        ["adjust", "--expect-sha256", "g" * 64, "--write"],
+        ["show", "--expect-sha256", "0" * 64],
+    ],
+)
+def test_expect_sha256_bad_format_and_show_misuse_are_usage_errors(tmp_path, capsys, argv_tail):
+    path = _copy_sample(tmp_path)
+    before = _sha256(path)
+    action, *rest = argv_tail
+
+    code = _run([action, str(path), *rest, "--json"])
+
+    assert code == 2
+    assert _sha256(path) == before
+    capsys.readouterr()
+
+
+# {
+#   責務: [test_show_and_plan_report_source_sha256: showと計画表示が読んだ内容のSHA-256を出し、計画の案内に期待値つきの保存方法を書くことを確かめる]
+#   処理: [1: showで要約のsource_sha256を確かめる; 2: 計画表示で同じ値と案内文の形式を確かめ、ファイルが変わらないことを確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_show_and_plan_report_source_sha256(tmp_path, capsys):
+    path = _copy_sample(tmp_path)
+    before = _sha256(path)
+
+    assert team_adjust.main(["show", str(path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["source_sha256"] == before
+
+    assert team_adjust.main(["adjust", str(path), "--seed", str(SEED), "--json"]) == 0
+    message = json.loads(capsys.readouterr().out)["summary"]["message"]
+    assert f"--seed {SEED} --expect-sha256 {before} --write" in message
+    assert _sha256(path) == before
