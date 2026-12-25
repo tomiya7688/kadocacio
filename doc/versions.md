@@ -22,6 +22,80 @@ ver num.num.num
 
 ---
 
+ver 0.7.120
+
+配布物の検査と課題資料の道具を共通のCLI契約に合わせ、固定名の一時ファイルをなくしました（#115）。
+
+追加したファイル
+
+- scripts/tools/cli_failure.py
+
+  道具の失敗を、共通の結果の形にまとめる。
+
+- tests/test_cli_console_encoding.py
+
+  日本語を表せない文字コードでも、使い方と引数の誤りを表示できることを試験する。
+
+- tests/test_context_pack_cli.py
+
+  課題資料の道具のCLI契約を試験する。
+
+- tests/test_distribution_layout_cli.py
+
+  配布物の道具のCLI契約を試験する。
+
+- tests/test_fixed_temp_file_writes.py
+
+  同じ名前のファイルを上書きしないことを試験する。
+
+変更したファイル
+
+- scripts/tools/cli_parser.py
+
+  使い方の表示で、表せない文字があっても落ちないようにする。
+
+- scripts/tools/cli_render.py
+
+  表せない文字の置き換えを1つの関数にまとめ、元の文字が分かる形で出す。
+
+- scripts/tools/cli_runner.py
+
+  失敗のまとめ方を共通の処理に合わせる。
+
+- scripts/tools/context_pack.py
+
+  課題資料の作成を共通のCLI契約に合わせる。
+
+- scripts/tools/distribution_layout.py
+
+  配布物の配置と検査を共通のCLI契約に合わせる。
+
+- scripts/tools/godot_team_oracle_repository.py
+
+  固定名の一時ファイルを使わずに書き込む。
+
+- scripts/tools/league_evaluation_report.py
+
+  固定名の一時ファイルを使わずに書き込む。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧を更新する。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- doc/開発者CLI契約.md
+
+  契約に合わせた道具と、文字の置き換え方を書く。
+
+- doc/開発者ツール対応表.md
+
+  契約に合わせた道具の状態を更新する。
+
+---
+
 ver 0.7.119
 
 チームエディタの新しいチームのひな形、選手の追加、壊れたデータの修復をGodotへ移植しました（#138の第三段）。

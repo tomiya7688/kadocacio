@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）と、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）に適用しました。評価・シミュレーション、生成、配布系は未適用です。
-- 最終確認日: 2026-12-24
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）と、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）に適用しました。評価・シミュレーションと生成系は未適用です。
+- 最終確認日: 2026-12-25
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
 ## 共通の引数
@@ -29,6 +29,8 @@
 | `migrate_stat_scale` | `--root` の中 | なし |
 | `migrate_team_metadata` | `--teams-root` 配下の対象フォルダの中 | なし |
 | `migrate_team_ids` | `--teams-root` の中、参照ファイル、参照ファイルを列挙するフォルダの中（`--no-reference-update` なら参照は対象外） | なし |
+| `distribution_layout`（`stage`） | `--source-root` の元ファイル3件と、配布フォルダの中（配置先の名前を含む） | なし（配置先は入力の段階で検査） |
+| `context_pack` | `task_selection.json`（設定ファイル） | 資料フォルダ `context/<番号>/` の中と、四つの資料ファイル（Issueを取得した後） |
 
 全ての検査が終わる前に失敗した場合（設定やチェックポイントが読めないなど）は、すでに存在する `--output` へ結果を書きません。`output-not-checked` の警告を出し、終了コードは元の失敗のまま保ちます。存在しない `--output` には、失敗の結果を書きます。検査を行わない処理が成功した場合も、すでに存在する `--output` へは書きません。
 
@@ -42,6 +44,9 @@
 | --- | --- | --- | --- |
 | `migrate_stat_scale`、`migrate_team_metadata`、`migrate_team_ids` | 書く | `--dry-run` で書かない | - |
 | `generate_original_league_teams` | 書く | `--dry-run` で書かない | - |
+| `distribution_layout` の `stage` | 書く | `--dry-run` で書かない | - |
+| `distribution_layout` の `validate` | 書かない（検査だけ） | - | `--output` と `--dry-run` は使い方の誤り（終了コード2） |
+| `context_pack` | 書く | `--dry-run` で書かない | - |
 | `generate_k_league_teams` | 計画だけ表示（結果の `dry_run` は true、`artifacts` は `would_modify`。生成先に既存ファイルがあれば終了コード0で `destination-exists` の警告を出す） | `--write` | `--write` と `--dry-run` の同時指定は終了コード2 |
 | `reseed_k_league_teams` | 移動計画だけ表示（同上） | `--apply` | `--apply` と `--dry-run` の同時指定は終了コード2 |
 
@@ -62,6 +67,8 @@
 
 非ASCII文字はJSONのエスケープ（`\uXXXX`）で出力します。コンソールの文字コードに依存しないためです。
 
+通常の表示と `--help`、引数の誤りの文面では、コンソールの文字コードで表せない文字だけを `\uXXXX` の形に置き換えます。日本語を表せない環境でも、道具は落ちません。
+
 人向け出力は、同じ結果から作ります。1行目が `summary.message`、続いて件数、対象、警告を標準出力へ書き、エラーは標準エラーへ書きます。
 
 ## 終了コード
@@ -71,7 +78,7 @@
 | 0 | 成功 | なし |
 | 1 | 検証失敗（入力データが不正） | `invalid-json`、`invalid-encoding`、`invalid-data` |
 | 2 | 使い方の誤り（argparseの2と同じ） | `invalid-usage`、`output-exists`、`output-is-directory`、`output-conflicts` |
-| 3 | 実行失敗（ファイルは変更していない） | `io-error`、`interrupted`、`unexpected-error` |
+| 3 | 実行失敗（ファイルは変更していない） | `io-error`、`interrupted`、`unexpected-error`、`gh-failed`、`no-issue`、`no-runnable-issue` |
 | 4 | 部分成功（一部を変更した後の失敗） | 失敗の原因の分類名 |
 
 終了コード4では、`artifacts` が書き終えた対象を示し、`errors[].path` が失敗した対象を示します。
@@ -98,7 +105,7 @@
 
 `scripts/tools/` の次のモジュールが共通部分です（標準ライブラリだけを使います）。
 
-- `cli_exit_code.py`、`cli_issue.py`、`cli_result.py`: 出力モデル
+- `cli_exit_code.py`、`cli_issue.py`、`cli_result.py`、`cli_failure.py`: 出力モデルと失敗の分類（`cli_failure.py` は分類名と終了コードを指定する例外 `CliFailure`）
 - `cli_progress.py`: 変更対象と失敗位置、結果へ足す補足（`details`）、出力先の検査が済んだかの記録
 - `cli_parser.py`: 共通引数と引数誤りのJSON化
 - `cli_render.py`: 人向けとJSONの出力
@@ -117,6 +124,8 @@
 - `migrate_team_metadata` は、`--teams-root` で対象の親フォルダを指定できます。省略時はリポジトリの `teams/` です。
 - `migrate_team_ids` は、`--no-reference-update` がなければ、実際のリーグ定義とセーブの参照も更新します。`--teams-root` に別のフォルダを指定しても同じです。
 - 対象フォルダがない場合は、従来どおり終了コード0で、警告を出します。
+- `distribution_layout stage` は、元ファイルが1件でも無ければ、1件も書かずに終了コード3（`io-error`）で止まります。`validate` は配布フォルダを書きません。
+- `context_pack` は、GitHubの取得失敗を `gh-failed`、開いたIssueが無い時を `no-issue`、除外ラベルだけの時を `no-runnable-issue`（いずれも終了コード3）、`task_selection.json` の不正を終了コード1（`invalid-data` または `invalid-json`）で返します。`--output` は読む前の `task_selection.json` と、書く前の資料の4ファイルに重ならないことを確かめます。
 
 ## 適用状況と残り
 
@@ -125,6 +134,7 @@
 | `migrate_stat_scale`、`migrate_team_metadata`、`migrate_team_ids` | 適用済み |
 | `generate_k_league_teams`、`reseed_k_league_teams`、`generate_original_league_teams` | 適用済み（書込み系。既定の動作は上の表のとおり） |
 | `developer_league_evaluator`、`ai_evaluator`、`league_stress_test` | 未適用（評価・シミュレーション） |
-| `distribution_layout` | 未適用（build/package） |
+| `distribution_layout` | 適用済み（`stage` と `validate`。既定の動作は上の表） |
 | `context_docs`、`godot_*_contract`、`godot_stat_usage` | 未適用（生成） |
-| `static_analysis`、`coverage_gate`、`context_pack`、`git_workflow` | 未適用 |
+| `static_analysis`、`coverage_gate`、`git_workflow` | 未適用 |
+| `context_pack` | 適用済み（既定は書く。`--dry-run` で書かない） |

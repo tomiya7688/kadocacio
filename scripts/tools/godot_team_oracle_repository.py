@@ -34,10 +34,12 @@ class GodotTeamOracleRepository:
         for path in paths:
             # root外を相対化で拒否し、読込成否の判定はReferenceBuilderへ分離します。
             source = path.relative_to(self._team_root).as_posix()
-            sources.append({
-                "payload": json.loads(path.read_text(encoding="utf-8-sig")),
-                "file": {"path": str(path), "root": str(self._team_root), "source": source},
-            })
+            sources.append(
+                {
+                    "payload": json.loads(path.read_text(encoding="utf-8-sig")),
+                    "file": {"path": str(path), "root": str(self._team_root), "source": source},
+                }
+            )
         return sources
 
     # {
@@ -72,7 +74,9 @@ class GodotTeamOracleRepository:
         fixture_payload["チームID別名"] = ["json:old.json", "json:old.json", None]
         # 直列化に失敗しても、既存実行の本文やカタログへ変更は戻りません。
         team_text = json.dumps(fixture_payload, ensure_ascii=False, allow_nan=False)
-        oracle_text = json.dumps({"cases": cases, "files": files, "catalog_root": str(fixture_root)}, ensure_ascii=False, allow_nan=False)
+        oracle_text = json.dumps(
+            {"cases": cases, "files": files, "catalog_root": str(fixture_root)}, ensure_ascii=False, allow_nan=False
+        )
         return {
             "teams/nested/good.json": "\ufeff" + team_text,
             "teams/invalid.json": '{"選手一覧": [}',
@@ -81,15 +85,19 @@ class GodotTeamOracleRepository:
         }
 
     # {
-    #   責務: [_publish_oracle: 最終本文を一時ファイルに完成させてからoracle.jsonとして公開します]
-    #   処理: [1: 最終本文を一時ファイルへ書きます; 2: 完了後だけ同じ領域内で置換します; 3: 失敗時も自分の一時本文を削除します]
+    #   責務: [_publish_oracle: 最終本文を原子的な置換でoracle.jsonとして公開します]
+    #   処理: [1: 同じフォルダの一意な一時ファイルへ最終本文を書きます; 2: 完了後だけ対象へ置換します; 3: 失敗時は一時ファイルを消し、既存のoracle.jsonを残します]
     #   引数: [output: 今回だけのログ領域; text: 直列化済みの最終本文]
     #   戻り値: [Path: 公開済み本文。書込・置換失敗では正常oracleを作りません]
     # }
     @staticmethod
     def _publish_oracle(output: Path, text: str) -> Path:
-        temporary = output / "oracle.json.tmp"
         destination = output / "oracle.json"
+        # 固定名の一時ファイルを避けるため、同じフォルダに一意な名前を排他的に作ります。
+        # cli_atomic_write を使わないのは、既存の試験が一時本文の書込み（Path.write_text）へ故障を注入するためです。
+        descriptor, name = tempfile.mkstemp(prefix="oracle.json.", suffix=".tmp", dir=output)
+        os.close(descriptor)
+        temporary = Path(name)
         try:
             # 完了マーカーとなる本文だけは部分書込を正常ファイルとして見せません。
             temporary.write_text(text, encoding="utf-8")
