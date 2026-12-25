@@ -22,6 +22,46 @@ ver num.num.num
 
 ---
 
+ver 0.7.128
+
+Godot版のチームエディタで、選手の配置とユニフォームを画面から編集できるようにしました（#138 第五段）
+
+追加したファイル
+
+- godot/scripts/app/team_editor/team_editor_formation_grid.gd
+- godot/scripts/app/team_editor/team_editor_formation_grid.gd.uid
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd.uid
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd.uid
+- godot/scripts/data/team_editor_formation_place.gd
+- godot/scripts/data/team_editor_formation_place.gd.uid
+- godot/scripts/data/team_uniform_edit.gd
+- godot/scripts/data/team_uniform_edit.gd.uid
+- godot/scripts/data/team_uniform_file.gd
+- godot/scripts/data/team_uniform_file.gd.uid
+- godot/tests/team_formation_screen_tests.gd
+- godot/tests/team_formation_screen_tests.gd.uid
+- godot/tests/team_formation_uniform_tests.gd
+- godot/tests/team_formation_uniform_tests.gd.uid
+- scripts/tools/godot_formation_uniform_fixture.py
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+- doc/versions.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/scripts/app/team_editor/team_editor_draft.gd
+- godot/scripts/app/team_editor/team_editor_player_panel.gd
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/scripts/app/team_editor/team_editor_view.gd
+- godot/tests/team_editor_screen_tests.gd
+- scripts/tools/CONTEXT.md
+- scripts/tools/godot_runner.py
+
+---
+
 ver 0.7.127
 
 Godot版の試合テストで、2チームの試合を3Dで観戦できるようにしました（#135 第一段）
