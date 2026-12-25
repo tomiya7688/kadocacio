@@ -341,3 +341,57 @@ def test_subprocess_from_other_folder(tmp_path):
     # 設定ファイルはカレントフォルダに依らず読まれ、フォールバックへ替わらないことを確かめる。
     expected = len(service.tuner_categories(load_tuner_options()))
     assert len(result["summary"]["categories"]) == expected
+
+
+# {
+#   責務: [test_omitted_seed_plan_matches_write_with_printed_seed: 種を省略した計画の種で保存すると、計画と同じ結果になることを確かめる]
+#   処理: [1: 種を省略して計画を実行し、結果の種と要約を読む; 2: 同じ種を指定して保存する; 3: 保存の要約と計画の要約（変更数・変わった選手数・調整前後）の一致を確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_omitted_seed_plan_matches_write_with_printed_seed(tmp_path, capsys):
+    path = _copy_sample(tmp_path)
+    before = _sha256(path)
+
+    assert team_adjust.main(["adjust", str(path), "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)["summary"]
+    seed = plan["seed"]
+    assert isinstance(seed, int) and seed >= 0
+    assert _sha256(path) == before
+
+    assert team_adjust.main(["adjust", str(path), "--seed", str(seed), "--write", "--json"]) == 0
+    written = json.loads(capsys.readouterr().out)["summary"]
+    assert written["seed"] == seed
+    for key in ("changes", "changed_players", "targets", "before", "after"):
+        assert written[key] == plan[key], key
+
+
+# {
+#   責務: [test_given_seed_is_echoed: --seedで指定した値がそのまま結果と説明文に出ることを確かめる]
+#   処理: [1: 種を指定して計画を実行する; 2: 結果の seed と説明文を確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_given_seed_is_echoed(tmp_path, capsys):
+    path = _copy_sample(tmp_path)
+
+    assert team_adjust.main(["adjust", str(path), "--seed", "123", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["summary"]["seed"] == 123
+    assert "--seed 123 --write" in result["summary"]["message"]
+
+
+# {
+#   責務: [test_negative_seed_is_usage_error: 負の種は終了コード2で、ファイルを変えないことを確かめる]
+#   処理: [1: 負の種を指定して保存を試みる; 2: 終了コード2と内容の一致を確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の取得]
+#   戻り値: [None: 試験結果を検証する]
+# }
+def test_negative_seed_is_usage_error(tmp_path, capsys):
+    path = _copy_sample(tmp_path)
+    before = _sha256(path)
+
+    assert _run(["adjust", str(path), "--seed", "-1", "--write", "--json"]) == 2
+
+    assert _sha256(path) == before
+    capsys.readouterr()

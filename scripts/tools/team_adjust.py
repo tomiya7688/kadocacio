@@ -100,11 +100,12 @@ def _show(path: Path, output, progress: CliProgress, options: dict) -> tuple[dic
 # {
 #   責務: [_adjust: 既存チームへチューナーと同じ自動調整を計画または保存として行う]
 #   処理: [1: 読んで出力先の重なりを確かめる; 2: 調整サービスを呼ぶ; 3: 調整後が検証に通らない時は保存しない; 4: 変わった時だけ計画に入れるか保存する]
-#   引数: [path: チームファイル; request: 調整条件; options: チューナーの既定設定; rng: 乱数源; write: 保存するか; output: --outputの値; progress: 処理位置と変更対象の記録]
-#   戻り値: [tuple: 要約・説明・警告]
+#   引数: [path: チームファイル; request: 調整条件; options: チューナーの既定設定;
+#     seed: 乱数の種（計画と保存で同じ値を使う）; write: 保存するか; output: --outputの値; progress: 処理位置と変更対象の記録]
+#   戻り値: [tuple: 要約・説明・警告。要約の seed に使った種を入れる]
 #   エラー: [CliFailure: 選手の位置が範囲外は終了コード2（invalid-usage）、検証に通らない結果は終了コード1（invalid-data）で保存しない]
 # }
-def _adjust(path: Path, request: AdjustRequest, options: dict, rng: random.Random, write: bool, output, progress: CliProgress):
+def _adjust(path: Path, request: AdjustRequest, options: dict, seed: int, write: bool, output, progress: CliProgress):
     ensure_output_separate(output, [path])
     progress.output_checked = True
     progress.current = path
@@ -114,13 +115,14 @@ def _adjust(path: Path, request: AdjustRequest, options: dict, rng: random.Rando
     ):
         raise CliFailure("invalid-usage", ExitCode.USAGE, f"--playerの位置が範囲外です: {request.player_index}")
     baseline = deepcopy(payload)
-    outcome = adjust_team_payload(payload, request, options=options, rng=rng)
+    outcome = adjust_team_payload(payload, request, options=options, rng=random.Random(seed))
     remaining = validate_payload(payload)
     if remaining:
         raise CliFailure(
             "invalid-data", ExitCode.VALIDATION, f"調整後の結果が検証に通らないため保存しません（{len(remaining)}件）"
         )
     summary = {
+        "seed": seed,
         "scope": request.scope,
         "player_index": request.player_index,
         "changes": outcome.changes,
@@ -135,8 +137,15 @@ def _adjust(path: Path, request: AdjustRequest, options: dict, rng: random.Rando
             progress.record_write(path, lambda: _save_team(path, payload, line_ending))
         else:
             progress.changed.append(path)
-    verb = "保存しました" if write else "計画を表示しました（ファイルは変更していません）"
-    return summary, f"能力値の自動調整: {outcome.changed_players}人・{outcome.changes}項目。{verb}", []
+    message = f"能力値の自動調整: {outcome.changed_players}人・{outcome.changes}項目（乱数の種 {seed}）。"
+    if write:
+        return summary, message + "保存しました", []
+    return (
+        summary,
+        message
+        + f"計画を表示しました（ファイルは変更していません）。同じ結果を保存するには --seed {seed} --write を付けてください",
+        [],
+    )
 
 
 # {
@@ -186,6 +195,8 @@ def _check_arguments(args, parser: ContractArgumentParser, options: dict) -> Non
         parser.error("showでは調整の指定（--write・--target・--scope・--player・--hidden・--seed）は使えません")
     if args.action == "adjust" and args.scope == "player" and args.player is None:
         parser.error("--scope playerのときは--playerで選手の位置（0始まり）を指定してください")
+    if args.seed is not None and args.seed < 0:
+        parser.error("--seedは0以上の整数で指定してください")
     if args.action == "adjust" and args.write and args.dry_run:
         parser.error("--writeと--dry-runは同時に指定できません")
     known = {str(category.get("id")) for category in tuner_categories(options)}
@@ -219,7 +230,12 @@ def build_parser() -> ContractArgumentParser:
     hidden = parser.add_mutually_exclusive_group()
     hidden.add_argument("--hidden", dest="hidden", action="store_true", default=None, help="裏パラメータを調整に含める")
     hidden.add_argument("--no-hidden", dest="hidden", action="store_false", help="裏パラメータを調整に含めない")
-    parser.add_argument("--seed", type=int, default=None, help="乱数の種（同じ種で同じ結果）。省略時は毎回変わる")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="乱数の種（0以上の整数。同じ種で同じ結果）。省略時はCLIが決め、結果の seed と説明文に出す",
+    )
     return parser
 
 
@@ -228,6 +244,7 @@ def build_parser() -> ContractArgumentParser:
 #   処理: [1: 引数を解析し組合せを確かめる; 2: 動作に応じた処理を共通の書込み処理へ渡す; 3: 結果を表示し終了コードを返す]
 #   引数: [argv: 引数列。Noneならsys.argv]
 #   戻り値: [int: 終了コード]
+#   補足: [--seedを省略した時は、CLIが非負の整数の種を1つ決めて計画と保存に使い、結果と説明文に出す]
 # }
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
@@ -237,13 +254,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "show":
         return run_mutation(f"{COMMAND_NAME} show", args, lambda progress: _show(args.file, args.output, progress, options))
     request = _build_request(args, parser)
-    rng = random.Random(args.seed) if args.seed is not None else random.Random()
+    # 種を省略した時も、計画で表示した種を指定すれば同じ結果を保存できるよう、CLIが種を決める。
+    seed = args.seed if args.seed is not None else random.SystemRandom().randrange(0, 2**31)
     # 既定は計画だけ。--writeの時だけ書く（共通処理の「dry-run」はここで決める）。
     args.dry_run = not args.write
     return run_mutation(
         f"{COMMAND_NAME} adjust",
         args,
-        lambda progress: _adjust(args.file, request, options, rng, args.write, args.output, progress),
+        lambda progress: _adjust(args.file, request, options, seed, args.write, args.output, progress),
     )
 
 
