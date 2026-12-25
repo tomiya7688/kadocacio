@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
+import re
 from copy import deepcopy
 from pathlib import Path
 
@@ -29,23 +31,62 @@ from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 COMMAND_NAME = "team-adjust"
 ACTIONS = ("show", "adjust")
+# 16進のSHA-256（64文字。大文字・小文字のどちらも可）。
+SHA256_PATTERN = re.compile(r"[0-9a-fA-F]{64}")
 
 
 # {
-#   責務: [_read_team: チームファイルを読み、画面と同じ正規化・検証を行う]
-#   処理: [1: バイト列を読み改行の形式を覚える; 2: UTF-8（BOM可）として解釈しJSONにする; 3: 最上位がオブジェクトか確かめ正規化する; 4: 検証結果を返す]
+#   責務: [_read_team_snapshot: チームファイルを1回だけ読み、内容・改行の形式・検証・内容のSHA-256をそろえて返す]
+#   処理: [1: バイト列を1回だけ読む;
+#     2: 同じバイト列からSHA-256（16進小文字）を求める;
+#     3: 改行の形式を覚える;
+#     4: UTF-8（BOM可）として解釈しJSONにする;
+#     5: 最上位がオブジェクトか確かめ正規化し、検証結果を返す]
 #   引数: [path: チームファイル]
-#   戻り値: [tuple[dict, str, list]: 正規化済みデータ・改行の形式・検証の問題]
+#   戻り値: [tuple[dict, str, list, str]: 正規化済みデータ・改行の形式・検証の問題・読んだ内容のSHA-256]
 #   エラー: [OSError: 読めない（終了コード3）; UnicodeError・JSONDecodeError: 文字コード・JSONの誤り（終了コード1）; ValueError: 最上位がオブジェクトでない（終了コード1）]
 # }
-def _read_team(path: Path) -> tuple[dict, str, list]:
+def _read_team_snapshot(path: Path) -> tuple[dict, str, list, str]:
+    # 検証と保存の判定を同じ内容に対して行えるよう、ハッシュは読んだバイト列から求める。
     raw_bytes = path.read_bytes()
+    source_sha256 = hashlib.sha256(raw_bytes).hexdigest()
     line_ending = "\r\n" if b"\r\n" in raw_bytes else "\n"
     raw = json.loads(raw_bytes.decode("utf-8-sig"))
     if not isinstance(raw, dict):
         raise ValueError("チームファイルの最上位がオブジェクトではありません")
     payload = normalize_editor_payload(raw)
-    return payload, line_ending, validate_payload(payload)
+    return payload, line_ending, validate_payload(payload), source_sha256
+
+
+# {
+#   責務: [_read_team: チームファイルを読み、画面と同じ正規化・検証を行う]
+#   処理: [1: _read_team_snapshotで読む; 2: ハッシュを捨てて、正規化済みデータ・改行・検証の問題を返す]
+#   引数: [path: チームファイル]
+#   戻り値: [tuple[dict, str, list]: 正規化済みデータ・改行の形式・検証の問題]
+#   エラー: [OSError: 読めない（終了コード3）; UnicodeError・JSONDecodeError: 文字コード・JSONの誤り（終了コード1）; ValueError: 最上位がオブジェクトでない（終了コード1）]
+# }
+def _read_team(path: Path) -> tuple[dict, str, list]:
+    payload, line_ending, issues, _source_sha256 = _read_team_snapshot(path)
+    return payload, line_ending, issues
+
+
+# {
+#   責務: [_ensure_unchanged: 保存の直前に、読んだ時と同じ内容のままかを確かめる]
+#   処理: [1: 現在の内容を読んでSHA-256を求める; 2: 読めない（消えた）時は変更扱いにする; 3: 値が違えば保存せず失敗にする]
+#   引数: [path: チームファイル; expected_sha256: 読んだ時のSHA-256（16進小文字）]
+#   戻り値: [None: 一致すれば何もしない]
+#   エラー: [CliFailure: 分類は input-changed、終了コードは3（ExitCode.EXECUTION。ファイルは変更していない）]
+#   補足: [確認から置き換えまでの短い隙間は残る。ロックは作らないため、この隙間に他者が書けば検出できない]
+# }
+def _ensure_unchanged(path: Path, expected_sha256: str) -> None:
+    try:
+        current_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise CliFailure(
+            "input-changed", ExitCode.EXECUTION, f"読んだ後にチームファイルが消えたか読めなくなりました: {error}"
+        ) from error
+    if current_sha256 != expected_sha256:
+        raise CliFailure("input-changed", ExitCode.EXECUTION, "読んだ後にチームファイルが変わったため保存しません")
 
 
 # {
@@ -82,16 +123,20 @@ def _category_rows(summaries: dict, options: dict) -> list[dict]:
 #   責務: [_show: チームの能力値の要約と検証結果を読むだけで作る]
 #   処理: [1: 読んで検証する; 2: カテゴリ別の要約を作る; 3: 検証の問題があれば失敗として理由を残す]
 #   引数: [path: チームファイル; output: --outputの値; progress: 処理位置と補足の記録; options: チューナーの既定設定]
-#   戻り値: [tuple: 要約・説明・警告]
+#   戻り値: [tuple: 要約（source_sha256を含む）・説明・警告]
 #   エラー: [CliFailure: 検証の問題がある時は終了コード1（invalid-data）]
 # }
 def _show(path: Path, output, progress: CliProgress, options: dict) -> tuple[dict, str, list]:
     ensure_output_separate(output, [path])
     progress.output_checked = True
     progress.current = path
-    payload, _line_ending, issues = _read_team(path)
+    payload, _line_ending, issues, source_sha256 = _read_team_snapshot(path)
     rows = _category_rows(category_summaries(payload, options), options)
-    progress.details = {"categories": rows, "validation_issues": [str(issue) for issue in issues]}
+    progress.details = {
+        "categories": rows,
+        "validation_issues": [str(issue) for issue in issues],
+        "source_sha256": source_sha256,
+    }
     if issues:
         raise CliFailure("invalid-data", ExitCode.VALIDATION, f"検証に{len(issues)}件の問題があります")
     return dict(progress.details), f"{len(rows)}カテゴリの能力値を表示しました", []
@@ -99,17 +144,40 @@ def _show(path: Path, output, progress: CliProgress, options: dict) -> tuple[dic
 
 # {
 #   責務: [_adjust: 既存チームへチューナーと同じ自動調整を計画または保存として行う]
-#   処理: [1: 読んで出力先の重なりを確かめる; 2: 調整サービスを呼ぶ; 3: 調整後が検証に通らない時は保存しない; 4: 変わった時だけ計画に入れるか保存する]
+#   処理: [1: 読んで出力先の重なりを確かめ、内容のSHA-256を控える;
+#     2: 期待するSHA-256と違えば調整も保存もしない;
+#     3: 調整サービスを呼ぶ;
+#     4: 調整後が検証に通らない時は保存しない;
+#     5: 変わった時だけ、保存直前に内容を確かめてから計画に入れるか保存する]
 #   引数: [path: チームファイル; request: 調整条件; options: チューナーの既定設定;
-#     seed: 乱数の種（計画と保存で同じ値を使う）; write: 保存するか; output: --outputの値; progress: 処理位置と変更対象の記録]
-#   戻り値: [tuple: 要約・説明・警告。要約の seed に使った種を入れる]
-#   エラー: [CliFailure: 選手の位置が範囲外は終了コード2（invalid-usage）、検証に通らない結果は終了コード1（invalid-data）で保存しない]
+#     seed: 乱数の種（計画と保存で同じ値を使う）; write: 保存するか; output: --outputの値; progress: 処理位置と変更対象の記録;
+#     expect_sha256: --expect-sha256の値（無ければNone。大文字小文字は問わない）]
+#   戻り値: [tuple: 要約・説明・警告。要約の seed に使った種と source_sha256 を入れる]
+#   エラー: [CliFailure: 選手の位置が範囲外は終了コード2（invalid-usage）;
+#     検証に通らない結果は終了コード1（invalid-data）で保存しない;
+#     読んだ後の変化と期待値の不一致は終了コード3（input-changed、ファイル未変更）]
 # }
-def _adjust(path: Path, request: AdjustRequest, options: dict, seed: int, write: bool, output, progress: CliProgress):
+def _adjust(
+    path: Path,
+    request: AdjustRequest,
+    options: dict,
+    seed: int,
+    write: bool,
+    output,
+    progress: CliProgress,
+    expect_sha256: str | None = None,
+):
     ensure_output_separate(output, [path])
     progress.output_checked = True
     progress.current = path
-    payload, line_ending, _issues = _read_team(path)
+    payload, line_ending, _issues, source_sha256 = _read_team_snapshot(path)
+    progress.details = {"source_sha256": source_sha256}
+    if expect_sha256 is not None and expect_sha256.lower() != source_sha256:
+        raise CliFailure(
+            "input-changed",
+            ExitCode.EXECUTION,
+            "チームファイルが --expect-sha256 の値と違うため、調整も保存もしません（ファイルは変更していません）",
+        )
     if request.scope == "player" and not (
         request.player_index is not None and 0 <= request.player_index < len(payload.get("選手一覧", []))
     ):
@@ -123,6 +191,7 @@ def _adjust(path: Path, request: AdjustRequest, options: dict, seed: int, write:
         )
     summary = {
         "seed": seed,
+        "source_sha256": source_sha256,
         "scope": request.scope,
         "player_index": request.player_index,
         "changes": outcome.changes,
@@ -134,6 +203,8 @@ def _adjust(path: Path, request: AdjustRequest, options: dict, seed: int, write:
     }
     if payload != baseline:
         if write:
+            # 確認は記録の前に置く。記録の中で失敗させると、他者の変更を変更済みとして報告してしまうため。
+            _ensure_unchanged(path, source_sha256)
             progress.record_write(path, lambda: _save_team(path, payload, line_ending))
         else:
             progress.changed.append(path)
@@ -143,7 +214,10 @@ def _adjust(path: Path, request: AdjustRequest, options: dict, seed: int, write:
     return (
         summary,
         message
-        + f"計画を表示しました（ファイルは変更していません）。同じ結果を保存するには --seed {seed} --write を付けてください",
+        + (
+            "計画を表示しました（ファイルは変更していません）。"
+            f"同じ結果を保存するには --seed {seed} --expect-sha256 {source_sha256} --write を付けてください"
+        ),
         [],
     )
 
@@ -178,7 +252,11 @@ def _build_request(args, parser: ContractArgumentParser) -> AdjustRequest:
 
 # {
 #   責務: [_check_arguments: 動作ごとに指定できない組合せを使い方の誤りとして弾く]
-#   処理: [1: showに調整用の指定があれば誤り; 2: adjustでplayerの時は--playerが必要; 3: --writeと--dryrunの同時指定は誤り; 4: --targetのカテゴリIDが存在するか確かめる]
+#   処理: [1: showに調整用の指定があれば誤り;
+#     2: adjustでplayerの時は--playerが必要;
+#     3: --writeと--dryrunの同時指定は誤り;
+#     4: --targetのカテゴリIDが存在するか確かめる;
+#     5: --expect-sha256は16進64文字だけ受け付ける]
 #   引数: [args: 解析済み引数; parser: 使い方の誤りを報告する解析器; options: チューナーの既定設定]
 #   戻り値: [None: 問題がなければ何もしない。誤りはparser.errorで終了コード2]
 # }
@@ -190,9 +268,14 @@ def _check_arguments(args, parser: ContractArgumentParser, options: dict) -> Non
         or args.player is not None
         or args.hidden is not None
         or args.seed is not None
+        or args.expect_sha256 is not None
     )
     if args.action == "show" and adjust_only:
-        parser.error("showでは調整の指定（--write・--target・--scope・--player・--hidden・--seed）は使えません")
+        parser.error(
+            "showでは調整の指定（--write・--target・--scope・--player・--hidden・--seed・--expect-sha256）は使えません"
+        )
+    if args.expect_sha256 is not None and not SHA256_PATTERN.fullmatch(args.expect_sha256):
+        parser.error("--expect-sha256は16進64文字のSHA-256で指定してください")
     if args.action == "adjust" and args.scope == "player" and args.player is None:
         parser.error("--scope playerのときは--playerで選手の位置（0始まり）を指定してください")
     if args.seed is not None and args.seed < 0:
@@ -236,6 +319,13 @@ def build_parser() -> ContractArgumentParser:
         default=None,
         help="乱数の種（0以上の整数。同じ種で同じ結果）。省略時はCLIが決め、結果の seed と説明文に出す",
     )
+    parser.add_argument(
+        "--expect-sha256",
+        dest="expect_sha256",
+        default=None,
+        metavar="SHA256",
+        help="adjustで読んだ内容のSHA-256（16進64文字）。違えば調整も保存もせず終了コード3で止まる",
+    )
     return parser
 
 
@@ -261,7 +351,9 @@ def main(argv: list[str] | None = None) -> int:
     return run_mutation(
         f"{COMMAND_NAME} adjust",
         args,
-        lambda progress: _adjust(args.file, request, options, seed, args.write, args.output, progress),
+        lambda progress: _adjust(
+            args.file, request, options, seed, args.write, args.output, progress, expect_sha256=args.expect_sha256
+        ),
     )
 
 
