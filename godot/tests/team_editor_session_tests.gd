@@ -33,6 +33,13 @@ func _initialize() -> void:
 	_test_shadowed_paths()
 	_test_unchanged_operations()
 	_test_loadable_claim()
+	_test_pending_description()
+	_test_partial_save_recovery()
+	_test_partial_save_identity()
+	_test_partial_save_back()
+	_test_partial_save_leftover()
+	_test_partial_save_case()
+	_test_last_playable_delete()
 	print("KADOCALCIO_TEAM_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -318,6 +325,236 @@ func _test_loadable_claim() -> void:
 	var catalog: TeamCatalog = TeamJsonRepository.new().discover(PackedStringArray([session.locations.write_root]))
 	_expect(catalog.teams.is_empty(), "the match side rejects this id")
 	_expect(not session.message.contains("試合に読込可能") and session.is_error, "save does not claim loadable: " + session.message)
+
+
+# {
+#   責務: [_test_pending_description: 通知が遅れて届く紹介文の入力が、同じ入力の他の変更で失われないことを確かめます]
+#   処理: [1: 紹介文だけを通知なしで書き換えます; 2: 増減・他の欄・戦術・フォルダの変更をそれぞれ行います; 3: 紹介文が下書きに残るかを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_pending_description() -> void:
+	_check_pending_description("増減", func(panel: TeamEditorInfoPanel) -> void: panel._stepped("戦術への忠実さ", 1))
+	_check_pending_description("他の欄", func(panel: TeamEditorInfoPanel) -> void: panel._typed("チーム名", "乙"))
+	_check_pending_description("戦術", _select_tactic)
+	# 入力欄の代入では通知が出ないため、利用者の入力と同じ通知を送ります。
+	_check_pending_description("フォルダ", func(panel: TeamEditorInfoPanel) -> void: panel.folder.text_changed.emit("新しい"))
+
+
+# {
+#   責務: [_check_pending_description: 紹介文を通知なしで入れた状態で一つの操作を行い、紹介文が残るかを確かめます]
+#   処理: [1: 新規の下書きと情報パネルを作ります; 2: 紹介文の欄だけを通知なしで書き換えます; 3: 操作を行い、紹介文を照合します]
+#   引数: [label: 検査名; action: パネルへ行う操作]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_pending_description(label: String, action: Callable) -> void:
+	var session: TeamEditorSession = _session("pending_%d" % _assertions)
+	session.create("initial", "", "中", "balanced")
+	var panel: TeamEditorInfoPanel = TeamEditorInfoPanel.new(session)
+	session.changed.connect(panel.refresh)
+	panel.refresh()
+	# 通知より前に入力が届いた状態を作るため、紹介文の欄の変更だけを通知なしで行います。
+	panel.description.set_block_signals(true)
+	panel.description.text = "途中の紹介"
+	panel.description.set_block_signals(false)
+	action.call(panel)
+	_expect(session.draft.info().get("チーム紹介", "") == "途中の紹介", "pending description survives " + label)
+	panel.free()
+
+
+# {
+#   責務: [_select_tactic: 戦術の選択を、通知が出る操作として再現します]
+#   処理: [1: 選択肢を変えてから選択の通知を出します]
+#   引数: [panel: 操作する情報パネル]
+#   戻り値: [void: 下書きを変えます]
+# }
+func _select_tactic(panel: TeamEditorInfoPanel) -> void:
+	panel.tactic.select(1)
+	panel.tactic.item_selected.emit(1)
+
+
+# {
+#   責務: [_use_store: 以後の保存で使う保存庫に、削除の代役を入れます]
+#   処理: [1: 保存庫の生成を差し替えます; 2: 削除の代役が空なら本物の削除を使います]
+#   引数: [session: 対象の状態; remover: 削除の代役（空なら本物）]
+#   戻り値: [void: 状態の保存庫生成を変えます]
+# }
+func _use_store(session: TeamEditorSession, remover: Callable) -> void:
+	session.store_factory = func(root: String, references: PackedStringArray) -> TeamFileStore:
+		var store: TeamFileStore = TeamFileStore.new(root, references)
+		# 削除の代役は試験専用の差し替え口で、本物の保存庫の挙動を変えません。
+		store.remove_file = remover
+		return store
+
+
+# {
+#   責務: [_json_names: フォルダ直下のJSONの名前を並べて返します]
+#   処理: [1: 直下のファイルを列挙します; 2: JSONだけを残して並べます]
+#   引数: [dir: 列挙するフォルダのOS絶対パス]
+#   戻り値: [PackedStringArray: JSONの名前の一覧]
+# }
+func _json_names(dir: String) -> PackedStringArray:
+	var names: PackedStringArray = PackedStringArray()
+	for name: String in DirAccess.get_files_at(dir):
+		if name.ends_with(".json"):
+			names.append(name)
+	names.sort()
+	return names
+
+
+# {
+#   責務: [_test_partial_save_recovery: 旧ファイルの削除だけが失敗した部分保存を、名前を変えて再保存しても回収することを確かめます]
+#   処理: [1: 削除だけ失敗させて改名保存し部分保存を残します; 2: 別名で失敗させても両方を残します; 3: 正常な再保存で部分保存が残らないことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_save_recovery() -> void:
+	var session: TeamEditorSession = _session("partial")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "partial: first save " + session.message)
+	var teams: String = session.locations.write_root
+	var stubborn: Callable = func(path: String) -> int:
+		return FAILED if path.ends_with("/甲.json") else DirAccess.remove_absolute(path)
+	_use_store(session, stubborn)
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(not session.save() and session.is_error, "partial: old removal fails: " + session.message)
+	_expect(FileAccess.file_exists(teams.path_join("乙.json")), "partial: the new file is kept")
+	session.draft.set_team_field("チーム名", "丙")
+	_expect(not session.save(), "partial: second failure")
+	_expect(_json_names(teams) == PackedStringArray(["丙.json", "乙.json", "甲.json"]), "partial: both partial files are kept: %s" % str(_json_names(teams)))
+	_use_store(session, Callable())
+	session.draft.set_team_field("チーム名", "丁")
+	_expect(session.save(), "partial: retry after two failures: " + session.message)
+	_expect(_json_names(teams) == PackedStringArray(["丁.json"]), "partial: retry leaves only the saved team: %s" % str(_json_names(teams)))
+
+
+# {
+#   責務: [_test_partial_save_identity: 同じ名前に別IDのファイルがある時は上書きせず、部分保存の回収も行わないことを確かめます]
+#   処理: [1: 部分保存を残します; 2: 同じ名前へ別IDのチームを置きます; 3: 再保存で番号付きの新ファイルになり、別IDが残ることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_save_identity() -> void:
+	var session: TeamEditorSession = _session("partial_id")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "identity: first save " + session.message)
+	var teams: String = session.locations.write_root
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/甲.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(not session.save(), "identity: partial save fails")
+	_write(teams.path_join("乙.json"), _team_text("乙", "team:other-1"))
+	_use_store(session, Callable())
+	_expect(session.save(), "identity: retry with another id present: " + session.message)
+	var kept: String = FileAccess.get_file_as_string(teams.path_join("乙.json"))
+	_expect(kept.contains("team:other-1"), "identity: the other team is not overwritten")
+	_expect(FileAccess.file_exists(teams.path_join("乙 (2).json")), "identity: the save takes a numbered name")
+	_expect(not FileAccess.file_exists(teams.path_join("甲.json")), "identity: the old file is removed")
+
+
+# {
+#   責務: [_test_partial_save_back: 下書きを閉じた後は、部分保存の持ち越しで別のチームを上書きしないことを確かめます]
+#   処理: [1: 部分保存を残して一覧へ戻ります; 2: 同じ名前の新規チームを保存します; 3: 既存の部分保存を上書きせず番号付きになることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_save_back() -> void:
+	var session: TeamEditorSession = _session("partial_back")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "back: first save " + session.message)
+	var teams: String = session.locations.write_root
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/甲.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(not session.save(), "back: partial save fails")
+	_use_store(session, Callable())
+	_expect(not session.back() and session.back(), "back: discard after the confirmation")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(session.save(), "back: new team saved: " + session.message)
+	_expect(FileAccess.file_exists(teams.path_join("乙 (2).json")), "back: the next team does not take the partial file")
+
+
+# {
+#   責務: [_test_partial_save_leftover: 部分保存の回収だけが消せなかった時、保存は成功のまま残ったファイルを案内することを確かめます]
+#   処理: [1: 部分保存を残します; 2: 旧ファイルは消せ、部分保存だけ消せない代役で再保存します; 3: 成功と案内を確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_save_leftover() -> void:
+	var session: TeamEditorSession = _session("partial_leftover")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "leftover: first save " + session.message)
+	var teams: String = session.locations.write_root
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/甲.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(not session.save(), "leftover: partial save fails")
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/乙.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "丁")
+	_expect(session.save(), "leftover: save succeeds even if a partial file stays: " + session.message)
+	_expect(session.is_error and session.message.contains("残った退避ファイル"), "leftover: the remaining file is reported")
+	_expect(FileAccess.file_exists(teams.path_join("乙.json")), "leftover: the partial file was not removed")
+
+
+# {
+#   責務: [_test_partial_save_case: 部分保存のファイルと大文字小文字だけ違う名前で再保存しても、保存先を消さず余分な同IDのファイルを残さないことを確かめます]
+#   処理: [1: 新/元.json を作り、削除だけ失敗させて新/Foo.json を部分保存で残します; 2: 別名の部分保存も残して、同じIDのファイルを二つにします; 3: 大文字小文字だけ違う新/foo.json へ、Barの削除だけ失敗させて再保存し、保存先の内容・余分なファイル・leftoverを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_save_case() -> void:
+	var session: TeamEditorSession = _session("partial_case")
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "元")
+	session.draft.set_folder("新")
+	_expect(session.save(), "case: first save " + session.message)
+	var teams: String = session.locations.write_root
+	var folder: String = teams.path_join("新")
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/元.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "Foo")
+	_expect(not session.save(), "case: partial Foo fails")
+	_expect(FileAccess.file_exists(folder.path_join("Foo.json")), "case: partial Foo.json exists")
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/元.json") or path.ends_with("/Foo.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "Bar")
+	_expect(not session.save(), "case: second partial Bar fails")
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/Bar.json") else DirAccess.remove_absolute(path))
+	# 大文字小文字だけ違う名前で再保存します。Windowsでは Foo.json と同じ実体です。
+	session.draft.set_team_field("チーム名", "foo")
+	_expect(session.save(), "case: save as foo succeeds even if the leftover stays: " + session.message)
+	var saved: String = folder.path_join("foo.json")
+	_expect(FileAccess.file_exists(saved), "case: the saved file exists")
+	_expect(FileAccess.get_file_as_string(saved).contains("\"チーム名\": \"foo\""), "case: the saved file has the new content")
+	_expect(session.is_error and session.message.contains("残った退避ファイル") and session.message.contains("Bar.json"), "case: the file that cannot be removed is reported: " + session.message)
+	_expect(FileAccess.file_exists(folder.path_join("Bar.json")), "case: the undeletable partial stays")
+	_expect(_json_names(folder).size() == 2, "case: no extra file for the same id: %s" % str(_json_names(folder)))
+
+
+# {
+#   責務: [_test_last_playable_delete: 試合で読めるチームが1件だけの時、読めないIDのチームが削除できることを確かめます]
+#   処理: [1: 試合で読めるチームと、IDだけ試合で読めないチームを置きます; 2: 読めるチームは削除を拒否されることを確かめます; 3: 読めないチームは二度の操作で削除できることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_last_playable_delete() -> void:
+	var base: String = _root.path_join("playable")
+	DirAccess.make_dir_recursive_absolute(base.path_join("teams"))
+	_write(base.path_join("teams/甲.json"), _team_text("甲", "team:playable-1"))
+	# 編集用の検証は通るが、試合側では全角空白のIDとして読めないチームです。
+	_write(base.path_join("teams/不正.json"), _team_text("不正", "team:bad-1\u3000"))
+	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(base, false))
+	_expect(not session.delete("甲.json") and session.message == TeamEditorSession.DELETE_LAST, "last playable team is protected")
+	_expect(not session.delete("不正.json") and session.pending_delete == "不正.json", "unplayable team asks first")
+	_expect(session.delete("不正.json"), "unplayable team can be deleted")
+	_expect(FileAccess.file_exists(base.path_join("teams/甲.json")), "playable team stays")
 
 
 # {

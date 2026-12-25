@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamFileStore: 呼び出し元が指定したチームフォルダの中で、チームJSONの保存・改名・フォルダ移動・削除・一覧を行います。画面には依存しません]
-#   フィールド: [_root: 操作を許可するチームフォルダのOS絶対パス（末尾の/なし）; _reference_files: 旧ID置換の対象として呼び出し元が渡したJSONの絶対パス一覧; reserved_roots: 読込側でこのフォルダより優先されるチームフォルダ。同じ相対パスは保存先に選びません]
+#   フィールド: [_root: 操作を許可するチームフォルダのOS絶対パス（末尾の/なし）; _reference_files: 旧ID置換の対象として呼び出し元が渡したJSONの絶対パス一覧; reserved_roots: 読込側でこのフォルダより優先されるチームフォルダ。同じ相対パスは保存先に選びません; resume_relatives: 前回の部分保存で作ったファイルの相対パス一覧。同じIDのものだけ、再保存で上書き・回収します; remove_file: 保存で消す時に使う削除の実装（空ならDirAccess.remove_absolute。試験で失敗を起こすために差し替えます）]
 # }
 class_name TeamFileStore
 extends RefCounted
@@ -17,6 +17,8 @@ const SOURCE_MISSING: String = "元のファイルがありません（フォル
 var _root: String = ""
 var _reference_files: PackedStringArray = PackedStringArray()
 var reserved_roots: PackedStringArray = PackedStringArray()
+var resume_relatives: PackedStringArray = PackedStringArray()
+var remove_file: Callable = Callable()
 
 
 # {
@@ -44,7 +46,7 @@ func root_path() -> String:
 
 # {
 #   責務: [save: チームpayloadを保存し、必要なら改名・フォルダ移動を行います。旧IDを新IDへ置き換えます]
-#   処理: [1: 元ファイルがあるか何も書く前に確かめます; 2: 所属リーグ欄を消し永続IDを用意します; 3: 元ファイルの位置とフォルダを決めます; 4: 同名か、reserved_rootsに同じ相対パスがあれば番号を付けて候補を決めます（元ファイル自身の名前は変えません）; 5: 一時ファイルへ書いてから置き換えます; 6: 成功後に旧ファイルを消し、旧IDを置換します]
+#   処理: [1: 元ファイルがあるか何も書く前に確かめます; 2: 所属リーグ欄を消し永続IDを用意します; 3: 元ファイルの位置とフォルダを決めます; 4: 同名か、reserved_rootsに同じ相対パスがあれば番号を付けて候補を決めます（元ファイル自身の名前は変えません。前回の部分保存で同じIDのファイルは上書きできます）; 5: 一時ファイルへ書いてから置き換えます; 6: 成功後に旧ファイルを消し、同じIDの部分保存ファイルを回収してから、旧IDを置換します]
 #   引数: [payload: 保存するチーム辞書。この関数の中で「所属リーグ」を削除し、チームIDと別名を書き込みます（Pythonと同じ）; source_relative: 元ファイルのteamsからの相対パス。空なら新規保存; folder_name: 保存先フォルダ名。nullなら元ファイルのフォルダ、なければ直下]
 #   戻り値: [Dictionary: ok・path（保存先の相対パス）・id（永続ID）・error（失敗時の説明）・references（旧ID置換の結果）・leftover（置き換えの後に消せず残した退避先などのOS絶対パス。通常は空）。失敗時は元ファイルを残します]
 #   補足: [元ファイルが無い、またはフォルダの時は何も書かずに失敗します。Pythonは新しいファイルを書いてから削除で失敗するため、ここは既知の差です]
@@ -91,7 +93,7 @@ func save(payload: Dictionary, source_relative: String = "", folder_name: Varian
 	var counter: int = 2
 	# フォルダや壊れたリンクの名前も使用中として数え、リンク先へ書き込まないようにします。
 	# 優先される場所と同じ相対パスは読込側で隠れるため、使用中として扱います。
-	while not is_same_entry(candidate, old_rel, old_listing) and (_is_taken(_absolute(candidate)) or _is_reserved(candidate)):
+	while _is_blocked(candidate, old_rel, old_listing, identity["id"] as String):
 		candidate = _join(folder_rel, "%s (%d).json" % [base_name.left(base_name.length() - 5), counter])
 		counter += 1
 	var written: Dictionary = write_json_atomic(_absolute(candidate), payload)
@@ -102,8 +104,10 @@ func save(payload: Dictionary, source_relative: String = "", folder_name: Varian
 	if not old_rel.is_empty() and old_rel != candidate:
 		var fresh: PackedStringArray = _listed_names(old_parent)
 		if FileAccess.file_exists(_absolute(old_rel)) and fresh.has(old_rel.get_file()) and not is_same_entry(candidate, old_rel, fresh):
-			if DirAccess.remove_absolute(_absolute(old_rel)) != OK:
+			if _remove_path(_absolute(old_rel)) != OK:
 				return _save_result(false, candidate, identity["id"] as String, "旧ファイルを削除できません", {}, leftover)
+	# 旧ファイルの削除まで済んだので、前回の部分保存のうち同じIDのファイルを回収します。消せないものは退避先として残します。
+	leftover.append_array(_remove_resumes(candidate, identity["id"] as String))
 	var references: Dictionary = {"updated": PackedStringArray(), "skipped": []}
 	if not old_legacy.is_empty():
 		references = TeamReferenceUpdater.replace_in_files(_reference_files, old_legacy, identity["id"] as String)
@@ -121,6 +125,100 @@ func _is_reserved(relative: String) -> bool:
 		if _is_taken(ProjectSettings.globalize_path(root).path_join(relative)):
 			return true
 	return false
+
+
+# {
+#   責務: [_is_blocked: 保存の候補名が使えないかを返します。元ファイルと同じ実体と、前回の部分保存で同じIDのファイルは使えるものとします]
+#   処理: [1: 元ファイルと同じ実体なら使えるとします; 2: 優先されるフォルダで使われていれば使えないとします; 3: 使用中でも前回の部分保存で同じIDのファイルなら使えるとします]
+#   引数: [candidate: 候補の相対パス; old_rel: 元ファイルの相対パス（空なら元なし）; old_listing: 元のフォルダ直下の名前; team_id: 今回のチームID]
+#   戻り値: [bool: 使えない（別の使用中）ならtrue。ファイルは変更しません]
+# }
+func _is_blocked(candidate: String, old_rel: String, old_listing: PackedStringArray, team_id: String) -> bool:
+	if is_same_entry(candidate, old_rel, old_listing):
+		return false
+	if _is_reserved(candidate):
+		return true
+	return _is_taken(_absolute(candidate)) and not _is_resume_target(candidate, team_id)
+
+
+# {
+#   責務: [_is_resume_target: 候補が前回の部分保存のファイルと同じ実体で、今回と同じIDなのかを返します]
+#   処理: [1: 部分保存の一覧から候補と同じ実体のものを探します（大文字小文字だけの違いも同じ実体とみなします）; 2: 見つかったファイルが同じIDかを確かめます]
+#   引数: [candidate: 候補の相対パス; team_id: 今回のチームID]
+#   戻り値: [bool: 上書きや回収の対象ならtrue]
+# }
+func _is_resume_target(candidate: String, team_id: String) -> bool:
+	var match: String = _matching_resume(candidate)
+	return not match.is_empty() and _is_resumable(match, team_id)
+
+
+# {
+#   責務: [_matching_resume: 候補と同じ実体の部分保存のファイルの相対パスを返します]
+#   処理: [1: 候補のフォルダの直下の名前を一度だけ列挙します; 2: 部分保存の一覧を順に、is_same_entryで候補と同じ実体かを比べます]
+#   引数: [candidate: 候補の相対パス]
+#   戻り値: [String: 見つかった部分保存の相対パス。無ければ空]
+# }
+func _matching_resume(candidate: String) -> String:
+	if resume_relatives.is_empty():
+		return ""
+	var listed: PackedStringArray = _listed_names(candidate.get_base_dir())
+	for relative: String in resume_relatives:
+		if is_same_entry(candidate, relative, listed):
+			return relative
+	return ""
+
+
+# {
+#   責務: [_is_resumable: 相対パスのファイルが通常のチームJSONで、今回と同じチームIDかを返します。ファイルは変更しません]
+#   処理: [1: 相対パスを検証し、リンクやフォルダを除きます; 2: JSONを厳密に読み、チームIDを比べます; 3: 読めない・IDが違う・空のIDは偽とします]
+#   引数: [relative: teamsからの相対パス; team_id: 今回のチームID]
+#   戻り値: [bool: 同じIDの通常ファイルならtrue]
+# }
+func _is_resumable(relative: String, team_id: String) -> bool:
+	if team_id.is_empty():
+		return false
+	var checked: Dictionary = _check_file(relative)
+	if not checked["ok"]:
+		return false
+	var absolute: String = _absolute(checked["path"] as String)
+	if not FileAccess.file_exists(absolute):
+		return false
+	var document: Dictionary = StrictJsonReader.read_file(absolute)
+	if not (document["error"] as String).is_empty():
+		return false
+	var data: Variant = document["data"]
+	return data is Dictionary and str((data as Dictionary).get(TeamIdentity.ID_KEY, "")) == team_id
+
+
+# {
+#   責務: [_remove_resumes: 前回の部分保存のうち、今回のIDと同じファイルを消します。保存先と同じ実体のファイルは消しません]
+#   処理: [1: 部分保存の一覧を順に見ます; 2: 保存先と同じ実体（大文字小文字だけの違いを含む）は飛ばします; 3: 同じIDのファイルだけを削除します; 4: 消せなかったものを集めます]
+#   引数: [keep: 今回の保存先の相対パス; team_id: 今回のチームID]
+#   戻り値: [Array: 消せずに残したOS絶対パスの一覧。全部消せれば空]
+# }
+func _remove_resumes(keep: String, team_id: String) -> Array:
+	var leftover: Array = []
+	var listed: PackedStringArray = _listed_names(keep.get_base_dir())
+	for relative: String in resume_relatives:
+		# Windowsで大文字小文字だけ違う名前は同じファイルなので、保存先を消さないようにします。
+		if is_same_entry(keep, relative, listed) or not _is_resumable(relative, team_id):
+			continue
+		var absolute: String = _absolute(relative)
+		if _remove_path(absolute) != OK:
+			leftover.append(absolute)
+	return leftover
+
+
+# {
+#   責務: [_remove_path: OS絶対パスのファイルを消します。差し替えの実装があればそれを使います]
+#   処理: [1: remove_fileが有効ならそれを呼びます; 2: 無ければDirAccess.remove_absoluteを使います]
+#   引数: [absolute: 消すOS絶対パス]
+#   戻り値: [int: 成功はOK（0）、失敗はエラー番号]
+# }
+func _remove_path(absolute: String) -> int:
+	if remove_file.is_valid():
+		return remove_file.call(absolute) as int
+	return DirAccess.remove_absolute(absolute)
 
 
 # {
