@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: Python版 `LeagueManager` のリーグ進行を、表示と分けた型付きGDScriptへ段階的に移します。
-- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）を移植済みです。リーグ編集と `simulate_fixture` は未移植です。
+- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）、第四段（リーグ編集とテンプレート）を移植済みです。`simulate_fixture` とセーブの画面は未移植です。
 - 最終確認日: 2026-12-25
 - 関連文書: [Godot移行](Godot移行.md)、[Godot移行の対応表](../godot/README.md)、対象Issue [#136](https://github.com/tomiya7688/kadocacio/issues/136)
 
@@ -133,8 +133,21 @@ flowchart TD
 - 逆方向: Godotが書いた3種のセーブを、`verify_godot_saves` がPythonで読み直して比べます。
 - Python側: `tests/test_godot_league_saves.py` が参照データの生成と読み直しの失敗分岐を検査します。
 
+## 第四段: リーグ編集とテンプレート
+
+画面から呼ぶ編集操作を、表示と分けて置きます。失敗は理由の文字列、成功は空文字で返すので、画面は返った文をそのまま表示できます。
+
+| Python参照 | Godot側 | 責務 |
+|---|---|---|
+| `LeagueManager` のリーグ・大会・所属・上下関係・試合日の編集 | `godot/scripts/league/league_editing.gd`（`LeagueEditing`） | 開幕前だけ許す編集を検査し、定義の保存、日程の作り直し、セーブの順に行います。 |
+| `scripts/league/league_templates.py` | `godot/scripts/league/league_template_files.gd`（`LeagueTemplateFiles`） | テンプレートの一覧・読込み・保存・作成・改名・削除を行います。 |
+
+- 保存先は、IDから英数字と `_`・`-` 以外を除いた名前にします。フォルダの外は指せません。標準テンプレートは削除できません。
+- 書込みは `TeamFileStore.write_text_atomic` で一時ファイルから置き換えます。改行はPythonと同じく、Windowsでは `CRLF`、末尾の改行は無しです。
+- 編集の途中で定義の保存に失敗すると、理由を返して止まります。それまでの変更はメモリ上に残ります（Pythonの例外時と同じです）。
+- 照合の方法と、Pythonと同じにした注意点は[Godot移行](Godot移行.md)の「#136 の進捗」にあります。
+
 ## 未移植（後続の段）
 
 - `simulate_fixture`（試合の実行。結果の入力は移植済みの `apply_headless_results` / `record_result` で受けます）
-- リーグとトーナメントの編集、テンプレートファイルの読み書き
 - セーブを扱う画面と、通常の入口の切替え
