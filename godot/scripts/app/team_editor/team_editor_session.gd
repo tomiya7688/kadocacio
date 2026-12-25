@@ -261,6 +261,8 @@ func back() -> bool:
 	draft = null
 	confirm_back = false
 	partial_paths = PackedStringArray()
+	# 一覧へ戻ったら、前の下書きの上書き確認を持ち越しません。
+	_pending_overwrite = ""
 	refresh()
 	_tell("チーム一覧へ戻りました")
 	changed.emit()
@@ -319,6 +321,8 @@ func _start(next: TeamEditorDraft) -> void:
 	draft = next
 	pending_delete = ""
 	confirm_back = false
+	# 新しい下書きでは、前の下書きの上書き確認を持ち越しません。
+	_pending_overwrite = ""
 	# 前のチームの部分保存を次のチームへ持ち越さないよう、回収の対象を空にします。
 	partial_paths = PackedStringArray()
 
@@ -476,12 +480,15 @@ func uniform_root() -> String:
 
 # {
 #   責務: [uniform_files: 読込できるユニフォームのファイル一覧を名前順で返します]
-#   処理: [1: フォルダが無ければ空を返します; 2: 「.uniform.json」で終わるファイルを名前の大文字小文字を区別せず並べます]
+#   処理: [1: フォルダが無い、またはリンクなら空を返します; 2: 「.uniform.json」で終わるファイルを名前の大文字小文字を区別せず並べます]
 #   引数: []
 #   戻り値: [PackedStringArray: 絶対パスの一覧]
 # }
 func uniform_files() -> PackedStringArray:
 	var names: PackedStringArray = PackedStringArray()
+	# フォルダ自体がリンクなら、リンク先の中身は読まず一覧は空にします。
+	if TeamUniformFile.is_linked_folder(uniform_root()):
+		return names
 	var dir: DirAccess = DirAccess.open(uniform_root())
 	if dir == null:
 		return names

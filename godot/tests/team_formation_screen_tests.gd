@@ -37,8 +37,12 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_root_dir.path_join("uniforms"))
 	await _test_formation_mouse_and_drag()
 	await _test_formation_keyboard()
+	await _test_drag_cancel()
 	await _test_uniform_paint()
 	_test_uniform_files()
+	_test_uniform_swatches()
+	_test_linked_uniforms()
+	_test_placement_numbers()
 	_test_sizes()
 	await _test_real_view()
 	print("KADOCALCIO_FORMATION_SCREEN_TESTS: %d assertions, %d failures" % [_assertions, _failures])
@@ -237,6 +241,145 @@ func _test_uniform_files() -> void:
 	session.draft.edit_uniform("fill", "胸", "S")
 	session.draft.dirty = false
 	_expect(session.import_uniform(files[0]) and session.draft.dirty, "a valid uniform is imported and marks the draft")
+	# 上書きの確認待ちは、一覧へ戻った時と新しい下書きを始めた時に持ち越しません。
+	session.draft = _session().draft
+	_expect((session.export_uniform()["exists"] as bool), "an existing export asks for confirmation first")
+	_expect(session.back(), "going back to the list is allowed without unsaved changes")
+	session.draft = _session().draft
+	var after_back: Dictionary = session.export_uniform()
+	_expect((after_back["exists"] as bool) and not (after_back["ok"] as bool), "going back clears the pending overwrite")
+	session._start(_session().draft)
+	_expect((session.export_uniform()["exists"] as bool), "a new draft clears the pending overwrite")
+
+
+# {
+#   責務: [_test_drag_cancel: ドラッグ中に選択が変わったら、離しても配置せず取り消すことを確かめます]
+#   処理: [1: 選手0を選んで空いたマスを押します; 2: ドラッグ中に選択を選手1へ変えます; 3: 印の表示が止まり、離しても誰も配置されず未保存にならないことを確かめます]
+#   引数: []
+#   戻り値: [void: 結果は検査の件数に数えます]
+# }
+func _test_drag_cancel() -> void:
+	var session: TeamEditorSession = _session()
+	var grid: TeamEditorFormationGrid = _grid(session)
+	var draft: TeamEditorDraft = session.draft
+	draft.selected_player = 0
+	await _mouse(grid.cell_rect(Vector2i(5, 5)).get_center(), true)
+	draft.selected_player = 1
+	var to: Vector2 = grid.cell_rect(Vector2i(6, 6)).get_center()
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.position = to
+	motion.global_position = to
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	await process_frame
+	_expect(not grid._drag_is_current(), "the dragged token is not shown once the selection changes")
+	await _mouse(to, false)
+	_expect(_position(draft, 0) == Vector2i(3, 4) and _position(draft, 1) == Vector2i(7, 2), "a drag cancelled by a selection change places nobody")
+	_expect(not draft.dirty, "a cancelled drag keeps the draft clean")
+	grid.queue_free()
+
+
+# {
+#   責務: [_test_uniform_swatches: PとSの色見本が、チームの切り替えでチームカラーに合わせて変わり、同じ色では作り直さないことを確かめます]
+#   処理: [1: チームカラーを決めて色見本を更新します; 2: 同じ色で更新した時に背景の枠が同じ物のままか確かめます; 3: チームを切り替えて色見本が変わることを確かめます]
+#   引数: []
+#   戻り値: [void: 結果は検査の件数に数えます]
+# }
+func _test_uniform_swatches() -> void:
+	var session: TeamEditorSession = _session()
+	session.draft = TeamEditorDraft.new({"チーム情報": {"チーム名": "色", "チームカラー": "#2463A7"}, "選手一覧": []})
+	var panel: TeamEditorUniformPanel = TeamEditorUniformPanel.new(session)
+	root.add_child(panel)
+	panel.refresh()
+	var primary: StyleBoxFlat = panel.palette_buttons[0].get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(primary.bg_color.is_equal_approx(Color("#2463A7")), "the P swatch follows the team color")
+	var secondary: StyleBoxFlat = panel.palette_buttons[1].get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(secondary.bg_color.is_equal_approx(panel._resolve("S")), "the S swatch is the darker team color")
+	panel.refresh()
+	_expect(panel.palette_buttons[0].get_theme_stylebox("normal") == primary, "an unchanged color keeps the swatch as it is")
+	session.draft = TeamEditorDraft.new({"チーム情報": {"チーム名": "別", "チームカラー": "#F1C232"}, "選手一覧": []})
+	panel.refresh()
+	var switched: StyleBoxFlat = panel.palette_buttons[0].get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(switched.bg_color.is_equal_approx(Color("#F1C232")), "switching teams changes the P swatch")
+	panel.queue_free()
+
+
+# {
+#   責務: [_test_linked_uniforms: uniformsフォルダ自体がリンクの時、一覧・読込・書出しを拒否することを確かめます]
+#   処理: [1: 本物のフォルダとリンクを作ります（作れなければ理由を出して飛ばします）; 2: 一覧が空で、読込と書出しが拒否されることを確かめます; 3: リンクを外し、本物のフォルダを消します]
+#   引数: []
+#   戻り値: [void: 結果は検査の件数に数えます]
+# }
+func _test_linked_uniforms() -> void:
+	var base: String = _root_dir.path_join("link_case")
+	var link: String = base.path_join("uniforms")
+	var target: String = base.path_join("real_target")
+	# 前回の残りを消します。リンクは外してから消し、リンク先の中身は触りません。
+	_drop_link(link)
+	_remove_tree(base)
+	DirAccess.make_dir_recursive_absolute(base)
+	DirAccess.make_dir_recursive_absolute(target)
+	var made: Dictionary = TeamUniformFile.write(target, "リンク先", UniformDecoder.normalize({}), false)
+	_expect((made["ok"] as bool), "the real folder gets a valid uniform for the link check")
+	var code: int = OS.execute("cmd.exe", PackedStringArray(["/c", "mklink", "/J", link.replace("/", "\\"), target.replace("/", "\\")]))
+	if code != 0 or not DirAccess.dir_exists_absolute(link):
+		print("SKIP: junction cannot be created here (mklink exit %d); link checks not run" % code)
+		_drop_link(link)
+		_remove_tree(base)
+		return
+	_expect(TeamUniformFile.is_linked_folder(link), "a junction is seen as a linked folder")
+	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(base))
+	_expect(session.uniform_files().is_empty(), "a linked uniforms folder lists nothing")
+	var read: Dictionary = TeamUniformFile.read(link, link.path_join("リンク先.uniform.json"))
+	_expect(not (read["ok"] as bool), "reading through a linked uniforms folder is refused")
+	var written: Dictionary = TeamUniformFile.write(link, "新規", UniformDecoder.normalize({}), false)
+	_expect(not (written["ok"] as bool) and not FileAccess.file_exists(target.path_join("新規.uniform.json")), "writing through a linked uniforms folder is refused")
+	_drop_link(link)
+	_remove_tree(base)
+
+
+# {
+#   責務: [_drop_link: テストが作ったジャンクションだけを外します（リンク先は消しません）]
+#   処理: [1: リンクが無ければ何もしません; 2: rmdirでリンクだけを外します]
+#   引数: [link: 外すジャンクションの絶対パス]
+#   戻り値: [void: リンクを外します]
+# }
+func _drop_link(link: String) -> void:
+	if not DirAccess.dir_exists_absolute(link):
+		return
+	OS.execute("cmd.exe", PackedStringArray(["/c", "rmdir", link.replace("/", "\\")]))
+
+
+# {
+#   責務: [_remove_tree: 検査用フォルダの中身を再帰的に消します]
+#   処理: [1: 項目を列挙して順に消します; 2: フォルダは再帰で消します]
+#   引数: [path: 消すフォルダの絶対パス]
+#   戻り値: [void: フォルダを消します]
+# }
+func _remove_tree(path: String) -> void:
+	# 呼び出し側で、検査用の一時フォルダだけを渡します。
+	var dir: DirAccess = DirAccess.open(path)
+	if dir == null:
+		return
+	for entry: String in dir.get_files():
+		DirAccess.remove_absolute(path.path_join(entry))
+	for folder: String in dir.get_directories():
+		_remove_tree(path.path_join(folder))
+	DirAccess.remove_absolute(path)
+
+
+# {
+#   責務: [_test_placement_numbers: 配置の整数の読み方が、Pythonのint()と同じく数字の間の_だけを許すことを確かめます]
+#   処理: [1: 数字の間の_を含む値を整数にします; 2: 先頭・末尾・連続の_や小数などを拒否することを確かめます]
+#   引数: []
+#   戻り値: [void: 結果は検査の件数に数えます]
+# }
+func _test_placement_numbers() -> void:
+	_expect(TeamEditorFormationPlace._py_int("1_0") == 10, "an underscore between digits is read as Python int() does")
+	_expect(TeamEditorFormationPlace._py_int("-1_0") == -10, "a signed number with an underscore is read")
+	_expect(TeamEditorFormationPlace._py_int(" 1_0 ") == 10, "surrounding spaces are still ignored")
+	for text: String in ["_10", "10_", "1__0", "10.0", "1 0", "1_ 0"]:
+		_expect(TeamEditorFormationPlace._py_int(text) == null, "a malformed integer is refused: " + text)
 
 
 # {

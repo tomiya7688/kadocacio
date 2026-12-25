@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamEditorUniformPanel: ユニフォームの部位選択・色選択・描画・全面塗り・反転・初期化・書出し・読込を画面に並べ、操作を編集処理へ渡します]
-#   フィールド: [session: 表示と操作の対象; part_buttons: 部位の切替; grid: 画素の格子; palette_buttons: 色の切替; status: 案内; export_button: 書出し; files: 読込の一覧（スクロール内）; _part: 選択中の部位; _color: 選択中の描画色; _listed: 一覧に出した保存先]
+#   フィールド: [session: 表示と操作の対象; part_buttons: 部位の切替; grid: 画素の格子; palette_buttons: 色の切替; status: 案内; export_button: 書出し; files: 読込の一覧（スクロール内）; _part: 選択中の部位; _color: 選択中の描画色; _listed: 一覧に出した保存先; _shown_colors: 色見本に出しているPとSの描画色]
 # }
 class_name TeamEditorUniformPanel
 extends VBoxContainer
@@ -22,6 +22,7 @@ var _part: String = "胸"
 var _color: String = "P"
 var _listed: PackedStringArray = PackedStringArray()
 var _palette_values: Array = []
+var _shown_colors: Array = []
 
 
 # {
@@ -120,6 +121,21 @@ func _resolve(value: String) -> Color:
 
 
 # {
+#   責務: [_refresh_swatches: PとSの色見本の背景を、現在のチームカラーに合わせて更新します]
+#   処理: [1: PとSの現在の描画色を求めます; 2: 前回と同じ色なら何もしません; 3: 変わった時だけ色見本の背景を差し替えます]
+#   引数: []
+#   戻り値: [void: 色見本の表示だけを変えます]
+# }
+func _refresh_swatches() -> void:
+	var colors: Array = [_resolve("P"), _resolve("S")]
+	if colors == _shown_colors:
+		return
+	_shown_colors = colors
+	for index: int in 2:
+		palette_buttons[index].add_theme_stylebox_override("normal", _swatch_style(colors[index] as Color))
+
+
+# {
 #   責務: [_swatch_style: 色見本の背景の枠を作ります]
 #   処理: [1: 描画色で背景の枠を作ります]
 #   引数: [color: 背景色]
@@ -200,6 +216,7 @@ func refresh() -> void:
 	if grid == null:
 		return
 	grid.queue_redraw()
+	_refresh_swatches()
 	if session == null:
 		return
 	# 一覧が変わった時だけ作り直し、編集のたびに焦点やボタンを失わないようにします。

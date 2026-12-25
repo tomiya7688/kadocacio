@@ -98,7 +98,7 @@ static func _text_of(source: Dictionary, key: String, fallback: String) -> Strin
 
 # {
 #   責務: [_py_int: Pythonのint()と同じく、空白と全角数字を許す整数の文字列だけを整数にします]
-#   処理: [1: 前後の空白を除きます; 2: 全角数字を半角にします; 3: 符号付きの数字だけなら整数にし、それ以外はnullを返します]
+#   処理: [1: 前後の空白を除きます; 2: 全角数字を半角にします; 3: 符号と、数字の間の「_」1個ずつだけを許す整数の形なら、「_」を除いて整数にし、それ以外はnullを返します]
 #   引数: [text: 変換する文字列]
 #   戻り値: [Variant: 整数、変換できなければnull]
 # }
@@ -109,7 +109,8 @@ static func _py_int(text: String) -> Variant:
 		# 全角数字（U+FF10〜U+FF19）は半角へ直します。
 		normalized += char(code - 0xFF10 + 0x30) if code >= 0xFF10 and code <= 0xFF19 else char(code)
 	normalized = TeamEditorNumber.py_strip(normalized)
-	var regex: RegEx = RegEx.create_from_string("\\A[+-]?[0-9]+\\z")
+	# Pythonのint()と同じく、数字と数字の間の「_」は1個ずつ許し、先頭・末尾・連続は拒否します。
+	var regex: RegEx = RegEx.create_from_string("\\A[+-]?[0-9](_?[0-9])*\\z")
 	if regex.search(normalized) == null:
 		return null
-	return normalized.to_int()
+	return normalized.replace("_", "").to_int()

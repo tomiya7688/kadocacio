@@ -236,9 +236,13 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 	var target: Vector2i = cell_at(event.position)
 	var was_dragging: bool = _dragging
 	var pressed_cell: Vector2i = _press_cell
+	# 押した時の選手と今の選択が違うなら、別の選手を置かないよう取り消します。
+	var stale: bool = _selected() != _drag_index
 	_drag_index = -1
 	_dragging = false
 	queue_redraw()
+	if stale:
+		return
 	if was_dragging:
 		if target != Vector2i.ZERO:
 			cursor = target
@@ -246,6 +250,16 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 	elif pressed_cell != Vector2i.ZERO:
 		cursor = pressed_cell
 		place_requested.emit(pressed_cell.x, pressed_cell.y)
+
+
+# {
+#   責務: [_drag_is_current: ドラッグ中の選手が今も選択中かを返します]
+#   処理: [1: ドラッグ中でなければfalseを返します; 2: 押した時の選手と現在の選択が同じならtrueを返します]
+#   引数: []
+#   戻り値: [bool: ドラッグ中で、押した選手が今も選択中ならtrue]
+# }
+func _drag_is_current() -> bool:
+	return _dragging and _drag_index >= 0 and _selected() == _drag_index
 
 
 # {
@@ -327,7 +341,7 @@ func _draw() -> void:
 		if not players[index] is Dictionary or centers[index] == null:
 			continue
 		var player: Dictionary = players[index] as Dictionary
-		if _dragging and index == _drag_index:
+		if _drag_is_current() and index == _drag_index:
 			continue
 		# GK枠の選手は枠の文字で示すため、印は描きません。
 		if _is_keeper(player):
@@ -336,7 +350,7 @@ func _draw() -> void:
 	var cursor_rect: Rect2 = gk_rect() if cursor == Vector2i(8, 11) else cell_rect(cursor)
 	if has_focus():
 		draw_rect(cursor_rect, Color(0.10, 0.10, 0.12), false, 2.0)
-	if _dragging and _drag_index >= 0 and _drag_index < players.size() and players[_drag_index] is Dictionary:
+	if _drag_is_current() and _drag_index < players.size() and players[_drag_index] is Dictionary:
 		_draw_token(_pointer, players[_drag_index] as Dictionary, true)
 
 

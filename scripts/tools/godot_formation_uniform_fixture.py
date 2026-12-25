@@ -143,6 +143,9 @@ def uniform_cases() -> list[dict]:
                 ["pixel", ["左腕", 0, 0]],
                 ["color", "#F1C232"],
                 ["fill", None],
+                # 全面塗りの後に左端の1画素だけ別の色にし、左右反転で位置が動くことを確かめます。
+                ["color", "#2463A7"],
+                ["pixel", ["左腕", 0, 0]],
                 ["mirror", None],
             ],
         },

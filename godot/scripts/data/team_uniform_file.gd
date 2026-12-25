@@ -116,8 +116,7 @@ static func decode(text: String) -> Dictionary:
 # }
 static func write(root: String, name: Variant, uniform: Variant, overwrite: bool) -> Dictionary:
 	var path: String = root.path_join(safe_filename(name))
-	var parent: DirAccess = DirAccess.open(root.get_base_dir())
-	if parent != null and parent.is_link(root.get_file()):
+	if is_linked_folder(root):
 		return {"ok": false, "path": path, "exists": false, "error": "リンクのフォルダへは書き出せません"}
 	# Pythonの export_uniform と同じく、フォルダが無ければ作ります。作れなければ失敗にします。
 	DirAccess.make_dir_recursive_absolute(root)
@@ -135,6 +134,17 @@ static func write(root: String, name: Variant, uniform: Variant, overwrite: bool
 
 
 # {
+#   責務: [is_linked_folder: 指定のフォルダ自体がリンク（ジャンクション・シンボリックリンク）かを返します]
+#   処理: [1: 親のフォルダを開きます; 2: 親の中で、このフォルダの名前がリンクかを確かめます]
+#   引数: [root: 確かめるフォルダの絶対パス]
+#   戻り値: [bool: リンクならtrue。親が開けなければfalse]
+# }
+static func is_linked_folder(root: String) -> bool:
+	var parent: DirAccess = DirAccess.open(root.get_base_dir())
+	return parent != null and parent.is_link(root.get_file())
+
+
+# {
 #   責務: [read: 指定フォルダ内のユニフォームファイルを読みます。フォルダの外・リンク・大きすぎるファイルは拒否します]
 #   処理: [1: 絶対パスがフォルダの中かを確かめます; 2: リンクでないか確かめます; 3: サイズを確かめて本文を読み、decodeで検証します]
 #   引数: [root: 読込を許すフォルダ（絶対パス）; path: 読むファイルの絶対パス]
@@ -145,6 +155,8 @@ static func read(root: String, path: String) -> Dictionary:
 	var target: String = path.replace("\\", "/").simplify_path()
 	if not target.begins_with(base + "/"):
 		return {"ok": false, "uniform": {}, "error": "uniformsフォルダ外は読み込めません"}
+	if is_linked_folder(root):
+		return {"ok": false, "uniform": {}, "error": "リンクのフォルダからは読み込めません"}
 	var folder: DirAccess = DirAccess.open(target.get_base_dir())
 	if not FileAccess.file_exists(target) or folder == null or folder.is_link(target.get_file()):
 		return {"ok": false, "uniform": {}, "error": "読み込めるファイルではありません"}
