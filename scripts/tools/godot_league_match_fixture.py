@@ -48,8 +48,12 @@ def build_cases() -> list[dict]:
         ("42", "Alpha", "alpha"),
     ]
     cases = [
-        {"fixture_id": fixture_id, "home_name": home, "away_name": away,
-         "seed": str(league_fixture_seed(fixture_id, home, away))}
+        {
+            "fixture_id": fixture_id,
+            "home_name": home,
+            "away_name": away,
+            "seed": str(league_fixture_seed(fixture_id, home, away)),
+        }
         for fixture_id, home, away in raw
     ]
     cases.append(_high_bit_case())
