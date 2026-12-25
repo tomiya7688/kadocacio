@@ -22,6 +22,31 @@ ver num.num.num
 
 ---
 
+ver 0.7.126
+
+チームの能力値の自動調整を、画面と同じ処理でコマンドからも使えるようにしました（#116）
+
+追加したファイル
+
+- scripts/team/team_adjust_outcome.py
+- scripts/team/team_adjust_request.py
+- scripts/team/team_adjust_service.py
+- scripts/tools/team_adjust.py
+- tests/test_team_adjust_cli.py
+
+変更したファイル
+
+- doc/versions.md
+- doc/クラス一覧.md
+- doc/開発者CLI契約.md
+- doc/開発者ツール対応表.md
+- scripts/team/CONTEXT.md
+- scripts/team/team_editor.py
+- scripts/tools/CONTEXT.md
+- tests/test_cli_console_encoding.py
+
+---
+
 ver 0.7.125
 
 Godot版で、リーグの1試合を描画なしで計算し、結果を記録できるようにしました（#136）
