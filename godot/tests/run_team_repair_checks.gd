@@ -144,6 +144,9 @@ func _test_round_trip() -> void:
 	for item_value: Variant in _oracle["round_trip"] as Array:
 		var item: Dictionary = item_value as Dictionary
 		var payload: Dictionary = item["payload"] as Dictionary
+		if item.has("input"):
+			# 辞書でない入力は、Godotの修復結果そのものを保存します（参照との一致は _test_repairs で照合済み）。
+			payload = TeamEditorRepair.repair(item["input"], PythonRandomStream.new(str(item["seed"])))
 		var saved: Dictionary = store.save(payload)
 		var saved_ok: bool = saved.get("ok", false) as bool
 		_expect(saved_ok, "round trip save " + str(item["name"]) + ": " + str(saved.get("error", "")))
@@ -156,6 +159,30 @@ func _test_round_trip() -> void:
 		_expect(_same(payload, document["data"]), "round trip file content " + str(item["name"]))
 		var loaded: TeamLoadResult = TeamJsonRepository.new().load_file(saved_path, root)
 		_expect(loaded != null and loaded.is_valid(), "round trip load " + str(item["name"]))
+		# 読み直して正規化しても能力値が変わらないことを確かめます（尺度情報が無いと再換算されます）。
+		var reread: Variant = document["data"]
+		_expect(reread is Dictionary and _stats_unchanged(payload, TeamEditorNormalizer.normalize_payload(reread as Dictionary)), "round trip stats " + str(item["name"]))
+
+
+# {
+#   責務: [_stats_unchanged: 保存前の選手の能力値と、読み直して正規化した後の能力値が同じかを照合します]
+#   処理: [1: 選手の人数を照合します; 2: 契約の能力項目ごとに値を比べます]
+#   引数: [payload: 保存前の修復結果; reread: 読み直して正規化した結果]
+#   戻り値: [bool: 全選手の能力値が同じならtrue]
+# }
+func _stats_unchanged(payload: Dictionary, reread: Dictionary) -> bool:
+	var fields: Array = TeamEditorContract.values()["stat_fields"] as Array
+	var before: Array = payload.get("選手一覧", []) as Array
+	var after: Array = reread.get("選手一覧", []) as Array
+	if before.size() != after.size():
+		return false
+	for index: int in range(before.size()):
+		var left: Dictionary = before[index] as Dictionary
+		var right: Dictionary = after[index] as Dictionary
+		for field: Variant in fields:
+			if not _same(left.get(field), right.get(field)):
+				return false
+	return true
 
 
 # {

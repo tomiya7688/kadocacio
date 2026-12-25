@@ -16,6 +16,10 @@ static func repair(payload: Variant, rng: PythonRandomStream) -> Dictionary:
 	var contract: Dictionary = TeamEditorContract.values()
 	var stat: Dictionary = contract["stat"] as Dictionary
 	var repaired: Dictionary = TeamEditorNormalizer.normalize_payload(payload)
+	# 辞書でない入力は正規化が尺度情報を付けないため、現行の尺度を付けて旧尺度と誤認されないようにします。
+	var scale_key: String = TeamEditorNormalizer.metadata_key()
+	if not repaired.has(scale_key):
+		repaired[scale_key] = TeamEditorNormalizer.current_metadata()
 	var info: Dictionary = repaired["チーム情報"] as Dictionary
 	_fill_team_defaults(info, contract)
 	info["ユニフォーム"] = UniformDecoder.normalize(info.get("ユニフォーム"))

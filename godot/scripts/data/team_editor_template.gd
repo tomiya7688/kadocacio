@@ -78,14 +78,15 @@ static func add_default_player(payload: Dictionary, rng: PythonRandomStream) -> 
 
 # {
 #   責務: [goal_value: 目標値を尺度の範囲内の整数にします]
-#   処理: [1: 目標値を整数へ切り捨てます; 2: 尺度の範囲へ収めます; 3: 偶数丸めの整数にします]
+#   処理: [1: 目標値を尺度の範囲へ収めます; 2: 範囲内の値を整数へ切り捨てます; 3: 偶数丸めの整数にします]
 #   引数: [target: 目標値（欠けていれば既定値）; stat: 契約の尺度]
 #   戻り値: [int: 目標値]
 # }
 static func goal_value(target: Variant, stat: Dictionary) -> int:
 	var value: float = TeamEditorNumber.as_float(stat["default_target"]) if target == null else TeamEditorNumber.to_number(target)
-	var bounded: float = maxf(TeamEditorNumber.as_float(stat["min"]), minf(TeamEditorNumber.as_float(stat["max"]), float(int(value))))
-	return TeamEditorNumber.py_round(bounded)
+	# 範囲制限を先に行うため、1e20のような範囲外の値も上限・下限へ収まってから整数にします。
+	var bounded: float = maxf(TeamEditorNumber.as_float(stat["min"]), minf(TeamEditorNumber.as_float(stat["max"]), value))
+	return TeamEditorNumber.py_round(float(int(bounded)))
 
 
 # {
