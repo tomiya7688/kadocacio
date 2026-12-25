@@ -342,6 +342,7 @@ class NinetyMatchStressGame(Game):
                 "over_50ms": 0,
             }
         ordered = sorted(samples)
+
         def percentile(ratio):
             # 順序付き配列から、割合ratioに当たる値を選ぶ
             return ordered[min(len(ordered) - 1, int((len(ordered) - 1) * ratio))]
@@ -406,7 +407,7 @@ class NinetyMatchStressGame(Game):
 
 # {
 #   責務: [_output_problem: --outputが書けない指定（フォルダ・上書き禁止の既存ファイル）かを、実行の前に調べる]
-#   処理: [1: 指定が無ければ問題なし; 2: フォルダは拒否; 3: 既存ファイルは--overwriteが無ければ拒否]
+#   処理: [1: 指定が無ければ問題なし; 2: フォルダは拒否; 3: 親フォルダが無ければ拒否（計測の前に分かるように）; 4: 既存ファイルは--overwriteが無ければ拒否]
 #   引数: [settings: 実行の設定]
 #   戻り値: [CliIssue | None: 問題があればその内容]
 # }
@@ -416,6 +417,8 @@ def _output_problem(settings: StressSettings) -> CliIssue | None:
     path = Path(settings.output)
     if path.is_dir():
         return CliIssue("output", str(path), "output-is-directory", "ファイルを指定してください")
+    if not path.parent.is_dir():
+        return CliIssue("output", str(path), "output-parent-missing", "保存先の親フォルダが存在しません")
     if path.exists() and not settings.overwrite:
         return CliIssue("output", str(path), "output-exists", "上書きするには--overwriteを指定してください")
     return None
@@ -492,10 +495,31 @@ def _finish(settings: StressSettings, game) -> int:
 
 
 # {
+#   責務: [_output_failure: 計測後の--outputの書込み失敗を、実行失敗（終了コード3）として報告する]
+#   処理: [1: 保存済みの計測結果（LOG_DIR）をartifactsに残す; 2: 書けなかった--outputはartifactsに入れない; 3: 人向けとJSONの両方で同じ終了コードを返す]
+#   引数: [settings: 実行の設定; game: 終えたゲーム（log_pathを持つ）; error: 書込みで起きたOSError]
+#   戻り値: [int: 終了コード3（ExitCode.EXECUTION）]
+#   副作用: [標準出力へ結果を出す]
+# }
+def _output_failure(settings: StressSettings, game, error: OSError) -> int:
+    artifacts = [{"path": str(game.log_path), "action": "modified"}] if game.log_path else []
+    issue = CliIssue("output", str(settings.output), "output-write-failed", f"{type(error).__name__}: {error}")
+    result = CliResult(
+        COMMAND,
+        ExitCode.EXECUTION,
+        {"message": "計測は終わりましたが、--outputへ書けませんでした", "changed": len(artifacts)},
+        errors=[issue],
+        artifacts=artifacts,
+    )
+    emit(result, json_mode=settings.json_mode)
+    return int(ExitCode.EXECUTION)
+
+
+# {
 #   責務: [main: 引数と環境変数から設定を決め、負荷試験を実行するか計画だけを表示する]
 #   処理: [1: 引数を解析して設定を決める; 2: 出力先の誤りは起動前に終了コード2にする; 3: dry-runは計画だけ表示する; 4: ゲームを実行し、必ず結果を書く; 5: 結果を出力する]
 #   引数: [argv: CLI引数（省略時はsys.argv）; game_factory: 設定を受けてゲームを作る関数（試験の差し替え点。省略時はNinetyMatchStressGame）]
-#   戻り値: [int: 0は完了（時間切れを含む）、2は使い方の誤り]
+#   戻り値: [int: 0は完了（時間切れを含む）、2は使い方の誤り、3は--outputの書込み失敗]
 #   副作用: [実行時はゲームを起動し、LOG_DIRにJSONを書く。--outputの指定があれば同じ内容を書く]
 # }
 def main(argv: Sequence[str] | None = None, *, game_factory: Callable | None = None) -> int:
@@ -512,9 +536,12 @@ def main(argv: Sequence[str] | None = None, *, game_factory: Callable | None = N
         if not game._summary_written:
             game._write_summary(timed_out=True)
     if settings.output:
-        atomic_write_text(
-            Path(settings.output), json.dumps(game.summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        try:
+            atomic_write_text(
+                Path(settings.output), json.dumps(game.summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+        except OSError as error:
+            return _output_failure(settings, game, error)
     return _finish(settings, game)
 
 

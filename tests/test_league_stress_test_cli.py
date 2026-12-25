@@ -207,3 +207,73 @@ def test_write_summary_saves_and_reports_to_stderr_in_json_mode(tmp_path, monkey
     assert "STRESS90_RESULT" in captured.err
     assert game.log_path is not None and game.log_path.is_file()
     assert json.loads(game.log_path.read_text(encoding="utf-8"))["rendered_score"] == "A 1-0 B"
+
+
+# {
+#   責務: [_failing_game_class: 計測を終えたが--outputの書込みで失敗する偽のゲームを作る（書込み失敗の試験で使う）]
+#   処理: [1: 結果を持つゲームの型を作る; 2: log_pathは引数の値を使う]
+#   引数: [log: 保存済みの計測結果のパス、無い場合はNone]
+#   戻り値: [type: 偽のゲームの型]
+# }
+def _failing_game_class(log):
+    class FakeGame:
+        def __init__(self, settings):
+            self.summary = {}
+            self.log_path = log
+            self._summary_written = False
+
+        def run(self):
+            self.summary = {"played_matches": 2}
+            self._summary_written = True
+
+    return FakeGame
+
+
+# {
+#   責務: [test_output_write_failure_is_execution_error_in_json: --outputの書込み失敗をJSONで終了コード3にし、保存済みの計測結果だけartifactsに残すことを確認する]
+#   処理: [1: 書込みをOSErrorにする; 2: JSONのエラーとartifactsを確認する]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の捕捉; monkeypatch: 書込みの差し替え]
+#   戻り値: [None: 結果が違えば試験失敗]
+# }
+@pytest.mark.parametrize("with_log", [True, False])
+def test_output_write_failure_is_execution_error_in_json(tmp_path, capsys, monkeypatch, with_log):
+    def broken_write(path, text, encoding):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(stress, "atomic_write_text", broken_write)
+    log = tmp_path / "saved.json" if with_log else None
+    report = tmp_path / "report.json"
+    code = stress.main(["--json", "--output", str(report)], game_factory=_failing_game_class(log))
+    assert code == 3
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["errors"][0]["rule"] == "output-write-failed"
+    assert payload["artifacts"] == ([{"path": str(log), "action": "modified"}] if with_log else [])
+    assert not report.exists()
+
+
+# {
+#   責務: [test_output_write_failure_is_execution_error_in_human_mode: 人向けの表示でも書込み失敗を終了コード3にすることを確認する]
+#   処理: [1: 書込みをOSErrorにする; 2: 終了コード3と表示の内容を確認する]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の捕捉; monkeypatch: 書込みの差し替え]
+#   戻り値: [None: 結果が違えば試験失敗]
+# }
+def test_output_write_failure_is_execution_error_in_human_mode(tmp_path, capsys, monkeypatch):
+    def broken_write(path, text, encoding):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(stress, "atomic_write_text", broken_write)
+    code = stress.main(["--output", str(tmp_path / "report.json")], game_factory=_failing_game_class(None))
+    assert code == 3
+    assert "output-write-failed" in capsys.readouterr().err
+
+
+# {
+#   責務: [test_output_parent_missing_is_usage_error_before_run: 親フォルダが無い--outputを、計測の前に終了コード2で断ることを確認する]
+#   処理: [1: 親フォルダが無いパスを指定する; 2: 起動せずに2とoutput-parent-missingを確認する]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の捕捉]
+#   戻り値: [None: 結果が違えば試験失敗]
+# }
+def test_output_parent_missing_is_usage_error_before_run(tmp_path, capsys):
+    report = tmp_path / "no_such_folder" / "report.json"
+    assert stress.main(["--json", "--output", str(report)], game_factory=_refusing_factory()) == 2
+    assert json.loads(capsys.readouterr().out)["errors"][0]["rule"] == "output-parent-missing"
