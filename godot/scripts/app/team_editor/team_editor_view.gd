@@ -1,13 +1,18 @@
 # {
 #   責務: [GodotTeamEditorView: チームエディタの画面。一覧と編集の切り替えと案内の表示を行い、操作は状態クラスへ中継します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; message: 案内; list_panel: 一覧; editor: 編集の外枠; back_button: 一覧へ戻る; save_button: 保存; tab_buttons: 切替; info_panel: チーム情報; player_panel: 選手; issue_panel: 問題; _editing: 直前に編集中だったか]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; heading: 見出し; message: 案内; list_panel: 一覧; editor: 編集の外枠; back_button: 一覧へ戻る; save_button: 保存; tab_buttons: 切替; info_panel: チーム情報; player_panel: 選手; issue_panel: 問題; _editing: 直前に編集中だったか]
 # }
 class_name GodotTeamEditorView
 extends Control
 
 signal back_requested
 
+# 見出しの既定の文と、未保存の印を残すためのチーム名の表示上限です。
+const LIST_TITLE: String = "チームエディタ"
+const TITLE_NAME_LIMIT: int = 40
+
 var session: TeamEditorSession
+var heading: Label
 var message: Label
 var list_panel: TeamEditorListPanel
 var editor: VBoxContainer
@@ -42,7 +47,12 @@ func _ready() -> void:
 		margin.add_theme_constant_override("margin_" + side, 16)
 	var column: VBoxContainer = VBoxContainer.new()
 	margin.add_child(column)
-	column.add_child(UiLayout.label("チームエディタ", 24))
+	heading = UiLayout.label(LIST_TITLE, 24)
+	# 長いチーム名で見出しが折り返したり、画面からはみ出したりしないようにします。
+	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+	heading.clip_text = true
+	heading.accessibility_name = LIST_TITLE
+	column.add_child(heading)
 	message = UiLayout.label("", 16)
 	message.accessibility_name = "案内"
 	message.max_lines_visible = 3
@@ -83,7 +93,7 @@ func show_tab(index: int) -> void:
 
 # {
 #   責務: [refresh: 状態に合わせて一覧か編集を表示し直します]
-#   処理: [1: 案内を更新します; 2: 一覧なら一覧を、編集中なら各欄と件数を更新します; 3: 画面が切り替わった時は焦点を移します]
+#   処理: [1: 見出しと案内を更新します; 2: 一覧なら一覧を、編集中なら各欄と件数を更新します; 3: 画面が切り替わった時は焦点を移します]
 #   引数: []
 #   戻り値: [void: 表示を更新します]
 # }
@@ -96,6 +106,8 @@ func refresh() -> void:
 	_editing = editing
 	list_panel.visible = not editing
 	editor.visible = editing
+	heading.text = _title()
+	heading.accessibility_name = heading.text
 	if not editing:
 		list_panel.refresh()
 		if switched:
@@ -141,3 +153,20 @@ func _build_editor() -> void:
 	for panel: Control in [info_panel, player_panel, issue_panel]:
 		editor.add_child(panel)
 	show_tab(0)
+
+
+# {
+#   責務: [_title: 見出しの文を返します（Python版の_draw_headerと同じ考え方です）]
+#   処理: [1: 一覧では固定の文にします; 2: 編集中はチーム名（空なら編集中）を一行で返し、長ければ省略します; 3: 未保存なら印を付けます]
+#   引数: []
+#   戻り値: [String: 見出し]
+# }
+func _title() -> String:
+	if session.draft == null:
+		return LIST_TITLE
+	var title: String = str(session.draft.info().get("チーム名", "")).replace("\r", "").replace("\n", " ")
+	if title.is_empty():
+		title = "編集中"
+	elif title.length() > TITLE_NAME_LIMIT:
+		title = title.left(TITLE_NAME_LIMIT) + "…"
+	return title + ("  ●未保存" if session.draft.dirty else "")

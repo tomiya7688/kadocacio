@@ -111,6 +111,8 @@ func _run() -> void:
 	_expect(view.session.draft == null and list.visible, "second back discards")
 	_expect(list.select_path("画面.json"), "saved team listed")
 	await _check_open_stays_clean(view, data_root)
+	_expect(list.select_path("画面.json"), "saved team selected for the title")
+	await _check_title(view)
 	_expect(list.select_path("画面.json"), "saved team selected again")
 	await _click(list.delete_button)
 	_expect(view.session.message.contains("最後の試合可能チーム"), "last team protected on screen")
@@ -154,6 +156,33 @@ func _check_open_stays_clean(view: GodotTeamEditorView, data_root: String) -> vo
 		DirAccess.remove_absolute(teams.path_join(name))
 	view.session.refresh()
 	view.refresh()
+
+
+# {
+#   責務: [_check_title: 見出しのチーム名と未保存の印が、編集と保存と破棄に合わせて変わることを確かめます]
+#   処理: [1: 開いた直後は印なし; 2: 変更で出て保存で消えることを確かめます; 3: 長い名前でも画面内に収め、破棄して一覧の見出しへ戻します]
+#   引数: [view: 画面.jsonを選んだ一覧表示中の画面]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_title(view: GodotTeamEditorView) -> void:
+	var heading: Label = view.heading
+	await _click(view.list_panel.open_button)
+	_expect(heading.text == "画面" and heading.accessibility_name == heading.text, "title without mark after open: " + heading.text)
+	var plus: Button = (view.info_panel.fields["ゾーン手前"] as TeamEditorField).plus
+	await _click(plus)
+	_expect(heading.text == "画面  ●未保存" and heading.accessibility_name == heading.text, "mark after a change")
+	await _click(view.save_button)
+	_expect(heading.text == "画面", "save clears the mark: " + heading.text)
+	await _click(plus)
+	_expect(heading.text == "画面  ●未保存", "mark after another change")
+	view.session.edited(view.session.draft.set_team_field("チーム名", "長".repeat(80)))
+	await _settle()
+	_expect(heading.text.ends_with("…  ●未保存"), "long name keeps the mark")
+	_expect(Rect2(Vector2.ZERO, Vector2(1280, 720)).grow(1).encloses(heading.get_global_rect()), "long title within canvas")
+	_expect(heading.get_theme_font("font").get_string_size(heading.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x <= heading.size.x, "long title is not clipped")
+	await _click(view.back_button)
+	await _click(view.back_button)
+	_expect(view.session.draft == null and heading.text == "チームエディタ", "list title after discard")
 
 
 # {
