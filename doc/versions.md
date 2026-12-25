@@ -88,6 +88,7 @@ Godot版に、リーグと大会の編集とテンプレートの読み書きを
 - godot/tests/run_league_editor_checks.gd
 - godot/tests/run_league_editor_checks.gd.uid
 - scripts/tools/godot_league_editor_fixture.py
+- tests/test_godot_league_editor.py
 
 変更したファイル
 

@@ -42,6 +42,7 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_work)
 	_check_template_ops()
 	_check_rename_guard()
+	_check_upper_save_failure()
 	for scenario: Variant in _oracle["scenarios"]:
 		_check_scenario(scenario as Dictionary)
 	print("KADOCALCIO_LEAGUE_EDITOR_TESTS: %d assertions, %d failures" % [_assertions, _failures])
@@ -91,6 +92,34 @@ func _check_rename_guard() -> void:
 	error = LeagueTemplateFiles.rename_template("default", "新名", default_path, template_dir)
 	var saved: Variant = JSON.parse_string(_read_text(default_path))
 	_expect(error.is_empty() and saved is Dictionary and saved["テンプレート名"] == "新名" and saved["リーグ一覧"] is Array and (saved["リーグ一覧"] as Array).is_empty(), "キーが無い一覧: 改名でき、一覧は空の配列で保存される")
+
+
+# {
+#   責務: [_check_upper_save_failure: 上位リーグの保存が失敗した時に、その理由を返し次の候補で状態を上書きしないことを確かめます]
+#   処理: [1: 保存先をフォルダにして保存を必ず失敗させます; 2: 循環しない最初の候補で循環の戻り値を取ります; 3: 理由が返り、状態が最初の候補のままであることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査の結果を記録します]
+# }
+func _check_upper_save_failure() -> void:
+	var folder: String = _work + "/upper_save_failure"
+	_reset(folder)
+	var default_path: String = folder + "/leagues.json"
+	var template_dir: String = folder + "/templates"
+	# 標準の保存先をフォルダにして、テンプレートの書込みだけを失敗させます。
+	DirAccess.make_dir_recursive_absolute(default_path)
+	var template: Dictionary = {"テンプレート名": "標準", "リーグ一覧": LeagueTemplateFiles.default_leagues(), "トーナメント一覧": []}
+	var store: LeagueSaveStore = LeagueSaveStore.new(folder + "/saves", template, [])
+	var created: Dictionary = store.create_new_save("テスト枠")
+	_expect(created["ok"], "保存失敗: 初期の枠を作れる")
+	if not created["ok"]:
+		return
+	var state: LeagueSeasonState = created["state"]
+	var editing: LeagueEditing = LeagueEditing.new(state, default_path, template_dir, null)
+	# Eリーグの現在の上位はDリーグです。候補の先頭は空（上位無し）で、保存が失敗します。
+	var result: String = editing.cycle_upper_league("Eリーグ", 1)
+	_expect(not result.is_empty(), "保存失敗: 循環は失敗を返す")
+	_expect(result != "有効な上位リーグを設定できません", "保存失敗: 保存の理由をそのまま返し、汎用の文言にしない（実%s）" % result)
+	_expect(editing.upper_league("Eリーグ").is_empty(), "保存失敗: 次の候補で上書きされず、最初の候補のまま（実%s）" % editing.upper_league("Eリーグ"))
 
 
 # {
