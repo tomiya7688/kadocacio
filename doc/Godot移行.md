@@ -134,7 +134,15 @@
 - 完了（第三段・セーブ）: 形式の移行、状態との相互変換、一覧の診断、読込・保存・新規作成・削除、移行前のバックアップ、チームスナップショットの作成と復元を移植しました。壊れたセーブは上書きしません。
 - 照合（第三段）: `scripts/tools/godot_league_save_fixture.py`が一時フォルダで実際の`LeagueManager`を動かし、`run_league_save_checks.gd`が照合します。Godotが書いたセーブはPythonで読み直して確かめます。
 - 性能（第三段の続き）: 大きなセーブのJSONの読み書きを、正規表現による一括の字句検査と、断片の一括連結で速くしました。約7.3MBのセーブで、`load_save` は約13.1秒から約4.7秒になりました（詳細は[Godotリーグ進行](Godotリーグ進行.md)の「性能」）。
-- 未移植: `simulate_fixture`、リーグ編集、テンプレートファイルの読み書き、セーブの画面です。このため #136 は続行中です。
+- 完了（第四段・リーグ編集とテンプレート）: 開幕前後の編集を`league_editing.gd`（`LeagueEditing`）へ、テンプレートの一覧・読込み・保存・作成・改名・削除を`league_template_files.gd`（`LeagueTemplateFiles`）へ移植しました。失敗は文字列で返し、成功は空文字です。テンプレートの書込みは`TeamFileStore.write_text_atomic`で、Pythonと同じく改行無し・Windowsで`CRLF`にします。
+- 移植した編集操作: リーグの追加・改名・削除・上位リーグ設定（`cycle_upper_league`を含む）、所属・優先リーグの割当て、大会の追加・改名・削除・設定、大会の対象リーグの切替え、試合日の変更、開幕済みの判定です。
+- 移植していない操作: 選択・表示の切替え（`toggle_league`、`toggle_tournament`、`toggle_watch`）と、チームファイル側の名前の一括書換え（`rename_team_reference`）です。どちらも画面または別の経路の責務で、この段の対象外です。
+- 照合（第四段）: `scripts/tools/godot_league_editor_fixture.py`が一時フォルダでPythonの`LeagueManager`とテンプレート関数を動かし、`godot/tests/run_league_editor_checks.gd`が操作列ごとに状態・結果文言・保存回数・書かれたファイルを照合します。検査は391件、失敗0です。
+- 既知の差（意図して残した差）: Pythonの`json.load`は標準外のJSONも読みますが、Godotは厳格に読みます。Pythonの例外文は、Godot側では固定の日本語文言に置き換えます。テンプレートが無い時の文言は「テンプレートが見つかりません」に統一します。
+- Pythonの指摘（直さず報告のみ）: 所属の振替えで、チームの`league`が空のままになります（`delete_league`。再現済み。所属は「Aリーグ」になり、`choices_by_id`の`league`は空です）。テンプレートIDは英数字と`_-`以外を黙って削除します（`../ok1`は`ok1.json`になり、ファイルの中と一覧のIDは`../ok1`のままです。再現済み）。
+- Pythonと同じにした注意点（Python側を動かして確認済み）: `configure_tournament`は、途中の検査で失敗しても、それまでに変えた値がメモリ上に残ります。画面から呼ぶ時は、全ての値を確かめてから渡します。
+- 確認して問題が無かった点: `rename_tournament`は`tournament_progress`の鍵を直接は直しませんが、続けて行う日程の作り直しで全体が作り直されるため、古い名前は残りません。
+- 未移植: `simulate_fixture`、セーブの画面です。このため #136 は続行中です。
 
 ## #138 の進捗
 
@@ -150,7 +158,8 @@
 - 完了（第三段・ひな形と修復）: 新規チームのひな形（初期・ランダム・目標値の3モード）と選手の追加を`team_editor_template.gd`へ、壊れたチームの修復を`team_editor_repair.gd`へ移植しました。生成プロファイルの配分は`team_editor_profile.gd`です。乱数は`PythonRandomStream`で引数として受け取り、Pythonと同じ消費順にします。
 - 照合（第三段）: `scripts/tools/godot_team_repair_fixture.py`がPythonの`create_team_template`・`add_default_player`・`repair_payload`の結果と、その後の乱数の値を作り、`run_team_repair_checks.gd`が628検査で照合します（失敗0）。修復の場合分けは59件、ひな形は合成データだけで作ります（ひな形175件、目標値の境界1e20・-1e20・2979.7を含む、選手追加3件、保存の往復6件。辞書でない入力の修復結果4件は、修復し直したものを保存して読み直し、能力値が変わらないことを確かめます）。チームの保存と読込は、`TeamFileStore`で一時フォルダへ保存し`TeamJsonRepository`で読めることを確かめます。
 - 既知の差（第三段）: `TeamEditorNumber.py_text`は整数値の実数を整数の表記で書きます（`2.0`は`2`）。Pythonの`str(2.0)`は`2.0`です。そのため、選手IDや名前、戦術などに小数の整数値を手で入れたJSONでは、修復の出力が一致しません（fixtureには未収録。通常の保存データは文字列か整数で、影響しません）。能力の`1e999`などの入力では、既存の正規化が`Exponent too high`の警告を出しますが、結果はPythonと一致します。
-- 未移植: 編集画面、日本語入力（IME）、数値のキー入力と長押し、ユニフォームの描画編集です。このため #138 は続行中です。
+- 完了（画面の第一段）: `team_editor.tscn` で、フォルダ移動、選択、ひな形からの新規作成、読めないファイルの理由表示、確認付きの削除、チーム情報・選手・能力値・スキル・陣形ひな形の編集、検証と自動修正、保存と改名、未保存の確認を行えます。状態と操作は画面から分け、`team_editor_session_tests.gd` と `team_editor_screen_tests.gd` で確かめます。詳細は[Godotチームエディタ](Godotチームエディタ.md)です。
+- 残件: 陣形のドラッグ配置、ユニフォームの描画編集、増減ボタンの長押し、色の選択パレット、ランク指定の目標値、実OSの日本語入力の手動確認、チームチューナー（#140）です。このため #138 は続行中です。
 
 ## 移行時の契約
 

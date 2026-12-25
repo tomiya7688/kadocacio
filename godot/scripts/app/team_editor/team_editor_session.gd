@@ -1,0 +1,351 @@
+# {
+#   責務: [TeamEditorSession: チームの一覧・新規作成・読込・保存・改名・削除と、確認が必要な操作の状態を、画面に依存せず管理します]
+#   フィールド: [locations: 開ける場所; root_index: 表示中の場所（0が書込先）; folder: 表示中の相対フォルダ; folders: 直下フォルダ名; entries: 直下のチーム; draft: 編集中の内容（一覧表示中はnull）; message: 利用者への案内; is_error: 案内が失敗や注意ならtrue; pending_delete: 削除確認中の相対パス; confirm_back: 破棄の確認中ならtrue; files_changed: ファイルを書き換えたらtrue; store_factory: 保存庫の生成（検査で差し替えます）; rng: 新規作成の乱数源]
+# }
+class_name TeamEditorSession
+extends RefCounted
+
+signal changed
+
+const DELETE_LAST: String = "最後の試合可能チームは削除できません。先に別チームを完成・保存してください"
+const UNSAVED: String = "未保存です。保存するか、もう一度「破棄して戻る」を押してください"
+
+var locations: TeamEditorLocations
+var root_index: int = 0
+var folder: String = ""
+var folders: Array = []
+var entries: Array = []
+var draft: TeamEditorDraft = null
+var message: String = "既存チームを開くか、テンプレートから新規作成してください"
+var is_error: bool = false
+var pending_delete: String = ""
+var confirm_back: bool = false
+var files_changed: bool = false
+var store_factory: Callable
+var rng: PythonRandomStream = PythonRandomStream.new(str(randi()))
+
+
+# {
+#   責務: [_init: 開ける場所を受け取り、書込先の一覧を読みます]
+#   処理: [1: 場所と既定の保存庫を保持します; 2: 一覧を読み込みます]
+#   引数: [where: 開ける場所]
+#   戻り値: [void: ファイルは作りません]
+# }
+func _init(where: TeamEditorLocations) -> void:
+	locations = where
+	store_factory = func(root: String, references: PackedStringArray) -> TeamFileStore: return TeamFileStore.new(root, references)
+	refresh()
+
+
+# {
+#   責務: [writable: 表示中の場所へ書き込めるかを返します]
+#   処理: [1: 先頭の場所だけを書込先とします]
+#   引数: []
+#   戻り値: [bool: 書込先ならtrue]
+# }
+func writable() -> bool:
+	return root_index == 0
+
+
+# {
+#   責務: [refresh: 表示中のフォルダの一覧を読み直します]
+#   処理: [1: 保存庫で直下を読みます; 2: 失敗は理由を案内にします]
+#   引数: []
+#   戻り値: [void: folders と entries を置き換えます]
+# }
+func refresh() -> void:
+	var scanned: Dictionary = _store().scan_folder(folder)
+	folders = scanned["folders"] as Array
+	entries = scanned["entries"] as Array
+	if not scanned["ok"]:
+		_tell(scanned["error"] as String, true)
+
+
+# {
+#   責務: [select_root: 表示する場所を切り替えます]
+#   処理: [1: 場所を替えて直下へ戻します; 2: 削除確認を解除して読み直します]
+#   引数: [index: 場所の番号]
+#   戻り値: [void: 編集中は何もしません]
+# }
+func select_root(index: int) -> void:
+	if draft != null or index < 0 or index >= locations.roots().size():
+		return
+	root_index = index
+	folder = ""
+	pending_delete = ""
+	refresh()
+	changed.emit()
+
+
+# {
+#   責務: [open_folder: 直下のフォルダへ移動します]
+#   処理: [1: 表示中のフォルダへ名前を足して読み直します]
+#   引数: [name: 直下のフォルダ名]
+#   戻り値: [void: 一覧を更新します]
+# }
+func open_folder(name: String) -> void:
+	folder = name if folder.is_empty() else folder + "/" + name
+	pending_delete = ""
+	refresh()
+	changed.emit()
+
+
+# {
+#   責務: [folder_up: 一つ上のフォルダへ移動します]
+#   処理: [1: 末尾の階層を除いて読み直します]
+#   引数: []
+#   戻り値: [void: 直下では何も変わりません]
+# }
+func folder_up() -> void:
+	folder = folder.get_base_dir()
+	pending_delete = ""
+	refresh()
+	changed.emit()
+
+
+# {
+#   責務: [create: ひな形から新しいチームを作り、編集を始めます]
+#   処理: [1: ひな形サービスで作ります; 2: 書込先への新規保存になる未保存の下書きにします]
+#   引数: [mode: initial・random・target; target: 目標値の文字列; spread: ばらつき; profile_id: 生成プロファイル]
+#   戻り値: [void: 編集状態へ移ります]
+# }
+func create(mode: String, target: String, spread: String, profile_id: String) -> void:
+	var number: float = TeamEditorNumber.to_number(target)
+	var goal: Variant = number if is_finite(number) else null
+	var team: Dictionary = TeamEditorTemplate.create(mode, goal, spread, rng, {}, profile_id)
+	_start(TeamEditorDraft.new(team, [], "", "", rng))
+	draft.dirty = true
+	_tell("新規チームを作成しました。名前を変更して途中保存できます")
+	changed.emit()
+
+
+# {
+#   責務: [open: 一覧のチームを開いて編集を始めます]
+#   処理: [1: 一覧の読込結果を複製します; 2: 試合側で書込先より優先される場所のコピーはIDを外し、別チームにします; 3: 保存先フォルダ欄を元の位置にします; 4: 読み取り専用から開いた時は元ファイルを持たせず、保存を新規にします]
+#   引数: [relative: 表示中の場所からの相対パス]
+#   戻り値: [bool: 開ければtrue]
+# }
+func open(relative: String) -> bool:
+	var entry: Dictionary = _entry(relative)
+	if entry.is_empty():
+		return false
+	var team: Dictionary = (entry["payload"] as Dictionary).duplicate(true)
+	# 同じIDのままだと、保存したコピーが元ファイルに隠れて試合側に出ないためです。
+	if locations.shadows_write_root(root_index):
+		team.erase(TeamIdentity.ID_KEY)
+		team.erase(TeamIdentity.ALIASES_KEY)
+	var issues: Array = []
+	# 検証の指摘は編集中に再計算するため、ファイル自体を読めなかった診断だけを引き継ぎます。
+	for issue: TeamEditorIssue in entry["issues"] as Array:
+		if issue.path == "JSON":
+			issues.append(issue)
+	_start(TeamEditorDraft.new(team, issues, relative if writable() else "", relative.get_base_dir(), rng))
+	if writable():
+		_tell(relative.get_file() + " を開きました")
+	else:
+		_tell(relative.get_file() + " を開きました。読み取り専用のため、保存すると書込先へ新しいファイルを作ります")
+	changed.emit()
+	return true
+
+
+# {
+#   責務: [delete: 二度の操作で書込先のチームを削除します]
+#   処理: [1: 読み取り専用と最後の試合可能チームを拒否します; 2: 1回目は確認にします; 3: 2回目に削除します]
+#   引数: [relative: 削除するチームの相対パス]
+#   戻り値: [bool: 削除したらtrue]
+# }
+func delete(relative: String) -> bool:
+	var entry: Dictionary = _entry(relative)
+	if draft != null or entry.is_empty():
+		return false
+	if not writable():
+		_tell("読み取り専用の場所のチームは削除できません", true)
+		changed.emit()
+		return false
+	var store: TeamFileStore = _store()
+	if (entry["issues"] as Array).is_empty() and _playable_count(store) <= 1:
+		_tell(DELETE_LAST, true)
+		changed.emit()
+		return false
+	if pending_delete != relative:
+		pending_delete = relative
+		_tell("削除確認：%s の削除ボタンをもう一度押してください" % relative.get_file(), true)
+		changed.emit()
+		return false
+	var result: Dictionary = store.delete(relative)
+	pending_delete = ""
+	if result["ok"]:
+		files_changed = true
+		refresh()
+		_tell(relative.get_file() + " を削除しました", true)
+	else:
+		_tell("削除できません: " + (result["error"] as String), true)
+	changed.emit()
+	return result["ok"] as bool
+
+
+# {
+#   責務: [save: 編集中の内容を書込先へ保存し、必要なら改名・移動します]
+#   処理: [1: 内容の複製を保存庫へ渡します; 2: 失敗時は下書きを変えず理由と残った退避ファイルを示します; 3: 成功時は保存後の内容と場所を採用します]
+#   引数: []
+#   戻り値: [bool: 保存できればtrue]
+# }
+func save() -> bool:
+	if draft == null:
+		return false
+	var old: String = draft.source_relative
+	# 保存庫は引数を書き換えるため、失敗しても下書きが変わらないように複製を渡します。
+	var team: Dictionary = draft.payload.duplicate(true)
+	var store: TeamFileStore = store_factory.call(locations.write_root, locations.reference_files()) as TeamFileStore
+	var result: Dictionary = store.save(team, old, draft.folder)
+	if not result["ok"]:
+		var reason: String = "保存できません: " + (result["error"] as String)
+		if not (result["path"] as String).is_empty():
+			reason += "\n新しいファイルは残っています: " + (result["path"] as String)
+		_tell(reason + _leftover_text(result), true)
+		changed.emit()
+		return false
+	draft.payload = team
+	draft.source_relative = result["path"] as String
+	draft.folder = draft.source_relative.get_base_dir()
+	draft.load_issues = []
+	draft.dirty = false
+	confirm_back = false
+	files_changed = true
+	root_index = 0
+	folder = draft.folder
+	refresh()
+	var count: int = TeamEditorValidator.validate_payload(team).size()
+	var kind: String = "新規保存" if old.is_empty() else "上書き保存"
+	if not old.is_empty() and old != draft.source_relative:
+		kind = "ファイル名・保存フォルダを更新"
+	var suffix: String = "試合に読込可能" if count == 0 else "エラー%d件のまま途中保存" % count
+	var text: String = "%s を%sしました（%s）" % [draft.source_relative, kind, suffix]
+	var skipped: Array = (result["references"] as Dictionary).get("skipped", []) as Array
+	for item: Dictionary in skipped:
+		text += "\n参照を更新できません: %s（%s）" % [item["path"], item["reason"]]
+	text += _leftover_text(result)
+	_tell(text, count > 0 or not skipped.is_empty() or not (result["leftover"] as Array).is_empty())
+	changed.emit()
+	return true
+
+
+# {
+#   責務: [back: 一覧へ戻ります。未保存なら一度確認します]
+#   処理: [1: 未保存で未確認なら確認状態にします; 2: 下書きを捨てて一覧を読み直します]
+#   引数: []
+#   戻り値: [bool: 一覧へ戻ればtrue]
+# }
+func back() -> bool:
+	if draft == null:
+		return true
+	if draft.dirty and not confirm_back:
+		confirm_back = true
+		_tell(UNSAVED, true)
+		changed.emit()
+		return false
+	draft = null
+	confirm_back = false
+	refresh()
+	_tell("チーム一覧へ戻りました")
+	changed.emit()
+	return true
+
+
+# {
+#   責務: [edited: 下書きを変えた後の確認状態を解除し、画面へ知らせます]
+#   処理: [1: 変更があれば破棄の確認を取り消します; 2: changedを送ります]
+#   引数: [did_change: 内容が変わったらtrue]
+#   戻り値: [void: 変更がなくても表示の整えのために通知します]
+# }
+func edited(did_change: bool = true) -> void:
+	if did_change:
+		confirm_back = false
+	changed.emit()
+
+
+# {
+#   責務: [repair: 下書きを修復し、結果を案内します]
+#   処理: [1: 修復を呼びます; 2: 残る指摘の件数を示します]
+#   引数: []
+#   戻り値: [void: 下書きを書き換えます]
+# }
+func repair() -> void:
+	if draft == null:
+		return
+	var remaining: int = draft.repair()
+	_tell("必要なキーと不正値を自動修正しました" if remaining == 0 else "自動修正後も%d件を確認してください" % remaining, remaining > 0)
+	edited()
+
+
+# {
+#   責務: [_start: 新しい下書きで編集状態を始めます]
+#   処理: [1: 下書きを差し替え、確認状態を解除します]
+#   引数: [next: 下書き]
+#   戻り値: [void: 状態を更新します]
+# }
+func _start(next: TeamEditorDraft) -> void:
+	draft = next
+	pending_delete = ""
+	confirm_back = false
+
+
+# {
+#   責務: [_store: 表示中の場所を対象にした保存庫を作ります]
+#   処理: [1: 一覧と削除には参照ファイルを渡しません]
+#   引数: []
+#   戻り値: [TeamFileStore: 表示中の場所の保存庫]
+# }
+func _store() -> TeamFileStore:
+	return store_factory.call(locations.roots()[root_index], PackedStringArray()) as TeamFileStore
+
+
+# {
+#   責務: [_entry: 一覧から相対パスの一致するチームを探します]
+#   処理: [1: 順に照合します]
+#   引数: [relative: 相対パス]
+#   戻り値: [Dictionary: 一覧の項目。無ければ空]
+# }
+func _entry(relative: String) -> Dictionary:
+	for entry: Dictionary in entries:
+		if str(entry["path"]) == relative:
+			return entry
+	return {}
+
+
+# {
+#   責務: [_playable_count: 書込先全体で指摘の無いチーム数を数えます]
+#   処理: [1: 全件を読み、指摘が空のものを数えます]
+#   引数: [store: 書込先の保存庫]
+#   戻り値: [int: 件数]
+# }
+func _playable_count(store: TeamFileStore) -> int:
+	var count: int = 0
+	for entry: Dictionary in store.scan_all()["entries"] as Array:
+		if (entry["issues"] as Array).is_empty():
+			count += 1
+	return count
+
+
+# {
+#   責務: [_leftover_text: 保存庫が残した退避ファイルを案内文にします]
+#   処理: [1: 一件ずつ行にします]
+#   引数: [result: 保存結果]
+#   戻り値: [String: 無ければ空]
+# }
+func _leftover_text(result: Dictionary) -> String:
+	var text: String = ""
+	for path: Variant in result["leftover"] as Array:
+		text += "\n残った退避ファイル: " + str(path)
+	return text
+
+
+# {
+#   責務: [_tell: 利用者への案内を置き換えます]
+#   処理: [1: 文と強調の有無を保持します]
+#   引数: [text: 案内; error: 失敗や注意ならtrue]
+#   戻り値: [void: 通知は呼び出し側が行います]
+# }
+func _tell(text: String, error: bool = false) -> void:
+	message = text
+	is_error = error

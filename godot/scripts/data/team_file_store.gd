@@ -260,6 +260,18 @@ static func load_payload_file(absolute: String) -> Dictionary:
 #   補足: [保存先は改名の直前まで元の内容のまま残します。Windowsの DirAccess.rename は先のファイルを先に消すため、改名が失敗して保存先が無い時だけ複製を戻します。複製名と一時名は既存のファイルと重ならず、.jsonで終わりません]
 # }
 static func write_json_atomic(path: String, value: Variant, rename: Callable = Callable(), copy: Callable = Callable()) -> Dictionary:
+	# JSON文字列の末尾に改行を1つ足して、文字列版へ渡します。
+	return write_text_atomic(path, to_json_text(value) + "\n", rename, copy)
+
+
+# {
+#   責務: [write_text_atomic: 文字列をそのままUTF-8で未使用の一時ファイルへ書き、既存の目的ファイルは保存先に置いたまま複製してから置き換えます]
+#   処理: [1: 未使用の一時名へ書き、書込みを確認します; 2: 既存の目的ファイルを未使用の複製名へ複製します（保存先には触れません）; 3: 一時ファイルを目的ファイルへ置き換えます]
+#   引数: [path: 置き換える先のOS絶対パス; text: 書く文字列（改行や末尾の改行は呼出し元が決めます）; rename: 改名の実装; copy: 複製の実装]
+#   戻り値: [Dictionary: ok・error・kept（write_json_atomicと同じ形）]
+#   補足: [Pythonのテキスト書込みの改行（Windowsの\r\n）に合わせる必要がある呼出し元のため、文字列を変えずに書きます]
+# }
+static func write_text_atomic(path: String, text: String, rename: Callable = Callable(), copy: Callable = Callable()) -> Dictionary:
 	# 改名と複製の実装を差し替えられるようにし、途中で失敗する場合も試験で再現できるようにします。
 	var mover: Callable = rename if rename.is_valid() else Callable(DirAccess, "rename_absolute")
 	var duplicator: Callable = copy if copy.is_valid() else Callable(DirAccess, "copy_absolute")
@@ -268,7 +280,7 @@ static func write_json_atomic(path: String, value: Variant, rename: Callable = C
 	if file == null:
 		return _atomic_result(false, error_string(FileAccess.get_open_error()), [])
 	# 書いたバイト列を後で照合するため、保存前に文字列からバイト列を作ります。
-	var bytes: PackedByteArray = (to_json_text(value) + "\n").to_utf8_buffer()
+	var bytes: PackedByteArray = text.to_utf8_buffer()
 	file.store_buffer(bytes)
 	var write_error: Error = file.get_error()
 	file.close()

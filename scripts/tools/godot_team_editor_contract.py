@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Sequence
 
 from scripts.core.paths import PROJECT_ROOT
@@ -19,10 +20,13 @@ from scripts.core.stat_scale import (
     legacy_player_stat_delta,
 )
 from scripts.match.player_style_system import PLAYER_TYPES
+from scripts.match.skill_system import ALL_SKILLS
+from scripts.team.team_editor import TeamEditor
 from scripts.team.team_editor_data import (
     FORMATION_TEMPLATES,
     PLAYER_REQUIRED_FIELDS,
     STAT_FIELDS,
+    STAT_GROUPS,
     TEAM_DEFAULTS,
     TEAM_FIELDS,
     _EDITOR_OPTIONS,
@@ -31,6 +35,34 @@ from scripts.tools.godot_team_contract_repository import GodotTeamContractReposi
 
 
 EDITOR_CONTRACT_PATH = PROJECT_ROOT / "godot" / "data" / "team_editor_contract.json"
+
+
+# 画面の数値入力のうち、能力値ではない項目です。範囲そのものはPython画面の処理から求めます。
+_NUMERIC_TEAM_AND_PLAYER_KEYS = (
+    "戦術変更への積極性",
+    "選手交代への積極性",
+    "インテリジェンス",
+    "戦術への忠実さ",
+    "ゾーン手前",
+    "ゾーン奥",
+    "ポジションX",
+    "ポジションY",
+    "年齢",
+    "背番号",
+)
+
+
+# {
+#   責務: [_numeric_bounds: 数値入力の増減で使う下限と上限を、Python画面の範囲判定から導出します]
+#   処理: [1: 範囲判定が読む属性だけを持つ代役を作ります; 2: 能力と画面の数値項目ごとに実際の判定を呼びます]
+#   引数: []
+#   戻り値: [dict: 項目名から[下限, 上限]への辞書]
+# }
+def _numeric_bounds() -> dict:
+    # 画面を生成せずに判定だけを使い、範囲の写しを持たないようにします。
+    screen = SimpleNamespace(stat_groups=STAT_GROUPS, tuner_categories=(), tuner_options={})
+    keys = dict.fromkeys((*STAT_FIELDS, *_NUMERIC_TEAM_AND_PLAYER_KEYS))
+    return {key: list(TeamEditor._numeric_bounds(screen, key, "number")) for key in keys}
 
 
 # {
@@ -54,7 +86,12 @@ def build() -> dict:
             "tactics": list(_EDITOR_OPTIONS.get("tactics", [])),
             "generation_categories": list(_EDITOR_OPTIONS.get("generation_categories", [])),
             "generation_profiles": list(_EDITOR_OPTIONS.get("generation_profiles", [])),
+            "team_templates": list(_EDITOR_OPTIONS.get("team_templates", [])),
+            "spread_options": list(_EDITOR_OPTIONS.get("spread_options", [])),
+            "skills": [name for name in _EDITOR_OPTIONS.get("skills", ALL_SKILLS) if name in ALL_SKILLS],
         },
+        "stat_groups": {group: list(fields) for group, fields in STAT_GROUPS.items()},
+        "numeric_bounds": _numeric_bounds(),
         "player_types": list(PLAYER_TYPES),
         "tactic_names": list(TACTIC_NAMES),
         "stat": {
