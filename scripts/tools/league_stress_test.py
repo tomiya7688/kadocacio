@@ -452,18 +452,34 @@ def _settings_error(json_mode: bool, error: ValueError) -> int:
 
 
 # {
-#   責務: [_execution_failure: ゲームの生成・実行・既定ログ保存の例外を、実行失敗（終了コード3）として報告する]
-#   処理: [1: --debug指定時だけstack traceを標準エラーへ出す; 2: 例外の型と文面を1件の誤りにする; 3: 指定の形式で出力する]
-#   引数: [settings: 実行の設定; error: 捕まえた例外; debug: --debugの指定]
-#   戻り値: [int: 終了コード3（ExitCode.EXECUTION）]
+#   責務: [_execution_failure: ゲームの生成・実行・既定ログ保存の例外を、実行失敗として報告する。診断ログが残っていれば部分成功にする]
+#   処理: [1: --debug指定時だけstack traceを標準エラーへ出す; 2: 保存済みの診断ログがあればartifactsに入れ終了コード4にする; 3: 無ければ終了コード3にする; 4: 指定の形式で出力する]
+#   引数: [settings: 実行の設定; error: 捕まえた例外; debug: --debugの指定; game: 作れたゲーム（生成前の失敗ならNone）]
+#   戻り値: [int: 診断ログが残っていれば4（ExitCode.PARTIAL）、無ければ3（ExitCode.EXECUTION）]
+#   副作用: [標準出力へ結果を出す。診断ログは既にLOG_DIRへ保存済み]
 # }
-def _execution_failure(settings: StressSettings, error: Exception, debug: bool) -> int:
+def _execution_failure(settings: StressSettings, error: Exception, debug: bool, game=None) -> int:
     if debug:
         traceback.print_exception(error, file=sys.stderr)
-    issue = CliIssue("file", "", "run-failed", f"{type(error).__name__}: {error}")
-    result = CliResult(COMMAND, ExitCode.EXECUTION, {"message": "負荷試験の実行に失敗しました"}, errors=[issue])
+    log_path = game.log_path if game is not None else None
+    artifacts = [{"path": str(log_path), "action": "modified"}] if log_path else []
+    issue = CliIssue("file", str(log_path or ""), "run-failed", f"{type(error).__name__}: {error}")
+    if log_path:
+        # 診断ログを書いたので一部を変更した後の失敗（契約の終了コード4）。
+        code = ExitCode.PARTIAL
+        message = "負荷試験の実行に失敗しました（診断ログは残っています）"
+    else:
+        code = ExitCode.EXECUTION
+        message = "負荷試験の実行に失敗しました"
+    result = CliResult(
+        COMMAND,
+        code,
+        {"message": message, "changed": len(artifacts)},
+        errors=[issue],
+        artifacts=artifacts,
+    )
     emit(result, json_mode=settings.json_mode)
-    return int(ExitCode.EXECUTION)
+    return int(code)
 
 
 # {
@@ -526,15 +542,16 @@ def _finish(settings: StressSettings, game) -> int:
 
 # {
 #   責務: [_execute_game: ゲームを作って実行し、必ず結果を書く。JSON指定時は標準出力の診断を標準エラーへ向ける]
-#   処理: [1: JSON指定なら標準出力を標準エラーへ向ける; 2: ゲームを作って実行する; 3: 終了時に結果が無ければ時間切れとして書く]
-#   引数: [settings: 実行の設定; game_factory: ゲームを作る関数（省略時はNinetyMatchStressGame）]
+#   処理: [1: JSON指定なら標準出力を標準エラーへ向ける; 2: ゲームを作ったら作成済みの一覧へ入れ、呼出し元が例外後も診断ログを見られるようにする; 3: ゲームを実行する; 4: 終了時に結果が無ければ時間切れとして書く]
+#   引数: [settings: 実行の設定; game_factory: ゲームを作る関数（省略時はNinetyMatchStressGame）; created: 作れたゲームを入れる一覧（例外後も残る）]
 #   戻り値: [object: 終えたゲーム（summaryとlog_pathを持つ）]
-#   エラー: [Exception: 生成・実行・結果保存の例外はそのまま伝える（呼出し元が終了コード3にする）]
+#   エラー: [Exception: 生成・実行・結果保存の例外はそのまま伝える（呼出し元が終了コード3か4にする）]
 # }
-def _execute_game(settings: StressSettings, game_factory: Callable | None):
+def _execute_game(settings: StressSettings, game_factory: Callable | None, created: list):
     redirect = contextlib.redirect_stdout(sys.stderr) if settings.json_mode else contextlib.nullcontext()
     with redirect:
         game = (game_factory or NinetyMatchStressGame)(settings)
+        created.append(game)
         try:
             game.run()
         finally:
@@ -569,7 +586,7 @@ def _output_failure(settings: StressSettings, game, error: OSError) -> int:
 #   処理: [1: 引数を解析して設定を決める（環境変数の誤りは終了コード2）; 2: 出力先の誤りは起動前に終了コード2にする; 3: dry-runは計画だけ表示する;
 #     4: ゲームを実行し、必ず結果を書く（例外は終了コード3）; 5: 結果を出力する]
 #   引数: [argv: CLI引数（省略時はsys.argv）; game_factory: 設定を受けてゲームを作る関数（試験の差し替え点。省略時はNinetyMatchStressGame）]
-#   戻り値: [int: 0は完了（時間切れを含む）、2は使い方の誤り、3は実行・--outputの書込み失敗]
+#   戻り値: [int: 0は完了（時間切れを含む）、2は使い方の誤り、3は実行・--outputの書込み失敗（ファイル未変更）、4は診断ログを残した実行失敗（部分成功）]
 #   副作用: [実行時はゲームを起動し、LOG_DIRにJSONを書く。--outputの指定があれば同じ内容を書く]
 # }
 def main(argv: Sequence[str] | None = None, *, game_factory: Callable | None = None) -> int:
@@ -583,10 +600,12 @@ def main(argv: Sequence[str] | None = None, *, game_factory: Callable | None = N
         return _usage(settings, issue)
     if settings.dry_run:
         return _plan(settings)
+    created: list = []
     try:
-        game = _execute_game(settings, game_factory)
+        game = _execute_game(settings, game_factory, created)
     except Exception as error:
-        return _execution_failure(settings, error, debug=bool(args.debug))
+        # 作れたゲームがあれば、保存済みの診断ログの場所を失敗の結果へ渡す。
+        return _execution_failure(settings, error, debug=bool(args.debug), game=created[0] if created else None)
     if settings.output:
         try:
             atomic_write_text(
