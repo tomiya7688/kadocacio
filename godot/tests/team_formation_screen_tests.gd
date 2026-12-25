@@ -321,7 +321,7 @@ func _test_linked_uniforms() -> void:
 	DirAccess.make_dir_recursive_absolute(target)
 	var made: Dictionary = TeamUniformFile.write(target, "リンク先", UniformDecoder.normalize({}), false)
 	_expect((made["ok"] as bool), "the real folder gets a valid uniform for the link check")
-	var code: int = OS.execute("cmd.exe", PackedStringArray(["/c", "mklink", "/J", link.replace("/", "\\"), target.replace("/", "\\")]))
+	var code: int = _make_link(link, target)
 	if code != 0 or not DirAccess.dir_exists_absolute(link):
 		print("SKIP: junction cannot be created here (mklink exit %d); link checks not run" % code)
 		_drop_link(link)
@@ -339,15 +339,30 @@ func _test_linked_uniforms() -> void:
 
 
 # {
-#   責務: [_drop_link: テストが作ったジャンクションだけを外します（リンク先は消しません）]
-#   処理: [1: リンクが無ければ何もしません; 2: rmdirでリンクだけを外します]
-#   引数: [link: 外すジャンクションの絶対パス]
+#   責務: [_make_link: 検査用のリンクを、このOSの方法で作ります]
+#   処理: [1: Windowsはジャンクション（mklink /J）、それ以外はシンボリックリンク（ln -s）で作ります; 2: 終了コードを返します]
+#   引数: [link: 作るリンクの絶対パス; target: リンク先の絶対パス]
+#   戻り値: [int: 作成コマンドの終了コード（0で成功）]
+# }
+func _make_link(link: String, target: String) -> int:
+	if OS.get_name() == "Windows":
+		return OS.execute("cmd", PackedStringArray(["/c", "mklink", "/J", link.replace("/", "\\"), target.replace("/", "\\")]))
+	return OS.execute("ln", PackedStringArray(["-s", target, link]))
+
+
+# {
+#   責務: [_drop_link: テストが作ったリンクだけを外します（リンク先の中身は消しません）]
+#   処理: [1: リンクでなければ何もしません（実フォルダは消しません）; 2: Windowsはrmdir、それ以外はリンクだけを削除します]
+#   引数: [link: 外すリンクの絶対パス]
 #   戻り値: [void: リンクを外します]
 # }
 func _drop_link(link: String) -> void:
-	if not DirAccess.dir_exists_absolute(link):
+	if not DirAccess.dir_exists_absolute(link) or not TeamUniformFile.is_linked_folder(link):
 		return
-	OS.execute("cmd.exe", PackedStringArray(["/c", "rmdir", link.replace("/", "\\")]))
+	if OS.get_name() == "Windows":
+		OS.execute("cmd", PackedStringArray(["/c", "rmdir", link.replace("/", "\\")]))
+	else:
+		DirAccess.remove_absolute(link)
 
 
 # {
