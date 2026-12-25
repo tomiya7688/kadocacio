@@ -47,8 +47,12 @@ SAVE_NAME = "テスト枠"
 # }
 def league(name: str, members: list[str], upper: str = "") -> dict:
     return {
-        "リーグ名": name, "表示色": "#4C83D1", "開幕日": 14,
-        "最終節日": 330, "上位リーグ": upper, "所属チーム": members,
+        "リーグ名": name,
+        "表示色": "#4C83D1",
+        "開幕日": 14,
+        "最終節日": 330,
+        "上位リーグ": upper,
+        "所属チーム": members,
     }
 
 
@@ -102,8 +106,10 @@ def isolated_files(folder: Path) -> Iterator[None]:
         "LEAGUES_PATH": folder / "leagues.json",
         "LEAGUE_TEMPLATE_DIR": folder / "templates",
     }
-    with patch.multiple(league_manager, **replacements), \
-            patch("scripts.league.league_templates.uuid.uuid4", return_value=uuid.UUID(FIXED_ID)):
+    with (
+        patch.multiple(league_manager, **replacements),
+        patch("scripts.league.league_templates.uuid.uuid4", return_value=uuid.UUID(FIXED_ID)),
+    ):
         yield
 
 
@@ -263,13 +269,15 @@ def run_editor(scenario: dict) -> list[dict]:
         for step in scenario["steps"]:
             counter["count"] = 0
             result = run_step(manager, step)
-            records.append({
-                "op": step["op"],
-                "result": result,
-                "state": state_of(manager),
-                "save_calls": counter["count"],
-                "files": snapshot(folder),
-            })
+            records.append(
+                {
+                    "op": step["op"],
+                    "result": result,
+                    "state": state_of(manager),
+                    "save_calls": counter["count"],
+                    "files": snapshot(folder),
+                }
+            )
     return records
 
 
@@ -303,7 +311,10 @@ def run_template_ops(initial_files: dict[str, str], steps: list[dict]) -> list[d
                     result = league_manager.load_competition_template(args["id"])
                 elif op == "create":
                     template_id = league_templates.create_league_template(
-                        args["name"], args["source"], default_path, template_dir,
+                        args["name"],
+                        args["source"],
+                        default_path,
+                        template_dir,
                     )
                     result = {"ok": True, "id": template_id}
                 elif op == "rename":
@@ -335,15 +346,23 @@ def template_scenarios() -> dict:
         "templates/broken.json": "{ 不正",
         "templates/arr.json": "[1, 2]",
         "templates/bom.json": BOM + json.dumps(ok, ensure_ascii=False, indent=2),
-        "templates/noname.json": json.dumps({"テンプレート名": "", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False),
+        "templates/noname.json": json.dumps(
+            {"テンプレート名": "", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False
+        ),
         "templates/other.json": json.dumps(
-            {"テンプレートID": "x y", "テンプレート名": "別", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False,
+            {"テンプレートID": "x y", "テンプレート名": "別", "リーグ一覧": [], "トーナメント一覧": []},
+            ensure_ascii=False,
         ),
         "templates/default.json": json.dumps(
-            {"テンプレートID": "default", "テンプレート名": "偽", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False,
+            {"テンプレートID": "default", "テンプレート名": "偽", "リーグ一覧": [], "トーナメント一覧": []},
+            ensure_ascii=False,
         ),
-        "templates/alpha.json": json.dumps({"テンプレート名": "あ", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False),
-        "templates/Beta.json": json.dumps({"テンプレート名": "い", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False),
+        "templates/alpha.json": json.dumps(
+            {"テンプレート名": "あ", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False
+        ),
+        "templates/Beta.json": json.dumps(
+            {"テンプレート名": "い", "リーグ一覧": [], "トーナメント一覧": []}, ensure_ascii=False
+        ),
     }
     source = {"リーグ一覧": [league("複製", [])], "トーナメント一覧": []}
     steps = [
@@ -484,19 +503,49 @@ def editor_scenarios(items: list[dict], ids: list[str]) -> list[dict]:
     ]
     initial = {"leagues.json": default_text}
     return [
-        {"name": "before_start", "template_id": "default", "default": base, "initial_files": initial,
-         "save_path": True, "steps": before_start},
-        {"name": "after_start", "template_id": "default", "default": base, "initial_files": initial,
-         "save_path": True, "steps": after_start},
-        {"name": "other_template", "template_id": "t1", "default": base,
-         "initial_files": {"leagues.json": default_text,
-                           "templates/t1.json": json.dumps(other, ensure_ascii=False, indent=2)},
-         "save_path": True, "steps": other_steps},
-        {"name": "single_league", "template_id": "default", "default": single["リーグ一覧"],
-         "initial_files": {"leagues.json": json.dumps(single, ensure_ascii=False, indent=2)},
-         "save_path": True, "steps": single_steps},
-        {"name": "no_save_path", "template_id": "default", "default": base, "initial_files": initial,
-         "save_path": False, "steps": no_save_steps},
+        {
+            "name": "before_start",
+            "template_id": "default",
+            "default": base,
+            "initial_files": initial,
+            "save_path": True,
+            "steps": before_start,
+        },
+        {
+            "name": "after_start",
+            "template_id": "default",
+            "default": base,
+            "initial_files": initial,
+            "save_path": True,
+            "steps": after_start,
+        },
+        {
+            "name": "other_template",
+            "template_id": "t1",
+            "default": base,
+            "initial_files": {
+                "leagues.json": default_text,
+                "templates/t1.json": json.dumps(other, ensure_ascii=False, indent=2),
+            },
+            "save_path": True,
+            "steps": other_steps,
+        },
+        {
+            "name": "single_league",
+            "template_id": "default",
+            "default": single["リーグ一覧"],
+            "initial_files": {"leagues.json": json.dumps(single, ensure_ascii=False, indent=2)},
+            "save_path": True,
+            "steps": single_steps,
+        },
+        {
+            "name": "no_save_path",
+            "template_id": "default",
+            "default": base,
+            "initial_files": initial,
+            "save_path": False,
+            "steps": no_save_steps,
+        },
     ]
 
 
