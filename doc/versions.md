@@ -22,6 +22,32 @@ ver num.num.num
 
 ---
 
+ver 0.7.124
+
+開発ツール4つ（整形確認・文脈文書の生成・Godotの能力値調査・リーグ負荷試験）を共通のCLI契約に合わせました（#115）
+
+追加したファイル
+
+- tests/test_context_docs_cli.py
+- tests/test_godot_stat_usage_cli.py
+- tests/test_league_stress_test_cli.py
+
+変更したファイル
+
+- doc/開発者CLI契約.md
+- doc/開発者ツール対応表.md
+- scripts/tools/check_changed_format.py
+- scripts/tools/cli_render.py
+- scripts/tools/context_docs.py
+- scripts/tools/godot_stat_usage.py
+- scripts/tools/league_stress_test.py
+- tests/test_check_changed_format.py
+- tests/test_cli_console_encoding.py
+- tests/test_context_docs.py
+- doc/versions.md
+
+---
+
 ver 0.7.123
 
 Godot版のチームエディタで、チームの一覧・新規作成・編集・修復・保存・削除を画面から行えるようにしました（#138）

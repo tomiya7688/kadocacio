@@ -156,7 +156,17 @@ def test_print_message_none_file_goes_to_stderr(capsys):
 #   引数: [module: 起動するモジュール名]
 #   戻り値: [None: 試験結果を検証する]
 # }
-@pytest.mark.parametrize("module", ["scripts.tools.context_pack", "scripts.tools.distribution_layout"])
+@pytest.mark.parametrize(
+    "module",
+    [
+        "scripts.tools.context_pack",
+        "scripts.tools.distribution_layout",
+        "scripts.tools.context_docs",
+        "scripts.tools.check_changed_format",
+        "scripts.tools.godot_stat_usage",
+        "scripts.tools.league_stress_test",
+    ],
+)
 def test_child_process_help_on_cp1252_exits_zero(module):
     env = {key: value for key, value in os.environ.items() if key != "PYTHONUTF8"}
     env["PYTHONIOENCODING"] = "cp1252"
@@ -168,3 +178,17 @@ def test_child_process_help_on_cp1252_exits_zero(module):
         timeout=120,
     )
     assert completed.returncode == 0, completed.stderr.decode("cp1252", errors="replace")
+
+
+# {
+#   責務: [test_configure_console_streams_skips_streams_without_reconfigure: reconfigureを持たない出力先があっても標準出力の設定を落とさないことを確かめる]
+#   処理: [1: 標準出力と標準エラーを、reconfigureを持たない出力先に差し替える; 2: 設定を呼んでも例外にならないことを確かめる]
+#   引数: [monkeypatch: 標準出力と標準エラーの一時差し替え]
+#   戻り値: [None: 例外にならなければ試験成功]
+# }
+def test_configure_console_streams_skips_streams_without_reconfigure(monkeypatch):
+    from scripts.tools.cli_render import configure_console_streams
+
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    configure_console_streams()

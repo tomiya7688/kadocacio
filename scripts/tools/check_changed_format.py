@@ -14,11 +14,18 @@ from collections import namedtuple
 from pathlib import Path
 from typing import Callable, Sequence
 
+from scripts.tools.cli_exit_code import ExitCode
+from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_render import configure_console_streams, emit
+from scripts.tools.cli_result import CliResult
+
 EXIT_OK = 0
 EXIT_UNFORMATTED = 1
 EXIT_ERROR = 2
 PYTHON_PATHSPEC = "*.py"
 CONFIG_NAME = "ruff.toml"
+COMMAND = "check-changed-format"
+LEGACY_REASON = "基準時点で未整形だった既存Pythonは検査対象外"
 REGULAR_MODES = frozenset({"100644", "100755"})
 ZERO_SHA = re.compile(r"^0+$")
 
@@ -260,12 +267,23 @@ def make_ruff_runner(root: Path) -> Runner:
 
 
 # {
-#   責務: [run_check: 変更されたPythonの整形を確認し、終了コードを決める]
-#   処理: [1: ruffと設定の存在を確かめる; 2: 基準と候補を求める; 3: 必須確認の対象を整形確認する; 4: 結果を終了コードに変換する]
-#   引数: [root: リポジトリのルート; base: 基準; runner: Ruffの呼出し]
-#   戻り値: [int: 0は成功、1は未整形あり、2は中止]
+#   責務: [Verdict: 整形確認の判定結果（終了コード・確認対象・対象外・ruffの出力）を表示と分けて運ぶ不変の記録]
+#   フィールド: [code: 0成功・1未整形・2中止（中止は例外で伝えるため0か1だけ）; targets: 必須確認のパス; legacy: 基準時点で未整形だった対象外のパス; stdout: ruffの標準出力のバイト列;
+#     stderr: ruffの標準エラーのバイト列]
+#   副作用: [なし]
+#   エラー: [なし]
+#   補足: [名前付きタプルで表す。表示は呼出し側が決める]
 # }
-def run_check(root: Path, base: str, runner: Runner) -> int:
+Verdict = namedtuple("Verdict", ["code", "targets", "legacy", "stdout", "stderr"])
+
+
+# {
+#   責務: [check_changes: 変更されたPythonの整形を確認し、表示せずに判定結果を返す]
+#   処理: [1: ruffと設定の存在を確かめる; 2: 基準と候補を求める; 3: 必須確認の対象をruffで確認する; 4: ruffの終了コードを0か1の判定にする]
+#   引数: [root: リポジトリのルート; base: 基準; runner: Ruffの呼出し]
+#   戻り値: [Verdict: 判定結果。中止（不正な基準・ruff未導入・未知の終了コード）はCheckError]
+# }
+def check_changes(root: Path, base: str, runner: Runner) -> Verdict:
     version = runner(["--version"], None)
     if version.returncode != 0:
         raise CheckError("ruffを実行できません。requirements-dev.txtの導入を確認してください")
@@ -274,13 +292,8 @@ def run_check(root: Path, base: str, runner: Runner) -> int:
     base_commit = resolve_base(root, base)
     changes = list_changes(root, base_commit)
     targets, legacy = select_targets(root, changes, runner)
-    if legacy:
-        print(f"基準時点で未整形だった既存Pythonは検査対象外です（{len(legacy)}件）:")
-        for path in legacy:
-            print(f"  - {path}")
     if not targets:
-        print("確認対象の変更Pythonはありません。")
-        return EXIT_OK
+        return Verdict(EXIT_OK, targets, legacy, b"", b"")
     result = runner(
         [
             "format",
@@ -295,29 +308,104 @@ def run_check(root: Path, base: str, runner: Runner) -> int:
         ],
         None,
     )
-    print(result.stdout.decode("utf-8", "replace"), end="")
-    print(result.stderr.decode("utf-8", "replace"), end="", file=sys.stderr)
     if result.returncode == 0:
-        print(f"整形確認OK: {len(targets)}件")
-        return EXIT_OK
+        return Verdict(EXIT_OK, targets, legacy, result.stdout, result.stderr)
     if result.returncode == 1:
-        print("整形されていないPythonがあります。対象ファイルを整形してから再確認してください。", file=sys.stderr)
-        return EXIT_UNFORMATTED
+        return Verdict(EXIT_UNFORMATTED, targets, legacy, result.stdout, result.stderr)
     raise CheckError(f"ruff format --check が終了コード{result.returncode}で失敗しました")
 
 
 # {
-#   責務: [main: 基準を受け取り、変更Pythonの整形確認を実行する]
-#   処理: [1: 引数を読む; 2: 既定のruffまたは注入された呼出しで確認する; 3: 中止は説明付きで終了コード2にする]
+#   責務: [run_check: 変更されたPythonの整形を確認し、人向けの表示と終了コードを返す]
+#   処理: [1: check_changesで判定する; 2: 対象外の一覧と確認対象の有無を表示する; 3: ruffの出力を表示し、判定に応じた一行を出す]
+#   引数: [root: リポジトリのルート; base: 基準; runner: Ruffの呼出し]
+#   戻り値: [int: 0は成功、1は未整形あり。中止は例外]
+# }
+def run_check(root: Path, base: str, runner: Runner) -> int:
+    verdict = check_changes(root, base, runner)
+    if verdict.legacy:
+        print(f"基準時点で未整形だった既存Pythonは検査対象外です（{len(verdict.legacy)}件）:")
+        for path in verdict.legacy:
+            print(f"  - {path}")
+    if not verdict.targets:
+        print("確認対象の変更Pythonはありません。")
+        return EXIT_OK
+    print(verdict.stdout.decode("utf-8", "replace"), end="")
+    print(verdict.stderr.decode("utf-8", "replace"), end="", file=sys.stderr)
+    if verdict.code == EXIT_OK:
+        print(f"整形確認OK: {len(verdict.targets)}件")
+        return EXIT_OK
+    print("整形されていないPythonがあります。対象ファイルを整形してから再確認してください。", file=sys.stderr)
+    return EXIT_UNFORMATTED
+
+
+# {
+#   責務: [run_check_json: 同じ判定をCliResultのJSONにして標準出力へ書き、終了コードを人向けと同じにする]
+#   処理: [1: check_changesで判定する; 2: 対象外は警告、未整形は分類つきのエラーにする; 3: 中止はusage（2）のエラーにする; 4: emitで出力する]
+#   引数: [root: リポジトリのルート; base: 基準; runner: Ruffの呼出し]
+#   戻り値: [int: 人向けと同じ終了コード（0・1・2）]
+# }
+def run_check_json(root: Path, base: str, runner: Runner) -> int:
+    try:
+        verdict = check_changes(root, base, runner)
+    except (CheckError, subprocess.TimeoutExpired) as error:
+        result = CliResult(
+            command=COMMAND,
+            exit_code=ExitCode.USAGE,
+            summary={"message": "整形確認を中止しました"},
+            errors=[CliIssue("file", "", "check-aborted", str(error))],
+        )
+        emit(result, json_mode=True)
+        return int(ExitCode.USAGE)
+    result = CliResult(
+        command=COMMAND,
+        exit_code=ExitCode(verdict.code),
+        summary={
+            "message": _json_message(verdict),
+            "checked": len(verdict.targets),
+            "skipped_legacy": len(verdict.legacy),
+            "targets": verdict.targets,
+        },
+        warnings=[CliIssue("file", path, "legacy-unformatted-skipped", LEGACY_REASON) for path in verdict.legacy],
+    )
+    if verdict.code == EXIT_UNFORMATTED:
+        output = verdict.stdout.decode("utf-8", "replace").strip()
+        result.errors.append(CliIssue("file", "", "unformatted", output or "整形されていないPythonがあります"))
+    emit(result, json_mode=True)
+    return verdict.code
+
+
+# {
+#   責務: [_json_message: 判定結果の人向けの一行をJSONのsummary.messageにする]
+#   処理: [1: 未整形なら対象の整形を促す文; 2: 対象が無ければ無い旨; 3: 通過なら件数を入れる]
+#   引数: [verdict: 判定結果]
+#   戻り値: [str: 要約の一行]
+# }
+def _json_message(verdict: Verdict) -> str:
+    if verdict.code == EXIT_UNFORMATTED:
+        return "整形されていないPythonがあります。対象ファイルを整形してから再確認してください。"
+    if not verdict.targets:
+        return "確認対象の変更Pythonはありません。"
+    return f"整形確認OK: {len(verdict.targets)}件"
+
+
+# {
+#   責務: [main: 基準と出力形式を受け取り、変更Pythonの整形確認を実行する]
+#   処理: [1: 引数を読む（--jsonで出力形式を決める）; 2: 既定のruffまたは注入された呼出しで確認する; 3: 中止は説明付きで終了コード2にする]
 #   引数: [argv: コマンドライン引数（省略時はsys.argv）; root: 検査するリポジトリ（省略時は本ファイルの所在から決める）; run_ruff: ruffの呼出し（試験用）]
 #   戻り値: [int: 終了コード。0成功、1未整形、2中止]
 # }
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None, run_ruff: Runner | None = None) -> int:
     parser = argparse.ArgumentParser(description="変更されたPythonだけを固定版Ruffで確認します。")
     parser.add_argument("--base", default="", help="比較の基準コミット。空または全ゼロならHEAD^を使います。")
+    parser.add_argument(
+        "--json", action="store_true", help="結果を一つのJSONとして標準出力へ書きます（終了コードは同じです）。"
+    )
     arguments = parser.parse_args(argv)
     repository = root or Path(__file__).resolve().parents[2]
     runner = run_ruff or make_ruff_runner(repository)
+    if arguments.json:
+        return run_check_json(repository, arguments.base, runner)
     try:
         return run_check(repository, arguments.base, runner)
     except (CheckError, subprocess.TimeoutExpired) as error:
@@ -326,4 +414,5 @@ def main(argv: Sequence[str] | None = None, *, root: Path | None = None, run_ruf
 
 
 if __name__ == "__main__":
+    configure_console_streams()
     raise SystemExit(main())

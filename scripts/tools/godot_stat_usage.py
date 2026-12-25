@@ -10,11 +10,17 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from scripts.core.paths import PROJECT_ROOT
+from scripts.tools.cli_atomic_write import atomic_write_text
+from scripts.tools.cli_exit_code import ExitCode
+from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_render import configure_console_streams, emit
+from scripts.tools.cli_result import CliResult
 
 
 CONTRACT_RELATIVE = Path("godot/data/team_contract.json")
 PLAYER_RELATIVE = Path("scripts/match/player.py")
 DOC_RELATIVE = Path("doc/Godot能力値対応表.md")
+COMMAND = "godot-stat-usage"
 GODOT_SEARCH_DIRS = ("godot/scripts/match", "godot/scripts/core")
 PYTHON_SEARCH_DIRS = ("scripts/match",)
 KIND_PRIMARY = "主キー"
@@ -223,47 +229,56 @@ def doc_is_current(rows: Sequence[StatRow], root: Path = PROJECT_ROOT) -> bool:
 
 # {
 #   責務: [write_doc: 生成した対応表を明示的に保存します]
-#   処理: [1: 対応行から本文を作ります; 2: 保存先の親ディレクトリを確認して書き込みます]
+#   処理: [1: 対応行から本文を作ります; 2: 保存先の親ディレクトリを確認し、同じフォルダの一時ファイル経由で原子的に置き換えます]
 #   引数: [root: プロジェクトのルート]
 #   戻り値: [Path: 保存したファイルのパスです]
-#   副作用: [doc/Godot能力値対応表.md を上書きします]
+#   副作用: [doc/Godot能力値対応表.md を置き換えます。途中で失敗しても既存の表は壊れません]
 # }
 def write_doc(root: Path = PROJECT_ROOT) -> Path:
     # 本文の生成に失敗した場合は既存の表を壊さないよう、先に本文を作ります。
     text = render_markdown(build_rows(root))
     path = root / DOC_RELATIVE
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    atomic_write_text(path, text, encoding="utf-8")
     return path
 
 
 # {
-#   責務: [main: 対応表の表示・生成・検査をCLIから実行し、結果を終了コードへ反映します]
-#   処理: [1: 引数を解析します; 2: --writeなら保存します; 3: --checkなら未参照キーと差分を検査します; 4: 指定なしなら標準出力へ表示します]
-#   引数: [argv: CLI引数。Noneならプロセスの引数です]
-#   戻り値: [int: 成功0、未参照キー・差分1、読込や構文などのエラー2です]
+#   責務: [usage_error: 使い方の誤りを、指定の形式（JSONまたは人向け）で報告します]
+#   処理: [1: 使い方の誤り（終了コード2）の結果を作ります; 2: emitで出力します]
+#   引数: [json_mode: JSONで出力するか; message: 誤りの理由]
+#   戻り値: [int: 終了コード2]
 # }
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--write", action="store_true", help="対応表を doc/Godot能力値対応表.md へ明示的に保存します")
-    group.add_argument("--check", action="store_true", help="保存済みの表と未参照の主キーを検査します")
-    args = parser.parse_args(argv)
-    try:
-        if args.write:
-            path = write_doc(PROJECT_ROOT)
-            print(f"GODOT STAT USAGE: GENERATED {path}")
-            return 0
-        rows = build_rows(PROJECT_ROOT)
-        if not args.check:
-            print(render_markdown(rows), end="")
-            return 0
-        unused = unused_primary_keys_from_rows(rows)
-        current = doc_is_current(rows, PROJECT_ROOT)
-    except (OSError, ValueError, KeyError) as error:
-        # 失敗を成功と誤表示せず、再生成も自動では行いません。
-        print(f"GODOT STAT USAGE: ERROR: {error}")
-        return 2
+def usage_error(json_mode: bool, message: str) -> int:
+    result = CliResult(
+        command=COMMAND,
+        exit_code=ExitCode.USAGE,
+        summary={"message": message},
+        errors=[CliIssue("argument", "--dry-run", "invalid-usage", message)],
+    )
+    emit(result, json_mode=json_mode)
+    return int(ExitCode.USAGE)
+
+
+# {
+#   責務: [check_result: 検査の結果を、人向けの行またはJSONの結果にして出力し、終了コードを返します]
+#   処理: [1: 未参照キーと差分を集める; 2: JSONなら分類つきの結果を出す; 3: 人向けは従来の行を出す]
+#   引数: [json_mode: JSONで出力するか; unused: 未参照の主キー一覧; current: 保存済みの表が最新か]
+#   戻り値: [int: 通過0、未参照キー・差分1]
+# }
+def check_result(json_mode: bool, unused: list[str], current: bool) -> int:
+    if json_mode:
+        result = CliResult(
+            command=COMMAND, summary={"message": "GODOT STAT USAGE: PASS", "unused": unused, "current": current}
+        )
+        result.errors.extend(CliIssue("file", str(PLAYER_RELATIVE), "unused-primary-key", key) for key in unused)
+        if not current:
+            result.errors.append(CliIssue("file", str(DOC_RELATIVE), "stale-doc", "保存済みの表が現在の生成結果と違います"))
+        if result.errors:
+            result.exit_code = ExitCode.VALIDATION
+            result.summary["message"] = "GODOT STAT USAGE: FAIL"
+        emit(result, json_mode=True)
+        return int(result.exit_code)
     if unused:
         print("GODOT STAT USAGE: UNUSED PRIMARY KEYS: " + ", ".join(unused))
     if not current:
@@ -274,5 +289,104 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+# {
+#   責務: [write_result: --writeの結果を、人向けまたはJSONで出力し、--dry-runでは書かずに予定だけを出します]
+#   処理: [1: dry-runなら保存先の予定だけを作る; 2: 通常は対応表を保存する; 3: 結果を出力する]
+#   引数: [json_mode: JSONで出力するか; dry_run: 書かずに予定だけを表示するか]
+#   戻り値: [int: 0]
+# }
+def write_result(json_mode: bool, dry_run: bool) -> int:
+    path = PROJECT_ROOT / DOC_RELATIVE
+    if dry_run:
+        if json_mode:
+            result = CliResult(
+                command=COMMAND, summary={"message": "GODOT STAT USAGE: WOULD GENERATE", "dry_run": True, "changed": 1}
+            )
+            result.artifacts.append({"path": str(path), "action": "would_modify"})
+            emit(result, json_mode=True)
+        else:
+            print(f"GODOT STAT USAGE: WOULD GENERATE {path}")
+        return 0
+    written = write_doc(PROJECT_ROOT)
+    if json_mode:
+        result = CliResult(command=COMMAND, summary={"message": "GODOT STAT USAGE: GENERATED", "dry_run": False, "changed": 1})
+        result.artifacts.append({"path": str(written), "action": "modified"})
+        emit(result, json_mode=True)
+    else:
+        print(f"GODOT STAT USAGE: GENERATED {written}")
+    return 0
+
+
+# {
+#   責務: [main: 対応表の表示・生成・検査をCLIから実行し、結果を終了コードへ反映します]
+#   処理: [1: 引数を解析し、--dry-runは--writeとだけ組み合わせる; 2: --writeなら保存（dry-runは予定だけ）します; 3: --checkなら未参照キーと差分を検査します;
+#     4: 指定なしなら標準出力へ表示します（--jsonは要約のJSON）]
+#   引数: [argv: CLI引数。Noneならプロセスの引数です]
+#   戻り値: [int: 成功0、未参照キー・差分1、読込や構文などのエラー2です]
+# }
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--write", action="store_true", help="対応表を doc/Godot能力値対応表.md へ明示的に保存します")
+    group.add_argument("--check", action="store_true", help="保存済みの表と未参照の主キーを検査します")
+    parser.add_argument("--json", action="store_true", help="結果を一つのJSONとして標準出力へ書きます（終了コードは同じです）")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="--writeと一緒に指定すると、保存せず保存先の予定だけを表示します"
+    )
+    args = parser.parse_args(argv)
+    if args.dry_run and not args.write:
+        return usage_error(args.json, "--dry-run は --write と一緒に指定してください")
+    try:
+        if args.write:
+            return write_result(args.json, args.dry_run)
+        rows = build_rows(PROJECT_ROOT)
+        if not args.check:
+            if args.json:
+                return _plain_json(rows)
+            print(render_markdown(rows), end="")
+            return 0
+        unused = unused_primary_keys_from_rows(rows)
+        current = doc_is_current(rows, PROJECT_ROOT)
+    except (OSError, ValueError, KeyError) as error:
+        # 失敗を成功と誤表示せず、再生成も自動では行いません。
+        return _error(args.json, error)
+    return check_result(args.json, unused, current)
+
+
+# {
+#   責務: [_plain_json: 表示のみのJSON指定で、対応行の要約を出します]
+#   処理: [1: 主キー・行動傾向・旧キーの件数と未参照キーを集める; 2: JSONで出力する]
+#   引数: [rows: build_rowsの結果]
+#   戻り値: [int: 0]
+# }
+def _plain_json(rows: list[StatRow]) -> int:
+    unused = unused_primary_keys_from_rows(rows)
+    summary = {"message": "GODOT STAT USAGE: ROWS", "rows": len(rows), "unused": unused}
+    emit(CliResult(command=COMMAND, summary=summary), json_mode=True)
+    return 0
+
+
+# {
+#   責務: [_error: 読込・構文などのエラーを、失敗として出力します]
+#   処理: [1: 終了コード2の結果を作る; 2: 指定の形式で出力する]
+#   引数: [json_mode: JSONで出力するか; error: 発生した例外]
+#   戻り値: [int: 終了コード2]
+# }
+def _error(json_mode: bool, error: Exception) -> int:
+    message = f"GODOT STAT USAGE: ERROR: {error}"
+    result = CliResult(
+        command=COMMAND,
+        exit_code=ExitCode.USAGE,
+        summary={"message": message},
+        errors=[CliIssue("file", "", "invalid-data", str(error))],
+    )
+    if json_mode:
+        emit(result, json_mode=True)
+    else:
+        print(message)
+    return int(ExitCode.USAGE)
+
+
 if __name__ == "__main__":
+    configure_console_streams()
     raise SystemExit(main())
