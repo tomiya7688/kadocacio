@@ -139,8 +139,9 @@
 - 移植していない操作: 選択・表示の切替え（`toggle_league`、`toggle_tournament`、`toggle_watch`）と、チームファイル側の名前の一括書換え（`rename_team_reference`）です。どちらも画面または別の経路の責務で、この段の対象外です。
 - 照合（第四段）: `scripts/tools/godot_league_editor_fixture.py`が一時フォルダでPythonの`LeagueManager`とテンプレート関数を動かし、`godot/tests/run_league_editor_checks.gd`が操作列ごとに状態・結果文言・保存回数・書かれたファイルを照合します。検査は391件、失敗0です。
 - 既知の差（意図して残した差）: Pythonの`json.load`は標準外のJSONも読みますが、Godotは厳格に読みます。Pythonの例外文は、Godot側では固定の日本語文言に置き換えます。テンプレートが無い時の文言は「テンプレートが見つかりません」に統一します。
-- Pythonの指摘（直さず報告のみ）: 所属の振替えで、チームの`league`が空のままになります（`delete_league`。再現済み。所属は「Aリーグ」になり、`choices_by_id`の`league`は空です）。テンプレートIDは英数字と`_-`以外を黙って削除します（`../ok1`は`ok1.json`になります。再現済み）。
-- 未確認（コードの読取りのみ）: `configure_tournament`が途中の検査で失敗すると、それまでの変更が残る見込みです。`rename_tournament`は`tournament_progress`の鍵を直しません（開幕前は影響が無い見込みです）。
+- Pythonの指摘（直さず報告のみ）: 所属の振替えで、チームの`league`が空のままになります（`delete_league`。再現済み。所属は「Aリーグ」になり、`choices_by_id`の`league`は空です）。テンプレートIDは英数字と`_-`以外を黙って削除します（`../ok1`は`ok1.json`になり、ファイルの中と一覧のIDは`../ok1`のままです。再現済み）。
+- Pythonと同じにした注意点（Python側を動かして確認済み）: `configure_tournament`は、途中の検査で失敗しても、それまでに変えた値がメモリ上に残ります。画面から呼ぶ時は、全ての値を確かめてから渡します。
+- 確認して問題が無かった点: `rename_tournament`は`tournament_progress`の鍵を直接は直しませんが、続けて行う日程の作り直しで全体が作り直されるため、古い名前は残りません。
 - 未移植: `simulate_fixture`、セーブの画面です。このため #136 は続行中です。
 
 ## #138 の進捗
