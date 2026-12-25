@@ -427,8 +427,9 @@ func _remember_partial(result: Dictionary) -> void:
 	if not partial_paths.has(partial):
 		partial_paths.append(partial)
 	var team_id: String = str(result.get("id", ""))
-	# 下書きにIDが無い時だけ採用します。IDを持つ時は保存のたびに同じIDになるため、そのままにします。
-	if not team_id.is_empty() and str(draft.payload.get(TeamIdentity.ID_KEY, "")).is_empty():
+	# 下書きのIDが空（空白だけを含む）の時だけ採用します。判定はTeamIdentity.normalize_team_idに揃え、不正なIDは採用しません。
+	var draft_id: Dictionary = TeamIdentity.normalize_team_id(draft.payload.get(TeamIdentity.ID_KEY, ""))
+	if not team_id.is_empty() and (draft_id["ok"] as bool) and (draft_id["id"] as String).is_empty():
 		draft.payload[TeamIdentity.ID_KEY] = team_id
 
 
