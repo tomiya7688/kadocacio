@@ -157,7 +157,8 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 | `scripts/league/league_manager.py` の `simulate_fixture` | `LeagueMatchSimulator.simulate_fixture` | 消化済みなら計算せず結果を返し、チームが無ければ0-0、それ以外は1試合を計算して `LeagueSeasonProgress.apply_headless_results` で記録します。 |
 | `scripts/league/league_simulation_workers.py` の `_run_headless_league_match` | `LeagueMatchSimulator.play_match` | 試合入力（会場HOME・固定刻み・刻み上限・文字列の種）を作り、`MatchKernel` の START・刻み表の登録・STEP を、FULLTIMEか刻み上限まで行います。 |
 
-- 試合入力は `MatchKernel.from_input` に渡し、拒否された時は理由を結果に入れて記録しません（`finish_reason` は `rejected`）。
+- 試合入力は `MatchKernel.from_input` に渡します。拒否された時は `play_match` の戻り値の `finish_reason` が `rejected` になり、理由は `failure` に入ります。この試合は記録しません。
+- `simulate_fixture` の戻り値は記録後の試合の結果で、`finish_reason` と `failure` を含みません。計算が完了しなかったことは、試合が未消化のまま（`played` が偽）かで判断し、理由が必要な時は `play_match` を呼びます。
 - 刻み上限は既定で18000（Pythonの `MAX_FULL_MATCH_STEPS`）です。引数で変えられ、カーネルの上限も同じ値にします。
 - 完了していない試合（刻み上限）は `LeagueSeasonProgress.apply_headless_results` が記録しません（Pythonの `fulltime` の判定と同じです）。
 
