@@ -134,7 +134,15 @@
 - 完了（第三段・セーブ）: 形式の移行、状態との相互変換、一覧の診断、読込・保存・新規作成・削除、移行前のバックアップ、チームスナップショットの作成と復元を移植しました。壊れたセーブは上書きしません。
 - 照合（第三段）: `scripts/tools/godot_league_save_fixture.py`が一時フォルダで実際の`LeagueManager`を動かし、`run_league_save_checks.gd`が照合します。Godotが書いたセーブはPythonで読み直して確かめます。
 - 性能（第三段の続き）: 大きなセーブのJSONの読み書きを、正規表現による一括の字句検査と、断片の一括連結で速くしました。約7.3MBのセーブで、`load_save` は約13.1秒から約4.7秒になりました（詳細は[Godotリーグ進行](Godotリーグ進行.md)の「性能」）。
-- 未移植: `simulate_fixture`、リーグ編集、テンプレートファイルの読み書き、セーブの画面です。このため #136 は続行中です。
+- 完了（第四段・リーグ編集とテンプレート）: 開幕前後の編集を`league_editing.gd`（`LeagueEditing`）へ、テンプレートの一覧・読込み・保存・作成・改名・削除を`league_template_files.gd`（`LeagueTemplateFiles`）へ移植しました。失敗は文字列で返し、成功は空文字です。テンプレートの書込みは`TeamFileStore.write_text_atomic`で、Pythonと同じく改行無し・Windowsで`CRLF`にします。
+- 移植した編集操作: リーグの追加・改名・削除・上位リーグ設定（`cycle_upper_league`を含む）、所属・優先リーグの割当て、大会の追加・改名・削除・設定、大会の対象リーグの切替え、試合日の変更、開幕済みの判定です。
+- 移植していない操作: 選択・表示の切替え（`toggle_league`、`toggle_tournament`、`toggle_watch`）と、チームファイル側の名前の一括書換え（`rename_team_reference`）です。どちらも画面または別の経路の責務で、この段の対象外です。
+- 照合（第四段）: `scripts/tools/godot_league_editor_fixture.py`が一時フォルダでPythonの`LeagueManager`とテンプレート関数を動かし、`godot/tests/run_league_editor_checks.gd`が操作列ごとに状態・結果文言・保存回数・書かれたファイルを照合します。検査は391件、失敗0です。
+- 既知の差（意図して残した差）: Pythonの`json.load`は標準外のJSONも読みますが、Godotは厳格に読みます。Pythonの例外文は、Godot側では固定の日本語文言に置き換えます。テンプレートが無い時の文言は「テンプレートが見つかりません」に統一します。
+- Pythonの指摘（直さず報告のみ）: 所属の振替えで、チームの`league`が空のままになります（`delete_league`。再現済み。所属は「Aリーグ」になり、`choices_by_id`の`league`は空です）。テンプレートIDは英数字と`_-`以外を黙って削除します（`../ok1`は`ok1.json`になり、ファイルの中と一覧のIDは`../ok1`のままです。再現済み）。
+- Pythonと同じにした注意点（Python側を動かして確認済み）: `configure_tournament`は、途中の検査で失敗しても、それまでに変えた値がメモリ上に残ります。画面から呼ぶ時は、全ての値を確かめてから渡します。
+- 確認して問題が無かった点: `rename_tournament`は`tournament_progress`の鍵を直接は直しませんが、続けて行う日程の作り直しで全体が作り直されるため、古い名前は残りません。
+- 未移植: `simulate_fixture`、セーブの画面です。このため #136 は続行中です。
 
 ## #138 の進捗
 

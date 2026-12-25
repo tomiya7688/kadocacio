@@ -22,6 +22,32 @@ ver num.num.num
 
 ---
 
+ver 0.7.122
+
+Godot版に、リーグと大会の編集とテンプレートの読み書きを足しました（#136）
+
+追加したファイル
+
+- godot/scripts/league/league_editing.gd
+- godot/scripts/league/league_editing.gd.uid
+- godot/scripts/league/league_template_files.gd
+- godot/scripts/league/league_template_files.gd.uid
+- godot/tests/run_league_editor_checks.gd
+- godot/tests/run_league_editor_checks.gd.uid
+- scripts/tools/godot_league_editor_fixture.py
+
+変更したファイル
+
+- godot/scripts/data/team_file_store.gd
+- scripts/tools/godot_runner.py
+- scripts/tools/CONTEXT.md
+- tests/test_godot_runner.py
+- doc/Godotリーグ進行.md
+- doc/Godot移行.md
+- doc/versions.md
+
+---
+
 ver 0.7.121
 
 大きなリーグのセーブの読み書きを速くしました（#136）。

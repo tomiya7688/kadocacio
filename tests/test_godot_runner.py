@@ -221,9 +221,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 12段（元・検証・復号・保存庫・編集・チームファイル・修復・画面の状態・画面・日程・リーグ進行・セーブ）の
-        # どれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
-        stage_count = 12
+        # 13段（元・検証・復号・保存庫・編集・チームファイル・修復・画面の状態・画面・日程・リーグ進行・セーブ・
+        # リーグ編集）のどれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
+        stage_count = 13
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
@@ -240,7 +240,13 @@ class GodotRunnerTests(unittest.TestCase):
                     patch("scripts.tools.godot_league_schedule_fixture.write_fixture", return_value=(Path("league"), {})),
                     patch("scripts.tools.godot_league_season_fixture.write_fixture", return_value=(Path("season"), {})),
                     patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=(Path("save"), {})),
+                    patch(
+                        "scripts.tools.godot_league_editor_fixture.write_fixture",
+                        return_value=(Path("editor_league"), {}),
+                    ),
                     patch("scripts.tools.godot_team_oracle.assert_sources_unchanged"),
+                    patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=[]),
+                    patch.object(Path, "read_text", return_value="{}"),
                     patch.object(runner, "run_checked", side_effect=fake_run),
                 ):
                     self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), 1)
@@ -253,6 +259,10 @@ class GodotRunnerTests(unittest.TestCase):
                 self.subTest(status=status),
                 patch("scripts.tools.godot_league_save_fixture.write_fixture", return_value=saved),
                 patch("scripts.tools.godot_league_save_fixture.verify_godot_saves", return_value=[]),
+                patch(
+                    "scripts.tools.godot_league_editor_fixture.write_fixture",
+                    return_value=(Path("editor_league"), {"league_editor": "hash"}),
+                ),
                 patch.object(Path, "read_text", return_value="{}"),
                 patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})),
                 patch(
@@ -277,11 +287,11 @@ class GodotRunnerTests(unittest.TestCase):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
                 # 実行順は 元 → 編集 → チームファイル → 修復 → 日程 → リーグ進行 → セーブ です。
                 # 失敗した時は最初の段だけを照合して止まります。
-                stages = ("file", "editor", "team_file", "league", "season", "save")
+                stages = ("file", "editor", "team_file", "league", "season", "save", "league_editor")
                 expected = [call({name: "hash"}) for name in (stages if status == 0 else stages[:1])]
                 self.assertEqual(unchanged.call_args_list, expected)
                 if status == 0:
-                    self.assertIn("res://tests/run_league_save_checks.gd", checked.call_args_list[-1].args[0])
+                    self.assertIn("res://tests/run_league_editor_checks.gd", checked.call_args_list[-1].args[0])
         with patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):
             with self.assertRaises(subprocess.TimeoutExpired):
                 runner.run_team_checks(Path("engine"), Path("project"), 5)
