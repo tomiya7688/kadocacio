@@ -136,5 +136,4 @@ flowchart TD
 ## 未移植（後続の段）
 
 - `simulate_fixture`（試合の実行。結果の入力は移植済みの `apply_headless_results` / `record_result` で受けます）
-- リーグとトーナメントの編集、テンプレートファイルの読み書き
 - セーブを扱う画面と、通常の入口の切替え
