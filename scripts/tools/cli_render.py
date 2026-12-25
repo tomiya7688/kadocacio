@@ -26,6 +26,20 @@ def to_console_text(text: str, encoding: str | None) -> str:
 
 
 # {
+#   責務: [configure_console_streams: 標準出力と標準エラーで表せない文字があっても、--helpや結果表示を落とさないようにする]
+#   処理: [1: 標準出力と標準エラーごとに、reconfigureができるものだけerrors=backslashreplaceに変える; 2: 変えられない出力先（試験の差し替えなど）は何もしない]
+#   引数: []
+#   戻り値: [None: 既存の出力先の設定を変える]
+#   副作用: [sys.stdoutとsys.stderrの誤り時の扱いを変える。UTF-8で表せる文字の出力は変わらない]
+# }
+def configure_console_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
+
+
+# {
 #   責務: [_write_line: 一行を出力先の文字コードで安全に書く]
 #   処理: [1: 出力先のencodingで変換する; 2: 改行を付けて書く]
 #   引数: [stream: 出力先; text: 一行の文字列]

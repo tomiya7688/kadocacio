@@ -17,10 +17,19 @@ var settings: GodotSettingsOverlay
 var current_route: String = "menu"
 var _content: Control
 var _previous_focus: WeakRef
+# 閉じる操作で終了する処理です。検査では記録用へ差し替えます。
+var quit_action: Callable = _request_exit
 var _repository: UiPreferencesRepository = UiPreferencesRepository.new()
 
 
+# {
+#   責務: [_ready: 設定と一覧を読み、最初の画面と設定画面を作ります]
+#   処理: [1: ウィンドウを閉じる操作を自分で扱います; 2: 画面を組み立てます; 3: smoke指定なら終了します]
+#   引数: []
+#   戻り値: [void: 画面を作ります]
+# }
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	theme = MenuTheme.build()
 	preferences = _repository.load_preferences(MigrationPaths.preferences_path())
 	catalog = TeamJsonRepository.new().discover(MigrationPaths.team_roots())
@@ -43,6 +52,39 @@ func _ready() -> void:
 		_request_exit.call_deferred()
 
 
+# {
+#   責務: [_notification: ウィンドウを閉じる操作を受け取ります]
+#   処理: [1: 閉じる要求の通知を閉じる処理へ渡します]
+#   引数: [what: 通知の番号]
+#   戻り値: [void: 他の通知は扱いません]
+# }
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_close_window()
+
+
+# {
+#   責務: [_close_window: 未保存の編集があれば一度だけ止め、それ以外は終了します]
+#   処理: [1: チームエディタが拒否したら理由の見える状態にします; 2: 設定画面は閉じ、閉じられなければその案内欄にも理由を出します; 3: 拒否されなければ終了します]
+#   引数: []
+#   戻り値: [void: 終了するか、画面に理由を示します]
+# }
+func _close_window() -> void:
+	if page is GodotTeamEditorView and not (page as GodotTeamEditorView).request_close():
+		if settings.visible:
+			close_settings()
+		if settings.visible:
+			settings.status.text = TeamEditorSession.UNSAVED_CLOSE
+		return
+	quit_action.call()
+
+
+# {
+#   責務: [show_route: 指定した画面へ切り替えます]
+#   処理: [1: 前の画面を外します; 2: シーンを作り、画面ごとの状態とシグナルをつなぎます]
+#   引数: [route: 画面の名前]
+#   戻り値: [void: 画面を切り替えます]
+# }
 func show_route(route: String) -> void:
 	if (settings != null and settings.visible) or not ROUTES.has(route):
 		return
@@ -53,6 +95,9 @@ func show_route(route: String) -> void:
 	page = (ROUTES[route] as PackedScene).instantiate() as Control
 	if page is GodotMatchTestView:
 		(page as GodotMatchTestView).catalog = catalog
+	elif page is GodotTeamEditorView:
+		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
+		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
 	_content.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if page is GodotMainMenuView:
@@ -65,10 +110,26 @@ func show_route(route: String) -> void:
 		var match_view: GodotMatchTestView = page as GodotMatchTestView
 		match_view.back_requested.connect(show_route.bind("menu"))
 		match_view.home.search.grab_focus()
+	elif page is GodotTeamEditorView:
+		var editor_view: GodotTeamEditorView = page as GodotTeamEditorView
+		editor_view.back_requested.connect(_leave_team_editor)
+		editor_view.focus_start()
 	else:
 		var notice: MigrationNoticeView = page as MigrationNoticeView
 		notice.back_requested.connect(show_route.bind("menu"))
 		notice.back_button.grab_focus()
+
+
+# {
+#   責務: [_leave_team_editor: チームエディタからメニューへ戻り、書き換えがあれば試合テスト用の一覧を読み直します]
+#   処理: [1: ファイルを書き換えた時だけ再探索します; 2: メニューを表示します]
+#   引数: []
+#   戻り値: [void: 画面を切り替えます]
+# }
+func _leave_team_editor() -> void:
+	if (page as GodotTeamEditorView).session.files_changed:
+		catalog = TeamJsonRepository.new().discover(MigrationPaths.team_roots())
+	show_route("menu")
 
 
 func open_settings() -> void:
@@ -94,11 +155,19 @@ func close_settings() -> void:
 		focused.grab_focus()
 
 
+# {
+#   責務: [_input: Escで設定画面を開閉します]
+#   処理: [1: 変換中の入力欄では何もしません; 2: 設定を開閉します]
+#   引数: [event: 入力イベント]
+#   戻り値: [void: 扱った入力は消費します]
+# }
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.is_pressed() or event.is_echo():
 		return
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if focused is LineEdit and (focused as LineEdit).has_ime_text():
+		return
+	if focused is TextEdit and (focused as TextEdit).has_ime_text():
 		return
 	if focused is OptionButton and (focused as OptionButton).get_popup().visible:
 		return

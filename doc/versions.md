@@ -47,6 +47,87 @@ Godot版で、リーグの1試合を描画なしで計算し、結果を記録�
 
 ---
 
+ver 0.7.124
+
+開発ツール4つ（整形確認・文脈文書の生成・Godotの能力値調査・リーグ負荷試験）を共通のCLI契約に合わせました（#115）
+
+追加したファイル
+
+- tests/test_context_docs_cli.py
+- tests/test_godot_stat_usage_cli.py
+- tests/test_league_stress_test_cli.py
+
+変更したファイル
+
+- doc/開発者CLI契約.md
+- doc/開発者ツール対応表.md
+- scripts/tools/check_changed_format.py
+- scripts/tools/cli_render.py
+- scripts/tools/context_docs.py
+- scripts/tools/godot_stat_usage.py
+- scripts/tools/league_stress_test.py
+- tests/test_check_changed_format.py
+- tests/test_cli_console_encoding.py
+- tests/test_context_docs.py
+- doc/versions.md
+
+---
+
+ver 0.7.123
+
+Godot版のチームエディタで、チームの一覧・新規作成・編集・修復・保存・削除を画面から行えるようにしました（#138）
+
+追加したファイル
+
+- doc/Godotチームエディタ.md
+- godot/scripts/app/team_editor/team_editor_draft.gd
+- godot/scripts/app/team_editor/team_editor_draft.gd.uid
+- godot/scripts/app/team_editor/team_editor_field.gd
+- godot/scripts/app/team_editor/team_editor_field.gd.uid
+- godot/scripts/app/team_editor/team_editor_info_panel.gd
+- godot/scripts/app/team_editor/team_editor_info_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_issue_panel.gd
+- godot/scripts/app/team_editor/team_editor_issue_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_list_panel.gd
+- godot/scripts/app/team_editor/team_editor_list_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_locations.gd
+- godot/scripts/app/team_editor/team_editor_locations.gd.uid
+- godot/scripts/app/team_editor/team_editor_player_panel.gd
+- godot/scripts/app/team_editor/team_editor_player_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/scripts/app/team_editor/team_editor_session.gd.uid
+- godot/scripts/app/team_editor/team_editor_view.gd
+- godot/scripts/app/team_editor/team_editor_view.gd.uid
+- godot/scripts/app/team_editor/team_editor_widgets.gd
+- godot/scripts/app/team_editor/team_editor_widgets.gd.uid
+- godot/tests/support/failing_team_file_store.gd
+- godot/tests/support/failing_team_file_store.gd.uid
+- godot/tests/team_editor_screen_tests.gd
+- godot/tests/team_editor_screen_tests.gd.uid
+- godot/tests/team_editor_session_tests.gd
+- godot/tests/team_editor_session_tests.gd.uid
+
+変更したファイル
+
+- AGENTS.md
+- doc/Godot移行.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/data/team_editor_contract.json
+- godot/scenes/app/team_editor.tscn
+- godot/scripts/app/bootstrap.gd
+- godot/scripts/app/main_menu_view.gd
+- godot/scripts/data/migration_paths.gd
+- godot/scripts/data/team_file_store.gd
+- godot/tests/run_tests.gd
+- scripts/tools/godot_runner.py
+- scripts/tools/godot_team_editor_contract.py
+- tests/test_godot_runner.py
+- doc/versions.md
+- tests/test_godot_team_editor.py
+
+---
+
 ver 0.7.122
 
 Godot版に、リーグと大会の編集とテンプレートの読み書きを足しました（#136）
