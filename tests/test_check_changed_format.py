@@ -477,3 +477,40 @@ def test_abort_cases_keep_exit_two_in_both_formats(repo, capsys, monkeypatch):
     (repo / "ruff.toml").unlink()
     assert module.main(["--base", base, "--json"], root=repo, run_ruff=fake_runner(repo, [])) == module.EXIT_ERROR
     assert json.loads(capsys.readouterr().out)["errors"][0]["rule"] == "check-aborted"
+
+
+# {
+#   責務: [test_ruff_diagnostic_is_kept_in_errors: ruffが終了コード2で失敗した時、その診断（ファイル名・行・理由）が人向けの標準エラーとJSONのreasonに残ることを確かめる]
+#   処理: [1: 変更を作り、終了コード2と診断を返す試験用Ruffを渡す; 2: 人向けの標準エラーに診断が出て終了コード2になることを確かめる; 3: --jsonのreasonに診断が入り、標準出力がJSON1つだけであることを確かめる]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準出力と標準エラーの捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_ruff_diagnostic_is_kept_in_errors(repo, capsys):
+    base = git(repo, "rev-parse", "HEAD").strip()
+    commit_files(repo, "change", {"formatted.py": "x = 2\n"})
+
+    def broken(arguments, stdin):
+        if list(arguments) == ["--version"]:
+            return subprocess.CompletedProcess(arguments, 0, b"ruff 0.16.8\n", b"")
+        return subprocess.CompletedProcess(arguments, 2, b"", b"formatted.py:1:1: E999 SyntaxError\n")
+
+    assert module.main(["--base", base], root=repo, run_ruff=broken) == module.EXIT_ERROR
+    assert "E999" in capsys.readouterr().err
+    code, payload = _json_run(repo, base, capsys, broken)
+    assert code == module.EXIT_ERROR
+    assert payload["errors"][0]["rule"] == "check-aborted"
+    assert "formatted.py:1:1: E999" in payload["errors"][0]["reason"]
+
+
+# {
+#   責務: [test_json_argument_errors_are_json: --jsonの指定がある引数誤りもJSONにし、終了コード2で止まることを確かめる]
+#   処理: [1: 値の無い--baseを--jsonと一緒に渡す; 2: 終了コード2（SystemExit）になることを確かめる; 3: 標準出力がJSON1つだけで、invalid-usageであることを確かめる]
+#   引数: [repo: 試験用リポジトリ; capsys: 標準出力の捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_json_argument_errors_are_json(repo, capsys):
+    with pytest.raises(SystemExit) as info:
+        module.main(["--json", "--base"], root=repo, run_ruff=fake_runner(repo, []))
+    assert info.value.code == module.EXIT_ERROR
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["errors"][0]["rule"] == "invalid-usage"

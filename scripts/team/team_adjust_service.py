@@ -81,6 +81,25 @@ def category_summaries(payload: dict, options: dict) -> dict[str, tuple[float, s
 
 
 # {
+#   責務: [count_changed_items: 調整前後で値が実際に変わった選手×項目の数を数える]
+#   処理: [1: 選手の位置ごとに両側の辞書を比べる; 2: 片側にだけあるキーや値の違うキーを数える; 3: 合計を返す]
+#   引数: [before_players: 調整前の選手一覧（読むだけ）; after_players: 調整後の選手一覧（読むだけ）]
+#   戻り値: [int: 値が変わった選手×項目の数]
+# }
+def count_changed_items(before_players: list, after_players: list) -> int:
+    total = 0
+    for old, new in zip(before_players, after_players):
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            if old != new:
+                total += 1
+            continue
+        for key in set(old) | set(new):
+            if old.get(key) != new.get(key):
+                total += 1
+    return total
+
+
+# {
 #   責務: [adjust_team_payload: チューナーと同じ条件で能力値を自動調整し、結果を返す]
 #   処理: [1: 依頼の基準値・裏パラメータを設定へ反映する; 2: 基準値と設定を読む; 3: 選手の範囲を決めて既存の調整関数を呼ぶ; 4: 調整前後の要約と変わった選手数を数える]
 #   引数: [payload: チームデータ（能力値を書き換える）; request: 調整の条件; options: チューナーの既定設定; rng: 乱数源（GUIはエディタの乱数、CLIは--seedの乱数）]
@@ -109,7 +128,8 @@ def adjust_team_payload(payload: dict, request: AdjustRequest, *, options: dict,
     include_hidden = bool(settings.get("裏パラメータ自動調整", True))
     before_players = deepcopy(players) if isinstance(players, list) else []
     before = category_summaries(payload, options)
-    changes = auto_adjust_payload(
+    # 戻り値（正規化前に数えた件数）は使わず、下で変更の実数を数え直す。
+    auto_adjust_payload(
         payload,
         targets,
         tuner_categories(options),
@@ -119,9 +139,10 @@ def adjust_team_payload(payload: dict, request: AdjustRequest, *, options: dict,
     )
     after_players = payload.get("選手一覧", [])
     changed_players = sum(1 for old, new in zip(before_players, after_players) if old != new)
+    changed_items = count_changed_items(before_players, after_players)
     after = category_summaries(payload, options)
     return AdjustOutcome(
-        changes=changes,
+        changes=changed_items,
         changed_players=changed_players,
         targets=targets,
         include_hidden=include_hidden,

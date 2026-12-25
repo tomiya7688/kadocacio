@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import statistics
 import sys
 import time
+import traceback
 from collections import namedtuple
 from datetime import datetime
 from pathlib import Path
@@ -437,6 +439,34 @@ def _usage(settings: StressSettings, issue: CliIssue) -> int:
 
 
 # {
+#   責務: [_settings_error: 環境変数の誤り（数値にできない値など）を、ゲームを起動せずに使い方の誤り（終了コード2）として報告する]
+#   処理: [1: 誤りの結果を作る; 2: 指定の形式（--jsonならJSON）で出力する]
+#   引数: [json_mode: JSONで出力するか; error: 環境変数を読んだ時のValueError]
+#   戻り値: [int: 終了コード2]
+# }
+def _settings_error(json_mode: bool, error: ValueError) -> int:
+    issue = CliIssue("argument", "", "invalid-environment", f"{type(error).__name__}: {error}")
+    result = CliResult(COMMAND, ExitCode.USAGE, {"message": "環境変数の指定に誤りがあります"}, errors=[issue])
+    emit(result, json_mode=json_mode)
+    return int(ExitCode.USAGE)
+
+
+# {
+#   責務: [_execution_failure: ゲームの生成・実行・既定ログ保存の例外を、実行失敗（終了コード3）として報告する]
+#   処理: [1: --debug指定時だけstack traceを標準エラーへ出す; 2: 例外の型と文面を1件の誤りにする; 3: 指定の形式で出力する]
+#   引数: [settings: 実行の設定; error: 捕まえた例外; debug: --debugの指定]
+#   戻り値: [int: 終了コード3（ExitCode.EXECUTION）]
+# }
+def _execution_failure(settings: StressSettings, error: Exception, debug: bool) -> int:
+    if debug:
+        traceback.print_exception(error, file=sys.stderr)
+    issue = CliIssue("file", "", "run-failed", f"{type(error).__name__}: {error}")
+    result = CliResult(COMMAND, ExitCode.EXECUTION, {"message": "負荷試験の実行に失敗しました"}, errors=[issue])
+    emit(result, json_mode=settings.json_mode)
+    return int(ExitCode.EXECUTION)
+
+
+# {
 #   責務: [_plan: ゲームを起動せず、決まった設定と保存先の予定だけを表示する]
 #   処理: [1: 設定の要約を作る; 2: --outputは書かない旨を警告にする; 3: 結果を出力する]
 #   引数: [settings: 実行の設定]
@@ -495,6 +525,25 @@ def _finish(settings: StressSettings, game) -> int:
 
 
 # {
+#   責務: [_execute_game: ゲームを作って実行し、必ず結果を書く。JSON指定時は標準出力の診断を標準エラーへ向ける]
+#   処理: [1: JSON指定なら標準出力を標準エラーへ向ける; 2: ゲームを作って実行する; 3: 終了時に結果が無ければ時間切れとして書く]
+#   引数: [settings: 実行の設定; game_factory: ゲームを作る関数（省略時はNinetyMatchStressGame）]
+#   戻り値: [object: 終えたゲーム（summaryとlog_pathを持つ）]
+#   エラー: [Exception: 生成・実行・結果保存の例外はそのまま伝える（呼出し元が終了コード3にする）]
+# }
+def _execute_game(settings: StressSettings, game_factory: Callable | None):
+    redirect = contextlib.redirect_stdout(sys.stderr) if settings.json_mode else contextlib.nullcontext()
+    with redirect:
+        game = (game_factory or NinetyMatchStressGame)(settings)
+        try:
+            game.run()
+        finally:
+            if not game._summary_written:
+                game._write_summary(timed_out=True)
+    return game
+
+
+# {
 #   責務: [_output_failure: 計測後の--outputの書込み失敗を、実行失敗（終了コード3）として報告する]
 #   処理: [1: 保存済みの計測結果（LOG_DIR）をartifactsに残す; 2: 書けなかった--outputはartifactsに入れない; 3: 人向けとJSONの両方で同じ終了コードを返す]
 #   引数: [settings: 実行の設定; game: 終えたゲーム（log_pathを持つ）; error: 書込みで起きたOSError]
@@ -517,24 +566,27 @@ def _output_failure(settings: StressSettings, game, error: OSError) -> int:
 
 # {
 #   責務: [main: 引数と環境変数から設定を決め、負荷試験を実行するか計画だけを表示する]
-#   処理: [1: 引数を解析して設定を決める; 2: 出力先の誤りは起動前に終了コード2にする; 3: dry-runは計画だけ表示する; 4: ゲームを実行し、必ず結果を書く; 5: 結果を出力する]
+#   処理: [1: 引数を解析して設定を決める（環境変数の誤りは終了コード2）; 2: 出力先の誤りは起動前に終了コード2にする; 3: dry-runは計画だけ表示する;
+#     4: ゲームを実行し、必ず結果を書く（例外は終了コード3）; 5: 結果を出力する]
 #   引数: [argv: CLI引数（省略時はsys.argv）; game_factory: 設定を受けてゲームを作る関数（試験の差し替え点。省略時はNinetyMatchStressGame）]
-#   戻り値: [int: 0は完了（時間切れを含む）、2は使い方の誤り、3は--outputの書込み失敗]
+#   戻り値: [int: 0は完了（時間切れを含む）、2は使い方の誤り、3は実行・--outputの書込み失敗]
 #   副作用: [実行時はゲームを起動し、LOG_DIRにJSONを書く。--outputの指定があれば同じ内容を書く]
 # }
 def main(argv: Sequence[str] | None = None, *, game_factory: Callable | None = None) -> int:
-    settings = resolve_settings(build_parser().parse_args(argv), os.environ)
+    args = build_parser().parse_args(argv)
+    try:
+        settings = resolve_settings(args, os.environ)
+    except ValueError as error:
+        return _settings_error(bool(args.json), error)
     issue = _output_problem(settings)
     if issue is not None:
         return _usage(settings, issue)
     if settings.dry_run:
         return _plan(settings)
-    game = (game_factory or NinetyMatchStressGame)(settings)
     try:
-        game.run()
-    finally:
-        if not game._summary_written:
-            game._write_summary(timed_out=True)
+        game = _execute_game(settings, game_factory)
+    except Exception as error:
+        return _execution_failure(settings, error, debug=bool(args.debug))
     if settings.output:
         try:
             atomic_write_text(

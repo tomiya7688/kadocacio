@@ -37,6 +37,9 @@
 
 `--help` はJSON指定があっても通常の文章を表示します。
 
+`--json` を付けた引数の誤り（値の無いオプションや排他指定など）は、`check_changed_format`・`godot_stat_usage`・`league_stress_test` でもJSONの終了コード2になります（共通解析器 `ContractArgumentParser`）。`check_changed_format` は読むだけのため、書込み系の引数（`--dry-run`・`--output`・`--overwrite`・`--debug`）を持ちません（`write_options=False`）。
+`league_stress_test` は、環境変数（`KADOKA_STRESS_*`）の数値の誤りを終了コード2、ゲームの生成・実行・既定ログ保存の例外を終了コード3の結果にします。通常は stack trace を出さず、`--debug` 指定時だけ標準エラーへ出します。`--json` の時はゲーム中の標準出力を標準エラーへ向け、標準出力は結果のJSON1つだけです。
+
 ## 既定の動作と書く指定
 
 書込み系は、既定の動作がツールごとに違います。呼出元の後方互換を保つため、従来の既定は変えていません。

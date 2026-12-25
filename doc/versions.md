@@ -137,7 +137,17 @@ ver 0.7.126
 - scripts/team/CONTEXT.md
 - scripts/team/team_editor.py
 - scripts/tools/CONTEXT.md
+- tests/test_check_changed_format.py
 - tests/test_cli_console_encoding.py
+- godot/README.md
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/tests/team_editor_session_tests.gd
+- scripts/tools/check_changed_format.py
+- scripts/tools/cli_parser.py
+- scripts/tools/godot_stat_usage.py
+- scripts/tools/league_stress_test.py
+- tests/test_godot_stat_usage_cli.py
+- tests/test_league_stress_test_cli.py
 
 ---
 

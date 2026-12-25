@@ -42,6 +42,8 @@ func _initialize() -> void:
 	_test_last_playable_delete()
 	_test_resume_padded_id()
 	_test_partial_retry_after_leftover()
+	_test_partial_blank_id("empty", "")
+	_test_partial_blank_id("spaces", "   ")
 	_test_description_single_cr()
 	_test_list_playable_reason()
 	_test_delete_target_change()
@@ -681,6 +683,34 @@ func _test_partial_retry_after_leftover() -> void:
 	_use_store(session, Callable())
 	_expect(session.save(), "retry: save again: " + session.message)
 	_expect(not FileAccess.file_exists(teams.path_join("乙.json")), "retry: B is removed on the next save")
+
+
+# {
+#   責務: [_test_partial_blank_id: 下書きのIDが空または空白だけの時に、部分保存で採用されたIDを再保存でも保つことを確かめます]
+#   処理: [1: 保存済みの下書きのIDを指定の空値にし、改名で旧ファイルの削除だけを失敗させる; 2: 部分保存のIDが下書きに採用されたことと、残ったファイルのIDが同じことを確かめる; 3: 削除できる状態で別名に再保存し、同じIDのファイルだけが残ることを確かめる]
+#   引数: [label: 検査名に使う識別子; blank: 下書きに入れる空のIDの文字列（空文字または空白のみ）]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_partial_blank_id(label: String, blank: String) -> void:
+	var session: TeamEditorSession = _session("blank_id_" + label)
+	session.create("initial", "", "中", "balanced")
+	session.draft.set_team_field("チーム名", "甲")
+	_expect(session.save(), "blank %s: first save %s" % [label, session.message])
+	var teams: String = session.locations.write_root
+	session.draft.payload[TeamIdentity.ID_KEY] = blank
+	_use_store(session, func(path: String) -> int:
+		return FAILED if path.ends_with("/甲.json") else DirAccess.remove_absolute(path))
+	session.draft.set_team_field("チーム名", "乙")
+	_expect(not session.save() and session.is_error, "blank %s: old removal fails: %s" % [label, session.message])
+	var adopted: Dictionary = TeamIdentity.normalize_team_id(session.draft.payload.get(TeamIdentity.ID_KEY, ""))
+	var adopted_id: String = adopted["id"] as String
+	_expect(adopted["ok"] as bool and not adopted_id.is_empty(), "blank %s: the partial id is adopted" % label)
+	_expect(FileAccess.get_file_as_string(teams.path_join("乙.json")).contains("\"チームID\": \"%s\"" % adopted_id), "blank %s: the partial file has the adopted id" % label)
+	_use_store(session, Callable())
+	session.draft.set_team_field("チーム名", "丙")
+	_expect(session.save(), "blank %s: retry with the same id: %s" % [label, session.message])
+	_expect(_json_names(teams) == PackedStringArray(["丙.json"]), "blank %s: no extra file is left: %s" % [label, str(_json_names(teams))])
+	_expect(FileAccess.get_file_as_string(teams.path_join("丙.json")).contains("\"チームID\": \"%s\"" % adopted_id), "blank %s: the id is kept" % label)
 
 
 # {
