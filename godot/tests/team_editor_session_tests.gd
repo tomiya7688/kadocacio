@@ -66,6 +66,7 @@ func _test_create_save_reload() -> void:
 	session.edited(session.draft.set_team_field("チーム名", "検査チーム"))
 	_expect(not session.confirm_back, "editing cancels the discard confirmation")
 	_expect(session.save() and not session.draft.dirty and session.files_changed, "save: " + session.message)
+	_expect(session.message.contains("試合に読込可能"), "a valid team is claimed loadable: " + session.message)
 	_expect(session.draft.source_relative == "検査チーム.json", "file name follows team name")
 	var saved: Dictionary = session.draft.payload.duplicate(true)
 	_expect(session.back() and session.draft == null, "back without changes")

@@ -101,6 +101,7 @@ func _run() -> void:
 	await _capture("issues.png")
 	await _click(view.issue_panel.repair_button)
 	_expect(view.session.draft.issues().is_empty() and view.tab_buttons[2].text == "問題 0件", "repair button")
+	_expect(view.issue_panel.summary.text.contains("試合に読み込めます"), "a valid team is shown as loadable: " + view.issue_panel.summary.text)
 	await _key(KEY_ESCAPE)
 	_expect(app.settings.visible, "Esc opens settings")
 	await _key(KEY_ESCAPE)
