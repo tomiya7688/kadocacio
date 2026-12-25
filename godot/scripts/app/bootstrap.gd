@@ -1,6 +1,6 @@
 class_name KadocalcioBootstrap
 extends Control
-## UI route orchestration only. Repositories own I/O; no match simulation here.
+## UI route orchestration only. Repositories own I/O; match stepping lives in match_view/.
 
 const ROUTES: Dictionary = {
 	"menu": preload("res://scenes/app/main_menu.tscn"),
@@ -8,6 +8,7 @@ const ROUTES: Dictionary = {
 	"league_editor": preload("res://scenes/app/league_editor.tscn"),
 	"team_editor": preload("res://scenes/app/team_editor.tscn"),
 	"match_test": preload("res://scenes/app/match_test.tscn"),
+	"match_view": preload("res://scenes/app/match_view.tscn"),
 }
 
 var preferences: UiPreferences
@@ -17,6 +18,8 @@ var settings: GodotSettingsOverlay
 var current_route: String = "menu"
 var _content: Control
 var _previous_focus: WeakRef
+# 次に開く観戦画面へ渡す試合です。画面へ渡した後は持ち続けません。
+var _pending_session: MatchViewSession
 # 閉じる操作で終了する処理です。検査では記録用へ差し替えます。
 var quit_action: Callable = _request_exit
 var _repository: UiPreferencesRepository = UiPreferencesRepository.new()
@@ -81,7 +84,7 @@ func _close_window() -> void:
 
 # {
 #   責務: [show_route: 指定した画面へ切り替えます]
-#   処理: [1: 前の画面を外します; 2: シーンを作り、画面ごとの状態とシグナルをつなぎます]
+#   処理: [1: 前の画面を外します; 2: シーンを作り、画面ごとの状態とシグナルをつなぎます（観戦画面には預かった試合を渡し、戻る先はチーム選択です）]
 #   引数: [route: 画面の名前]
 #   戻り値: [void: 画面を切り替えます]
 # }
@@ -95,6 +98,9 @@ func show_route(route: String) -> void:
 	page = (ROUTES[route] as PackedScene).instantiate() as Control
 	if page is GodotMatchTestView:
 		(page as GodotMatchTestView).catalog = catalog
+	elif page is GodotMatchView:
+		(page as GodotMatchView).session = _pending_session
+		_pending_session = null
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
@@ -109,7 +115,12 @@ func show_route(route: String) -> void:
 	elif page is GodotMatchTestView:
 		var match_view: GodotMatchTestView = page as GodotMatchTestView
 		match_view.back_requested.connect(show_route.bind("menu"))
+		match_view.start_requested.connect(start_match)
 		match_view.home.search.grab_focus()
+	elif page is GodotMatchView:
+		var watching: GodotMatchView = page as GodotMatchView
+		watching.back_requested.connect(show_route.bind("match_test"))
+		watching.focus_start()
 	elif page is GodotTeamEditorView:
 		var editor_view: GodotTeamEditorView = page as GodotTeamEditorView
 		editor_view.back_requested.connect(_leave_team_editor)
@@ -118,6 +129,19 @@ func show_route(route: String) -> void:
 		var notice: MigrationNoticeView = page as MigrationNoticeView
 		notice.back_requested.connect(show_route.bind("menu"))
 		notice.back_button.grab_focus()
+
+
+# {
+#   責務: [start_match: 開始済みの試合を観戦画面へ渡して切り替えます]
+#   処理: [1: 設定画面の表示中は無視します; 2: 試合を預けて画面を切り替えます]
+#   引数: [session: 開始済みの試合]
+#   戻り値: [void]
+# }
+func start_match(session: MatchViewSession) -> void:
+	if settings.visible:
+		return
+	_pending_session = session
+	show_route("match_view")
 
 
 # {

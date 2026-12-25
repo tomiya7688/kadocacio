@@ -42,6 +42,8 @@
 | 23 | #142 90試合の実測・プロファイル・性能ゲート | #137, #141 |
 | 24 | #143 Windows配布・旧セーブ確認・Godotへ入口切替 | #138, #139, #140, #141, #142 |
 
+#135の第一段（3D表示と最小HUD）の設計と残件は [Godot試合表示](Godot試合表示.md) を参照します。
+
 ## #128 の進捗
 
 - 完了（予約キックの適用）: `pending_kick_apply_system.gd`（`PendingKickApplySystem`）が、Pythonの`update_pending_kick`の後半と`start_offside_free_kick`（#129）を移しました。接触時点に達した予約を、パス系（オフサイドなら受け手の位置から`FREE_KICK`を始め、「(受け手名)のオフサイド」を記録し案内「FREE KICK」0.72秒）・GKパント・シュート・クリアの既存の解放へ振り分けます。パス成功・パスのオフサイド・パント・シュート・クリア・保持者変更による取消しを、実エンジンの186条件でPython参照と照合しました（`pending_kick_apply_tests.gd`、誤差1e-9）。毎刻みの登録は後に`decisions`段階へ配線済みです（ver 0.7.97）。

@@ -21,7 +21,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 16)
 	column.add_child(grid)
-	for entry: Array in [["league_start", "リーグ戦を開始", "シーズンを始める / 本体は移行待ち"], ["league_editor", "リーグ戦エディタ", "大会の配置と日程 / 本体は移行待ち"], ["team_editor", "チームエディタ", "チームの作成・編集・保存"], ["match_test", "試合テスト", "チーム・会場を選択 / 演算は移行待ち"]]:
+	for entry: Array in [["league_start", "リーグ戦を開始", "シーズンを始める / 本体は移行待ち"], ["league_editor", "リーグ戦エディタ", "大会の配置と日程 / 本体は移行待ち"], ["team_editor", "チームエディタ", "チームの作成・編集・保存"], ["match_test", "試合テスト", "チーム・会場を選んで3D観戦"]]:
 		var control: Button = UiLayout.button((entry[1] as String) + "\n" + (entry[2] as String))
 		control.custom_minimum_size.x = 400
 		control.size_flags_vertical = Control.SIZE_EXPAND_FILL
