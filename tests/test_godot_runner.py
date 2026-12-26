@@ -163,6 +163,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_intelligence_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
@@ -174,6 +175,19 @@ class GodotRunnerTests(unittest.TestCase):
                 self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, False), test_status or negative_status)
                 self.assertEqual(negative.called, not test_status)
                 self.assertEqual(smoke.called, not (test_status or negative_status))
+
+    # {
+    #   責務: [test_prediction_checks_run_the_script_with_a_fixture: 勝敗予想の検査が参照値を作ってから実Godotの検査を走らせることを確かめる]
+    #   処理: [1: 参照値の作成と実行を差し替える; 2: 終了コードと引数を確かめる]
+    #   引数: []
+    #   戻り値: [void]
+    # }
+    def test_prediction_checks_run_the_script_with_a_fixture(self):
+        with patch("scripts.tools.godot_prediction_fixture.write_prediction_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_prediction_checks(Path("engine"), Path("project"), 5), 0)
+        command = checked.call_args.args[0]
+        self.assertIn("res://tests/match_prediction_tests.gd", command)
+        self.assertIn("fixture.json", command)
 
     def test_execute_stops_after_failed_team_parity(self):
         with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
