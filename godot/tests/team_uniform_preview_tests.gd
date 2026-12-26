@@ -34,6 +34,7 @@ func _run() -> void:
 	_root_dir = args[at + 1].replace("\\", "/").path_join("uniform_preview")
 	DirAccess.make_dir_recursive_absolute(_root_dir.path_join("uniforms"))
 	_test_preview_layout()
+	_test_grid_line_width()
 	_test_pick_with_panel()
 	_test_repeat_timing()
 	_test_repeat_stops()
@@ -60,6 +61,26 @@ func _test_preview_layout() -> void:
 	_expect(TeamEditorUniformPreview.py_round(2.4) == 2 and TeamEditorUniformPreview.py_round(2.6) == 3, "other values round to nearest")
 	_expect(TeamEditorUniformPreview.cell_rect(Rect2i(0, 0, 10, 4), 1, 0, 4, 1) == Rect2i(2, 0, 3, 4), "a half-pixel edge follows Python rounding")
 	_expect(TeamEditorUniformPreview.cell_rect(Rect2i(0, 0, 2, 2), 0, 0, 5, 5) == Rect2i(0, 0, 1, 1), "a cell is at least one pixel")
+
+
+# {
+#   責務: [_test_grid_line_width: 960x540と1280x720で、格子の枠線が画面で1画素以上あることを確かめます]
+#   処理: [1: 設計の1280x720に対する縮尺を各画面の大きさから求めます; 2: 枠線の太さと縮尺の積が1以上か確かめます; 3: 実際の表示の縮尺でも同じ条件を確かめます]
+#   引数: []
+#   戻り値: [void: 検査の結果を数えます]
+# }
+func _test_grid_line_width() -> void:
+	for size: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720)]:
+		var scale: float = minf(float(size.x) / 1280.0, float(size.y) / 720.0)
+		var physical: float = TeamEditorUniformGrid.line_width_for_scale(scale) * scale
+		_expect(physical >= 1.0, "grid lines are at least one pixel at %dx%d: %.3f" % [size.x, size.y, physical])
+	var grid: TeamEditorUniformGrid = TeamEditorUniformGrid.new()
+	root.add_child(grid)
+	var final: Transform2D = grid.get_viewport().get_final_transform()
+	var live: float = minf(final.get_scale().x, final.get_scale().y)
+	_expect(grid._line_width() * live >= 1.0, "the live grid line is at least one pixel: %.3f" % (grid._line_width() * live))
+	root.remove_child(grid)
+	grid.free()
 
 
 # {

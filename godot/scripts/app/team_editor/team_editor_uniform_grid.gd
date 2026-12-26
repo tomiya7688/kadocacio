@@ -169,6 +169,31 @@ func _key(event: InputEventKey) -> void:
 
 
 # {
+#   責務: [line_width_for_scale: 画面で1画素以上になる枠線の太さを返します]
+#   処理: [1: 画面の拡大率が1未満なら、その逆数で太さを広げます; 2: 1以上なら標準の1.0を返します]
+#   引数: [scale: 画面上の拡大率（1.0が等倍、0.75は縮小）]
+#   戻り値: [float: 枠線の太さ（部品の座標の単位）]
+# }
+static func line_width_for_scale(scale: float) -> float:
+	# 縮小時は線が1画素未満になって消えるため、逆数で太さを補います。
+	if scale <= 0.0:
+		return 1.0
+	return maxf(1.0, 1.0 / scale)
+
+
+# {
+#   責務: [_line_width: 現在の表示倍率で枠線の太さを返します]
+#   処理: [1: 表示の変換から拡大率を求めます; 2: line_width_for_scaleへ渡します]
+#   引数: []
+#   戻り値: [float: 枠線の太さ]
+# }
+func _line_width() -> float:
+	# canvas_itemsの縮尺は表示の最終変換に含まれるため、そこから拡大率を取ります。
+	var final: Transform2D = get_viewport().get_final_transform()
+	return line_width_for_scale(minf(final.get_scale().x, final.get_scale().y))
+
+
+# {
 #   責務: [_draw: 選択中の部位の画素を、色つきの格子と枠で描きます]
 #   処理: [1: 行一覧を読みます; 2: 各画素を描色で塗ります; 3: 格子線とカーソルを重ねます]
 #   引数: []
@@ -178,6 +203,7 @@ func _draw() -> void:
 	var rows: Array = rows_source.call() as Array if rows_source.is_valid() else []
 	var size: float = _cell_size()
 	var origin: Vector2 = _origin()
+	var line: float = _line_width()
 	for y: int in rows.size():
 		var row: Array = rows[y] as Array
 		for x: int in row.size():
@@ -185,6 +211,6 @@ func _draw() -> void:
 			if resolve_color.is_valid():
 				color = resolve_color.call(str(row[x])) as Color
 			draw_rect(Rect2(origin + Vector2(x * size, y * size), Vector2(size, size)), color)
-			draw_rect(Rect2(origin + Vector2(x * size, y * size), Vector2(size, size)), Color(0.25, 0.27, 0.29), false, 1.0)
+			draw_rect(Rect2(origin + Vector2(x * size, y * size), Vector2(size, size)), Color(0.25, 0.27, 0.29), false, line)
 	if has_focus():
 		draw_rect(Rect2(origin + Vector2(cursor.x * size, cursor.y * size), Vector2(size, size)), Color(0.95, 0.80, 0.20), false, 3.0)
