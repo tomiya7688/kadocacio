@@ -22,6 +22,32 @@ ver num.num.num
 
 ---
 
+ver 0.7.134
+
+勝敗予想の照合に控えのいるケースを加え、照合データの作成ツールに試験を追加しました（#135）
+
+追加したファイル
+
+- tests/test_godot_prediction_fixture.py
+
+  勝敗予想の照合データの作成を確かめる試験
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/tests/match_prediction_tests.gd
+
+  控えを置く操作を追加
+
+- scripts/tools/godot_prediction_fixture.py
+
+  控えのいるケースを追加
+
+---
+
 ver 0.7.133
 
 Godot版のチームエディタに、試合での見え方の表示・色の抽出・増減ボタンの長押しを追加しました（#138）
