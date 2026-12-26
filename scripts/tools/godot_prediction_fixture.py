@@ -39,7 +39,10 @@ def make_cases() -> list[dict]:
     for tactic in TACTICS:
         cases.append({"name": f"tactic_away_{tactic}", "ops": [op("AWAY", "tactic", tactic)]})
     cases += [
-        {"name": "tactic_home_ULTRA_ATTACK_away_ULTRA_DEFEND", "ops": [op("HOME", "tactic", "ULTRA_ATTACK"), op("AWAY", "tactic", "ULTRA_DEFEND")]},
+        {
+            "name": "tactic_home_ULTRA_ATTACK_away_ULTRA_DEFEND",
+            "ops": [op("HOME", "tactic", "ULTRA_ATTACK"), op("AWAY", "tactic", "ULTRA_DEFEND")],
+        },
         {"name": "venue_home_HOME", "ops": [op("HOME", "venue", "HOME")]},
         {"name": "venue_away_HOME", "ops": [op("AWAY", "venue", "HOME")]},
         {"name": "venue_home_AWAY", "ops": [op("HOME", "venue", "AWAY")]},
@@ -56,7 +59,15 @@ def make_cases() -> list[dict]:
         {"name": "sent_off_all_outfield_home", "ops": [op("HOME", "sent_off", 10)]},
         {"name": "sent_off_keeper_away", "ops": [op("AWAY", "sent_off_keeper")]},
         {"name": "no_keeper_home", "ops": [op("HOME", "remove_keeper")]},
-        {"name": "combo_away", "ops": [op("AWAY", "tactic", "DEFEND"), op("AWAY", "venue", "HOME"), op("AWAY", "bench_clear"), op("AWAY", "sent_off", 1)]},
+        {
+            "name": "combo_away",
+            "ops": [
+                op("AWAY", "tactic", "DEFEND"),
+                op("AWAY", "venue", "HOME"),
+                op("AWAY", "bench_clear"),
+                op("AWAY", "sent_off", 1),
+            ],
+        },
     ]
     return cases
 
@@ -105,8 +116,14 @@ def apply_python(match: Match, operations: list[dict]) -> None:
 def forecast_dict(team) -> dict:
     values = evaluate_team(team)
     return {
-        "attack": values.attack, "defense": values.defense, "keeper": values.keeper, "control": values.control,
-        "endurance": values.endurance, "intelligence": values.intelligence, "manager": values.manager, "bench": values.bench,
+        "attack": values.attack,
+        "defense": values.defense,
+        "keeper": values.keeper,
+        "control": values.control,
+        "endurance": values.endurance,
+        "intelligence": values.intelligence,
+        "manager": values.manager,
+        "bench": values.bench,
     }
 
 
@@ -125,11 +142,18 @@ def python_case(home: dict, away: dict, case: dict) -> dict:
     except StopIteration:
         return {**case, "expected": {"valid": False}}
     probabilities = outcome_probabilities(match.home, match.away)
-    return {**case, "expected": {
-        "valid": True, "home_forecast": forecast_dict(match.home), "away_forecast": forecast_dict(match.away),
-        "home_xg": home_xg, "away_xg": away_xg, "probabilities": list(probabilities),
-        "percentages": list(percentage_triplet(probabilities)),
-    }}
+    return {
+        **case,
+        "expected": {
+            "valid": True,
+            "home_forecast": forecast_dict(match.home),
+            "away_forecast": forecast_dict(match.away),
+            "home_xg": home_xg,
+            "away_xg": away_xg,
+            "probabilities": list(probabilities),
+            "percentages": list(percentage_triplet(probabilities)),
+        },
+    }
 
 
 # {
