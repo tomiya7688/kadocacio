@@ -86,6 +86,16 @@ def _classify(error: BaseException) -> tuple[str, ExitCode]:
 
 
 # {
+#   責務: [classify_error: 例外を分類名と終了コードへ対応付ける（他の開発者CLIからの公開入口）]
+#   処理: [1: _classifyへ委ねる]
+#   引数: [error: 発生した例外]
+#   戻り値: [tuple: 分類名と終了コード]
+# }
+def classify_error(error: BaseException) -> tuple[str, ExitCode]:
+    return _classify(error)
+
+
+# {
 #   責務: [_write_report: 結果JSONを途中状態が残らないように書き出す]
 #   処理: [1: 親フォルダを作る; 2: 同じフォルダの一時ファイルへ書いて原子的に置き換える]
 #   引数: [path: 出力先; result: 実行結果]

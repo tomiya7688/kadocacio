@@ -22,6 +22,56 @@ ver num.num.num
 
 ---
 
+ver 0.7.132
+
+評価ツール2つを共通のCLI契約に合わせる（#115）
+
+追加したファイル
+
+- tests/test_ai_evaluator_cli.py
+
+  AI評価の入力誤り・dry-run・保存失敗・JSON出力の検査
+
+- tests/test_developer_evaluator_cli.py
+
+  リーグ評価の終了コード・dry-run・一覧・再開・JSON出力の検査
+
+変更したファイル
+
+- doc/versions.md
+
+  この版の記録
+
+- doc/クラス一覧.md
+
+  EvaluatorInputErrorを追加
+
+- doc/開発者CLI契約.md
+
+  評価ツール2つの既定の動作と終了コードを追加
+
+- doc/開発者ツール対応表.md
+
+  評価ツール2つの対応状況を更新
+
+- run_ai_evaluator.bat
+
+  終了コードを呼出し元へ返し、待機を省けるように変更
+
+- scripts/tools/ai_evaluator.py
+
+  JSON出力・dry-run・入力検査を追加し、既存の結果を上書きしないように変更
+
+- scripts/tools/cli_runner.py
+
+  例外の分類を他のツールから使える入口を追加
+
+- scripts/tools/developer_league_evaluator.py
+
+  JSON出力・dry-run・入力検査を追加し、終了コードを契約に合わせた
+
+---
+
 ver 0.7.131
 
 Godot版で、リーグ戦の日付を進め、試合の計算・順位表・日程・結果を画面で見られるようにしました（#136）
