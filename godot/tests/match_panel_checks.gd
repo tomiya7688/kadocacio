@@ -22,6 +22,7 @@ func run(view: GodotMatchView, root: Window) -> Array[String]:
 	await _check_log_and_stats(view)
 	await _check_player_list(view, root)
 	await _check_sizes(view, root)
+	await _check_result_closes_list(view, root)
 	root.size = Vector2i(1280, 720)
 	await _settle(view)
 	return _failures
@@ -172,16 +173,22 @@ func _check_player_list(view: GodotMatchView, root: Window) -> void:
 
 # {
 #   責務: [_check_sizes: 三つの大きさで、予想と選手一覧の部品が画面内にあり、互いに重ならないことを確かめます]
-#   処理: [1: 大きさを変えて待つ; 2: 予想を出して部品の矩形を集め比べる; 3: 選手一覧を開いて同様に比べる]
+#   処理: [1: 試合を止める; 2: 大きさを変えて待つ; 3: 予想を出して、見えていることを確かめ部品の矩形を集め比べる; 4: 選手一覧を開いて同様に比べる; 5: 停止状態を元に戻す]
 #   引数: [view: 観戦画面; root: 画面の根]
 #   戻り値: [void]
 # }
 func _check_sizes(view: GodotMatchView, root: Window) -> void:
+	# 配置の検査中は試合を止め、予想が時間の進みで消えて検査が素通りしないようにします。
+	var was_paused: bool = view.session.kernel.is_paused()
+	_expect(not view.hud.result_panel.visible, "layout checks run before the result shows")
+	view.playback.set_paused(true)
+	view.refresh(0.0)
 	for size: Vector2i in SIZES:
 		root.size = size
 		await _settle(view)
 		var saved: Array = _force_kickoff(view)
 		await _settle(view)
+		_expect(view.prediction.visible, "%s forecast is visible for the layout check" % str(size))
 		_check_rects(_visible_rects(view.hud), root, "forecast %s" % str(size))
 		_check_side_panel(view, root, "side %s" % str(size))
 		_restore_clock(view, saved)
@@ -191,6 +198,67 @@ func _check_sizes(view: GodotMatchView, root: Window) -> void:
 		_check_rects(_visible_rects(view.player_list), root, "player list %s" % str(size))
 		_key(root, KEY_L)
 		await _settle(view)
+	# 元の停止状態へ戻します（結果欄の有無にかかわらず、再生の状態だけを直接戻します）。
+	view.playback.set_paused(was_paused)
+	view.refresh(0.0)
+
+
+# {
+#   責務: [_check_result_closes_list: 選手一覧を開いたまま結果欄が出ると、一覧が閉じ、結果欄の戻るボタンへフォーカスが移ることを確かめます]
+#   処理: [1: 一覧を開く; 2: 試合終了の状態にして更新し、結果欄の表示と一覧の閉鎖・フォーカスを確かめて元に戻す; 3: 進行エラーで同様に確かめて元に戻す]
+#   引数: [view: 観戦画面; root: 画面の根]
+#   戻り値: [void]
+# }
+func _check_result_closes_list(view: GodotMatchView, root: Window) -> void:
+	var clock: MatchClock = view.session.kernel._state.clock
+	var saved: Array = [clock.state, clock.banner, clock.banner_timer, clock.game_time]
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(view.player_list.visible, "result: list opens before the match ends")
+	clock.state = "FULLTIME"
+	view.refresh(0.0)
+	await _settle(view)
+	_expect_result_closed_list(view, "result at fulltime")
+	_reset_result(view, saved)
+	await _settle(view)
+	# 一覧が開いていることを確かめてから進行エラーを起こします（前の検査で閉じていれば開き直します）。
+	if not view.player_list.visible:
+		_key(root, KEY_L)
+		await _settle(view)
+	_expect(view.player_list.visible, "result: list is open before the playback error")
+	view.playback.error = "test: stopped"
+	view.refresh(0.0)
+	await _settle(view)
+	_expect_result_closed_list(view, "result on playback error")
+	view.playback.error = ""
+	_reset_result(view, saved)
+	await _settle(view)
+
+
+# {
+#   責務: [_expect_result_closed_list: 結果欄が見え、一覧が閉じ、結果欄の戻るボタンがフォーカスを持つことを確かめます]
+#   処理: [1: 一覧が閉じているか確かめる; 2: 結果欄が見えるか確かめる; 3: フォーカスが結果欄の戻るボタンにあるか確かめる]
+#   引数: [view: 観戦画面; label: 失敗時に出す検査名]
+#   戻り値: [void]
+# }
+func _expect_result_closed_list(view: GodotMatchView, label: String) -> void:
+	_expect(not view.player_list.visible, "%s closes the list" % label)
+	_expect(view.hud.result_panel.visible, "%s shows the result" % label)
+	_expect(view.hud.result_back_button.has_focus(), "%s focuses the result back button" % label)
+
+
+# {
+#   責務: [_reset_result: 検査で出した結果欄と操作の状態を元に戻します]
+#   処理: [1: 結果欄を隠し、操作を有効に戻す; 2: 時計の値を元に戻して画面を更新する]
+#   引数: [view: 観戦画面; saved: 時計の元の値]
+#   戻り値: [void]
+# }
+func _reset_result(view: GodotMatchView, saved: Array) -> void:
+	view.hud.result_panel.hide()
+	view.hud.pause_button.disabled = false
+	view.hud.speed_select.disabled = false
+	view.playback.error = ""
+	_restore_clock(view, saved)
 
 
 # {
