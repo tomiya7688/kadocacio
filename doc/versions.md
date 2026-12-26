@@ -22,6 +22,72 @@ ver num.num.num
 
 ---
 
+ver 0.7.133
+
+Godot版のチームエディタに、試合での見え方の表示・色の抽出・増減ボタンの長押しを追加しました（#138）
+
+追加したファイル
+
+- godot/scripts/app/team_editor/team_editor_repeat.gd
+
+  増減ボタンを押し続けた時の連続入力
+
+- godot/scripts/app/team_editor/team_editor_repeat.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/team_editor/team_editor_uniform_preview.gd
+
+  試合表示と同じ選手の絵でユニフォームを見せる欄
+
+- godot/scripts/app/team_editor/team_editor_uniform_preview.gd.uid
+
+  Godotの識別子
+
+- godot/tests/team_uniform_preview_tests.gd
+
+  見え方の表示・色の抽出・長押しの検査
+
+- godot/tests/team_uniform_preview_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+
+  追加した操作と残りの作業を更新
+
+- doc/versions.md
+
+  この版の記録
+
+- godot/README.md
+
+  検査の一覧を更新
+
+- godot/scripts/app/team_editor/team_editor_field.gd
+
+  増減ボタンの長押しに対応
+
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd
+
+  色の抽出を追加し、小さい画面でも区切り線が消えないように変更
+
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+
+  見え方の表示・色の抽出・色の見本を追加
+
+- scripts/tools/godot_runner.py
+
+  ユニフォーム表示の検査を追加
+
+- tests/test_godot_runner.py
+
+  検査の一覧の更新に合わせた確認
+
+---
+
 ver 0.7.132
 
 評価ツール2つを共通のCLI契約に合わせる（#115）
