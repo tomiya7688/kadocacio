@@ -1,3 +1,8 @@
+# {
+#   責務: [KadocalcioBootstrap: 起動の入口として、メニューと各画面の切り替え、設定画面、閉じる操作の扱いを行います。データの読み書きは持ちません]
+#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
+#   補足: [試合の進行はmatch_view/が担当します]
+# }
 class_name KadocalcioBootstrap
 extends Control
 ## UI route orchestration only. Repositories own I/O; match stepping lives in match_view/.
@@ -104,6 +109,8 @@ func show_route(route: String) -> void:
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
+	elif page is GodotLeagueStartView:
+		(page as GodotLeagueStartView).session = LeagueStartSession.new(MigrationPaths.data_root(), catalog)
 	_content.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if page is GodotMainMenuView:
@@ -125,6 +132,10 @@ func show_route(route: String) -> void:
 		var editor_view: GodotTeamEditorView = page as GodotTeamEditorView
 		editor_view.back_requested.connect(_leave_team_editor)
 		editor_view.focus_start()
+	elif page is GodotLeagueStartView:
+		var start_view: GodotLeagueStartView = page as GodotLeagueStartView
+		start_view.back_requested.connect(show_route.bind("menu"))
+		start_view.focus_start()
 	else:
 		var notice: MigrationNoticeView = page as MigrationNoticeView
 		notice.back_requested.connect(show_route.bind("menu"))

@@ -1,3 +1,8 @@
+# {
+#   責務: [GodotMainMenuView: 起動直後のメニューを表示し、4つの移行先の画面への遷移と設定・終了の意図を通知します。画面の切り替えは行いません]
+#   フィールド: [route_buttons: 移行先のボタン（順に並びます）; settings_button: 設定のボタン; exit_button: 終了のボタン]
+#   補足: [route_requested・settings_requested・exit_requestedの通知で意図だけを伝えます]
+# }
 class_name GodotMainMenuView
 extends Control
 ## Four migration entry routes; exposes intent signals only.
@@ -11,6 +16,12 @@ var settings_button: Button
 var exit_button: Button
 
 
+# {
+#   責務: [_ready: メニューの見出しと、移行先のボタンを組み立てます]
+#   処理: [1: 見出しと注記を置きます; 2: 移行先ごとのボタンを2列に並べ、押下で route_requested を通知するようにします; 3: 配列 route_buttons に記録します]
+#   引数: []
+#   戻り値: [void: 子ノードを作ります]
+# }
 func _ready() -> void:
 	var column: VBoxContainer = UiLayout.page(self, "カドカルチョ")
 	column.add_child(UiLayout.label("GODOT EDITION  /  開発プレビュー", 16))
@@ -21,7 +32,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 16)
 	column.add_child(grid)
-	for entry: Array in [["league_start", "リーグ戦を開始", "シーズンを始める / 本体は移行待ち"], ["league_editor", "リーグ戦エディタ", "大会の配置と日程 / 本体は移行待ち"], ["team_editor", "チームエディタ", "チームの作成・編集・保存"], ["match_test", "試合テスト", "チーム・会場を選んで3D観戦"]]:
+	for entry: Array in [["league_start", "リーグ戦を開始", "セーブの新規開始・再開・削除 / 進行画面は移行待ち"], ["league_editor", "リーグ戦エディタ", "大会の配置と日程 / 本体は移行待ち"], ["team_editor", "チームエディタ", "チームの作成・編集・保存"], ["match_test", "試合テスト", "チーム・会場を選んで3D観戦"]]:
 		var control: Button = UiLayout.button((entry[1] as String) + "\n" + (entry[2] as String))
 		control.custom_minimum_size.x = 400
 		control.size_flags_vertical = Control.SIZE_EXPAND_FILL
