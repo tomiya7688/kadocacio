@@ -396,6 +396,11 @@ func _test_flow() -> void:
 		root.size = size
 		await _settle()
 		_check_layout(view, str(size))
+	# 予想・右側の観戦欄・選手一覧は別の検査で、開閉と進行と配置を確かめます。
+	var panel_failures: Array[String] = await MatchPanelChecks.new().run(view, root)
+	for failure: String in panel_failures:
+		_expect(false, "panel: " + failure)
+	_expect(panel_failures.is_empty(), "panel checks")
 	root.size = Vector2i(1280, 720)
 	view.hud.set_names(view.session.home_choice["name"] as String, view.session.away_choice["name"] as String)
 	if not _shot.is_empty():
