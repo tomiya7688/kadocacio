@@ -109,6 +109,8 @@ func _apply(state: MatchState, operations: Array) -> void:
 					player.body.venue_role = value as String
 			"bench_clear":
 				team.bench = []
+			"bench_set":
+				team.bench = (value as Array).duplicate(true)
 			"manager":
 				team.choice["manager"] = value as String
 			"remove_role":

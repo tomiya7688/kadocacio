@@ -188,3 +188,54 @@ def test_make_pure_is_deterministic():
     first = fixture.make_pure()
     assert first == fixture.make_pure()
     assert first["round_values"] == list(fixture.ROUND_VALUES)
+
+
+# {
+#   責務: [case_by_name: 生成済みfixtureの境界ケースを名前で取り出します]
+#   処理: [1: 予想のケース一覧を名前の辞書へ直す; 2: 指定名の期待値を返す]
+#   引数: [document: 生成済みfixtureのJSON; name: ケース名]
+#   戻り値: [dict]: そのケースの期待値（valid・forecast・xG等）
+# }
+def case_by_name(document: dict, name: str) -> dict:
+    cases = {case["name"]: case["expected"] for case in document["prediction"]["cases"]}
+    return cases[name]
+
+
+def test_bench_strength_is_set_only_on_the_side_that_has_bench_players(prediction_output):
+    # 控えを置いたケースでは該当側の控えの強さが0より大きく、反対側は0のままであることを確かめます。
+    document = prediction_output["document"]
+    one_home = case_by_name(document, "bench_one_home")
+    assert one_home["home_forecast"]["bench"] > 0.0
+    assert one_home["away_forecast"]["bench"] == 0.0
+    four_away = case_by_name(document, "bench_four_away_ranked")
+    assert four_away["away_forecast"]["bench"] > 0.0
+    assert four_away["home_forecast"]["bench"] == 0.0
+    both = case_by_name(document, "bench_both_teams")
+    assert both["home_forecast"]["bench"] > 0.0
+    assert both["away_forecast"]["bench"] > 0.0
+
+
+def test_four_bench_players_use_the_mean_of_the_top_three(prediction_output):
+    # 控え4人の能力値1000・5000・3000・2000に対し、上位3人（5000・3000・2000）の平均を5500で割った値になることを手計算で確かめます。
+    # 各項目は同じ値なので、控え1人の平均は能力値÷5500になります。
+    expected_value = (5000 + 3000 + 2000) / 3 / 5500
+    four_away = case_by_name(prediction_output["document"], "bench_four_away_ranked")
+    assert four_away["away_forecast"]["bench"] == pytest.approx(expected_value, abs=1e-9)
+
+
+def test_bench_empty_after_clear_returns_to_base_values(prediction_output):
+    # 控えを置いてから消したケースは、控えを一度も置かない基準ケースと同じ期待値に戻ることを確かめます。
+    document = prediction_output["document"]
+    base = case_by_name(document, "base")
+    assert base["home_forecast"]["bench"] == 0.0
+    assert case_by_name(document, "bench_empty_home") == base
+    assert case_by_name(document, "bench_empty_both") == base
+
+
+def test_apply_python_bench_set_changes_only_the_named_side(prediction_output):
+    # bench_setが指定側の控えだけを置き換え、反対側の控えは空のままであることを確かめます。
+    match = new_match(prediction_output)
+    records = [fixture.bench_record("4000")]
+    fixture.apply_python(match, [{"side": "HOME", "kind": "bench_set", "value": records}])
+    assert match.home.bench == records
+    assert match.away.bench == []

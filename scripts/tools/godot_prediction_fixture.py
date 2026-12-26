@@ -29,6 +29,25 @@ def op(side: str, kind: str, value=None) -> dict:
 
 
 # {
+#   責務: [bench_record: 控えの記録を一人分作ります]
+#   処理: [1: 実データと同じく能力値を文字列で7項目に入れる; 2: 名前と能力値の辞書にまとめる]
+#   引数: [level: 全項目に入れる能力値（文字列の数値、0..5500の範囲）]
+#   戻り値: [dict]: 控えの記録（name・raw）
+# }
+def bench_record(level: str) -> dict:
+    keys = (
+        "ShotAccuracy",
+        "PassingTechnique",
+        "PassInterception",
+        "DashSpeed",
+        "MaxStamina",
+        "MistakeAvoidance",
+        "Intelligence",
+    )
+    return {"name": f"控え{level}", "raw": {key: level for key in keys}}
+
+
+# {
 #   責務: [make_cases: 予想の境界ケースを作ります]
 #   処理: [1: 基準と戦術8種を作る; 2: 会場・控え・監督・欠員・退場・GK不在の組を作る]
 #   引数: []
@@ -46,8 +65,25 @@ def make_cases() -> list[dict]:
         {"name": "venue_home_HOME", "ops": [op("HOME", "venue", "HOME")]},
         {"name": "venue_away_HOME", "ops": [op("AWAY", "venue", "HOME")]},
         {"name": "venue_home_AWAY", "ops": [op("HOME", "venue", "AWAY")]},
-        {"name": "bench_empty_home", "ops": [op("HOME", "bench_clear")]},
-        {"name": "bench_empty_both", "ops": [op("HOME", "bench_clear"), op("AWAY", "bench_clear")]},
+        {"name": "bench_one_home", "ops": [op("HOME", "bench_set", [bench_record("4000")])]},
+        {
+            "name": "bench_four_away_ranked",
+            "ops": [op("AWAY", "bench_set", [bench_record(level) for level in ("1000", "5000", "3000", "2000")])],
+        },
+        {
+            "name": "bench_both_teams",
+            "ops": [op("HOME", "bench_set", [bench_record("4000")]), op("AWAY", "bench_set", [bench_record("2500")])],
+        },
+        {"name": "bench_empty_home", "ops": [op("HOME", "bench_set", [bench_record("4000")]), op("HOME", "bench_clear")]},
+        {
+            "name": "bench_empty_both",
+            "ops": [
+                op("HOME", "bench_set", [bench_record("4000")]),
+                op("AWAY", "bench_set", [bench_record("2500")]),
+                op("HOME", "bench_clear"),
+                op("AWAY", "bench_clear"),
+            ],
+        },
         {"name": "manager_blank_fullwidth_home", "ops": [op("HOME", "manager", "\u3000")]},
         {"name": "manager_blank_nbsp_away", "ops": [op("AWAY", "manager", "\u00a0")]},
         {"name": "manager_none_away", "ops": [op("AWAY", "manager", "")]},
@@ -90,6 +126,8 @@ def apply_python(match: Match, operations: list[dict]) -> None:
                 player.venue_role = item["value"]
         elif kind == "bench_clear":
             team.bench = []
+        elif kind == "bench_set":
+            team.bench = copy.deepcopy(item["value"])
         elif kind == "manager":
             team.manager = item["value"]
         elif kind == "remove_role":
