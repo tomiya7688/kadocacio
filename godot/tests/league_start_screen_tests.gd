@@ -122,6 +122,8 @@ func _check_broken_and_resume(view: GodotLeagueStartView, saves: String) -> void
 	_expect(not view.resume_button.disabled, "loadable row can be resumed")
 	await _click(view.resume_button)
 	_expect(view.session.current_state != null and view.message_label.text == "セーブデータを読み込みました", "resume loads the save: " + view.message_label.text)
+	var direct: Dictionary = view.session.resume("テスト.json")
+	_expect(direct["ok"] == true and direct["saved"] == true, "normal resume reports saved: " + str(direct))
 	_expect(view.detail.text.contains("テスト"), "summary follows the loaded save")
 
 

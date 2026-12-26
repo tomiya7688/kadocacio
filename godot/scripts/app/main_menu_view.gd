@@ -1,3 +1,8 @@
+# {
+#   責務: [GodotMainMenuView: 起動直後のメニューを表示し、4つの移行先の画面への遷移と設定・終了の意図を通知します。画面の切り替えは行いません]
+#   フィールド: [route_buttons: 移行先のボタン（順に並びます）; settings_button: 設定のボタン; exit_button: 終了のボタン]
+#   補足: [route_requested・settings_requested・exit_requestedの通知で意図だけを伝えます]
+# }
 class_name GodotMainMenuView
 extends Control
 ## Four migration entry routes; exposes intent signals only.
@@ -11,6 +16,12 @@ var settings_button: Button
 var exit_button: Button
 
 
+# {
+#   責務: [_ready: メニューの見出しと、移行先のボタンを組み立てます]
+#   処理: [1: 見出しと注記を置きます; 2: 移行先ごとのボタンを2列に並べ、押下で route_requested を通知するようにします; 3: 配列 route_buttons に記録します]
+#   引数: []
+#   戻り値: [void: 子ノードを作ります]
+# }
 func _ready() -> void:
 	var column: VBoxContainer = UiLayout.page(self, "カドカルチョ")
 	column.add_child(UiLayout.label("GODOT EDITION  /  開発プレビュー", 16))

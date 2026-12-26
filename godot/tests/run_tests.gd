@@ -1,3 +1,8 @@
+# {
+#   責務: [run_tests.gd（SceneTree）: 画面の検査を順に実行し、失敗の数を終了コードへ反映します]
+#   フィールド: [_failures: 失敗した検査の数; _assertions: 実行した検査の数; _app: 起動画面（検査対象）; _output: 描画結果の出力先（窓表示の検査で使います）]
+#   補足: [窓表示の検査は--ui-window-testを付けた時だけ描画結果を取ります]
+# }
 extends SceneTree
 ## Native UI assertions. Windowed opt-in additionally captures real render output.
 
@@ -13,6 +18,12 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+# {
+#   責務: [_run: 表示方式・エンジンの版・メイン画面・既定の窓寸法を確かめ、一時データで起動画面を開いて各画面の検査を続けて行います]
+#   処理: [1: 窓表示の指定と表示方式が合うか確かめます; 2: エンジンの主版番号が4か確かめます; 3: メイン画面と窓の寸法・縦横比を確かめます; 4: 一時のデータ基準を設定して表示設定を検査します; 5: 起動画面を開き、メニューのフォーカス・経路・各画面を順に検査します]
+#   引数: []
+#   戻り値: [void: 失敗があれば終了コードを1にします]
+# }
 func _run() -> void:
 	var windowed: bool = OS.get_cmdline_user_args().has("--ui-window-test")
 	_expect(windowed != (DisplayServer.get_name() == "headless"), "expected display backend")

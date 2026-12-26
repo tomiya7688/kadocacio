@@ -186,11 +186,11 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 
 ## 第六段: セーブを選ぶ画面
 
-メインメニューの「リーグ戦を開始」を、移行待ちの案内からセーブの選択画面へ置き換えました。Pythonの `game_app.py` の `new_save` / `resume|` / `delete|` と、`league_rendering.py` のセーブ一覧の表示を移しています。
+メインメニューの「リーグ戦を開始」を、移行待ちの案内からセーブの選択画面へ置き換えました。Pythonの `game_app.py` の `new_save` / `resume\|` / `delete\|` と、`league_rendering.py` のセーブ一覧の表示を移しています。
 
 | Python参照 | Godot側 | 責務 |
 |---|---|---|
-| `GameApp` の `new_save` / `resume|` / `delete|` の操作 | `godot/scripts/app/league_start/league_start_session.gd`（`LeagueStartSession`） | Node無し。置き場とテンプレートを決め、`LeagueSaveStore` の一覧・新規作成・読込・削除を呼び、画面の文言と読み込んだ状態の要約を返します。 |
+| `GameApp` の `new_save` / `resume\|` / `delete\|` の操作 | `godot/scripts/app/league_start/league_start_session.gd`（`LeagueStartSession`） | Node無し。置き場とテンプレートを決め、`LeagueSaveStore` の一覧・新規作成・読込・削除を呼び、画面の文言と読み込んだ状態の要約を返します。 |
 | `league_rendering.py` のセーブ一覧 | `godot/scripts/app/league_start/league_start_view.gd`（`GodotLeagueStartView`） | 名前の入力・新規開始・一覧・途中から再開・削除・メッセージ・要約・戻るの表示と操作だけを受け持ちます。 |
 
 - 置き場は `user_data/saves`、テンプレートは `user_data/config/leagues.json`（無ければ同梱の `leagues.json` を読むだけ）と `user_data/config/league_templates` です。データ基準は `MigrationPaths.data_root()` で、検査では `KADOCALCIO_DATA_ROOT` で一時フォルダへ切り替えます。
@@ -203,6 +203,9 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 ### Python参照との意図した違い
 
 - 旧単独セーブ（ルートの `league_state.json`）の自動セーブへの複製は、画面を開いた時には行いません。画面を開くだけで書き込まないためです。Python版を一度起動すれば複製されます。
+
+- 同時に動くPython版とGodot版が同じ枠を書く場合（片方で削除した直後にもう片方が保存する、確認と削除の間にもう片方が保存する、同じ名前を同時に新規作成するなど）は、版の照合やロックをしていないため、後から書いた側が残ります。Python版どうしでも同じ前提で、両版を同時に起動して同じセーブを扱う使い方は想定していません。
+- 再開の後の書き戻しに失敗した時は、読込には成功した旨と保存に失敗した理由を並べて表示します。
 
 ### 検証（第六段）
 

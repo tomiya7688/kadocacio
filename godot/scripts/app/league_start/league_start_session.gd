@@ -77,10 +77,11 @@ func create(name: String) -> Dictionary:
 
 
 # {
-#   責務: [resume: 指定のセーブを読み込み、現在の状態にします]
-#   処理: [1: 読込を試します; 2: 失敗なら理由の先頭2件を連結し、現在の状態とファイル名は変えません; 3: 成功なら現在の状態とこのファイル名にします]
+#   責務: [resume: 指定のセーブを読み込み、現在の状態にします。読込は成功しても読込後の書き戻しが失敗することがあるため、その結果も伝えます]
+#   処理: [1: 読込を試します; 2: 失敗なら理由の先頭2件を連結し、現在の状態とファイル名は変えません; 3: 成功なら現在の状態とこのファイル名にします; 4: 書き戻しに失敗していれば、その理由をmessageに添えてsavedをfalseにします]
 #   引数: [file_name: 置き場直下のファイル名]
-#   戻り値: [Dictionary: ok・message]
+#   戻り値: [Dictionary: ok・message・saved（読込に成功し書き戻しも成功したらtrue。読込失敗時は含みません）]
+#   エラー: [読込の失敗はok=falseで返します。書き戻しの失敗は読込の成功のまま、saved=falseと理由つきのmessageで返します]
 # }
 func resume(file_name: String) -> Dictionary:
 	var result: Dictionary = store.load_save(file_name)
@@ -89,7 +90,10 @@ func resume(file_name: String) -> Dictionary:
 		return {"ok": false, "message": " / ".join(PackedStringArray(errors.slice(0, 2)))}
 	current_state = result["state"] as LeagueSeasonState
 	current_file = file_name
-	return {"ok": true, "message": "セーブデータを読み込みました"}
+	var save_error: String = store.last_save_error
+	if not save_error.is_empty():
+		return {"ok": true, "message": "セーブデータを読み込みました（保存に失敗しました: %s）" % save_error, "saved": false}
+	return {"ok": true, "message": "セーブデータを読み込みました", "saved": true}
 
 
 # {
