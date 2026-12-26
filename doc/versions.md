@@ -22,6 +22,136 @@ ver num.num.num
 
 ---
 
+ver 0.7.131
+
+Godot版で、リーグ戦の日付を進め、試合の計算・順位表・日程・結果を画面で見られるようにしました（#136）
+
+追加したファイル
+
+- godot/scenes/app/league_progress.tscn
+
+  リーグ進行画面
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  試合を1件ずつ計算し、進み具合・中止・失敗をまとめる
+
+- godot/scripts/app/league_progress/league_match_batch.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_match_task.gd
+
+  1試合を別スレッドで計算し、中止と終了待ちを行う
+
+- godot/scripts/app/league_progress/league_match_task.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  進行・一括計算・保存・状態の文言（Node無し）
+
+- godot/scripts/app/league_progress/league_progress_session.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  リーグ進行画面の表示と操作
+
+- godot/scripts/app/league_progress/league_progress_view.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  次の試合日の日程と直近の結果
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_standings_panel.gd
+
+  年度を選べる順位表と入れ替え戦の結果
+
+- godot/scripts/app/league_progress/league_standings_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_season_history.gd
+
+  過去の年度の順位表と入れ替え戦の読み取り
+
+- godot/scripts/league/league_season_history.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_selection_rules.gd
+
+  進める大会の選択（Python版と同じ規則）
+
+- godot/scripts/league/league_selection_rules.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_progress_screen_tests.gd
+
+  一時フォルダでの画面操作の検査
+
+- godot/tests/league_progress_screen_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  進行画面の設計・操作・残件を記載
+
+- doc/versions.md
+
+  本版の履歴を追加
+
+- doc/クラス一覧.md
+
+  追加したクラスを記載
+
+- godot/README.md
+
+  移植の対応表を更新
+
+- godot/scripts/app/bootstrap.gd
+
+  進行画面への移動と、閉じる時の計算の終了待ち
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  選んだセーブで進行画面を開く
+
+- godot/scripts/app/league_start/league_start_view.gd
+
+  「リーグを進める」ボタンを追加
+
+- godot/scripts/league/league_match_simulator.gd
+
+  途中で止める指定と、チーム欠場時の結果を分離
+
+- godot/scripts/league/league_season_progress.gd
+
+  同じ回に計算した試合の結果を残す指定を追加
+
+- scripts/tools/godot_runner.py
+
+  進行画面の検査を追加
+
+- tests/test_godot_runner.py
+
+  進行画面の検査の呼び出しを確認
+
+---
+
 ver 0.7.130
 
 Godot版の試合表示に、勝敗予想・試合統計・試合ログ・選手一覧を追加しました（#135）
