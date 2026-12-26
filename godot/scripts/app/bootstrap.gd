@@ -1,6 +1,6 @@
 # {
 #   責務: [KadocalcioBootstrap: 起動の入口として、メニューと各画面の切り替え、設定画面、閉じる操作の扱いを行います。データの読み書きは持ちません]
-#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
+#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; _league_session: リーグ開始と進行の画面をまたいで持つ状態（メニューへ戻ると捨てます）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
 #   補足: [試合の進行はmatch_view/が担当します]
 # }
 class_name KadocalcioBootstrap
@@ -10,6 +10,7 @@ extends Control
 const ROUTES: Dictionary = {
 	"menu": preload("res://scenes/app/main_menu.tscn"),
 	"league_start": preload("res://scenes/app/league_start.tscn"),
+	"league_progress": preload("res://scenes/app/league_progress.tscn"),
 	"league_editor": preload("res://scenes/app/league_editor.tscn"),
 	"team_editor": preload("res://scenes/app/team_editor.tscn"),
 	"match_test": preload("res://scenes/app/match_test.tscn"),
@@ -25,6 +26,8 @@ var _content: Control
 var _previous_focus: WeakRef
 # 次に開く観戦画面へ渡す試合です。画面へ渡した後は持ち続けません。
 var _pending_session: MatchViewSession
+# 進行画面から戻った時に、読み込んだセーブを保つための状態です。
+var _league_session: LeagueStartSession
 # 閉じる操作で終了する処理です。検査では記録用へ差し替えます。
 var quit_action: Callable = _request_exit
 var _repository: UiPreferencesRepository = UiPreferencesRepository.new()
@@ -73,7 +76,7 @@ func _notification(what: int) -> void:
 
 # {
 #   責務: [_close_window: 未保存の編集があれば一度だけ止め、それ以外は終了します]
-#   処理: [1: チームエディタが拒否したら理由の見える状態にします; 2: 設定画面は閉じ、閉じられなければその案内欄にも理由を出します; 3: 拒否されなければ終了します]
+#   処理: [1: チームエディタが拒否したら理由の見える状態にします; 2: 設定画面は閉じ、閉じられなければその案内欄にも理由を出します; 3: リーグの進行画面では計算のスレッドを待ち合わせます; 4: 拒否されなければ終了します]
 #   引数: []
 #   戻り値: [void: 終了するか、画面に理由を示します]
 # }
@@ -84,6 +87,10 @@ func _close_window() -> void:
 		if settings.visible:
 			settings.status.text = TeamEditorSession.UNSAVED_CLOSE
 		return
+	if page is GodotLeagueProgressView:
+		var progress_view: GodotLeagueProgressView = page as GodotLeagueProgressView
+		progress_view.session.shutdown()
+		progress_view.refresh()
 	quit_action.call()
 
 
@@ -96,6 +103,10 @@ func _close_window() -> void:
 func show_route(route: String) -> void:
 	if (settings != null and settings.visible) or not ROUTES.has(route):
 		return
+	if route == "league_progress" and (_league_session == null or _league_session.current_state == null):
+		return
+	if route == "menu":
+		_league_session = null
 	if page != null:
 		_content.remove_child(page)
 		page.queue_free()
@@ -110,7 +121,11 @@ func show_route(route: String) -> void:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
 	elif page is GodotLeagueStartView:
-		(page as GodotLeagueStartView).session = LeagueStartSession.new(MigrationPaths.data_root(), catalog)
+		if _league_session == null:
+			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog)
+		(page as GodotLeagueStartView).session = _league_session
+	elif page is GodotLeagueProgressView:
+		(page as GodotLeagueProgressView).session = _league_session.open_progress()
 	_content.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if page is GodotMainMenuView:
@@ -135,7 +150,12 @@ func show_route(route: String) -> void:
 	elif page is GodotLeagueStartView:
 		var start_view: GodotLeagueStartView = page as GodotLeagueStartView
 		start_view.back_requested.connect(show_route.bind("menu"))
+		start_view.progress_requested.connect(show_route.bind("league_progress"))
 		start_view.focus_start()
+	elif page is GodotLeagueProgressView:
+		var progress: GodotLeagueProgressView = page as GodotLeagueProgressView
+		progress.back_requested.connect(show_route.bind("league_start"))
+		progress.focus_start()
 	else:
 		var notice: MigrationNoticeView = page as MigrationNoticeView
 		notice.back_requested.connect(show_route.bind("menu"))

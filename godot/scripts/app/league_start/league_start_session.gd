@@ -6,7 +6,7 @@
 class_name LeagueStartSession
 extends RefCounted
 
-const NOTE: String = "リーグ進行画面はGodot版へ移行中です。進行はPython版 run_game.bat で行えます。"
+const NOTE: String = "『リーグを進める』で進行画面を開きます。観戦はPython版 run_game.bat で行えます。"
 const DELETE_CONFIRM: String = "もう一度『削除する』を押すと削除します"
 const DELETED: String = "セーブデータを削除しました"
 
@@ -118,8 +118,19 @@ func request_delete(file_name: String) -> Dictionary:
 
 
 # {
-#   責務: [summary_text: 現在のセーブの概要と、リーグ進行がGodot版へ未移行である案内を返します]
-#   処理: [1: 状態があれば名前・年・日・テンプレート・件数・消化試合を並べます; 2: 無ければ案内を出します; 3: 最後に移行の注記を付けます]
+#   責務: [open_progress: 読み込んだ状態を進める画面の状態を作ります]
+#   処理: [1: 保存先を現在のファイルに合わせます（後の作成失敗などで別の枠を指すことがあるためです）; 2: 同じ置き場と状態でセッションを作ります]
+#   引数: []
+#   戻り値: [LeagueProgressSession: 進行の状態（current_stateがある時だけ呼びます）]
+# }
+func open_progress() -> LeagueProgressSession:
+	store.save_path = store.save_dir.path_join(current_file)
+	return LeagueProgressSession.new(store, current_state)
+
+
+# {
+#   責務: [summary_text: 現在のセーブの概要と、進行画面と観戦の案内を返します]
+#   処理: [1: 状態があれば名前・年・日・テンプレート・件数・消化試合を並べます; 2: 無ければ案内を出します; 3: 最後に案内を付けます]
 #   引数: []
 #   戻り値: [String: 表示用の複数行の文字列]
 # }
