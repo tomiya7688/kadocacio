@@ -241,9 +241,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 13段（元・検証・復号・保存庫・編集・チームファイル・修復・画面の状態・画面・日程・リーグ進行・セーブ・
+        # 14段（元・検証・復号・保存庫・編集・チームファイル・修復・画面の状態・画面・試合表示プレビュー・日程・リーグ進行・セーブ・
         # リーグ編集）のどれか1つが失敗した時、その終了コードを返し、後の段を実行しないことを確かめます。
-        stage_count = 13
+        stage_count = 14
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
@@ -423,6 +423,15 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_VIEW_TESTS:",), markers)
+
+    def test_uniform_preview_checks_run_the_script_with_an_isolated_data_root(self):
+        with patch.object(runner, "run_checked", return_value=4) as checked:
+            self.assertEqual(runner.run_uniform_preview_checks(Path("engine"), Path("project"), 5), 4)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/team_uniform_preview_tests.gd", command)
+        self.assertEqual("--data-root", command[-2])
+        self.assertEqual(180.0, timeout)
+        self.assertEqual(("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",), markers)
 
     # {
     #   責務: [test_match_view_dimensions_follow_python_settings: Godotの3D寸法とカメラの定数がPythonの正本と一致することを確かめる]

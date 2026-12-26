@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamEditorUniformPanel: ユニフォームの部位選択・色選択・描画・全面塗り・反転・初期化・書出し・読込を画面に並べ、操作を編集処理へ渡します]
-#   フィールド: [session: 表示と操作の対象; part_buttons: 部位の切替; grid: 画素の格子; palette_buttons: 色の切替; status: 案内; export_button: 書出し; files: 読込の一覧（スクロール内）; _part: 選択中の部位; _color: 選択中の描画色; _listed: 一覧に出した保存先; _shown_colors: 色見本に出しているPとSの描画色]
+#   フィールド: [session: 表示と操作の対象; part_buttons: 部位の切替; grid: 画素の格子; preview: 試合表示のプレビュー; palette_buttons: 色の切替; picked: 抽出した色の見本（パレットに無い時だけ表示）; selected_label: 選択中の描画色の表示; status: 案内; export_button: 書出し; files: 読込の一覧（スクロール内）; _part: 選択中の部位; _color: 選択中の描画色; _picked_value: 抽出した色の値; _listed: 一覧に出した保存先; _shown_colors: 色見本に出しているPとSの描画色]
 # }
 class_name TeamEditorUniformPanel
 extends VBoxContainer
@@ -14,15 +14,22 @@ const PALETTE: Array = [
 var session: TeamEditorSession
 var part_buttons: Array[Button] = []
 var grid: TeamEditorUniformGrid
+var preview: TeamEditorUniformPreview
 var palette_buttons: Array[Button] = []
+var picked: Button
+var selected_label: Label
 var status: Label
 var export_button: Button
 var files: VBoxContainer
 var _part: String = "胸"
 var _color: String = "P"
+var _picked_value: String = ""
 var _listed: PackedStringArray = PackedStringArray()
 var _palette_values: Array = []
 var _shown_colors: Array = []
+# 色見本の枠の色です。明るい色にも暗い色にも枠が見えるよう、金と濃い紺を使います。
+const GOLD_BORDER: Color = Color(0.965, 0.745, 0.192)
+const INK_BORDER: Color = Color(0.110, 0.129, 0.169)
 
 
 # {
@@ -49,9 +56,14 @@ func _init(target_session: TeamEditorSession = null) -> void:
 	grid.rows_source = func() -> Array: return _rows()
 	grid.resolve_color = _resolve
 	grid.paint_requested.connect(func(x: int, y: int) -> void: _run("paint", x, y))
+	grid.pick_requested.connect(_pick)
 	body.add_child(grid)
 	var side: VBoxContainer = VBoxContainer.new()
 	body.add_child(side)
+	preview = TeamEditorUniformPreview.new()
+	preview.rows_source = _parts
+	preview.resolve_color = _resolve
+	body.add_child(preview)
 	var palette: GridContainer = GridContainer.new()
 	palette.columns = 6
 	side.add_child(palette)
@@ -64,10 +76,20 @@ func _init(target_session: TeamEditorSession = null) -> void:
 		swatch.custom_minimum_size = Vector2(36, 28)
 		swatch.text = value if value in ["P", "S"] else ""
 		swatch.tooltip_text = "色 " + value
-		swatch.add_theme_stylebox_override("normal", _swatch_style(_resolve(value)))
+		_paint_swatch(swatch, _resolve(value), false)
 		swatch.pressed.connect(_select_color.bind(value))
 		palette.add_child(swatch)
 		palette_buttons.append(swatch)
+	# パレットに無い色を抽出した時だけ見せる見本です。押すと、その色を描画色にします。
+	picked = Button.new()
+	picked.toggle_mode = true
+	picked.custom_minimum_size = Vector2(36, 28)
+	picked.accessibility_name = "抽出した色"
+	picked.visible = false
+	picked.pressed.connect(func() -> void: _select_color(_picked_value))
+	palette.add_child(picked)
+	selected_label = TeamEditorWidgets.caption("")
+	side.add_child(selected_label)
 	var actions: HBoxContainer = HBoxContainer.new()
 	side.add_child(actions)
 	actions.add_child(TeamEditorWidgets.button("全面を塗る", _run.bind("fill", 0, 0)))
@@ -88,6 +110,18 @@ func _init(target_session: TeamEditorSession = null) -> void:
 	scroll.add_child(files)
 	_select_part("胸")
 	_select_color("P")
+
+
+# {
+#   責務: [_parts: 5部位の行一覧の辞書を、保存内容から返します]
+#   処理: [1: 下書きが無ければ空を返します; 2: 正規化済みのユニフォームの部位一覧を返します]
+#   引数: []
+#   戻り値: [Dictionary: 部位名をキー、行一覧を値とする辞書]
+# }
+func _parts() -> Dictionary:
+	if session == null or session.draft == null:
+		return {}
+	return session.draft.uniform()["パーツ"] as Dictionary
 
 
 # {
@@ -132,19 +166,33 @@ func _refresh_swatches() -> void:
 		return
 	_shown_colors = colors
 	for index: int in 2:
-		palette_buttons[index].add_theme_stylebox_override("normal", _swatch_style(colors[index] as Color))
+		_paint_swatch(palette_buttons[index], colors[index] as Color, _is_selected(str(_palette_values[index])))
 
 
 # {
-#   責務: [_swatch_style: 色見本の背景の枠を作ります]
-#   処理: [1: 描画色で背景の枠を作ります]
-#   引数: [color: 背景色]
-#   戻り値: [StyleBoxFlat: 色見本の枠]
+#   責務: [_paint_swatch: 色見本の背景と枠を、通常・ホバー・押下の全状態で同じ色にし、選択中は太い金の枠、非選択は細い暗い枠で示します]
+#   処理: [1: 枠の色と太さを選択の有無で決めます; 2: 4つの状態（normal・hover・pressed・hover_pressed）に同じ背景と枠の stylebox を付けます]
+#   引数: [button: 色見本のボタン; color: 背景色; selected: 選択中ならtrue]
+#   戻り値: [void: ボタンの見た目だけを変えます]
 # }
-func _swatch_style(color: Color) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = color
-	return style
+func _paint_swatch(button: Button, color: Color, selected: bool) -> void:
+	var border: Color = GOLD_BORDER if selected else INK_BORDER
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		style.bg_color = color
+		style.border_color = border
+		style.set_border_width_all(3 if selected else 1)
+		button.add_theme_stylebox_override(state, style)
+
+
+# {
+#   責務: [_is_selected: 値が今の描画色かを返します（P・S・#RRGGBBは大文字小文字を区別しません）]
+#   処理: [1: 両方を大文字にして比べます]
+#   引数: [value: 色の値]
+#   戻り値: [bool: 選択中ならtrue]
+# }
+func _is_selected(value: String) -> bool:
+	return value.to_upper() == _color.to_upper()
 
 
 # {
@@ -166,15 +214,55 @@ func _select_part(part: String) -> void:
 
 
 # {
-#   責務: [_select_color: 描画色を切り替えます]
-#   処理: [1: 選んだ色を保存します; 2: 選択の枠を付け替えます]
+#   責務: [_select_color: 描画色を切り替えます。パレットに無い色は抽出した色の見本で示します]
+#   処理: [1: 選んだ色を保存します; 2: パレットの選択の枠を付け替えます; 3: 無い色なら抽出の見本を出し、選択中の色を表示します]
 #   引数: [value: P・S・#RRGGBB]
 #   戻り値: [void: 表示だけを変えます]
 # }
 func _select_color(value: String) -> void:
 	_color = value
+	var listed: bool = false
 	for index: int in palette_buttons.size():
-		palette_buttons[index].set_pressed_no_signal(str(_palette_values[index]) == value)
+		var same: bool = _is_selected(str(_palette_values[index]))
+		palette_buttons[index].set_pressed_no_signal(same)
+		_paint_swatch(palette_buttons[index], _resolve(str(_palette_values[index])), same)
+		listed = listed or same
+	_show_picked(value, not listed)
+	selected_label.text = "描画色: " + value
+
+
+# {
+#   責務: [_show_picked: パレットに無い抽出色の見本を出したり隠したりします]
+#   処理: [1: 出す時は値と色を覚えて押下状態にします; 2: 隠す時は見本を非表示にします]
+#   引数: [value: 抽出した色の値; show: 見本を出すならtrue]
+#   戻り値: [void: 見本の表示だけを変えます]
+# }
+func _show_picked(value: String, show: bool) -> void:
+	picked.visible = show
+	if not show:
+		return
+	_picked_value = value
+	picked.tooltip_text = "抽出した色 " + value
+	_paint_swatch(picked, _resolve(value), true)
+	picked.set_pressed_no_signal(true)
+
+
+# {
+#   責務: [_pick: 格子の画素の色を描画色に選びます。画素は変えず、未保存にもしません]
+#   処理: [1: 下書きが無い、または範囲外なら何もしません; 2: 画素の値（P・S・#RRGGBB）をそのまま描画色にします; 3: 案内を出します]
+#   引数: [x: 横の位置; y: 縦の位置]
+#   戻り値: [void: 描画色と案内の表示だけを変えます]
+# }
+func _pick(x: int, y: int) -> void:
+	var rows: Array = _rows()
+	if y < 0 or y >= rows.size():
+		return
+	var row: Array = rows[y] as Array
+	if x < 0 or x >= row.size():
+		return
+	var value: String = str(row[x])
+	_select_color(value)
+	status.text = "描画色を " + value + " にしました（画素は変わりません）"
 
 
 # {
@@ -187,7 +275,7 @@ func _run(action: String, x: int, y: int) -> void:
 	if session == null or session.draft == null:
 		return
 	session.edited(session.draft.edit_uniform(action, _part, _color, x, y))
-	grid.queue_redraw()
+	_redraw()
 
 
 # {
@@ -207,6 +295,17 @@ func _export() -> void:
 
 
 # {
+#   責務: [_redraw: 格子と試合表示のプレビューを、現在の内容で描き直します]
+#   処理: [1: 格子の再描画を要求します; 2: プレビューの再描画を要求します]
+#   引数: []
+#   戻り値: [void: 描画を要求します]
+# }
+func _redraw() -> void:
+	grid.queue_redraw()
+	preview.refresh()
+
+
+# {
 #   責務: [refresh: 保存内容・読込の一覧・格子を現在の状態へ合わせます]
 #   処理: [1: 格子の再描画を要求します; 2: 読込の一覧を作り直します]
 #   引数: []
@@ -215,7 +314,7 @@ func _export() -> void:
 func refresh() -> void:
 	if grid == null:
 		return
-	grid.queue_redraw()
+	_redraw()
 	_refresh_swatches()
 	if session == null:
 		return
@@ -246,4 +345,4 @@ func _import(path: String) -> void:
 		return
 	session.import_uniform(path)
 	status.text = session.message
-	grid.queue_redraw()
+	_redraw()

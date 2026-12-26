@@ -1,12 +1,13 @@
 # {
-#   責務: [TeamEditorUniformGrid: 選択中の部位の画素を格子で描き、クリック・ドラッグ・キーボードで描画を要求します]
+#   責務: [TeamEditorUniformGrid: 選択中の部位の画素を格子で描き、クリック・ドラッグ・キーボードで描画を、右クリックとIキーで色の抽出を要求します]
 #   フィールド: [rows_source: 部位の行一覧を返す関数; resolve_color: 色の文字列を描画色へ変える関数; part_size: 部位の幅と高さ; cursor: キーボードで動かす画素; _painting: ドラッグ描画中か; _last: 直前に描いた画素]
-#   信号: [paint_requested: 画素の描画を要求（x, y の順）]
+#   信号: [paint_requested: 画素の描画を要求（x, y の順）; pick_requested: 画素の色の抽出を要求（x, y の順）]
 # }
 class_name TeamEditorUniformGrid
 extends Control
 
 signal paint_requested(x: int, y: int)
+signal pick_requested(x: int, y: int)
 
 const CANVAS: float = 380.0
 
@@ -28,7 +29,7 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(CANVAS, CANVAS)
-	accessibility_name = "ユニフォームの画素（矢印キーで選び、Enterで描画）"
+	accessibility_name = "ユニフォームの画素（矢印キーで選び、Enterで描画、Iで色を抽出）"
 
 
 # {
@@ -74,17 +75,48 @@ func cell_at(point: Vector2) -> Vector2i:
 #   戻り値: [void: 要求の信号を出します]
 # }
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		var button: InputEventMouseButton = event as InputEventMouseButton
-		grab_focus()
-		_painting = button.pressed
-		_last = Vector2i(-1, -1)
-		if button.pressed:
-			_paint_at(button.position)
+	if event is InputEventMouseButton:
+		_mouse(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion and _painting:
 		_paint_at((event as InputEventMouseMotion).position)
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		_key(event as InputEventKey)
+
+
+# {
+#   責務: [_mouse: 左ボタンで描画を、右ボタンで色の抽出を始めます]
+#   処理: [1: 右ボタンの押下なら、その画素の色の抽出を要求します; 2: 左ボタンは押下・離しに合わせてドラッグ描画の状態を切り替えます]
+#   引数: [button: マウスボタンのイベント]
+#   戻り値: [void: 要求の信号を出し、描画の状態を変えます]
+# }
+func _mouse(button: InputEventMouseButton) -> void:
+	if button.button_index == MOUSE_BUTTON_RIGHT:
+		if button.pressed:
+			grab_focus()
+			_pick_at(button.position)
+		return
+	if button.button_index != MOUSE_BUTTON_LEFT:
+		return
+	grab_focus()
+	_painting = button.pressed
+	_last = Vector2i(-1, -1)
+	if button.pressed:
+		_paint_at(button.position)
+
+
+# {
+#   責務: [_pick_at: 画面上の位置の画素の色を、抽出の要求として知らせます]
+#   処理: [1: 位置を画素へ直します; 2: 範囲内ならカーソルを動かして抽出を要求します]
+#   引数: [point: 画面上の位置]
+#   戻り値: [void: 要求の信号を出します]
+# }
+func _pick_at(point: Vector2) -> void:
+	var cell: Vector2i = cell_at(point)
+	if cell == Vector2i(-1, -1):
+		return
+	cursor = cell
+	pick_requested.emit(cell.x, cell.y)
+	queue_redraw()
 
 
 # {
@@ -104,7 +136,7 @@ func _paint_at(point: Vector2) -> void:
 
 
 # {
-#   責務: [_key: 矢印キーで画素のカーソルを動かし、Enterと空白で描画を要求します]
+#   責務: [_key: 矢印キーで画素のカーソルを動かし、Enterと空白で描画、Iで色の抽出を要求します]
 #   処理: [1: 矢印で範囲内に収めて動かします; 2: Enterと空白で今の画素を描きます]
 #   引数: [event: キーのイベント]
 #   戻り値: [void: 要求の信号を出し、カーソルを更新します]
@@ -113,6 +145,10 @@ func _key(event: InputEventKey) -> void:
 	var code: Key = event.keycode
 	if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
 		paint_requested.emit(cursor.x, cursor.y)
+		accept_event()
+		return
+	if code == KEY_I:
+		pick_requested.emit(cursor.x, cursor.y)
 		accept_event()
 		return
 	var step: Vector2i = Vector2i.ZERO
@@ -133,6 +169,31 @@ func _key(event: InputEventKey) -> void:
 
 
 # {
+#   責務: [line_width_for_scale: 画面で1画素以上になる枠線の太さを返します]
+#   処理: [1: 画面の拡大率が1未満なら、その逆数で太さを広げます; 2: 1以上なら標準の1.0を返します]
+#   引数: [scale: 画面上の拡大率（1.0が等倍、0.75は縮小）]
+#   戻り値: [float: 枠線の太さ（部品の座標の単位）]
+# }
+static func line_width_for_scale(scale: float) -> float:
+	# 縮小時は線が1画素未満になって消えるため、逆数で太さを補います。
+	if scale <= 0.0:
+		return 1.0
+	return maxf(1.0, 1.0 / scale)
+
+
+# {
+#   責務: [_line_width: 現在の表示倍率で枠線の太さを返します]
+#   処理: [1: 表示の変換から拡大率を求めます; 2: line_width_for_scaleへ渡します]
+#   引数: []
+#   戻り値: [float: 枠線の太さ]
+# }
+func _line_width() -> float:
+	# canvas_itemsの縮尺は表示の最終変換に含まれるため、そこから拡大率を取ります。
+	var final: Transform2D = get_viewport().get_final_transform()
+	return line_width_for_scale(minf(final.get_scale().x, final.get_scale().y))
+
+
+# {
 #   責務: [_draw: 選択中の部位の画素を、色つきの格子と枠で描きます]
 #   処理: [1: 行一覧を読みます; 2: 各画素を描色で塗ります; 3: 格子線とカーソルを重ねます]
 #   引数: []
@@ -142,6 +203,7 @@ func _draw() -> void:
 	var rows: Array = rows_source.call() as Array if rows_source.is_valid() else []
 	var size: float = _cell_size()
 	var origin: Vector2 = _origin()
+	var line: float = _line_width()
 	for y: int in rows.size():
 		var row: Array = rows[y] as Array
 		for x: int in row.size():
@@ -149,6 +211,6 @@ func _draw() -> void:
 			if resolve_color.is_valid():
 				color = resolve_color.call(str(row[x])) as Color
 			draw_rect(Rect2(origin + Vector2(x * size, y * size), Vector2(size, size)), color)
-			draw_rect(Rect2(origin + Vector2(x * size, y * size), Vector2(size, size)), Color(0.25, 0.27, 0.29), false, 1.0)
+			draw_rect(Rect2(origin + Vector2(x * size, y * size), Vector2(size, size)), Color(0.25, 0.27, 0.29), false, line)
 	if has_focus():
 		draw_rect(Rect2(origin + Vector2(cursor.x * size, cursor.y * size), Vector2(size, size)), Color(0.95, 0.80, 0.20), false, 3.0)
