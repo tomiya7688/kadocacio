@@ -275,6 +275,22 @@ def _run_team_screen_check(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_uniform_preview_checks: ユニフォームの試合表示プレビュー・色の抽出・増減ボタンの長押しの検査を、一時フォルダだけを使って実行します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: team_uniform_preview_tests.gd を --data-root 付きで実行します; 3: 検査の終了コードを返します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒（最低180秒）]
+#   戻り値: [int: 成功0、失敗は終了コード]
+# }
+def run_uniform_preview_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="uniform-preview-", dir=output_root) as temporary:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_uniform_preview_tests.gd",
+            "--", "--data-root", temporary,
+        ), max(timeout, 180.0), ("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",))
+
+
+# {
 #   責務: [_run_team_parser_checks: チームの検証・復号・保存庫の3検査を順に実行します]
 #   処理: [1: 検証、復号、保存庫の順にスクリプトを実行; 2: 失敗した時点で終了コードを返す]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -319,7 +335,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         return status
     stages = (
         _run_team_editor_check, _run_team_file_check, _run_team_repair_check,
-        _run_formation_uniform_check, _run_team_screen_check,
+        _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
     )
     for stage in stages:
         status = stage(engine, project, timeout)
