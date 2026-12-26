@@ -45,19 +45,63 @@ def new_match(prediction_output: dict) -> Match:
 
 
 # {
-#   責務: [snapshot: チームの操作対象の状態を比較用の値にします]
-#   処理: [1: 戦術・会場・控え数・監督を取り出す; 2: 選手ごとの役割・GK判定・退場・会場を並べる]
+#   責務: [snapshot: チームの全状態を比較用の値にします]
+#   処理: [1: 戦術・会場・監督・控えを取り出す; 2: 選手ごとに名前・役割・GK判定・退場・会場を並べる; 3: 控えは記録の複製を持つ]
 #   引数: [team: Pythonのチーム]
-#   戻り値: [dict]: 比較に使う状態
+#   戻り値: [dict]: 比較に使う状態（完全一致で比べられる形）
 # }
 def snapshot(team) -> dict:
     return {
         "tactic": team.tactic,
         "venue_role": team.venue_role,
-        "bench": len(team.bench),
         "manager": team.manager,
-        "players": [(p.role, p.is_keeper, p.sent_off, p.venue_role) for p in team.players],
+        "bench": copy.deepcopy(team.bench),
+        "players": [
+            {"name": p.name, "role": p.role, "is_keeper": p.is_keeper, "sent_off": p.sent_off, "venue_role": p.venue_role}
+            for p in team.players
+        ],
     }
+
+
+# {
+#   責務: [expected_after: 操作前の状態に、操作で期待される変更だけを当てた状態を作ります]
+#   処理: [1: 状態を複製する; 2: 操作の種類ごとに期待する項目だけを書き換える（会場は選手の会場も含む）; 3: 未知の種類はValueErrorにする]
+#   引数: [before: 操作前のsnapshot; operation: 操作の記述（kind・value）]
+#   戻り値: [dict]: 期待される操作後のsnapshot
+# }
+def expected_after(before: dict, operation: dict) -> dict:
+    result = copy.deepcopy(before)
+    kind = operation["kind"]
+    value = operation["value"]
+    if kind == "tactic":
+        result["tactic"] = value
+    elif kind == "venue":
+        result["venue_role"] = value
+        for player in result["players"]:
+            player["venue_role"] = value
+    elif kind == "bench_clear":
+        result["bench"] = []
+    elif kind == "bench_set":
+        result["bench"] = copy.deepcopy(value)
+    elif kind == "manager":
+        result["manager"] = value
+    elif kind == "remove_role":
+        result["players"] = [player for player in result["players"] if player["role"] != value]
+    elif kind == "remove_keeper":
+        result["players"] = [player for player in result["players"] if not player["is_keeper"]]
+    elif kind == "sent_off_keeper":
+        for player in result["players"]:
+            if player["is_keeper"]:
+                player["sent_off"] = True
+    elif kind == "sent_off":
+        remaining = value
+        for player in result["players"]:
+            if remaining > 0 and not player["is_keeper"]:
+                player["sent_off"] = True
+                remaining -= 1
+    else:
+        raise ValueError(f"unknown operation {kind}")
+    return result
 
 
 def test_write_prediction_fixture_writes_cases_and_returns_source_hashes(prediction_output):
@@ -94,67 +138,59 @@ def test_only_no_keeper_case_is_invalid_and_records_only_the_flag(prediction_out
     assert cases["no_keeper_home"] == {"valid": False}
 
 
+# {
+#   責務: [bench_setup: 控えを両側へ置く操作を作ります]
+#   処理: [1: 両側へ控え1人ずつを置く操作を並べる]
+#   引数: []
+#   戻り値: [list]: 操作の一覧
+# }
+def bench_setup() -> list[dict]:
+    return [
+        {"side": "HOME", "kind": "bench_set", "value": [fixture.bench_record("4000")]},
+        {"side": "AWAY", "kind": "bench_set", "value": [fixture.bench_record("2500")]},
+    ]
+
+
 @pytest.mark.parametrize(
-    ("operation", "side", "key"),
+    ("setup", "operation"),
     [
-        ({"side": "AWAY", "kind": "tactic", "value": "DEFEND"}, "away", "tactic"),
-        ({"side": "HOME", "kind": "venue", "value": "HOME"}, "home", "venue_role"),
-        ({"side": "HOME", "kind": "manager", "value": "テスト監督"}, "home", "manager"),
+        ([], {"side": "AWAY", "kind": "tactic", "value": "DEFEND"}),
+        ([], {"side": "HOME", "kind": "venue", "value": "HOME"}),
+        ([], {"side": "AWAY", "kind": "venue", "value": "AWAY"}),
+        ([], {"side": "HOME", "kind": "manager", "value": "テスト監督"}),
+        ([], {"side": "HOME", "kind": "remove_role", "value": "MF"}),
+        ([], {"side": "AWAY", "kind": "remove_keeper", "value": None}),
+        ([], {"side": "AWAY", "kind": "sent_off_keeper", "value": None}),
+        ([], {"side": "HOME", "kind": "sent_off", "value": 2}),
+        ([], {"side": "HOME", "kind": "bench_set", "value": [fixture.bench_record("4000")]}),
+        (bench_setup(), {"side": "HOME", "kind": "bench_clear", "value": None}),
+    ],
+    ids=[
+        "tactic",
+        "venue_home",
+        "venue_away",
+        "manager",
+        "remove_role",
+        "remove_keeper",
+        "sent_off_keeper",
+        "sent_off",
+        "bench_set",
+        "bench_clear",
     ],
 )
-def test_apply_python_changes_only_the_named_side(prediction_output, operation, side, key):
-    # 指定した側の対象項目だけが変わり、反対側の状態は元のままであることを確かめます。
+def test_apply_python_changes_exactly_the_named_item_on_the_named_side(prediction_output, setup, operation):
+    # 操作後の指定側が「操作前の状態に期待する変更だけを当てたもの」と完全に一致し、反対側は全項目が変わらないことを確かめます。
     match = new_match(prediction_output)
-    other = "home" if side == "away" else "away"
-    before_team = snapshot(getattr(match, side))
-    before_other = snapshot(getattr(match, other))
+    fixture.apply_python(match, setup)
+    side_team = match.home if operation["side"] == "HOME" else match.away
+    other_team = match.away if operation["side"] == "HOME" else match.home
+    before_side = snapshot(side_team)
+    before_other = snapshot(other_team)
+    expected = expected_after(before_side, operation)
+    assert expected != before_side, "the operation must change something to be meaningful"
     fixture.apply_python(match, [operation])
-    after_team = snapshot(getattr(match, side))
-    assert after_team[key] != before_team[key]
-    assert snapshot(getattr(match, other)) == before_other
-
-
-def test_apply_python_bench_clear_empties_only_the_named_side(prediction_output):
-    # 基準入力の控えは両チームとも空のため、先に控え1件を置いてから控えの消去が指定側だけに効くことを確かめます。
-    match = new_match(prediction_output)
-    match.home.bench = [{"raw": {}}]
-    match.away.bench = [{"raw": {}}]
-    fixture.apply_python(match, [{"side": "AWAY", "kind": "bench_clear", "value": None}])
-    assert match.away.bench == []
-    assert len(match.home.bench) == 1
-
-
-def test_apply_python_removes_role_keeper_and_sends_off_only_on_chosen_side(prediction_output):
-    # 役割除去・GK除去・退場の各操作が指定側の選手だけに効き、反対側の選手は変わらないことを確かめます。
-    match = new_match(prediction_output)
-    home_mf_before = sum(p.role == "MF" for p in match.home.players)
-    home_count_before = len(match.home.players)
-    away_before = snapshot(match.away)
-    assert home_mf_before > 0
-    assert any(p.is_keeper for p in match.away.players)
-
-    fixture.apply_python(match, [{"side": "HOME", "kind": "remove_role", "value": "MF"}])
-    assert all(p.role != "MF" for p in match.home.players)
-    assert len(match.home.players) == home_count_before - home_mf_before
-    assert snapshot(match.away) == away_before
-
-    fixture.apply_python(match, [{"side": "AWAY", "kind": "remove_keeper", "value": None}])
-    assert not any(p.is_keeper for p in match.away.players)
-    assert all(p.role != "MF" for p in match.home.players)
-
-    fixture.apply_python(match, [{"side": "HOME", "kind": "sent_off", "value": 2}])
-    assert sum(p.sent_off and not p.is_keeper for p in match.home.players) == 2
-    assert not any(p.sent_off for p in match.away.players)
-
-
-def test_apply_python_sent_off_keeper_only_flags_keepers_of_chosen_side(prediction_output):
-    # 退場GKの操作が指定側のGKだけに退場を付け、他の選手と反対側には付けないことを確かめます。
-    match = new_match(prediction_output)
-    fixture.apply_python(match, [{"side": "AWAY", "kind": "sent_off_keeper", "value": None}])
-    away_keepers = [p for p in match.away.players if p.is_keeper]
-    assert away_keepers and all(p.sent_off for p in away_keepers)
-    assert not any(p.sent_off for p in match.away.players if not p.is_keeper)
-    assert not any(p.sent_off for p in match.home.players)
+    assert snapshot(side_team) == expected
+    assert snapshot(other_team) == before_other
 
 
 def test_apply_python_rejects_unknown_kind(prediction_output):
@@ -230,12 +266,3 @@ def test_bench_empty_after_clear_returns_to_base_values(prediction_output):
     assert base["home_forecast"]["bench"] == 0.0
     assert case_by_name(document, "bench_empty_home") == base
     assert case_by_name(document, "bench_empty_both") == base
-
-
-def test_apply_python_bench_set_changes_only_the_named_side(prediction_output):
-    # bench_setが指定側の控えだけを置き換え、反対側の控えは空のままであることを確かめます。
-    match = new_match(prediction_output)
-    records = [fixture.bench_record("4000")]
-    fixture.apply_python(match, [{"side": "HOME", "kind": "bench_set", "value": records}])
-    assert match.home.bench == records
-    assert match.away.bench == []
