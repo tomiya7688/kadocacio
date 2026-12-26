@@ -55,7 +55,9 @@ def build_parser() -> ContractArgumentParser:
     parser.add_argument("--hours", type=float, default=None, help="今回の実時間上限。0で無制限（新規既定8時間）")
     parser.add_argument("--seasons", type=int, default=None, help="完走年度数。0で時間上限まで継続")
     parser.add_argument(
-        "--quality", default=None, choices=tuple(LEAGUE_SIMULATION_MODES),
+        "--quality",
+        default=None,
+        choices=tuple(LEAGUE_SIMULATION_MODES),
         help="ULTRA_PRECISE / PRECISE / NORMAL / LIGHT",
     )
     parser.add_argument("--cpu-limit", type=int, default=None, help="CPU演算枠の上限（10～100）")
@@ -276,9 +278,7 @@ def _plan_result(output_dir: Path, config: dict, checkpoint_path: Path, output: 
         "resumed": resumed,
         "output_directory": str(output_dir),
     }
-    warnings = (
-        [CliIssue("output", output, "dry-run-no-output", "dry-runのため結果ファイルは書きません")] if output else []
-    )
+    warnings = [CliIssue("output", output, "dry-run-no-output", "dry-runのため結果ファイルは書きません")] if output else []
     artifacts = [
         {"path": str(output_dir / "summary.json"), "action": "would_modify"},
         {"path": str(checkpoint_path), "action": "would_modify"},
@@ -326,7 +326,9 @@ def _run_result(output_dir: Path, config: dict, checkpoint: dict | None, json_mo
         result.exit_code = ExitCode.PARTIAL
         result.summary["message"] = "評価がエラーで止まりました（途中まで保存しています）"
         result.errors.append(
-            CliIssue("file", str(runner.errors_path), "run-failed", "評価中にエラーが起きました。errors.jsonlを確認してください")
+            CliIssue(
+                "file", str(runner.errors_path), "run-failed", "評価中にエラーが起きました。errors.jsonlを確認してください"
+            )
         )
     elif status == "interrupted":
         result.exit_code = ExitCode.PARTIAL

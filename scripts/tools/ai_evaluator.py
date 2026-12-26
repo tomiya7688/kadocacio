@@ -130,14 +130,16 @@ def _run_evaluation_job(job: dict) -> dict:
     )
     possession_total = target.possession + opponent.possession
     metrics = telemetry.team_metrics(target)
-    metrics.update({
-        "goals_for": float(target.score),
-        "goals_against": float(opponent.score),
-        "shots_for": float(target.shots),
-        "shots_against": float(opponent.shots),
-        "possession_share": target.possession / possession_total if possession_total else 0.5,
-        "remaining_stamina": mean(player.stamina_ratio for player in target.players),
-    })
+    metrics.update(
+        {
+            "goals_for": float(target.score),
+            "goals_against": float(opponent.score),
+            "shots_for": float(target.shots),
+            "shots_against": float(opponent.shots),
+            "possession_share": target.possession / possession_total if possession_total else 0.5,
+            "remaining_stamina": mean(player.stamina_ratio for player in target.players),
+        }
+    )
     return {
         "value": job["value"],
         "seed": job["seed"],
@@ -155,10 +157,20 @@ def _run_evaluation_job(job: dict) -> dict:
 
 def _aggregate(rows: list[dict]) -> dict:
     numeric_keys = (
-        "goals_for", "goals_against", "shots_for", "shots_against", "possession_share",
-        "remaining_stamina", "action_diversity", "active_ratio",
-        "average_nearest_teammate_distance", "crowded_player_ratio", "average_team_width",
-        "average_distance_to_ball", "takeaways", "turnovers",
+        "goals_for",
+        "goals_against",
+        "shots_for",
+        "shots_against",
+        "possession_share",
+        "remaining_stamina",
+        "action_diversity",
+        "active_ratio",
+        "average_nearest_teammate_distance",
+        "crowded_player_ratio",
+        "average_team_width",
+        "average_distance_to_ball",
+        "takeaways",
+        "turnovers",
     )
     aggregated = {key: mean(float(row["metrics"].get(key, 0.0)) for row in rows) for key in numeric_keys}
     aggregated["completed_matches"] = sum(bool(row["simulation"]["fulltime"]) for row in rows)
@@ -189,7 +201,9 @@ def _parse_values(text: str) -> list[int]:
         except ValueError:
             raise EvaluatorInputError("invalid-value", f"比較値は整数で指定してください: {part}") from None
         if not PLAYER_STAT_MIN <= number <= PLAYER_STAT_MAX:
-            raise EvaluatorInputError("invalid-value", f"比較値は{PLAYER_STAT_MIN}～{PLAYER_STAT_MAX}で指定してください: {number}")
+            raise EvaluatorInputError(
+                "invalid-value", f"比較値は{PLAYER_STAT_MIN}～{PLAYER_STAT_MAX}で指定してください: {number}"
+            )
         values.append(number)
     if not values:
         raise EvaluatorInputError("invalid-value", "比較する値を1つ以上指定してください")
@@ -237,12 +251,17 @@ def _plan(args: argparse.Namespace) -> dict:
     for value in values:
         variant = _with_parameter(target, parameter, value)
         for index, seed in enumerate(seeds):
-            jobs.append({
-                "target": variant, "opponent": opponent, "value": value, "seed": seed,
-                "target_is_home": index % 2 == 0,
-                "wall_time_limit": None if args.wall_seconds <= 0 else args.wall_seconds,
-                "target_game_time": target_game_time,
-            })
+            jobs.append(
+                {
+                    "target": variant,
+                    "opponent": opponent,
+                    "value": value,
+                    "seed": seed,
+                    "target_is_home": index % 2 == 0,
+                    "wall_time_limit": None if args.wall_seconds <= 0 else args.wall_seconds,
+                    "target_game_time": target_game_time,
+                }
+            )
     cpu_count = os.cpu_count() or 1
     configured_limit = load_performance_settings().cpu_limit_percent
     cpu_limit_percent = normalize_cpu_limit(args.cpu_limit if args.cpu_limit is not None else configured_limit)

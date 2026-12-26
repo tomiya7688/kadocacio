@@ -209,7 +209,5 @@ def test_output_inside_checkpoint_folder_is_conflict(dev_dir, monkeypatch, capsy
 @pytest.mark.parametrize("module", ["scripts.tools.developer_league_evaluator", "scripts.tools.ai_evaluator"])
 def test_help_on_cp1252_console_exits_zero(module):
     env = dict(os.environ, PYTHONIOENCODING="cp1252", SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
-    proc = subprocess.run(
-        [sys.executable, "-m", module, "--help"], cwd=ROOT, env=env, capture_output=True, timeout=180
-    )
+    proc = subprocess.run([sys.executable, "-m", module, "--help"], cwd=ROOT, env=env, capture_output=True, timeout=180)
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")[-500:]

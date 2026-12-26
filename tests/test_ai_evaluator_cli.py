@@ -117,8 +117,18 @@ def test_evaluate_return_value_is_unchanged(ai_dir, monkeypatch):
     import argparse
 
     args = argparse.Namespace(
-        team="", opponent="", parameter="インテリジェンス", values="0", matches=1, game_minutes=15.0,
-        full_match=False, wall_seconds=30.0, processes="1", max_processes=8, cpu_limit=None, seed=72401,
+        team="",
+        opponent="",
+        parameter="インテリジェンス",
+        values="0",
+        matches=1,
+        game_minutes=15.0,
+        full_match=False,
+        wall_seconds=30.0,
+        processes="1",
+        max_processes=8,
+        cpu_limit=None,
+        seed=72401,
     )
     report, json_path, csv_path = mod.evaluate(args)
     assert report["values"] == [0]
