@@ -85,17 +85,32 @@ func _process(delta: float) -> void:
 
 # {
 #   責務: [refresh: 現在の状態を読み取り、3Dと表示へ反映します]
-#   処理: [1: 状態を読み取ります; 2: 試合場と表示へ渡します; 3: 進行が拒否されていれば理由を表示します]
+#   処理: [1: 結果欄が出ていたかを控える; 2: 状態を読み取り、試合場と表示へ渡します; 3: 進行が拒否されていれば理由を表示します; 4: 結果欄が初めて出た時だけ一覧を閉じ、結果欄の戻るボタンへフォーカスを移します]
 #   引数: [delta: カメラ追従に使う経過秒]
 #   戻り値: [void]
 # }
 func refresh(delta: float) -> void:
+	var was_result: bool = hud.result_panel.visible
 	frame = MatchFrameReader.read(session.kernel)
 	stage.show_frame(frame, delta)
 	hud.show_frame(frame, stage.follow.zoom())
 	_show_panels()
 	if not playback.error.is_empty():
 		hud.show_result("試合の進行を停止しました: " + playback.error)
+	if not was_result and hud.result_panel.visible:
+		_close_list_for_result()
+
+
+# {
+#   責務: [_close_list_for_result: 結果欄が出た時、開いている選手一覧を閉じて結果欄の戻るボタンへフォーカスを置きます]
+#   処理: [1: 一覧が開いていれば隠す; 2: 結果欄の戻るボタンへフォーカスを移す（一覧の背後の操作へ移さない）]
+#   引数: []
+#   戻り値: [void]
+# }
+func _close_list_for_result() -> void:
+	if player_list != null and player_list.visible:
+		player_list.hide()
+	hud.result_back_button.grab_focus()
 
 
 # {

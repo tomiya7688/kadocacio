@@ -60,6 +60,7 @@ flowchart LR
 - 予想の式・丸め・百分率の配分（`percentage_triplet`）・支配率の丸めはPythonと同じです。`godot/tests/match_prediction_tests.gd` が `scripts/tools/godot_prediction_fixture.py` の参照値（27ケース＋丸めの境界）と照合します。
 - 統計はシュート数と支配率（未記録は50%）です。ログは `MatchEventLog` の連番で新しい行だけを取り込みます。
 - 選手一覧を開いても試合は進みます（Pythonの「一覧を開いても試合は進行します」と同じ）。選手の詳細は開いている時だけ読みます。
+- 一覧を開いたまま結果欄が出た時（試合終了または進行エラー）は、一覧を閉じて結果欄の戻るボタンへフォーカスを移します。
 - 状態を直接読むのは `match_frame_reader.gd` だけです。
 
 Python版との違い:
