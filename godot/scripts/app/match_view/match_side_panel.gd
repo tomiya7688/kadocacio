@@ -9,7 +9,10 @@ extends PanelContainer
 signal player_list_pressed
 
 const MARGIN: int = 8
+# 欄の内側の幅（幅240から左右の余白8pxを引いた値）。中身の部品はこの幅に揃えます。
 const INNER_WIDTH: float = 224.0
+# 板の下端から操作帯までの余白（px）。
+const BAND_GAP: float = 8.0
 
 var stats: MatchStatsBlock
 var log: MatchLogBlock
@@ -18,7 +21,7 @@ var list_button: Button
 
 # {
 #   責務: [_ready: 欄の配置・余白と三つの部品を作ります]
-#   処理: [1: 右端の上寄せの配置を決め、高さは中身に任せる; 2: 左右上下に余白を入れる; 3: 統計・ログ・入口ボタンを縦に並べ、幅を内側の幅に揃える]
+#   処理: [1: 右端の上寄せの配置を決め、高さは中身に任せる; 2: 左右上下に余白を入れる; 3: 統計・ログ・入口ボタンを縦に並べる]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -46,20 +49,31 @@ func _ready() -> void:
 	list_button = Button.new()
 	list_button.text = "選手一覧 (L)"
 	list_button.accessibility_name = "選手一覧を開く（キー L）"
-	list_button.custom_minimum_size = Vector2(232, 32)
+	list_button.custom_minimum_size = Vector2(INNER_WIDTH, 32)
 	list_button.pressed.connect(player_list_pressed.emit)
 	column.add_child(list_button)
-	_narrow_to_inner_width(column)
 
 
 # {
-#   責務: [_narrow_to_inner_width: 中身の部品の最小幅を、欄の内側の幅を超えないよう縮めます]
-#   処理: [1: 子孫の部品を順に調べる; 2: 最小幅が内側の幅を超える部品の最小幅だけを内側の幅に揃える]
-#   引数: [node: 中身の根（余白の内側の縦の箱）]
+#   責務: [_process: 毎フレーム、試合ログの表示行数を操作帯の手前に収まる数へ合わせます]
+#   処理: [1: 操作帯の上端を求める; 2: ログの上端からボタンの下の余白までを引いて、ログに使える高さを出す; 3: ログへ渡す]
+#   引数: [_delta: 前フレームからの経過秒（使わない）]
 #   戻り値: [void]
 # }
-func _narrow_to_inner_width(node: Node) -> void:
-	for child: Node in node.find_children("*", "Control", true, false):
-		var control: Control = child as Control
-		if control.custom_minimum_size.x > INNER_WIDTH:
-			control.custom_minimum_size.x = INNER_WIDTH
+func _process(_delta: float) -> void:
+	_fit_log_to_band()
+
+
+# {
+#   責務: [_fit_log_to_band: 試合ログの古い行から隠し、板の下端が操作帯の手前に収まるようにします]
+#   処理: [1: 親の観戦画面の操作帯の上端を求める; 2: ボタンの下の余白と板の下の余白を除いた高さを出す; 3: ログの高さの上限として渡す]
+#   引数: []
+#   戻り値: [void]
+# }
+func _fit_log_to_band() -> void:
+	var hud: MatchHud = get_parent() as MatchHud
+	if hud == null or hud.controls == null or log == null:
+		return
+	var below: float = list_button.get_combined_minimum_size().y + 10.0 + float(MARGIN)
+	var max_height: float = hud.controls.global_position.y - BAND_GAP - log.global_position.y - below
+	log.fit_to_height(max_height)

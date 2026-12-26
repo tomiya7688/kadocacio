@@ -195,12 +195,14 @@ func _check_sizes(view: GodotMatchView, root: Window) -> void:
 
 # {
 #   責務: [_check_side_panel: 右側の観戦欄の高さ・余白・文字の収まり・操作帯との重なりを確かめます]
-#   処理: [1: 板の下端がボタンの下端＋8pxにほぼ一致するか確かめる; 2: 板が画面内で操作帯と重ならないか確かめる; 3: 表示中の文字とボタンの左右に余白があり、幅に収まるか確かめる]
+#   処理: [1: 長い試合ログを6行足す; 2: 板の下端がボタンの下端＋8pxにほぼ一致するか確かめる; 3: 板が画面内で操作帯と重ならないか確かめる; 4: 表示中の文字とボタンの左右に余白があり、幅に収まるか確かめる（ログは全文が見えるか）]
 #   引数: [view: 観戦画面; root: 画面の根; size_name: 失敗時に出す大きさ名]
 #   戻り値: [void]
 # }
 func _check_side_panel(view: GodotMatchView, root: Window, size_name: String) -> void:
 	var side: MatchSidePanel = view.side
+	_add_long_log(side)
+	await _settle(view)
 	var panel: Rect2 = side.get_global_rect()
 	var button: Rect2 = side.list_button.get_global_rect()
 	_expect(absf(panel.end.y - (button.end.y + 8.0)) <= 2.0, "%s side panel bottom matches button + margin" % size_name)
@@ -218,14 +220,27 @@ func _check_side_panel(view: GodotMatchView, root: Window, size_name: String) ->
 		var item_name: String = item.accessibility_name if not item.accessibility_name.is_empty() else item.get_class()
 		_expect(rect.position.x - panel.position.x >= 6.0, "%s side left margin: %s" % [size_name, item_name])
 		_expect(panel.end.x - rect.end.x >= 6.0, "%s side right margin: %s" % [size_name, item_name])
-		# 試合ログの長い行は既存の切れを別件として残すため、収まりは統計とボタンだけ検査します。
-		if not side.log.is_ancestor_of(item):
-			_expect(_text_fits(item), "%s side text fits: %s" % [size_name, item_name])
+		_expect(_text_fits(item), "%s side text fits: %s" % [size_name, item_name])
+		if side.log.is_ancestor_of(item):
+			_expect((item as Label).get_line_count() == (item as Label).get_visible_line_count(), "%s log shows all lines: %s" % [size_name, item_name])
+
+
+# {
+#   責務: [_add_long_log: 検査用に、40字前後の長い試合ログを6件足します]
+#   処理: [1: 古い順に6件の連番つきイベントを作る; 2: 試合ログへ追加する]
+#   引数: [side: 右側の観戦欄]
+#   戻り値: [void]
+# }
+func _add_long_log(side: MatchSidePanel) -> void:
+	var events: Array[Dictionary] = []
+	for index: int in 6:
+		events.append({"sequence": 900 + index, "game_time": 300.0 + float(index), "text": "ササキ ノゾミが遠目から強烈なシュートを放ったがゴールの右上へ外れた"})
+	side.log.append(events)
 
 
 # {
 #   責務: [_text_fits: 文字の幅が表示欄の幅に収まるかを確かめます]
-#   処理: [1: 文字と大きさを取り出す; 2: フォントで文字の幅を求め、欄の幅と比べる]
+#   処理: [1: 文字と大きさを取り出す; 2: 折り返す文字は折り返し後の最小の高さを欄の高さと比べる; 3: 折り返さない文字はフォントで幅を求め、欄の幅と比べる]
 #   引数: [control: 文字を表示する部品（Label または Button）]
 #   戻り値: [bool: 収まれば真]
 # }
@@ -234,7 +249,11 @@ func _text_fits(control: Control) -> bool:
 	var font: Font = control.get_theme_font("font")
 	if font == null or text.is_empty():
 		return true
-	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, control.get_theme_font_size("font_size")).x
+	var font_size: int = control.get_theme_font_size("font_size")
+	if control is Label and (control as Label).autowrap_mode != TextServer.AUTOWRAP_OFF:
+		# 折り返す文字は、Labelが求める折り返し後の最小の高さが欄の高さに収まるかを見ます。
+		return (control as Label).get_combined_minimum_size().y <= control.size.y + 1.0
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	return width <= control.size.x
 
 

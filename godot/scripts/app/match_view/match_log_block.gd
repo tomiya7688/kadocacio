@@ -31,8 +31,9 @@ func _ready() -> void:
 	for index: int in SHOWN_ROWS:
 		var row: Label = Label.new()
 		row.add_theme_font_size_override("font_size", 12)
-		row.clip_text = true
-		row.custom_minimum_size = Vector2(232, 0)
+		# 長い行は切らず、欄の幅で折り返して全文を見せます。
+		row.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		row.custom_minimum_size = Vector2(MatchSidePanel.INNER_WIDTH, 0)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(row)
 		_rows.append(row)
@@ -73,3 +74,36 @@ func _render() -> void:
 		elif not row.text.is_empty():
 			row.text = ""
 			row.accessibility_name = "試合ログ（空）"
+
+
+# {
+#   責務: [fit_to_height: 新しい行から順に、与えられた高さに収まる行だけを表示します]
+#   処理: [1: 見出しの高さと間隔を使用高さの初期値にする; 2: 行を新しい順に、高さを足しても上限を超えない間だけ表示する; 3: 超えた行と、それより古い行は隠す]
+#   引数: [max_height: この欄全体に使える高さ（px）]
+#   戻り値: [void]
+# }
+func fit_to_height(max_height: float) -> void:
+	var title: Control = get_child(0) as Control
+	var used: float = title.get_combined_minimum_size().y
+	var gap: float = float(get_theme_constant("separation"))
+	var shown: bool = true
+	for row: Label in _rows:
+		var needed: float = _row_height(row)
+		shown = shown and used + gap + needed <= max_height
+		if shown:
+			used += gap + needed
+		row.visible = shown
+
+
+# {
+#   責務: [_row_height: 行の文字を欄の幅で折り返したときの高さを求めます]
+#   処理: [1: 空の行は文字の高さ1行分とする; 2: 文字がある行はLabelが欄の幅で折り返した後の最小の高さを使う]
+#   引数: [row: 表示行]
+#   戻り値: [float: 行の高さ（px）]
+# }
+func _row_height(row: Label) -> float:
+	var font: Font = row.get_theme_font("font")
+	var font_size: int = row.get_theme_font_size("font_size")
+	if row.text.is_empty():
+		return font.get_height(font_size)
+	return row.get_combined_minimum_size().y

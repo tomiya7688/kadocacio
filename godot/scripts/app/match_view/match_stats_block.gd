@@ -27,7 +27,7 @@ func _ready() -> void:
 	_bar.min_value = 0.0
 	_bar.max_value = 100.0
 	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(232, 10)
+	_bar.custom_minimum_size = Vector2(MatchSidePanel.INNER_WIDTH, 10)
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.accessibility_name = "支配率の帯"
 	add_child(_bar)
@@ -63,7 +63,7 @@ func _text(content: String, size_px: int, label_name: String) -> Label:
 	node.add_theme_font_size_override("font_size", size_px)
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	node.clip_text = true
-	node.custom_minimum_size = Vector2(232, 0)
+	node.custom_minimum_size = Vector2(MatchSidePanel.INNER_WIDTH, 0)
 	return node
 
 
