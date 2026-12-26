@@ -22,6 +22,136 @@ ver num.num.num
 
 ---
 
+ver 0.7.130
+
+Godot版の試合表示に、勝敗予想・試合統計・試合ログ・選手一覧を追加しました（#135）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_log_block.gd
+
+  試合ログの表示（新しい順に6件）
+
+- godot/scripts/app/match_view/match_log_block.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_player_list.gd
+
+  両チームの選手一覧（Lキーで開閉）
+
+- godot/scripts/app/match_view/match_player_list.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_prediction_panel.gd
+
+  キックオフ前だけ出す勝敗予想の表示
+
+- godot/scripts/app/match_view/match_prediction_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_side_panel.gd
+
+  統計・ログ・選手一覧ボタンをまとめる右の観戦欄
+
+- godot/scripts/app/match_view/match_side_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_stats_block.gd
+
+  シュート数と支配率の表示
+
+- godot/scripts/app/match_view/match_stats_block.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/match/match_prediction_rules.gd
+
+  期待得点・勝ち分けの確率・百分率の計算（Node無し）
+
+- godot/scripts/match/match_prediction_rules.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/match/match_team_forecast.gd
+
+  予想に使うチームの強さの計算（Node無し）
+
+- godot/scripts/match/match_team_forecast.gd.uid
+
+  Godotの識別子
+
+- godot/tests/match_panel_checks.gd
+
+  観戦欄・予想・選手一覧の配置と動作の検査
+
+- godot/tests/match_panel_checks.gd.uid
+
+  Godotの識別子
+
+- godot/tests/match_prediction_tests.gd
+
+  予想と丸めをPython版の参照値と照合する検査
+
+- godot/tests/match_prediction_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_prediction_fixture.py
+
+  予想の参照値をPython版の実装から作る道具
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  第二段の設計・操作・残件を記載
+
+- doc/versions.md
+
+  本版の履歴を追加
+
+- godot/README.md
+
+  移植の対応表を更新
+
+- godot/scripts/app/match_view/match_frame.gd
+
+  統計とキックオフ前の判定を追加
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  予想・ログ・選手一覧の読み取りを追加
+
+- godot/scripts/app/match_view/match_view.gd
+
+  新しい表示の組み込みとLキー
+
+- godot/scripts/match/match_event_log.gd
+
+  最後の連番と、途中からの読み取りの高速化
+
+- godot/tests/match_view_tests.gd
+
+  観戦欄の検査を呼び出す
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を再生成
+
+- scripts/tools/godot_runner.py
+
+  予想の検査を追加
+
+- tests/test_godot_runner.py
+
+  予想の検査を追加
+
+---
+
 ver 0.7.129
 
 Godot版の「リーグ戦を開始」で、セーブの一覧・新規開始・途中から再開・削除ができるようにしました（#136）
