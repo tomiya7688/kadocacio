@@ -85,6 +85,7 @@ Forbidden / avoid:
 - `godot_pass_decision_fixture.py`
 - `godot_pending_kick_fixture.py`
 - `godot_positioning_fixture.py`
+- `godot_prediction_fixture.py`
 - `godot_release_fixture.py`
 - `godot_runner.py`
 - `godot_set_piece_fixture.py`

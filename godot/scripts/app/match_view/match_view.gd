@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotMatchView: 3Dの観戦画面を組み立て、進行の操作を中継し、毎フレーム状態を読んで表示します（演算はしません）]
-#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値]
+#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧; _forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番]
 # }
 class_name GodotMatchView
 extends Control
@@ -15,6 +15,11 @@ var playback: MatchPlayback
 var stage: MatchStage
 var hud: MatchHud
 var frame: MatchFrame
+var prediction: MatchPredictionPanel
+var side: MatchSidePanel
+var player_list: MatchPlayerList
+var _forecast: Dictionary = {}
+var _log_sequence: int = 0
 
 
 # {
@@ -46,6 +51,17 @@ func _ready() -> void:
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.set_names(session.home_choice["name"] as String, session.away_choice["name"] as String)
+	# 予想は開始前の状態から一度だけ求め、以後は使い回します（試合の進行で変えません）。
+	_forecast = MatchFrameReader.read_prediction(session.kernel)
+	prediction = MatchPredictionPanel.new()
+	hud.add_child(prediction)
+	prediction.set_names(session.home_choice["name"] as String, session.away_choice["name"] as String)
+	side = MatchSidePanel.new()
+	hud.add_child(side)
+	side.player_list_pressed.connect(toggle_player_list)
+	player_list = MatchPlayerList.new()
+	add_child(player_list)
+	player_list.close_pressed.connect(toggle_player_list)
 	hud.pause_pressed.connect(toggle_pause)
 	hud.speed_selected.connect(set_speed)
 	hud.zoom_requested.connect(change_zoom)
@@ -69,16 +85,70 @@ func _process(delta: float) -> void:
 
 # {
 #   責務: [refresh: 現在の状態を読み取り、3Dと表示へ反映します]
-#   処理: [1: 状態を読み取ります; 2: 試合場と表示へ渡します; 3: 進行が拒否されていれば理由を表示します]
+#   処理: [1: 結果欄が出ていたかを控える; 2: 状態を読み取り、試合場と表示へ渡します; 3: 進行が拒否されていれば理由を表示します; 4: 結果欄が初めて出た時だけ一覧を閉じ、結果欄の戻るボタンへフォーカスを移します]
 #   引数: [delta: カメラ追従に使う経過秒]
 #   戻り値: [void]
 # }
 func refresh(delta: float) -> void:
+	var was_result: bool = hud.result_panel.visible
 	frame = MatchFrameReader.read(session.kernel)
 	stage.show_frame(frame, delta)
 	hud.show_frame(frame, stage.follow.zoom())
+	_show_panels()
 	if not playback.error.is_empty():
 		hud.show_result("試合の進行を停止しました: " + playback.error)
+	if not was_result and hud.result_panel.visible:
+		_close_list_for_result()
+
+
+# {
+#   責務: [_close_list_for_result: 結果欄が出た時、開いている選手一覧を閉じて結果欄の戻るボタンへフォーカスを置きます]
+#   処理: [1: 一覧が開いていれば隠す; 2: 結果欄の戻るボタンへフォーカスを移す（一覧の背後の操作へ移さない）]
+#   引数: []
+#   戻り値: [void]
+# }
+func _close_list_for_result() -> void:
+	if player_list != null and player_list.visible:
+		player_list.hide()
+	hud.result_back_button.grab_focus()
+
+
+# {
+#   責務: [_show_panels: 予想・統計・ログ・選手一覧を今の読み取り値で更新します]
+#   処理: [1: キックオフ前だけ予想を出す; 2: 統計を書く; 3: 新しいイベントだけ足す; 4: 一覧を開いている時だけ選手の値を読む]
+#   引数: []
+#   戻り値: [void]
+# }
+func _show_panels() -> void:
+	var valid: bool = _forecast.get("valid", false) as bool
+	if frame.kickoff_preview and valid:
+		prediction.show_forecast(_forecast["percentages"] as Array[int])
+	else:
+		prediction.hide_forecast()
+	side.stats.show_frame(frame)
+	var entries: Array[Dictionary] = MatchFrameReader.read_log_after(session.kernel, _log_sequence)
+	if not entries.is_empty():
+		_log_sequence = entries[entries.size() - 1]["sequence"] as int
+		side.log.append(entries)
+	if player_list.visible:
+		player_list.show_rows(MatchFrameReader.read_player_rows(session.kernel))
+
+
+# {
+#   責務: [toggle_player_list: 選手一覧を開閉します（開いても試合は止めません）]
+#   処理: [1: 開いていれば閉じる; 2: 閉じていれば選手の値を読んで開き、閉じるボタンへフォーカスを移す]
+#   引数: []
+#   戻り値: [void]
+# }
+func toggle_player_list() -> void:
+	if player_list == null:
+		return
+	if player_list.visible:
+		player_list.hide()
+		side.list_button.grab_focus()
+	else:
+		player_list.show_rows(MatchFrameReader.read_player_rows(session.kernel))
+		player_list.close_button.grab_focus()
 
 
 # {
@@ -142,6 +212,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		toggle_pause()
 	elif key >= KEY_1 and key < KEY_1 + speeds.size():
 		set_speed(int(speeds[key - KEY_1] as float))
+	elif key == KEY_L:
+		toggle_player_list()
 	elif ZOOM_OUT_KEYS.has(key):
 		change_zoom(-1)
 	elif ZOOM_IN_KEYS.has(key):

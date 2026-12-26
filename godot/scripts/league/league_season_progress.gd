@@ -135,16 +135,16 @@ static func advance_to_next_matchday(state: LeagueSeasonState) -> Variant:
 
 # {
 #   責務: [apply_headless_results: ヘッドレスで行った試合の結果を、未消化の試合へ適用します]
-#   処理: [1: 現在日の既存の結果を引き継ぎます; 2: 結果ごとに、未消化で完了済み（fulltimeがtrue）の試合だけ記録します; 3: 直近の結果を並べ、入替戦を作って保存を要求します]
-#   引数: [state: リーグ進行の状態; results: 結果辞書の配列]
+#   処理: [1: 現在日の既存の結果と、keep_idsに含まれる結果を引き継ぎます; 2: 結果ごとに、未消化で完了済み（fulltimeがtrue）の試合だけ記録します; 3: 直近の結果を並べ、入替戦を作って保存を要求します]
+#   引数: [state: リーグ進行の状態; results: 結果辞書の配列; keep_ids: 日が違っても直近の結果に残す試合IDの集合（1試合ずつ適用する呼出し元が、過去の試合の一括分を保つために使います）]
 #   戻り値: [void: 試合と直近の結果を書き換えます]
 # }
-static func apply_headless_results(state: LeagueSeasonState, results: Array) -> void:
+static func apply_headless_results(state: LeagueSeasonState, results: Array, keep_ids: Dictionary = {}) -> void:
 	var accumulated: Array = []
 	var known: Dictionary = {}
 	for result_value: Variant in state.last_results:
 		var previous: Dictionary = result_value as Dictionary
-		if int(JsonValue.number(previous.get("day", -1), -1.0)) == state.day:
+		if int(JsonValue.number(previous.get("day", -1), -1.0)) == state.day or keep_ids.has(str(previous.get("fixture_id", ""))):
 			accumulated.append(previous)
 			known[str(previous.get("fixture_id", ""))] = true
 	for result_value: Variant in results:

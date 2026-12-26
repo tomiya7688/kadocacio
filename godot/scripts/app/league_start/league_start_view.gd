@@ -1,11 +1,12 @@
 # {
 #   責務: [GodotLeagueStartView: リーグ戦を開始する画面です。セーブの一覧と新規作成・再開・削除を、状態クラスへ中継して表示します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; name_field: 新しいセーブ名; create_button: 新規開始; save_list: セーブの一覧; resume_button: 途中から再開; delete_button: 削除; message_label: 操作の結果; detail: 現在のセーブの概要; back_button: メニューへ戻る]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; name_field: 新しいセーブ名; create_button: 新規開始; save_list: セーブの一覧; resume_button: 途中から再開; delete_button: 削除; progress_button: 進行画面へ移る; message_label: 操作の結果; detail: 現在のセーブの概要; back_button: メニューへ戻る]
 # }
 class_name GodotLeagueStartView
 extends Control
 
 signal back_requested
+signal progress_requested
 
 const HEADING: String = "リーグ戦を開始"
 const EMPTY_TEXT: String = "セーブデータはまだありません"
@@ -16,6 +17,7 @@ var create_button: Button
 var save_list: ItemList
 var resume_button: Button
 var delete_button: Button
+var progress_button: Button
 var message_label: Label
 var detail: RichTextLabel
 var back_button: Button
@@ -54,6 +56,8 @@ func _ready() -> void:
 	actions.add_child(resume_button)
 	delete_button = UiLayout.button("削除")
 	actions.add_child(delete_button)
+	progress_button = UiLayout.button("リーグを進める")
+	actions.add_child(progress_button)
 	message_label = UiLayout.label("", 16)
 	column.add_child(message_label)
 	detail = UiLayout.text_area(120)
@@ -63,6 +67,7 @@ func _ready() -> void:
 	create_button.pressed.connect(_on_create_pressed)
 	resume_button.pressed.connect(_on_resume_pressed)
 	delete_button.pressed.connect(_on_delete_pressed)
+	progress_button.pressed.connect(progress_requested.emit)
 	save_list.item_selected.connect(_on_item_selected)
 	back_button.pressed.connect(back_requested.emit)
 	refresh()
@@ -95,13 +100,21 @@ func refresh() -> void:
 
 
 # {
-#   責務: [focus_start: 新しいセーブ名の入力へ focus を移します]
-#   処理: [1: 入力欄にフォーカスを移します]
+#   責務: [focus_start: 最初の操作へ focus を移します。読込中のセーブがあれば進行のボタンにします]
+#   処理: [1: 読込中が無ければ入力欄にします; 2: あればその行を選び直して「リーグを進める」にします]
 #   引数: []
 #   戻り値: [void: フォーカスを移します]
 # }
 func focus_start() -> void:
-	name_field.grab_focus()
+	if session.current_state == null:
+		name_field.grab_focus()
+		return
+	for index: int in save_list.item_count:
+		if str((save_list.get_item_metadata(index) as Dictionary).get("file_name", "")) == session.current_file:
+			save_list.select(index)
+			break
+	_update_buttons()
+	progress_button.grab_focus()
 
 
 # {
@@ -147,6 +160,7 @@ func _update_buttons() -> void:
 	var loadable: bool = has_selection and (info["errors"] as Array).is_empty()
 	resume_button.disabled = not loadable
 	delete_button.disabled = not has_selection
+	progress_button.disabled = session.current_state == null
 	var confirming: bool = has_selection and session.pending_delete == str(info["file_name"])
 	delete_button.text = "削除する" if confirming else "削除"
 
@@ -181,6 +195,8 @@ func _on_create_pressed() -> void:
 	var result: Dictionary = session.create(name_field.text)
 	refresh()
 	_show_message(str(result["message"]))
+	if result["ok"]:
+		progress_button.grab_focus()
 
 
 # {
@@ -196,6 +212,8 @@ func _on_resume_pressed() -> void:
 	var result: Dictionary = session.resume(str(info["file_name"]))
 	refresh()
 	_show_message(str(result["message"]))
+	if result["ok"]:
+		progress_button.grab_focus()
 
 
 # {
