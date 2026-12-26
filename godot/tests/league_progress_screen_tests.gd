@@ -1,6 +1,6 @@
 # {
 #   責務: [リーグを進める画面を、一時フォルダと差し替えた短い試合計算で検査します]
-#   フィールド: [_failures: 失敗した検査の数; _assertions: 実行した検査の数; _mode: 偽の計算の振る舞い（ok・gate・fail）; _permits: gateで完了を許した試合数; _calls: 偽の計算の呼出し数; _mutex: 前の2つの排他]
+#   フィールド: [_failures: 失敗した検査の数; _assertions: 実行した検査の数; _mode: 偽の計算の振る舞い（ok・gate・fail）; _permits: gateで完了を許した試合数; _mutex: 許可数の排他]
 #   補足: [--data-rootの一時フォルダだけを読み書きします。実際の試合計算は刻み上限を小さくして1回だけ通します]
 # }
 extends SceneTree
@@ -13,7 +13,6 @@ var _failures: int = 0
 var _assertions: int = 0
 var _mode: String = "ok"
 var _permits: int = 0
-var _calls: int = 0
 var _mutex: Mutex = Mutex.new()
 
 
@@ -56,6 +55,7 @@ func _run() -> void:
 	await _check_layout(view)
 	await _check_progress_and_cancel(app, view, saved)
 	await _check_failure_and_real_match(view)
+	_check_cancelled_match(view)
 	await _check_toggle_and_watch(view, saved)
 	await _check_year_and_save_failure(app, view, saved)
 	await _check_shutdown(app)
@@ -82,7 +82,7 @@ func _open_progress(app: KadocalcioBootstrap) -> GodotLeagueProgressView:
 	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
 	if view == null:
 		return null
-	view.session.play = _fake_play
+	view.session.batch.play = _fake_play
 	_expect(view.matchday_button.has_focus() and view.matchday_button.text.contains("14日目"), "next matchday is offered: " + view.matchday_button.text)
 	_expect(view.competition_checks.size() == 3, "two leagues and one tournament are listed")
 	return view
@@ -154,7 +154,7 @@ func _check_progress_and_cancel(app: KadocalcioBootstrap, view: GodotLeagueProgr
 	view.session.toggle("league", "Aリーグ")
 	_expect(view.session.state.day == 14 and view.session.state.selected_leagues.has("Aリーグ"), "the session refuses changes while busy")
 	_permit()
-	await _wait_until(func() -> bool: return view.session.completed >= 1)
+	await _wait_until(func() -> bool: return view.session.batch.completed >= 1)
 	_expect(view.progress_label.text.contains("1/2"), "one of two is done: " + view.progress_label.text)
 	_expect(_played(_saved(saved)["fixtures"] as Array) == 1, "each match is saved as soon as it ends")
 	await _click(view.cancel_button)
@@ -185,16 +185,33 @@ func _check_failure_and_real_match(view: GodotLeagueProgressView) -> void:
 	var day: int = view.session.state.day
 	var left: int = view.session.pending_fixtures().size()
 	_expect(left > 0 and view.message_label.text.contains("失敗しました") and view.message_label.text.contains("偽の失敗"), "failure is reported: " + view.message_label.text)
-	view.session.play = Callable()
-	view.session.step_limit = 2
+	view.session.batch.play = Callable()
+	view.session.batch.step_limit = 2
 	await _click(view.pending_button)
 	await _wait_until(func() -> bool: return not view.session.is_busy(), 30000)
 	_expect(view.session.pending_fixtures().size() == left and view.message_label.text.contains("最後まで進みません"), "a real short match stays unplayed: " + view.message_label.text)
-	view.session.play = _fake_play
+	view.session.batch.play = _fake_play
 	_set_mode("ok")
 	await _click(view.pending_button)
 	await _wait_until(func() -> bool: return not view.session.is_busy())
 	_expect(view.session.pending_fixtures().is_empty() and view.session.state.day == day, "retry finishes the same day")
+
+
+# {
+#   責務: [_check_cancelled_match: 実際のplay_matchが中止の確認で止まり、結果が記録されないことを確かめます]
+#   処理: [1: 未消化の試合を常に中止する確認で計算します; 2: 適用しても未消化のままであることを確かめます]
+#   引数: [view: 進行画面]
+#   戻り値: [void]
+# }
+func _check_cancelled_match(view: GodotLeagueProgressView) -> void:
+	var state: LeagueSeasonState = view.session.state
+	var open: Array = state.fixtures.filter(func(entry: Dictionary) -> bool: return entry.get("played") != true)
+	var fixture: Dictionary = open[0]
+	var result: Dictionary = LeagueMatchSimulator.play_match(fixture, state.choices_by_id[str(fixture["home_id"])] as Dictionary,
+		state.choices_by_id[str(fixture["away_id"])] as Dictionary, 400, 1.0, func() -> bool: return true)
+	_expect(result["finish_reason"] == "cancelled" and result["fulltime"] == false and result["engine_steps"] == 0, "a cancelled match stops early: " + str(result))
+	LeagueSeasonProgress.apply_headless_results(state, [result])
+	_expect(fixture.get("played") != true, "a cancelled result is not recorded")
 
 
 # {
@@ -271,7 +288,7 @@ func _check_shutdown(app: KadocalcioBootstrap) -> void:
 		await _click((app.page as GodotLeagueStartView).progress_button)
 		var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
 		var session: LeagueProgressSession = view.session
-		session.play = _fake_play
+		session.batch.play = _fake_play
 		_set_mode("gate")
 		# 1回目の中止で残った試合は、2回目は「未消化の試合を計算」から始めます。
 		await _click(view.matchday_button if session.pending_fixtures().is_empty() else view.pending_button)

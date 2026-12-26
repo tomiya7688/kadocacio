@@ -219,7 +219,8 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 
 | Python参照 | Godot側 | 責務 |
 |---|---|---|
-| `GameApp` の進行・切替の操作、`start_league_simulations` / `update_league_simulations` | `godot/scripts/app/league_progress/league_progress_session.gd`（`LeagueProgressSession`） | Node無し。日付進行・切替・計算の順番・記録・保存・中止を扱います。 |
+| `GameApp` の進行・切替の操作、`start_league_simulations` / `update_league_simulations` | `godot/scripts/app/league_progress/league_progress_session.gd`（`LeagueProgressSession`） | Node無し。日付進行・切替・記録・保存を扱います。 |
+| 同（順番と集計） | 同 `league_match_batch.gd`（`LeagueMatchBatch`） | Node無し。1試合ずつの順番、進み具合、中止、失敗の集計を扱います。 |
 | `league_simulation_workers.py`（1試合分） | 同 `league_match_task.gd`（`LeagueMatchTask`） | 裏の1スレッドで1試合を計算します。並列化は#137です。 |
 | `draw_league_screen` | 同 `league_progress_view.gd` | 日付・大会の切替・進行・進み具合と中止・途中保存・セーブ選択へ戻る操作。 |
 | `_draw_league_table` / `_draw_league_schedule` | 同 `league_standings_panel.gd` / `league_schedule_panel.gd` | 順位表（リーグと年の切替・入替戦の結果）、次の試合日の日程、直近の同日結果（PKを含む）。 |

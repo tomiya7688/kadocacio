@@ -150,18 +150,18 @@ func refresh() -> void:
 	for button: Button in [day_button, matchday_button, save_button, back_button]:
 		button.disabled = busy
 	progress_box.visible = busy
-	progress_label.text = session.progress_text()
+	progress_label.text = session.batch.progress_text()
 	progress_label.tooltip_text = progress_label.text
-	progress_bar.max_value = maxi(1, session.total)
-	progress_bar.value = session.completed
-	cancel_button.disabled = session.cancelling
+	progress_bar.max_value = maxi(1, session.batch.total)
+	progress_bar.value = session.batch.completed
+	cancel_button.disabled = session.batch.cancelling
 	message_label.text = session.status_text()
 	standings.show_session(session)
 	schedule.show_session(session)
 
 
 # {
-#   責務: [_button: 読み上げ名つきのボタンを置き場へ足します]
+#   責務: [_button: ボタンを置き場へ足します（読み上げ名は文言のままにします）]
 #   処理: [1: ボタンを作り、長い文言は切り詰める設定にして追加します]
 #   引数: [parent: 置き場; text: 文言]
 #   戻り値: [Button: ボタン]
