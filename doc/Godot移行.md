@@ -144,7 +144,8 @@
 - 確認して問題が無かった点: `rename_tournament`は`tournament_progress`の鍵を直接は直しませんが、続けて行う日程の作り直しで全体が作り直されるため、古い名前は残りません。
 - 完了（第五段・描画なしの1試合）: 試合の種の計算、1試合の計算、結果の記録を`league_match_simulator.gd`（`LeagueMatchSimulator`）へ移植しました。消化済みの試合は計算し直さず、最後まで進まなかった試合は記録しません。
 - 照合（第五段）: 種は`scripts/tools/godot_league_match_fixture.py`が作るPythonの結果と照合します。得点や統計がPythonの同じ試合と一致するかは、まだ照合していません。
-- 未移植: セーブの画面です。複数の試合の並列処理・時計の同期・進み具合の表示は#137で扱います。このため #136 は続行中です。
+- 完了（第六段・セーブを選ぶ画面）: メニューの「リーグ戦を開始」で、セーブの一覧・新規開始・途中から再開・2回押しの削除を行う画面を`league_start_session.gd`（`LeagueStartSession`）と`league_start_view.gd`（`GodotLeagueStartView`）へ移植しました。画面を開くだけではファイルを書きません。`godot/tests/league_start_screen_tests.gd`が一時フォルダで操作を確かめます。
+- 未移植: リーグを進める画面（順位表・日程・日付進行の操作）です。複数の試合の並列処理・時計の同期・進み具合の表示は#137で扱います。このため #136 は続行中です。
 
 ## #138 の進捗
 

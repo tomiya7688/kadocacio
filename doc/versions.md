@@ -22,6 +22,80 @@ ver num.num.num
 
 ---
 
+ver 0.7.129
+
+Godot版の「リーグ戦を開始」で、セーブの一覧・新規開始・途中から再開・削除ができるようにしました（#136）
+
+追加したファイル
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  セーブの一覧・新規作成・再開・2回押しの削除と状態の要約（Node無し）
+
+- godot/scripts/app/league_start/league_start_session.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_start/league_start_view.gd
+
+  セーブ選択画面の表示と操作
+
+- godot/scripts/app/league_start/league_start_view.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_start_screen_tests.gd
+
+  一時フォルダでの画面操作の検査
+
+- godot/tests/league_start_screen_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- godot/scenes/app/league_start.tscn
+
+  移行待ちの案内からセーブ選択画面へ差し替え
+
+- godot/scripts/app/bootstrap.gd
+
+  画面へセッションを渡し、戻る操作をつなぐ
+
+- godot/tests/run_tests.gd
+
+  メニューから開いて戻る検査へ更新
+
+- scripts/tools/godot_runner.py
+
+  run_league_start_checks を追加し test へ登録
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録を反映
+
+- doc/Godotリーグ進行.md
+
+  第六段（セーブを選ぶ画面）を追記
+
+- doc/Godot移行.md
+
+  #136 の進捗を更新
+
+- doc/クラス一覧.md
+
+  2クラスを追加
+
+- godot/README.md
+
+  移行表と画面の説明を更新
+
+- doc/versions.md
+
+  この変更を記録
+
+---
+
 ver 0.7.125
 
 Godot版で、リーグの1試合を描画なしで計算し、結果を記録できるようにしました（#136）

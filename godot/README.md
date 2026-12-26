@@ -85,6 +85,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `LeagueManager._tournament_participants` / `_make_tournament_round` / `_advance_tournament_if_ready` / `ensure_promotion_playoffs` / `_resolve_promotion_playoff` / `_process_day` / `apply_headless_results` / `record_result` / `_start_next_year` | `scripts/league/league_season_state.gd` / `league_tournament_rules.gd` / `league_promotion_rules.gd` / `league_season_progress.gd` | #136の第二段。トーナメント・入替戦・日付進行・結果記録・年度切替をNode無しで移植し、Python参照（24シナリオ・752操作）と照合（[`doc/Godotリーグ進行.md`](../doc/Godotリーグ進行.md)）。保存は第三段（下の行）。`simulate_fixture` は第五段で移植（下の行） |
 | `save_migrations.py`、`LeagueManager._apply_state` / `_state_payload` / `refresh_teams` / `save` / `list_saves` / `create_new_save` / `load_save` / `delete_save`、`team_snapshot_from_choice` / `team_choice_from_snapshot` | `scripts/league/league_save_format.gd` / `league_save_codec.gd` / `league_save_store.gd` / `league_save_files.gd` / `league_save_diagnostics.gd` / `league_team_refresh.gd` / `league_team_snapshot.gd` | #136の第三段。旧セーブの移行と安全な保存・再開をPython実処理と照合（`tests/run_league_save_checks.gd`、[`doc/Godotリーグ進行.md`](../doc/Godotリーグ進行.md)）。大きなセーブのJSON読み書きは正規表現と一括連結で高速化（7.3MBで読込約4.2秒→0.5秒）。画面からは未接続 |
 | `league_fixture_seed`、`LeagueManager.simulate_fixture`、`league_simulation_workers.py` の `_run_headless_league_match` | `scripts/league/league_match_simulator.gd` | #136の第五段。描画なしで1試合を計算し、結果を記録する。種はPython参照と照合（`tests/league_match_simulator_tests.gd`、[`doc/Godotリーグ進行.md`](../doc/Godotリーグ進行.md)）。得点・統計のPython照合は未実施。並列処理・時計同期は#137。画面からは未接続 |
+| `GameApp` の `new_save` / `resume|` / `delete|`、`league_rendering.py` のセーブ一覧 | `scripts/app/league_start/league_start_session.gd` / `league_start_view.gd` | #136の第六段。メニューの「リーグ戦を開始」でセーブの一覧・新規開始・再開・削除（2回押し）を行い、読み込んだ状態の要約を表示する（`tests/league_start_screen_tests.gd`、[`doc/Godotリーグ進行.md`](../doc/Godotリーグ進行.md)）。リーグを進める画面は未移植 |
 
 **注意（#126時点）**: 身体規則（`stamina_rules` / `jump_rules` / `physical_rules` / `player_body_system`）と接触（`player_contact_system`）は、まだ試合の固定更新へ接続していません。Python参照との照合テストからのみ呼ばれ、通常の試合では選手の `body` は初期値のままです。更新順への接続は、移動AI・タックル成否を移す後続の単位で行います。
 
@@ -118,7 +119,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 
 ## メニュー・設定の適用範囲（#122）
 
-リーグ開始/リーグエディタ/チームエディタ/試合テストは別々のControlシーン。前3つは本体の移行待ちを明示した画面で、戻るだけが可能です。試合テストは有効なJSONのチーム選択と紹介・読込診断（件数とツールチップ）、会場を表示し、まだ試合は開始しません。長い名前は一覧で省略しツールチップとスクロール可能な詳細で全文を読めます。長文紹介はリッチテキストのマークアップとして解釈しません。
+リーグ開始/リーグエディタ/チームエディタ/試合テストは別々のControlシーン。リーグ開始はセーブの一覧・新規開始・再開・削除ができます（リーグを進める画面は未移植）。リーグエディタは移行待ちを明示した画面で、戻るだけが可能です。試合テストは有効なJSONのチーム選択と紹介・読込診断（件数とツールチップ）、会場を表示し、まだ試合は開始しません。長い名前は一覧で省略しツールチップとスクロール可能な詳細で全文を読めます。長文紹介はリッチテキストのマークアップとして解釈しません。
 
 設定を開く間は背面を非表示にして入力を遮断し、閉じたら直前のフォーカスへ戻します。16:9の1280×720論理画面を維持し、他比率では余白を使います。960×540/1280×720/1600×900/1920×1080、F11/全画面切替を実際のWindowへ適用します。
 

@@ -98,6 +98,8 @@ func show_route(route: String) -> void:
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
+	elif page is GodotLeagueStartView:
+		(page as GodotLeagueStartView).session = LeagueStartSession.new(MigrationPaths.data_root(), catalog)
 	_content.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if page is GodotMainMenuView:
@@ -114,6 +116,10 @@ func show_route(route: String) -> void:
 		var editor_view: GodotTeamEditorView = page as GodotTeamEditorView
 		editor_view.back_requested.connect(_leave_team_editor)
 		editor_view.focus_start()
+	elif page is GodotLeagueStartView:
+		var start_view: GodotLeagueStartView = page as GodotLeagueStartView
+		start_view.back_requested.connect(show_route.bind("menu"))
+		start_view.focus_start()
 	else:
 		var notice: MigrationNoticeView = page as MigrationNoticeView
 		notice.back_requested.connect(show_route.bind("menu"))

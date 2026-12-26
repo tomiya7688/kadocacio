@@ -43,13 +43,13 @@ func _run() -> void:
 	_expect(_app.page is GodotTeamEditorView and (_app.page as GodotTeamEditorView).list_panel.list.has_focus(), "team editor route")
 	_app.show_route("menu")
 	await _settle()
-	for route: String in ["league_start"]:
-		_app.show_route(route)
-		await _settle()
-		_expect(_app.page is MigrationNoticeView, "unavailable scene: " + route)
-		_expect((_app.page as MigrationNoticeView).back_button.has_focus(), "unavailable back focus")
-		await _key(KEY_ENTER)
-	_expect(_app.current_route == "menu", "all unavailable routes return")
+	# 実データを基準にするため、リーグ戦の一覧は操作せず、開いて戻る経路だけを確かめます。
+	_app.show_route("league_start")
+	await _settle()
+	_expect(_app.page is GodotLeagueStartView, "league start screen opens")
+	(_app.page as GodotLeagueStartView).back_button.grab_focus()
+	await _key(KEY_ENTER)
+	_expect(_app.current_route == "menu", "league start returns to menu")
 	menu = _app.page as GodotMainMenuView
 	await _click(menu.route_buttons[3])
 	_expect(_app.current_route == "match_test", "mouse chooses match test")
