@@ -11,6 +11,7 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 - Godot試合境界: `doc/試合境界契約.md`、`scripts/core/match_protocol.py` が正本。`godot_match_contract --write` で定義を導出、`godot_runner test` で公開fixtureの読込/差分を検証。観測再出力は演算互換の証明ではない。
 - Godot試合核: `doc/Godot試合核.md`、`godot/scripts/match/match_kernel.gd` / `core/fixed_step_driver.gd` / `core/python_random_stream.gd`。未接続の通常プレイは時計更新前に拒否。`godot_runner test` で初期状態/固定更新/乱数を実行照合するが全試合互換ではない。
 - Godotボール: `doc/Godotボール物理.md`、`godot/scripts/match/ball_*_system.gd` / `ball_contact_query.gd`。`godot_ball_fixture` と実Godotで弾道/境界/接触候補を照合。未解決の接触/ゴール/場外は次STEPを拒否し、成否と再開は#128/#129へ接続する。疲労補正済み接触ジャンプ精度の更新は#126。
+- Godot試合表示: [`doc/Godot試合表示.md`](doc/Godot試合表示.md)、`godot/scripts/app/match_view/`、`godot/tests/match_view_tests.gd`。
 - 作業手順・マージ条件・レビュー運用: [エージェント作業手順](doc/エージェント作業手順.md)、[共通運用手順](doc/共通運用手順.md)、[使用量削減方針](doc/使用量削減方針.md)、[エージェント協働](doc/エージェント協働.md)
 - 配布物・Releaseの署名と検証: `doc/配布物の署名方針.md`
 - 開発者ツールの対応範囲（shell・JSON・GUI専用の一覧）: [開発者ツール対応表](doc/開発者ツール対応表.md)

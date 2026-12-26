@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -161,6 +163,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_intelligence_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_match_simulator_checks", return_value=0))
@@ -389,6 +392,52 @@ class GodotRunnerTests(unittest.TestCase):
         with patch.object(runner, "run_checked", return_value=0) as checked:
             runner.run_full_run_checks(Path("engine"), Path("project"), 700)
         self.assertEqual(700, checked.call_args.args[1])
+
+    # {
+    #   責務: [test_match_view_checks_run_the_script_with_an_isolated_data_root: 3D観戦の検査が隔離した場所で実行されることを確かめる]
+    #   処理: [1: 実行を模擬して引数・時間・完了の印を確かめる]
+    #   引数: []
+    #   戻り値: [None: 登録の誤りは試験失敗]
+    # }
+    def test_match_view_checks_run_the_script_with_an_isolated_data_root(self):
+        with patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_match_view_checks(Path("engine"), Path("project"), 5), 3)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_view_tests.gd", command)
+        self.assertEqual("--data-root", command[-2])
+        self.assertEqual(180.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_VIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_match_view_dimensions_follow_python_settings: Godotの3D寸法とカメラの定数がPythonの正本と一致することを確かめる]
+    #   処理: [1: GDScriptの定数宣言を読む; 2: settings.pyの値と比べる]
+    #   引数: []
+    #   戻り値: [None: 値の食い違いは試験失敗]
+    # }
+    def test_match_view_dimensions_follow_python_settings(self):
+        from scripts.core import settings
+
+        folder = runner.GODOT_PROJECT / "scripts" / "app" / "match_view"
+        source = "".join(
+            (folder / name).read_text(encoding="utf-8")
+            for name in ("match_pitch_space.gd", "match_camera_follow.gd")
+        )
+
+        def constant(name):
+            return re.search(rf"const {name}\b[^=]*= (.+)", source).group(1).strip()
+
+        for name, expected in (
+            ("GOAL_DEPTH", settings.GOAL_DEPTH), ("CENTER_CIRCLE_RADIUS", settings.CENTER_CIRCLE_RADIUS),
+            ("PENALTY_AREA_DEPTH", settings.PENALTY_AREA_DEPTH), ("PENALTY_AREA_WIDTH", settings.PENALTY_AREA_WIDTH),
+            ("GOAL_AREA_DEPTH", settings.GOAL_AREA_DEPTH), ("GOAL_AREA_WIDTH", settings.GOAL_AREA_WIDTH),
+            ("PENALTY_SPOT_DISTANCE", settings.PENALTY_SPOT_DISTANCE), ("PLAYER_VISUAL_SCALE", settings.PLAYER_VISUAL_SCALE),
+            ("BACK", settings.CAMERA_BACK), ("HEIGHT", settings.CAMERA_HEIGHT), ("MAX_SPEED", settings.CAMERA_MAX_SPEED),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(float(constant(name)), float(expected))
+        self.assertEqual(tuple(json.loads(constant("ZOOM_LEVELS"))), settings.CAMERA_ZOOM_LEVELS)
+        focal = {int(key): value for key, value in re.findall(r"(\d+): ([\d.]+)", constant("FOCAL_LENGTHS"))}
+        self.assertEqual({key: float(value) for key, value in focal.items()}, settings.CAMERA_FOCAL_LENGTHS)
 
     def test_timeout_bounds(self):
         self.assertEqual(runner.positive_timeout("0.5"), 0.5)

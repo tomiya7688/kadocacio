@@ -75,6 +75,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `intelligence_system.py` の判断式 / `attacking_support_context`・`support_location_value`・`spread_attacking_target` の指標 | `scripts/tools/godot_intelligence_fixture.py` / `tests/intelligence_tests.gd` | #130。知性の高低による判断差と密集抑制をPython参照と照合し、方向性を検査 |
 | `player.py`の能力値（`player_stat`）・`player_style_system.py`の`STYLE_FIELDS` | `scripts/tools/godot_stat_usage.py` / `doc/Godot能力値対応表.md` | #130。全能力キーのGodot参照ファイルの対応表と、未参照の主キーが0件である回帰検査（`tests/test_godot_stat_usage.py`）。作用の強さの一致は各関数の照合に任せる |
 | `match_session.py` / `match_observation.py` / `match_trace_comparison.py` | `match_kernel.gd` / `match_snapshot.gd` / `match_trace_comparison.gd` | 共通操作・独立観測・差分。通常プレイは未接続処理があれば拒否 |
+| `rendering.py`（draw_pitch・draw_goal・draw_player・draw_ball）/ `game_app.update_camera` / `RealtimeSimulationDriver` | `scripts/app/match_view/` | #135の第一段。ピッチ・ゴール・ボール・四角い選手の3D表示、追従カメラ、最小HUD、表示と分けた進行役。観客・モーション・審判などは残件（[Godot試合表示](../doc/Godot試合表示.md)） |
 | `tests/` / `scripts/tools/godot_team_oracle.py` | `tests/run_tests.gd` / `tests/team_data_tests.gd` | 実Godotで検査。Python側テストは参照fixture生成とラッパーの失敗分岐を検査 |
 | `team_editor_template.py` 相当（`team_editor_data.py` の `create_team_template` / `add_default_player` / `_default_player` / `_random_stat`）、`team_template_profile.py` の `generation_field_targets` / `profile_label` | `scripts/data/team_editor_template.gd` / `team_editor_profile.gd` | #138の第三段。ひな形の3モードと選手追加を、乱数の消費順まで含めてPython参照と照合（`tests/run_team_repair_checks.gd`）。乱数は `PythonRandomStream.randrange` と偶数丸め `TeamEditorNumber.py_round` を使う |
 | `team_editor_data.py` の `repair_payload` | `scripts/data/team_editor_repair.gd` | #138の第三段。入力を変えずに修復し、修復後の検証の指摘もPythonと一致させる |
@@ -118,7 +119,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 
 ## メニュー・設定の適用範囲（#122）
 
-リーグ開始/リーグエディタ/チームエディタ/試合テストは別々のControlシーン。前3つは本体の移行待ちを明示した画面で、戻るだけが可能です。試合テストは有効なJSONのチーム選択と紹介・読込診断（件数とツールチップ）、会場を表示し、まだ試合は開始しません。長い名前は一覧で省略しツールチップとスクロール可能な詳細で全文を読めます。長文紹介はリッチテキストのマークアップとして解釈しません。
+リーグ開始/リーグエディタ/チームエディタ/試合テストは別々のControlシーンです（以下はメニュー時点の説明。チームエディタは `doc/Godotチームエディタ.md`）。試合テストは有効なJSONのチーム選択と紹介・読込診断（件数とツールチップ）、会場を表示し、開始ボタンで3D観戦（[doc/Godot試合表示.md](../doc/Godot試合表示.md)）へ進みます。長い名前は一覧で省略しツールチップとスクロール可能な詳細で全文を読めます。長文紹介はリッチテキストのマークアップとして解釈しません。
 
 設定を開く間は背面を非表示にして入力を遮断し、閉じたら直前のフォーカスへ戻します。16:9の1280×720論理画面を維持し、他比率では余白を使います。960×540/1280×720/1600×900/1920×1080、F11/全画面切替を実際のWindowへ適用します。
 

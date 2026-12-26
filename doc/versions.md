@@ -22,6 +22,60 @@ ver num.num.num
 
 ---
 
+ver 0.7.127
+
+Godot版の試合テストで、2チームの試合を3Dで観戦できるようにしました（#135 第一段）
+
+追加したファイル
+
+- doc/Godot試合表示.md
+- godot/scenes/app/match_view.tscn
+- godot/scripts/app/match_view/match_camera_follow.gd
+- godot/scripts/app/match_view/match_camera_follow.gd.uid
+- godot/scripts/app/match_view/match_frame.gd
+- godot/scripts/app/match_view/match_frame.gd.uid
+- godot/scripts/app/match_view/match_frame_player.gd
+- godot/scripts/app/match_view/match_frame_player.gd.uid
+- godot/scripts/app/match_view/match_frame_reader.gd
+- godot/scripts/app/match_view/match_frame_reader.gd.uid
+- godot/scripts/app/match_view/match_hud.gd
+- godot/scripts/app/match_view/match_hud.gd.uid
+- godot/scripts/app/match_view/match_meshes.gd
+- godot/scripts/app/match_view/match_meshes.gd.uid
+- godot/scripts/app/match_view/match_pitch_builder.gd
+- godot/scripts/app/match_view/match_pitch_builder.gd.uid
+- godot/scripts/app/match_view/match_pitch_space.gd
+- godot/scripts/app/match_view/match_pitch_space.gd.uid
+- godot/scripts/app/match_view/match_playback.gd
+- godot/scripts/app/match_view/match_playback.gd.uid
+- godot/scripts/app/match_view/match_player_node.gd
+- godot/scripts/app/match_view/match_player_node.gd.uid
+- godot/scripts/app/match_view/match_stage.gd
+- godot/scripts/app/match_view/match_stage.gd.uid
+- godot/scripts/app/match_view/match_team_colors.gd
+- godot/scripts/app/match_view/match_team_colors.gd.uid
+- godot/scripts/app/match_view/match_view.gd
+- godot/scripts/app/match_view/match_view.gd.uid
+- godot/scripts/app/match_view/match_view_session.gd
+- godot/scripts/app/match_view/match_view_session.gd.uid
+- godot/tests/match_view_tests.gd
+- godot/tests/match_view_tests.gd.uid
+
+変更したファイル
+
+- AGENTS.md
+- doc/Godot移行.md
+- doc/versions.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/scripts/app/bootstrap.gd
+- godot/scripts/app/main_menu_view.gd
+- godot/scripts/app/match_test_view.gd
+- scripts/tools/godot_runner.py
+- tests/test_godot_runner.py
+
+---
+
 ver 0.7.126
 
 チームの能力値の自動調整を、画面と同じ処理でコマンドからも使えるようにしました（#116）
