@@ -76,23 +76,33 @@ static func simulate_fixture(state: LeagueSeasonState, fixture_id: String, step_
 		return LeagueSeasonProgress.result_from_fixture(fixture)
 	var home_choice: Variant = state.choices_by_id.get(str(fixture.get("home_id", "")), null)
 	var away_choice: Variant = state.choices_by_id.get(str(fixture.get("away_id", "")), null)
-	var result: Dictionary = {}
-	if home_choice == null or away_choice == null:
-		result = {"fixture_id": fixture_id, "home_score": 0, "away_score": 0}
-	else:
+	var result: Dictionary = missing_team_result(fixture_id, home_choice, away_choice)
+	if result.is_empty():
 		result = play_match(fixture, home_choice as Dictionary, away_choice as Dictionary, step_limit, ai_rethink_multiplier)
 	LeagueSeasonProgress.apply_headless_results(state, [result])
 	return LeagueSeasonProgress.result_from_fixture(state.fixture_by_id(fixture_id))
 
 
 # {
+#   責務: [missing_team_result: どちらかのチームが無い試合の0-0の結果を作ります]
+#   処理: [1: 両チームがあれば空を返し、欠けていれば0-0の結果を返します]
+#   引数: [fixture_id: 試合ID; home: ホームの選択データ（無ければnull）; away: アウェイの選択データ（無ければnull）]
+#   戻り値: [Dictionary: 0-0の結果（両チームがあれば空）]
+# }
+static func missing_team_result(fixture_id: String, home: Variant, away: Variant) -> Dictionary:
+	if home != null and away != null:
+		return {}
+	return {"fixture_id": fixture_id, "home_score": 0, "away_score": 0}
+
+
+# {
 #   責務: [play_match: 1試合をキックオフから刻み上限まで描画なしで進め、結果の辞書を作ります]
-#   処理: [1: 種と試合入力を作りカーネルを生成する; 2: STARTと刻み表の登録を行う; 3: FULLTIMEか刻み上限まで毎刻みSTEPし、拒否されたら理由を入れて止める; 4: 終了時の1回の観測から得点・シュート・保持率・試合時間を、試合状態から得点者の履歴を集める]
-#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; step_limit: 刻み上限; ai_rethink_multiplier: AIの再判断倍率]
-#   戻り値: [Dictionary: fixture_id・home_score・away_score・home_shots・away_shots・home_possession・away_possession・goal_scorers・game_time・engine_steps・fulltime・finish_reason（fulltime / step_limit / rejected）・failure（拒否時の理由、無ければ空）]
+#   処理: [1: 種と試合入力を作りカーネルを生成する; 2: STARTと刻み表の登録を行う; 3: FULLTIMEか刻み上限まで毎刻みSTEPし、拒否されたら理由を入れて止め、中止が要求されたら未完了で止める; 4: 終了時の1回の観測から得点・シュート・保持率・試合時間を、試合状態から得点者の履歴を集める]
+#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; step_limit: 刻み上限; ai_rethink_multiplier: AIの再判断倍率; should_stop: 中止の確認（trueを返せば止めます。空なら確認しません）]
+#   戻り値: [Dictionary: fixture_id・home_score・away_score・home_shots・away_shots・home_possession・away_possession・goal_scorers・game_time・engine_steps・fulltime・finish_reason（fulltime / step_limit / rejected / cancelled）・failure（拒否時の理由、無ければ空）]
 #   副作用: [カーネルと試合用乱数を作ります。外部の状態は変更しません]
 # }
-static func play_match(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, ai_rethink_multiplier: float) -> Dictionary:
+static func play_match(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, ai_rethink_multiplier: float, should_stop: Callable = Callable()) -> Dictionary:
 	var fixture_id: String = str(fixture.get("id", ""))
 	var seed_text: String = fixture_seed_text(fixture.get("id", ""), home.get("name", ""), away.get("name", ""))
 	var result: Dictionary = _unfinished_result(fixture_id, "")
@@ -108,6 +118,9 @@ static func play_match(fixture: Dictionary, home: Dictionary, away: Dictionary, 
 	var steps: int = 0
 	var dt: float = MatchProtocol.values()["max_dt"] as float
 	while match_state.clock.state != "FULLTIME" and steps < step_limit:
+		if should_stop.is_valid() and should_stop.call():
+			result["finish_reason"] = "cancelled"
+			return result
 		if not kernel.apply({"kind": "STEP", "dt": dt}):
 			return _rejected_result(result, "刻み %d で拒否: %s" % [steps + 1, kernel.error])
 		steps += 1

@@ -28,6 +28,11 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 	frame.second_half = state.clock.halftime_done
 	frame.paused = state.paused
 	frame.speed = state.speed_multiplier
+	frame.home_shots = state.home.shots
+	frame.away_shots = state.away.shots
+	frame.home_possession = state.home.possession
+	frame.away_possession = state.away.possession
+	frame.kickoff_preview = state.clock.state == "PLAYING" and state.clock.banner == "KICK OFF" and state.clock.banner_timer > 0.0 and state.clock.game_time <= 0.0001
 	frame.ball = Vector3(state.ball.position.x, state.ball.position.y, state.ball.position.z)
 	for team: TeamState in [state.home, state.away]:
 		for player: PlayerState in team.players:
@@ -40,3 +45,47 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 			item.sent_off = player.sent_off
 			frame.players.append(item)
 	return frame
+
+
+# {
+#   責務: [read_prediction: 開始前の両チームの勝敗予想を読み、試合の状態は変えずに計算します]
+#   処理: [1: 試合状態を予想の規則へ渡す; 2: 結果の辞書をそのまま返す]
+#   引数: [kernel: 開始済みの試合核]
+#   戻り値: [Dictionary: MatchPredictionRules.forecastの結果（validがfalseなら予想なし）]
+# }
+static func read_prediction(kernel: MatchKernel) -> Dictionary:
+	return MatchPredictionRules.forecast(kernel._state)
+
+
+# {
+#   責務: [read_log_after: 指定した連番より後に増えたイベントだけを返します]
+#   処理: [1: 連番が変わっていなければ空を返す; 2: 増えた分だけをイベント記録から取り出す]
+#   引数: [kernel: 開始済みの試合核; sequence: 画面が既に表示した最後の連番]
+#   戻り値: [Array[Dictionary]: sequence・game_time・textを持つ新しいイベント（古い順）]
+# }
+static func read_log_after(kernel: MatchKernel, sequence: int) -> Array[Dictionary]:
+	if kernel._state.events.last_sequence() <= sequence:
+		return []
+	return kernel._state.events.after(sequence)
+
+
+# {
+#   責務: [read_player_rows: 両チームの選手の一覧に必要な値を読みます（一覧を開いている時だけ呼びます）]
+#   処理: [1: HOME、AWAYの順に選手ごとの背番号・役割・名前・状態・スタミナを集める; 2: ボールの保持者の印を付ける]
+#   引数: [kernel: 開始済みの試合核]
+#   戻り値: [Array[Dictionary]: 選手ごとの表示用の値]
+# }
+static func read_player_rows(kernel: MatchKernel) -> Array[Dictionary]:
+	var state: MatchState = kernel._state
+	var rows: Array[Dictionary] = []
+	for team: TeamState in [state.home, state.away]:
+		for player: PlayerState in team.players:
+			rows.append({
+				"side": team.side, "number": player.definition.number, "role": MatchTeamForecast.role_of(player),
+				"name": player.definition.name, "player_type": player.definition.player_type,
+				"sent_off": player.sent_off, "yellow_cards": player.yellow_cards,
+				"stamina": player.stamina, "stamina_max": player.stamina_max,
+				"stamina_ratio": clampf(PlayerBodySystem.stamina_ratio(player), 0.0, 1.0),
+				"owner": state.ball.owner == player,
+			})
+	return rows

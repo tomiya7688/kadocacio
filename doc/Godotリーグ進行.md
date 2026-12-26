@@ -3,13 +3,13 @@
 ## 要約
 
 - 目的: Python版 `LeagueManager` のリーグ進行を、表示と分けた型付きGDScriptへ段階的に移します。
-- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）、第四段（リーグ編集とテンプレート）、第五段（描画なしの1試合の計算と結果の記録）、第六段（リーグ戦を開始の画面でのセーブの一覧・新規開始・再開・削除）を移植済みです。リーグ進行の画面と、並列処理・時計同期・進捗キュー・CPU制限・telemetry（#137）は未移植です。
+- 状態: 第一段（日程と順位表の純粋計算）、第二段（トーナメント・入替戦・日付進行・結果記録・年度切替）、第三段（セーブの保存・読込・旧形式の移行）、第四段（リーグ編集とテンプレート）、第五段（描画なしの1試合の計算と結果の記録）、第六段（リーグ戦を開始の画面でのセーブの一覧・新規開始・再開・削除）、第七段（リーグを進める画面）を移植済みです。観戦との接続、並列処理・時計同期・進捗キュー・CPU制限・telemetry（#137）は未移植です。
 - 最終確認日: 2026-12-26
 - 関連文書: [Godot移行](Godot移行.md)、[Godot移行の対応表](../godot/README.md)、対象Issue [#136](https://github.com/tomiya7688/kadocacio/issues/136)
 
 ## 適用範囲
 
-この文書は、Godot側のリーグ進行の演算（Node無し）と、セーブを選ぶ画面（第六段）を扱います。リーグ進行の画面・観戦画面・裏試合の並列処理（#137）・リーグエディタ（#139）は対象外です。通常の入口はPythonのままです。
+この文書は、Godot側のリーグ進行の演算（Node無し）、セーブを選ぶ画面（第六段）、リーグを進める画面（第七段）を扱います。観戦画面・裏試合の並列処理（#137）・リーグエディタ（#139）は対象外です。通常の入口はPythonのままです。
 
 ## 第一段: 日程と順位表
 
@@ -160,6 +160,7 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 - 試合入力は `MatchKernel.from_input` に渡します。拒否された時は `play_match` の戻り値の `finish_reason` が `rejected` になり、理由は `failure` に入ります。この試合は記録しません。
 - `simulate_fixture` の戻り値は記録後の試合の結果で、`finish_reason` と `failure` を含みません。計算が完了しなかったことは、試合が未消化のまま（`played` が偽）かで判断し、理由が必要な時は `play_match` を呼びます。
 - 刻み上限は既定で18000（Pythonの `MAX_FULL_MATCH_STEPS`）です。引数で変えられ、カーネルの上限も同じ値にします。
+- `play_match` は中止の確認（`should_stop`）を受け取れます。毎刻み確かめ、中止された時は `finish_reason` が `cancelled` の未完了を返します。既定（確認なし）の結果は変わりません。
 - 完了していない試合（刻み上限）は `LeagueSeasonProgress.apply_headless_results` が記録しません（Pythonの `fulltime` の判定と同じです）。
 
 ### 結果の値
@@ -169,7 +170,7 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 | `home_score` / `away_score` / `home_shots` / `away_shots` / `home_possession` / `away_possession` / `game_time` / `fulltime` | 観測（`MatchKernel.observe` の `snapshot`） |
 | `goal_scorers` | `MatchKernel._state` の `goal_scorers`（公開観測に無いため、読むだけです。試合側は変更しません） |
 | `engine_steps` | 呼出し側の刻み数 |
-| `finish_reason` | `fulltime` または `step_limit`。拒否時は `rejected` で、理由は `failure` に入ります |
+| `finish_reason` | `fulltime` または `step_limit`。拒否時は `rejected`（理由は `failure`）、中止時は `cancelled` です |
 
 ### 既知の差
 
@@ -198,7 +199,7 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 - 画面を開いて一覧するだけではファイルを書きません。書くのは「新規開始」「途中から再開」（読込後の保存）「削除」の操作の時だけです。
 - 読み込めない枠は一覧にエラーを出し、「途中から再開」を押せません。
 - 削除は、同じ枠で「削除」を2回押した時だけ行います（Pythonと同じ確認です）。
-- 新規開始・再開の後は、読み込んだ状態の要約（年・日目・テンプレート・リーグ数・参加チーム数・消化試合数）を表示します。リーグを進める画面はまだ無いため、進行はPython版で行います。
+- 新規開始・再開の後は、読み込んだ状態の要約（年・日目・テンプレート・リーグ数・参加チーム数・消化試合数）を表示し、「リーグを進める」ボタン（第七段）を使えるようにします。
 
 ### Python参照との意図した違い
 
@@ -212,7 +213,69 @@ Pythonの `LeagueManager.simulate_fixture` の同期経路（`_run_headless_leag
 - `godot/tests/league_start_screen_tests.gd` が、一時フォルダだけを使い、空の一覧・新規作成・同名の番号付け・壊れたセーブのエラー表示・再開・2回押しの削除・戻る操作を画面から確かめます。実行はgodot_runnerの `run_league_start_checks` です。
 - `godot/tests/run_tests.gd` が、メニューからこの画面を開き、戻れることを確かめます。
 
+## 第七段: リーグを進める画面
+
+「リーグ戦を開始」で新規開始か再開に成功すると、「リーグを進める」で進行画面へ移れます。Pythonの `game_app.py` の `advance_day` / `advance_matchday` / `toggle` / `toggle_tournament` / 裏試合の反映と、`league_rendering.py` の大会の選択・順位表・日程・直近の結果を移しています。
+
+| Python参照 | Godot側 | 責務 |
+|---|---|---|
+| `GameApp` の進行・切替の操作、`start_league_simulations` / `update_league_simulations` | `godot/scripts/app/league_progress/league_progress_session.gd`（`LeagueProgressSession`） | Node無し。日付進行・切替・記録・保存を扱います。 |
+| 同（順番と集計） | 同 `league_match_batch.gd`（`LeagueMatchBatch`） | Node無し。1試合ずつの順番、進み具合、中止、失敗の集計を扱います。 |
+| `league_simulation_workers.py`（1試合分） | 同 `league_match_task.gd`（`LeagueMatchTask`） | 裏の1スレッドで1試合を計算します。並列化は#137です。 |
+| `draw_league_screen` | 同 `league_progress_view.gd` | 日付・大会の切替・進行・進み具合と中止・途中保存・セーブ選択へ戻る操作。 |
+| `_draw_league_table` / `_draw_league_schedule` | 同 `league_standings_panel.gd` / `league_schedule_panel.gd` | 順位表（リーグと年の切替・入替戦の結果）、次の試合日の日程、直近の同日結果（PKを含む）。 |
+| `toggle_league` / `toggle_tournament` | `godot/scripts/league/league_selection_rules.gd` | 追加した時は、現在日までの未消化の試合を返し、画面が計算します。 |
+| `available_years` / `standings_for_year` / `promotion_events_for_year` | `godot/scripts/league/league_season_history.gd` | 過去の年度の読み出し。 |
+
+```mermaid
+flowchart TD
+    A[進行・大会の追加・残りの計算] --> B[日付と選択を変えて保存]
+    B --> C{未消化の試合}
+    C -- なし --> H[結果を表示]
+    C -- あり --> D[入力の複製を裏のスレッドへ渡す]
+    D --> E[主スレッドで結果を受け取る]
+    E --> F{完了した結果か}
+    F -- はい --> G[記録して保存]
+    F -- いいえ --> I[失敗として控える]
+    G --> C
+    I --> C
+```
+
+### 計算と保存
+
+- 計算へは試合と2チームの深い複製を渡し、状態の書換えは主スレッドの `apply_headless_results` だけが行います。1試合ごとに記録して保存します。
+- チームが欠けた試合は、`simulate_fixture` と同じ `missing_team_result` で0-0にします。
+- 計算中は、進行・大会の切替・残りの計算・途中保存・戻る操作を無効にします。順位表の年とリーグの切替は読むだけなので使えます。
+- 中止すると未着手の試合を捨て、計算中の試合を次の刻みで止めます。計算し終えた試合は反映し、残りは未消化のままです。
+- 画面を外す時（`_exit_tree`）とウィンドウを閉じる時は、中止してスレッドを待ち合わせてから進みます。
+- 保存に失敗した時は `last_save_error` を画面に出します。「保存してセーブ選択へ」は、失敗した1回目は留まり、2回目は保存せずに戻ります。
+
+### 中止・失敗した試合の扱い
+
+次の試合日の検索（`next_matchday`）は現在日より後だけを見るため、当日に残った試合は「次の試合日まで進める」では計算されません（Pythonも同じです）。そのため次のようにします。
+
+- 「未消化の試合を計算」は、選択中の大会の今年の試合のうち、現在日以下の日で未消化のものを計算します。
+- 未消化が残る状態で進行を押すと、1回目は件数を示して止まり、同じボタンの2回目で残したまま進みます。何度も失敗する試合があっても進行できます。
+- 年末に残したまま翌年へ進むと、残った試合は翌年の日程に引き継ぎません。
+
+### 観戦予約
+
+観戦との接続は次の段のため、画面に観戦の操作は出しません。セーブに `watch_fixture_id` がある試合も、その日の試合と一緒に裏で計算し、記録した時に予約を解除します（未消化で残り続けないようにするためです）。計算する前に中止した場合は予約を残すので、Python版で観戦できます。
+
+### Python参照との意図した違い
+
+- 結果は全試合の終了後にまとめてではなく、1試合ごとに反映します。大会の追加で計算した過去の試合も、直近の結果に残します。
+- 未消化を残して進む時の確認と、「未消化の試合を計算」を追加しています。
+- オート進行・成績のチーム別表示・リーグ編集タブは移していません。
+
+### 検証（第七段）
+
+- `godot/tests/league_progress_screen_tests.gd` が、一時フォルダと短い偽の計算で、進行・中止・失敗・再計算・大会の切替・観戦予約・年度またぎ・保存の失敗・戻る・スレッドの後始末・3つの窓の大きさの配置を確かめます。実際の `play_match` は刻み上限2で1回だけ通します。
+- 実行はgodot_runnerの `run_league_progress_checks` です。
+- 実際の長さの試合を画面から計算した場合の所要時間と、実機の読み上げは検査していません。
+
 ## 未移植（後続の段）
 
 - 並列処理・独立時計・進捗キュー・CPU制限・telemetry（#137）
-- リーグを進める画面（順位表・日程・日付進行の操作）と、通常の入口の切替え
+- 進行画面からの観戦（観戦予約と3D観戦の接続）、オート進行、チーム別の戦績
+- 通常の入口の切替え

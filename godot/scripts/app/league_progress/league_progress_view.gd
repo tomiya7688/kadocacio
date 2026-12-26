@@ -1,0 +1,322 @@
+# {
+#   責務: [GodotLeagueProgressView: リーグを進める画面です。大会の切替・日付進行・保存を状態クラスへ中継し、順位表と日程を表示します]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; date_label: 年と日; competition_box: 大会の切替の置き場; competition_checks: 大会のキーから切替; day_button: 1日進める; matchday_button: 次の試合日まで; pending_button: 未消化の計算; save_button: 途中保存; back_button: 保存してセーブ選択へ; progress_box: 計算中の表示; progress_label: 進み具合; progress_bar: 進み具合の棒; cancel_button: 中止; message_label: 操作の結果; tabs: 成績と日程の切替; standings: 順位表; schedule: 日程と結果; _return_focus: 計算後にフォーカスを戻す先; _leave_confirm: 保存に失敗したまま戻る確認待ちか]
+# }
+class_name GodotLeagueProgressView
+extends Control
+
+signal back_requested
+
+const LEAVE_CONFIRM: String = "もう一度押すと、保存せずにセーブ選択へ戻ります"
+
+var session: LeagueProgressSession
+var date_label: Label
+var competition_box: VBoxContainer
+var competition_checks: Dictionary = {}
+var day_button: Button
+var matchday_button: Button
+var pending_button: Button
+var save_button: Button
+var back_button: Button
+var progress_box: VBoxContainer
+var progress_label: Label
+var progress_bar: ProgressBar
+var cancel_button: Button
+var message_label: RichTextLabel
+var tabs: TabContainer
+var standings: GodotLeagueStandingsPanel
+var schedule: GodotLeagueSchedulePanel
+var _return_focus: Control = null
+var _leave_confirm: bool = false
+
+
+# {
+#   責務: [_ready: 左の操作列と右の表を組み立てて、表示を更新します]
+#   処理: [1: 日付と大会の切替を作ります; 2: 進行・進み具合・保存の操作を作ります; 3: 順位表と日程のタブを作り、表示します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _ready() -> void:
+	var column: VBoxContainer = UiLayout.page(self, "リーグ戦")
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 20)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(body)
+	var side: VBoxContainer = VBoxContainer.new()
+	side.custom_minimum_size.x = 340
+	side.add_theme_constant_override("separation", 6)
+	body.add_child(side)
+	date_label = UiLayout.label("", 22)
+	side.add_child(date_label)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.accessibility_name = "シミュレーションする大会"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	scroll.custom_minimum_size.y = 48
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(scroll)
+	competition_box = VBoxContainer.new()
+	competition_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(competition_box)
+	day_button = _button(side, "1日進める")
+	matchday_button = _button(side, "次の試合日まで進める")
+	pending_button = _button(side, "未消化の試合を計算")
+	progress_box = VBoxContainer.new()
+	side.add_child(progress_box)
+	progress_label = UiLayout.label("", 14)
+	progress_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	progress_label.clip_text = true
+	progress_box.add_child(progress_label)
+	progress_bar = ProgressBar.new()
+	progress_bar.accessibility_name = "試合の計算の進み具合"
+	progress_box.add_child(progress_bar)
+	cancel_button = _button(progress_box, "中止")
+	save_button = _button(side, "途中保存")
+	back_button = _button(side, "保存してセーブ選択へ")
+	message_label = UiLayout.text_area(64)
+	message_label.accessibility_name = "操作の結果"
+	message_label.size_flags_vertical = Control.SIZE_FILL
+	side.add_child(message_label)
+	tabs = TabContainer.new()
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(tabs)
+	standings = GodotLeagueStandingsPanel.new()
+	standings.name = "成績"
+	tabs.add_child(standings)
+	schedule = GodotLeagueSchedulePanel.new()
+	schedule.name = "日程と結果"
+	tabs.add_child(schedule)
+	day_button.pressed.connect(_on_day_pressed)
+	matchday_button.pressed.connect(_on_matchday_pressed)
+	pending_button.pressed.connect(_on_pending_pressed)
+	cancel_button.pressed.connect(_on_cancel_pressed)
+	save_button.pressed.connect(_on_save_pressed)
+	back_button.pressed.connect(_on_back_pressed)
+	if not session.state.watch_fixture_id.is_empty():
+		session.message = "観戦はまだ使えないため、観戦予約の試合もここで計算します"
+	refresh()
+
+
+# {
+#   責務: [_process: 計算の終わった試合を受け取り、表示を更新します]
+#   処理: [1: pollが変化を返した時だけ読み直します; 2: 計算が終わったらフォーカスを戻します]
+#   引数: [_delta: 経過秒（使いません）]
+#   戻り値: [void]
+# }
+func _process(_delta: float) -> void:
+	if session == null or not session.poll():
+		return
+	refresh()
+	if not session.is_busy():
+		_restore_focus()
+
+
+# {
+#   責務: [_exit_tree: 画面を外す時に、計算を中止してスレッドを待ち合わせます]
+#   処理: [1: session.shutdownを呼びます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _exit_tree() -> void:
+	if session != null:
+		session.shutdown()
+
+
+# {
+#   責務: [focus_start: 最初の操作へフォーカスを移します]
+#   処理: [1: 計算中は中止、それ以外は次の試合日のボタンにします]
+#   引数: []
+#   戻り値: [void]
+# }
+func focus_start() -> void:
+	(cancel_button if session.is_busy() else matchday_button).grab_focus()
+
+
+# {
+#   責務: [refresh: 日付・大会・操作の有効無効・進み具合・表を読み直します]
+#   処理: [1: 大会の切替を状態に合わせます; 2: 次の試合日と未消化の件数を文言にします; 3: 計算中は状態を変える操作を無効にします; 4: 表と結果の文を更新します]
+#   引数: []
+#   戻り値: [void]
+# }
+func refresh() -> void:
+	var busy: bool = session.is_busy()
+	date_label.text = "year%d　%d日目" % [session.state.year, session.state.day]
+	_refresh_competitions(busy)
+	var next_day: Variant = session.next_day()
+	matchday_button.text = "次の試合日なし（1日進む）" if next_day == null else "次の試合日まで進める（%d日目）" % [next_day]
+	var pending: int = session.pending_fixtures().size()
+	pending_button.text = "未消化の試合を計算（%d件）" % pending
+	pending_button.disabled = busy or pending == 0
+	for button: Button in [day_button, matchday_button, save_button, back_button]:
+		button.disabled = busy
+	progress_box.visible = busy
+	progress_label.text = session.batch.progress_text()
+	progress_label.tooltip_text = progress_label.text
+	progress_bar.max_value = maxi(1, session.batch.total)
+	progress_bar.value = session.batch.completed
+	cancel_button.disabled = session.batch.cancelling
+	message_label.text = session.status_text()
+	standings.show_session(session)
+	schedule.show_session(session)
+
+
+# {
+#   責務: [_button: ボタンを置き場へ足します（読み上げ名は文言のままにします）]
+#   処理: [1: ボタンを作り、長い文言は切り詰める設定にして追加します]
+#   引数: [parent: 置き場; text: 文言]
+#   戻り値: [Button: ボタン]
+# }
+func _button(parent: Control, text: String) -> Button:
+	var button: Button = UiLayout.button(text)
+	button.custom_minimum_size.y = 40
+	button.clip_text = true
+	parent.add_child(button)
+	return button
+
+
+# {
+#   責務: [_refresh_competitions: 大会の切替を状態に合わせます。部品は大会が変わらなければ作り直しません]
+#   処理: [1: 大会の一覧が変わった時だけ作り直します; 2: 選択と有効無効を反映します]
+#   引数: [busy: 計算中か]
+#   戻り値: [void]
+# }
+func _refresh_competitions(busy: bool) -> void:
+	var keys: Array = []
+	for name: String in session.state.league_names():
+		keys.append("league|" + name)
+	for name: String in LeagueSelectionRules.tournament_names(session.state):
+		keys.append("tournament|" + name)
+	if keys != competition_checks.keys():
+		for check: CheckBox in competition_checks.values():
+			competition_box.remove_child(check)
+			check.queue_free()
+		competition_checks.clear()
+		for key: String in keys:
+			var parts: PackedStringArray = key.split("|", true, 1)
+			var check: CheckBox = CheckBox.new()
+			check.text = ("リーグ　" if parts[0] == "league" else "トーナメント　") + parts[1]
+			check.accessibility_name = check.text + "を進める"
+			check.tooltip_text = check.text
+			check.clip_text = true
+			check.toggled.connect(_on_competition_toggled.bind(parts[0], parts[1]))
+			competition_box.add_child(check)
+			competition_checks[key] = check
+	for key: String in competition_checks:
+		var parts: PackedStringArray = key.split("|", true, 1)
+		var selected: Dictionary = session.state.selected_leagues if parts[0] == "league" else session.state.selected_tournaments
+		var check: CheckBox = competition_checks[key]
+		check.set_pressed_no_signal(selected.has(parts[1]))
+		check.disabled = busy
+
+
+# {
+#   責務: [_after_operation: 状態を変える操作の後に、表示とフォーカスを整えます]
+#   処理: [1: 表示を更新します; 2: 計算が始まれば戻り先を覚えて中止へ移ります]
+#   引数: []
+#   戻り値: [void]
+# }
+func _after_operation() -> void:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	_leave_confirm = false
+	refresh()
+	if session.is_busy():
+		_return_focus = focused
+		cancel_button.grab_focus()
+
+
+# {
+#   責務: [_restore_focus: 計算の後に、覚えた部品へフォーカスを戻します]
+#   処理: [1: 非表示の時は何もしません; 2: 戻り先が使えなければ次の試合日のボタンにします]
+#   引数: []
+#   戻り値: [void]
+# }
+func _restore_focus() -> void:
+	if not is_visible_in_tree():
+		return
+	var target: Control = _return_focus
+	if target == null or not is_instance_valid(target) or not target.is_visible_in_tree() or (target is BaseButton and (target as BaseButton).disabled):
+		target = matchday_button
+	target.grab_focus()
+
+
+# {
+#   責務: [_on_competition_toggled: 大会の選択を切り替えます]
+#   処理: [1: 状態に切替を依頼して表示を整えます]
+#   引数: [_pressed: 切替後の値（使いません）; kind: leagueかtournament; competition: 大会名]
+#   戻り値: [void]
+# }
+func _on_competition_toggled(_pressed: bool, kind: String, competition: String) -> void:
+	session.toggle(kind, competition)
+	_after_operation()
+
+
+# {
+#   責務: [_on_day_pressed: 1日進めます]
+#   処理: [1: 状態に依頼して表示を整えます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_day_pressed() -> void:
+	session.advance_day()
+	_after_operation()
+
+
+# {
+#   責務: [_on_matchday_pressed: 次の試合日まで進めます]
+#   処理: [1: 状態に依頼して表示を整えます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_matchday_pressed() -> void:
+	session.advance_matchday()
+	_after_operation()
+
+
+# {
+#   責務: [_on_pending_pressed: 残った試合を計算します]
+#   処理: [1: 状態に依頼して表示を整えます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_pending_pressed() -> void:
+	session.compute_pending()
+	_after_operation()
+
+
+# {
+#   責務: [_on_cancel_pressed: 計算の中止を要求します]
+#   処理: [1: 状態に依頼して表示を更新します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_cancel_pressed() -> void:
+	session.cancel()
+	refresh()
+
+
+# {
+#   責務: [_on_save_pressed: 途中保存します]
+#   処理: [1: 状態に依頼して結果を表示します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_save_pressed() -> void:
+	session.save_now()
+	_after_operation()
+
+
+# {
+#   責務: [_on_back_pressed: 保存してセーブ選択へ戻ります]
+#   処理: [1: 保存できれば戻ります; 2: 失敗した1回目は理由を示して留まり、2回目は保存せず戻ります]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_back_pressed() -> void:
+	if session.is_busy():
+		return
+	if _leave_confirm or session.save_now():
+		back_requested.emit()
+		return
+	_leave_confirm = true
+	session.message = LEAVE_CONFIRM
+	refresh()

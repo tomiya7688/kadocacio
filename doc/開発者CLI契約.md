@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）と `godot_*_contract` は未適用です。
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）にも適用しました（`--json`、`--dry-run`、`--output`、`--overwrite`、`--debug`）。`godot_*_contract` は未適用です。
 - 最終確認日: 2026-12-26
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
@@ -57,6 +57,8 @@
 | `godot_stat_usage` | 表示のみ（`--write` で保存） | `--write` と `--dry-run` の同時指定で保存しない（`--dry-run` は `--write` と同時のみ） | `--dry-run` を `--write` なしで使うと終了コード2 |
 | `league_stress_test` | 実行（ゲームを起動） | `--dry-run` で起動しない | - |
 | `check_changed_format` | 検査だけ（書かない） | - | 読むだけのため `--dry-run` は持たない |
+| `developer_league_evaluator` | 実行（試合を動かし、保存先へログを書く） | `--dry-run` で試合もフォルダも作らない | `--output` は結果JSONだけ。`--resume` の再開と `--list-templates --json` を使える |
+| `ai_evaluator` | 実行（試合を動かし、JSONとCSVを書く） | `--dry-run` で試合を動かさず、ファイルも書かない | 同じ秒の既存ファイルは上書きせず、番号を付けて別名にする |
 | `team_adjust show` | 読むだけ（書かない） | - | `--write` などは使えない（終了コード2） |
 | `team_adjust adjust` | 計画だけ表示（書かない） | `--write` で元のチームファイルを置き換える。`--expect-sha256 <値>` で読んだ内容を確かめられる | `--write` と `--dry-run` の同時指定は終了コード2。`--expect-sha256` の形式誤り（16進64文字でない）と `show` での使用は終了コード2 |
 
@@ -140,6 +142,8 @@
 - `team_adjust` は、チームファイルを元の場所で置き換えます（一時ファイル経由）。チーム登録の保存（別フォルダへの移動や参照の更新を伴う `save_editor_payload`）は使いません。調整後が検証に通らない時は保存せず、終了コード1（`invalid-data`）で止まります。`show` は検証の問題があれば終了コード1で、要約も `summary` に入ります。範囲外の基準値・選手の位置・カテゴリIDは終了コード2です。乱数の種（`--seed`）は省略時にCLIが1つ決め、結果の `summary.seed` と計画の説明文に出します。計画で出た種を `--seed <値> --write` に渡すと、同じ結果を保存します。ただし種だけでは同じ入力とは限らないため、計画の案内文は `--seed <値> --expect-sha256 <値> --write` を示します。負の種は終了コード2です。
 
 `team_adjust` は、チームファイルを1回だけ読み、そのバイト列のSHA-256を `source_sha256`（`show` と `adjust` の `summary`）に出します。`--expect-sha256 <値>`（adjust用。16進64文字、大文字可）を付けると、読んだ内容が一致しない時は調整も保存もせず、終了コード3（`input-changed`、ファイル未変更）で止まります。`show` での使用と形式の誤りは終了コード2です。`--write` で保存する直前にも、読んだ時と同じ内容かを確かめます。違う時と消えた時は保存せず、終了コード3（`input-changed`）で止まります。ただし、確かめてから置き換えるまでの短い隙間は残ります。ロックは使わないため、この隙間に他者が書き換えると検出できません。
+- `developer_league_evaluator` は、`--json` の時は進行の表示を標準エラーへ回し、標準出力には結果のJSON1つだけを出します。`--list-templates` は通常は従来の「id<TAB>名前」、`--json` では機械可読です。リーグ名・テンプレートID・`--processes` の誤り、`--resume` の指定先が無い場合は終了コード2、チェックポイントの内容が壊れている場合は終了コード1です。集計の状態が `error` の時と中断（`interrupted`）の時は、ログを書いた後の失敗として終了コード4（部分成功）にします。`--dry-run` は保存先のフォルダを作りません。`--output` の結果JSONは、既存のファイルを `--overwrite` なしに上書きしません（終了コード2）。
+- `ai_evaluator` は、チーム・選手パラメータ・比較値（0～5500の整数）・`--matches`（1以上）・`--processes`（autoか1以上の整数）の誤りを終了コード2の入力エラーにします。JSONとCSVは一時ファイル経由で書き、CSVの書込みに失敗したら今回書いたJSONを消して終了コード3にします。既存の同名ファイルは上書きせず、`_2` などの番号を付けます（既存の呼出し元のための `evaluate` の戻り値は変えていません）。
 - `check_changed_format` は、人向けとJSONで同じ終了コード（0通過・1未整形・2中止）を返します。`--output` は持ちません（読むだけで、CIは標準出力を使います）。中止の2は契約の3（実行失敗）ではなく、既存のCI判定を維持するためです。
 - `godot_stat_usage` の中止（読込・構文の失敗）は、既存の呼出し互換のため終了コード2のままです。契約の3には合わせていません。`--output` は持ちません（生成物そのものが結果です）。
 - `context_docs` の人向けの表示は、契約の形（1行目が要約、続いて件数と変更予定）になりました。`generate_context_docs` は従来の呼出し用に残しています。
@@ -151,7 +155,7 @@
 | --- | --- |
 | `migrate_stat_scale`、`migrate_team_metadata`、`migrate_team_ids` | 適用済み |
 | `generate_k_league_teams`、`reseed_k_league_teams`、`generate_original_league_teams` | 適用済み（書込み系。既定の動作は上の表のとおり） |
-| `developer_league_evaluator`、`ai_evaluator` | 未適用（評価・シミュレーション） |
+| `developer_league_evaluator`、`ai_evaluator` | 適用済み（評価・シミュレーション。`--json`、`--dry-run`、`--output`（developer_league_evaluatorのみ）、`--overwrite`、`--debug`）。終了コードは下の制約のとおり |
 | `league_stress_test` | 適用済み（`--dry-run`、`--json`、`--output`。実行はゲームを起動します） |
 | `distribution_layout` | 適用済み（`stage` と `validate`。既定の動作は上の表） |
 | `godot_*_contract` | 未適用（生成） |

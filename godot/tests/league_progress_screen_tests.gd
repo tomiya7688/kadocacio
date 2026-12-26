@@ -1,0 +1,478 @@
+# {
+#   責務: [リーグを進める画面を、一時フォルダと差し替えた短い試合計算で検査します]
+#   フィールド: [_failures: 失敗した検査の数; _assertions: 実行した検査の数; _mode: 偽の計算の振る舞い（ok・gate・fail）; _permits: gateで完了を許した試合数; _mutex: 許可数の排他]
+#   補足: [--data-rootの一時フォルダだけを読み書きします。実際の試合計算は刻み上限を小さくして1回だけ通します]
+# }
+extends SceneTree
+
+const BOOTSTRAP_SCENE: PackedScene = preload("res://scenes/app/bootstrap.tscn")
+const TEAM_SOURCE_FOLDER: String = "teams/kadoka_original_A"
+const SAVE_FILE: String = "進行.json"
+
+var _failures: int = 0
+var _assertions: int = 0
+var _mode: String = "ok"
+var _permits: int = 0
+var _mutex: Mutex = Mutex.new()
+
+
+# {
+#   責務: [_initialize: 検査を次のフレームに実行します]
+#   処理: [1: _runを遅延呼出しします]
+#   引数: []
+#   戻り値: [void]
+# }
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+# {
+#   責務: [_run: メニューから進行画面まで開き、各操作を順に検査します]
+#   処理: [1: チームと2リーグ・1トーナメントの定義を一時フォルダへ置きます; 2: 新規作成して進行画面へ移ります; 3: 配置・進行・中止・失敗・実計算・切替・年度・保存失敗・戻る・後始末を確かめます]
+#   引数: []
+#   戻り値: [void: 失敗があれば終了コード1にします]
+# }
+func _run() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var at: int = args.find("--data-root")
+	if at < 0 or at + 1 >= args.size():
+		push_error("--data-root is required")
+		quit(2)
+		return
+	var data_root: String = args[at + 1].replace("\\", "/")
+	_copy_teams(data_root)
+	OS.set_environment("KADOCALCIO_DATA_ROOT", data_root)
+	var app: KadocalcioBootstrap = BOOTSTRAP_SCENE.instantiate() as KadocalcioBootstrap
+	root.add_child(app)
+	await _settle()
+	_expect(app.catalog.teams.size() >= 4, "four valid teams are loaded")
+	_write_template(data_root, app.catalog)
+	var saved: String = data_root.path_join("user_data/saves").path_join(SAVE_FILE)
+	var view: GodotLeagueProgressView = await _open_progress(app)
+	if view == null:
+		_finish()
+		return
+	await _check_layout(view)
+	await _check_progress_and_cancel(app, view, saved)
+	await _check_failure_and_real_match(view)
+	_check_cancelled_match(view)
+	await _check_toggle_and_watch(view, saved)
+	await _check_year_and_save_failure(app, view, saved)
+	await _check_shutdown(app)
+	app.queue_free()
+	await _settle()
+	_finish()
+
+
+# {
+#   責務: [_open_progress: メニューから新規作成して進行画面を開きます]
+#   処理: [1: リーグ開始画面で作成します; 2: 進行のボタンが有効になることを確かめて押します; 3: 試合計算を差し替えます]
+#   引数: [app: 起動した画面]
+#   戻り値: [GodotLeagueProgressView: 進行画面（開けなければnull）]
+# }
+func _open_progress(app: KadocalcioBootstrap) -> GodotLeagueProgressView:
+	await _click((app.page as GodotMainMenuView).route_buttons[0])
+	var start: GodotLeagueStartView = app.page as GodotLeagueStartView
+	_expect(start.progress_button.disabled, "progress is disabled before a save is loaded")
+	start.name_field.text = "進行"
+	await _click(start.create_button)
+	_expect(not start.progress_button.disabled and start.progress_button.has_focus(), "create enables and focuses progress")
+	await _click(start.progress_button)
+	_expect(app.current_route == "league_progress" and app.page is GodotLeagueProgressView, "progress screen opens")
+	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
+	if view == null:
+		return null
+	view.session.batch.play = _fake_play
+	_expect(view.matchday_button.has_focus() and view.matchday_button.text.contains("14日目"), "next matchday is offered: " + view.matchday_button.text)
+	_expect(view.competition_checks.size() == 3, "two leagues and one tournament are listed")
+	return view
+
+
+# {
+#   責務: [_check_layout: 3つの窓の大きさで、操作部品が画面内に収まり重ならないことを確かめます]
+#   処理: [1: 両方のタブと計算中の表示について、見えている部品の矩形を調べます]
+#   引数: [view: 進行画面]
+#   戻り値: [void]
+# }
+func _check_layout(view: GodotLeagueProgressView) -> void:
+	var original: Vector2i = root.size
+	for size: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		root.size = size
+		for tab: int in 2:
+			view.tabs.current_tab = tab
+			for busy: bool in [false, true]:
+				view.progress_box.visible = busy
+				await _settle()
+				_expect_fits(view, "%s tab%d busy=%s" % [size, tab, busy])
+	root.size = original
+	view.tabs.current_tab = 0
+	view.refresh()
+	await _settle()
+
+
+# {
+#   責務: [_expect_fits: 主要な部品が画面内にあり、互いに重ならないことを確かめます]
+#   処理: [1: 見えている部品の矩形を画面の矩形と比べます; 2: 2つずつの重なりを調べます]
+#   引数: [view: 進行画面; context: 失敗時の状況]
+#   戻り値: [void]
+# }
+func _expect_fits(view: GodotLeagueProgressView, context: String) -> void:
+	var controls: Array = [view.date_label, view.day_button, view.matchday_button, view.pending_button, view.progress_label,
+		view.cancel_button, view.save_button, view.back_button, view.message_label, view.tabs,
+		view.standings.table, view.standings.league_select, view.schedule.fixture_list, view.schedule.result_list]
+	var visible: Array = controls.filter(func(control: Control) -> bool: return control.is_visible_in_tree())
+	var screen: Rect2 = view.get_global_rect().grow(0.5)
+	for control: Control in visible:
+		_expect(screen.encloses(control.get_global_rect()), "inside %s: %s %s" % [context, control.name, control.get_global_rect()])
+	for first: int in visible.size():
+		for second: int in range(first + 1, visible.size()):
+			var a: Control = visible[first]
+			var b: Control = visible[second]
+			if a.is_ancestor_of(b) or b.is_ancestor_of(a):
+				continue
+			_expect(not a.get_global_rect().grow(-0.5).intersects(b.get_global_rect().grow(-0.5)), "no overlap %s: %s / %s" % [context, a.name, b.name])
+
+
+# {
+#   責務: [_check_progress_and_cancel: 1日進行、大会の追加、計算中の無効化、中止、残りの扱いを確かめます]
+#   処理: [1: 1日進めて保存を確かめます; 2: Bリーグを足して次の試合日へ進め、1試合だけ完了させて中止します; 3: 進行の確認と残りの計算を確かめます]
+#   引数: [app: 起動した画面; view: 進行画面; saved: セーブのパス]
+#   戻り値: [void]
+# }
+func _check_progress_and_cancel(app: KadocalcioBootstrap, view: GodotLeagueProgressView, saved: String) -> void:
+	await _click(view.day_button)
+	_expect(view.session.state.day == 2 and (_saved(saved)["day"] as float) == 2.0, "one day is advanced and saved")
+	await _click(view.competition_checks["league|Bリーグ"] as CheckBox)
+	_expect(view.session.state.selected_leagues.has("Bリーグ") and not view.session.is_busy(), "adding a league before matches computes nothing")
+	_set_mode("gate")
+	await _click(view.matchday_button)
+	_expect(view.session.state.day == 14 and view.session.is_busy(), "matchday starts calculating")
+	_expect(view.progress_label.text.contains("0/2") and view.cancel_button.has_focus(), "progress and cancel: " + view.progress_label.text)
+	_expect(view.day_button.disabled and view.matchday_button.disabled and view.pending_button.disabled and view.save_button.disabled
+		and view.back_button.disabled and (view.competition_checks["league|Aリーグ"] as CheckBox).disabled, "state changing controls are disabled")
+	view.session.advance_day()
+	view.session.toggle("league", "Aリーグ")
+	_expect(view.session.state.day == 14 and view.session.state.selected_leagues.has("Aリーグ"), "the session refuses changes while busy")
+	_permit()
+	await _wait_until(func() -> bool: return view.session.batch.completed >= 1)
+	_expect(view.progress_label.text.contains("1/2"), "one of two is done: " + view.progress_label.text)
+	_expect(_played(_saved(saved)["fixtures"] as Array) == 1, "each match is saved as soon as it ends")
+	await _click(view.cancel_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(view.message_label.text.contains("中止しました") and _played(view.session.state.fixtures) == 1, "cancel discards the running match: " + view.message_label.text)
+	_expect(view.pending_button.text.contains("1件") and not view.pending_button.disabled, "the rest can be calculated: " + view.pending_button.text)
+	await _click(view.matchday_button)
+	_expect(view.session.state.day == 14 and view.message_label.text.contains("もう一度"), "advancing past unplayed matches asks first")
+	_set_mode("ok")
+	await _click(view.pending_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(_played(view.session.state.fixtures) == 2 and view.pending_button.disabled, "the rest is calculated")
+	_expect(view.schedule.result_list.item_count == 2 and view.standings.table.get_root().get_child_count() == 2, "results and table are shown")
+	_expect(app.current_route == "league_progress", "still on progress")
+
+
+# {
+#   責務: [_check_failure_and_real_match: 失敗の表示と、実際の試合計算の短い通しを確かめます]
+#   処理: [1: 失敗する計算でBリーグの外れた状態の試合を残します; 2: 実際のplay_matchを刻み上限2で通して未消化のままになることを確かめます; 3: 成功する計算で消化します]
+#   引数: [view: 進行画面]
+#   戻り値: [void]
+# }
+func _check_failure_and_real_match(view: GodotLeagueProgressView) -> void:
+	await _click(view.competition_checks["league|Bリーグ"] as CheckBox)
+	_set_mode("fail")
+	await _click(view.matchday_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	var day: int = view.session.state.day
+	var left: int = view.session.pending_fixtures().size()
+	_expect(left > 0 and view.message_label.text.contains("失敗しました") and view.message_label.text.contains("偽の失敗"), "failure is reported: " + view.message_label.text)
+	view.session.batch.play = Callable()
+	view.session.batch.step_limit = 2
+	await _click(view.pending_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy(), 30000)
+	_expect(view.session.pending_fixtures().size() == left and view.message_label.text.contains("最後まで進みません"), "a real short match stays unplayed: " + view.message_label.text)
+	view.session.batch.play = _fake_play
+	_set_mode("ok")
+	await _click(view.pending_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(view.session.pending_fixtures().is_empty() and view.session.state.day == day, "retry finishes the same day")
+
+
+# {
+#   責務: [_check_cancelled_match: 実際のplay_matchが中止の確認で止まり、結果が記録されないことを確かめます]
+#   処理: [1: 未消化の試合を常に中止する確認で計算します; 2: 適用しても未消化のままであることを確かめます]
+#   引数: [view: 進行画面]
+#   戻り値: [void]
+# }
+func _check_cancelled_match(view: GodotLeagueProgressView) -> void:
+	var state: LeagueSeasonState = view.session.state
+	var open: Array = state.fixtures.filter(func(entry: Dictionary) -> bool: return entry.get("played") != true)
+	var fixture: Dictionary = open[0]
+	var result: Dictionary = LeagueMatchSimulator.play_match(fixture, state.choices_by_id[str(fixture["home_id"])] as Dictionary,
+		state.choices_by_id[str(fixture["away_id"])] as Dictionary, 400, 1.0, func() -> bool: return true)
+	_expect(result["finish_reason"] == "cancelled" and result["fulltime"] == false and result["engine_steps"] == 0, "a cancelled match stops early: " + str(result))
+	LeagueSeasonProgress.apply_headless_results(state, [result])
+	_expect(fixture.get("played") != true, "a cancelled result is not recorded")
+
+
+# {
+#   責務: [_check_toggle_and_watch: 大会を戻した時の過去の試合の計算と、観戦予約の扱いを確かめます]
+#   処理: [1: Bリーグを足し直して過去の試合が計算されることを確かめます; 2: 次の試合を観戦予約にして、計算後に予約が解除されることを確かめます]
+#   引数: [view: 進行画面; saved: セーブのパス]
+#   戻り値: [void]
+# }
+func _check_toggle_and_watch(view: GodotLeagueProgressView, saved: String) -> void:
+	# Bリーグを外したまま最終節（330日目）を過ぎ、戻した時に過去の試合が残る状況を作ります。
+	for attempt: int in 6:
+		if view.session.state.day < 330:
+			await _click(view.matchday_button)
+			await _wait_until(func() -> bool: return not view.session.is_busy())
+	var before: int = _played(view.session.state.fixtures)
+	await _click(view.competition_checks["league|Bリーグ"] as CheckBox)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(_played(view.session.state.fixtures) > before and view.session.pending_fixtures().is_empty(), "overdue matches are calculated")
+	await _click(view.competition_checks["tournament|杯"] as CheckBox)
+	_expect(not view.session.state.selected_tournaments.has("杯") and not (_saved(saved)["selected_tournaments"] as Array).has("杯"), "tournament is turned off and saved")
+	await _click(view.competition_checks["tournament|杯"] as CheckBox)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(view.session.state.selected_tournaments.has("杯") and view.session.pending_fixtures().is_empty(), "tournament is turned on again")
+	var next: Array = view.session.next_fixtures()
+	_expect(not next.is_empty(), "there is a next fixture")
+	var watched: String = str((next[0] as Dictionary).get("id", ""))
+	view.session.state.watch_fixture_id = watched
+	await _click(view.matchday_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(view.session.state.fixture_by_id(watched).get("played") == true and view.session.state.watch_fixture_id.is_empty(), "a reserved match is calculated and released")
+
+
+# {
+#   責務: [_check_year_and_save_failure: 年度またぎ、年の切替、保存の失敗、戻る操作を確かめます]
+#   処理: [1: 365日目から1日進めて前年の順位表を表示します; 2: 保存できない状態で途中保存と戻るを操作します; 3: 戻った画面の一覧とフォーカスを確かめます]
+#   引数: [app: 起動した画面; view: 進行画面; saved: セーブのパス]
+#   戻り値: [void]
+# }
+func _check_year_and_save_failure(app: KadocalcioBootstrap, view: GodotLeagueProgressView, saved: String) -> void:
+	view.session.state.day = LeagueSeasonProgress.YEAR_DAYS
+	for attempt: int in 2:
+		if view.session.state.year == 1:
+			await _click(view.day_button)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	_expect(view.session.state.year == 2 and view.date_label.text.contains("year2"), "the year rolls over: " + view.date_label.text)
+	_expect(view.standings.year_select.item_count == 2, "both years can be chosen")
+	view.standings.year_select.select(1)
+	view.standings.year_select.item_selected.emit(1)
+	_expect(view.standings.table.get_root().get_child_count() == 2 and view.standings.year_select.get_item_text(1).contains("最終成績"), "last year's table is shown")
+	view.session.store.failed_save_path = view.session.store.save_path
+	await _click(view.save_button)
+	_expect(view.message_label.text.contains("保存に失敗しました"), "save failure is shown: " + view.message_label.text)
+	await _click(view.back_button)
+	_expect(app.current_route == "league_progress" and view.message_label.text.contains("保存せず"), "the first back stays on failure")
+	view.session.store.failed_save_path = ""
+	await _click(view.save_button)
+	_expect(view.message_label.text == "途中保存しました" and (_saved(saved)["year"] as float) == 2.0, "save works again")
+	await _click(view.back_button)
+	var start: GodotLeagueStartView = app.page as GodotLeagueStartView
+	_expect(app.current_route == "league_start" and start != null, "back returns to the save screen")
+	_expect(start.progress_button.has_focus() and start.save_list.get_item_text(0).contains("year2") and start.detail.text.contains("2年目"), "the list is refreshed and focus is kept")
+
+
+# {
+#   責務: [_check_shutdown: 計算中にアプリを終える・画面を外す時に、スレッドが残らないことを確かめます]
+#   処理: [1: 計算中に閉じる操作を送り、終了の前に待ち合わせたことを確かめます; 2: 計算中に画面を切り替えて同じことを確かめます]
+#   引数: [app: 起動した画面]
+#   戻り値: [void]
+# }
+func _check_shutdown(app: KadocalcioBootstrap) -> void:
+	var quits: Array = []
+	app.quit_action = func() -> void: quits.append(true)
+	for way: String in ["close", "route"]:
+		await _click((app.page as GodotLeagueStartView).progress_button)
+		var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
+		var session: LeagueProgressSession = view.session
+		session.batch.play = _fake_play
+		_set_mode("gate")
+		# 1回目の中止で残った試合は、2回目は「未消化の試合を計算」から始めます。
+		await _click(view.matchday_button if session.pending_fixtures().is_empty() else view.pending_button)
+		_expect(session.is_busy(), "busy before " + way)
+		if way == "close":
+			app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+			_expect(quits.size() == 1, "close quits after joining")
+		else:
+			app.show_route("league_start")
+		_expect(not session.is_busy(), "the thread is joined on " + way)
+		if way == "close":
+			app.show_route("league_start")
+		await _settle()
+
+
+# {
+#   責務: [_fake_play: 短い偽の試合計算です（計算スレッドで呼ばれます）]
+#   処理: [1: gateでは許可か中止まで待ちます; 2: failは拒否の結果、それ以外は2-1の完了にします]
+#   引数: [fixture: 試合辞書; _home: ホーム; _away: アウェイ; should_stop: 中止の確認]
+#   戻り値: [Dictionary: 結果]
+# }
+func _fake_play(fixture: Dictionary, _home: Dictionary, _away: Dictionary, should_stop: Callable) -> Dictionary:
+	while _mode == "gate":
+		if should_stop.call():
+			return {"fixture_id": fixture["id"], "fulltime": false}
+		_mutex.lock()
+		var allowed: bool = _permits > 0
+		if allowed:
+			_permits -= 1
+		_mutex.unlock()
+		if allowed:
+			break
+		OS.delay_msec(2)
+	if _mode == "fail":
+		return {"fixture_id": fixture["id"], "fulltime": false, "failure": "偽の失敗"}
+	return {"fixture_id": fixture["id"], "home_score": 2, "away_score": 1, "fulltime": true}
+
+
+# {
+#   責務: [_set_mode: 偽の計算の振る舞いを切り替えます（計算していない時に呼びます）]
+#   処理: [1: 振る舞いと許可数を設定します]
+#   引数: [mode: ok・gate・fail]
+#   戻り値: [void]
+# }
+func _set_mode(mode: String) -> void:
+	_mode = mode
+	_permits = 0
+
+
+# {
+#   責務: [_permit: gateで1試合の完了を許します]
+#   処理: [1: 排他して許可を増やします]
+#   引数: []
+#   戻り値: [void]
+# }
+func _permit() -> void:
+	_mutex.lock()
+	_permits += 1
+	_mutex.unlock()
+
+
+# {
+#   責務: [_wait_until: 条件が成り立つまでフレームを進めます]
+#   処理: [1: 期限までフレームを進め、期限切れは失敗にします; 2: 反映を待ちます]
+#   引数: [condition: 判定; limit_msec: 期限]
+#   戻り値: [void]
+# }
+func _wait_until(condition: Callable, limit_msec: int = 5000) -> void:
+	var deadline: int = Time.get_ticks_msec() + limit_msec
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(condition.call(), "waited condition is met")
+	await _settle()
+
+
+# {
+#   責務: [_saved: セーブのJSONを読みます]
+#   処理: [1: 読んで辞書にします]
+#   引数: [path: セーブのパス]
+#   戻り値: [Dictionary: セーブの内容]
+# }
+func _saved(path: String) -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary
+
+
+# {
+#   責務: [_played: 消化した試合の数を返します]
+#   処理: [1: playedがtrueの試合を数えます]
+#   引数: [fixtures: 試合の配列]
+#   戻り値: [int: 件数]
+# }
+func _played(fixtures: Array) -> int:
+	return fixtures.filter(func(fixture: Dictionary) -> bool: return fixture.get("played") == true).size()
+
+
+# {
+#   責務: [_copy_teams: 既定チームから4件を一時フォルダへ写します]
+#   処理: [1: 名前順の先頭4件のJSONを写します]
+#   引数: [data_root: 一時のデータ基準]
+#   戻り値: [void]
+# }
+func _copy_teams(data_root: String) -> void:
+	var source: String = ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join(TEAM_SOURCE_FOLDER)
+	var target: String = data_root.path_join("teams")
+	DirAccess.make_dir_recursive_absolute(target)
+	var names: Array = Array(DirAccess.get_files_at(source)).filter(func(name: String) -> bool: return name.ends_with(".json"))
+	names.sort()
+	for name: String in names.slice(0, 4):
+		var file: FileAccess = FileAccess.open(target.path_join(name), FileAccess.WRITE)
+		file.store_buffer(FileAccess.get_file_as_bytes(source.path_join(name)))
+		file.close()
+
+
+# {
+#   責務: [_write_template: 2チームずつの2リーグと1トーナメントの定義を一時フォルダへ書きます]
+#   処理: [1: チームIDを2件ずつに分けます; 2: leagues.jsonを書きます]
+#   引数: [data_root: 一時のデータ基準; catalog: 読込済みのチーム]
+#   戻り値: [void]
+# }
+func _write_template(data_root: String, catalog: TeamCatalog) -> void:
+	var ids: Array = []
+	for team: TeamDefinition in catalog.teams:
+		ids.append(team.team_id)
+	var leagues: Array = [
+		{"リーグ名": "Aリーグ", "開幕日": 14, "最終節日": 330, "上位リーグ": "", "所属チーム": ids.slice(0, 2)},
+		{"リーグ名": "Bリーグ", "開幕日": 14, "最終節日": 330, "上位リーグ": "Aリーグ", "所属チーム": ids.slice(2, 4)},
+	]
+	var file: FileAccess = FileAccess.open(data_root.path_join("leagues.json"), FileAccess.WRITE)
+	file.store_string(JSON.stringify({"リーグ一覧": leagues, "トーナメント一覧": [
+		{"トーナメント名": "杯", "対象リーグ一覧": ["Aリーグ", "Bリーグ"], "開始希望日": 40}]}))
+	file.close()
+
+
+# {
+#   責務: [_settle: 画面の配置と入力の反映を待ちます]
+#   処理: [1: 数フレーム進めます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _settle() -> void:
+	for frame: int in 4:
+		await process_frame
+
+
+# {
+#   責務: [_click: 部品の中央をマウスで押します]
+#   処理: [1: 無効な部品は失敗にします; 2: 押下と解放を送り、反映を待ちます]
+#   引数: [control: 押す部品]
+#   戻り値: [void]
+# }
+func _click(control: Control) -> void:
+	_expect(control.is_visible_in_tree() and not (control is BaseButton and (control as BaseButton).disabled), "clickable: " + str(control.get("text")))
+	var point: Vector2 = control.get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var event: InputEventMouseButton = InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = point
+		event.pressed = pressed
+		root.push_input(event, true)
+		await _settle()
+
+
+# {
+#   責務: [_expect: 条件を数え、失敗を報告します]
+#   処理: [1: 件数を増やします; 2: trueでなければ失敗にします]
+#   引数: [condition: 判定値; description: 失敗時の説明]
+#   戻り値: [void]
+# }
+func _expect(condition: Variant, description: String) -> void:
+	_assertions += 1
+	if not (condition is bool and condition as bool):
+		_failures += 1
+		push_error("Assertion failed: " + description)
+
+
+# {
+#   責務: [_finish: 結果を出して終了します]
+#   処理: [1: マーカー行を出し、失敗があれば終了コード1にします]
+#   引数: []
+#   戻り値: [void]
+# }
+func _finish() -> void:
+	if _failures == 0:
+		print("KADOCALCIO_LEAGUE_PROGRESS_SCREEN_TESTS: ok %d" % _assertions)
+	else:
+		print("KADOCALCIO_LEAGUE_PROGRESS_SCREEN_TESTS: %d failures / %d" % [_failures, _assertions])
+	quit(0 if _failures == 0 else 1)
