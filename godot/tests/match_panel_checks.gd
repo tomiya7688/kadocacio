@@ -183,6 +183,7 @@ func _check_sizes(view: GodotMatchView, root: Window) -> void:
 		var saved: Array = _force_kickoff(view)
 		await _settle(view)
 		_check_rects(_visible_rects(view.hud), root, "forecast %s" % str(size))
+		_check_side_panel(view, root, "side %s" % str(size))
 		_restore_clock(view, saved)
 		await _settle(view)
 		_key(root, KEY_L)
@@ -190,6 +191,51 @@ func _check_sizes(view: GodotMatchView, root: Window) -> void:
 		_check_rects(_visible_rects(view.player_list), root, "player list %s" % str(size))
 		_key(root, KEY_L)
 		await _settle(view)
+
+
+# {
+#   責務: [_check_side_panel: 右側の観戦欄の高さ・余白・文字の収まり・操作帯との重なりを確かめます]
+#   処理: [1: 板の下端がボタンの下端＋8pxにほぼ一致するか確かめる; 2: 板が画面内で操作帯と重ならないか確かめる; 3: 表示中の文字とボタンの左右に余白があり、幅に収まるか確かめる]
+#   引数: [view: 観戦画面; root: 画面の根; size_name: 失敗時に出す大きさ名]
+#   戻り値: [void]
+# }
+func _check_side_panel(view: GodotMatchView, root: Window, size_name: String) -> void:
+	var side: MatchSidePanel = view.side
+	var panel: Rect2 = side.get_global_rect()
+	var button: Rect2 = side.list_button.get_global_rect()
+	_expect(absf(panel.end.y - (button.end.y + 8.0)) <= 2.0, "%s side panel bottom matches button + margin" % size_name)
+	_expect(root.get_visible_rect().grow(1).encloses(panel), "%s side panel inside canvas" % size_name)
+	_expect(not panel.grow(-1).intersects(view.hud.controls.get_global_rect()), "%s side panel clear of control band" % size_name)
+	var items: Array[Control] = []
+	for node: Node in side.find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if not control.is_visible_in_tree():
+			continue
+		if (control is Label and not (control as Label).text.is_empty()) or control is Button:
+			items.append(control)
+	for item: Control in items:
+		var rect: Rect2 = item.get_global_rect()
+		var item_name: String = item.accessibility_name if not item.accessibility_name.is_empty() else item.get_class()
+		_expect(rect.position.x - panel.position.x >= 6.0, "%s side left margin: %s" % [size_name, item_name])
+		_expect(panel.end.x - rect.end.x >= 6.0, "%s side right margin: %s" % [size_name, item_name])
+		# 試合ログの長い行は既存の切れを別件として残すため、収まりは統計とボタンだけ検査します。
+		if not side.log.is_ancestor_of(item):
+			_expect(_text_fits(item), "%s side text fits: %s" % [size_name, item_name])
+
+
+# {
+#   責務: [_text_fits: 文字の幅が表示欄の幅に収まるかを確かめます]
+#   処理: [1: 文字と大きさを取り出す; 2: フォントで文字の幅を求め、欄の幅と比べる]
+#   引数: [control: 文字を表示する部品（Label または Button）]
+#   戻り値: [bool: 収まれば真]
+# }
+func _text_fits(control: Control) -> bool:
+	var text: String = (control as Label).text if control is Label else (control as Button).text
+	var font: Font = control.get_theme_font("font")
+	if font == null or text.is_empty():
+		return true
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, control.get_theme_font_size("font_size")).x
+	return width <= control.size.x
 
 
 # {
