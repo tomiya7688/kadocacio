@@ -121,6 +121,7 @@ Forbidden / avoid:
 - `migrate_team_metadata.py`
 - `python_trust_check.py`
 - `reseed_k_league_teams.py`
+- `team_adjust.py`
 
 ## Child packages
 - `static_analysis/`

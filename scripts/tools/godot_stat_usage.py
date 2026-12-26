@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from scripts.core.paths import PROJECT_ROOT
 from scripts.tools.cli_atomic_write import atomic_write_text
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_render import configure_console_streams, emit
 from scripts.tools.cli_result import CliResult
 
@@ -325,11 +325,11 @@ def write_result(json_mode: bool, dry_run: bool) -> int:
 #   戻り値: [int: 成功0、未参照キー・差分1、読込や構文などのエラー2です]
 # }
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # JSON指定時は引数誤りもJSONで返す（--jsonは共通解析器が持つ）。
+    parser = ContractArgumentParser(COMMAND, description=__doc__, write_options=False)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--write", action="store_true", help="対応表を doc/Godot能力値対応表.md へ明示的に保存します")
     group.add_argument("--check", action="store_true", help="保存済みの表と未参照の主キーを検査します")
-    parser.add_argument("--json", action="store_true", help="結果を一つのJSONとして標準出力へ書きます（終了コードは同じです）")
     parser.add_argument(
         "--dry-run", action="store_true", help="--writeと一緒に指定すると、保存せず保存先の予定だけを表示します"
     )

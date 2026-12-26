@@ -165,6 +165,7 @@ def test_print_message_none_file_goes_to_stderr(capsys):
         "scripts.tools.check_changed_format",
         "scripts.tools.godot_stat_usage",
         "scripts.tools.league_stress_test",
+        "scripts.tools.team_adjust",
     ],
 )
 def test_child_process_help_on_cp1252_exits_zero(module):
