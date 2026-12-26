@@ -22,6 +22,7 @@ var tab_buttons: Array[Button] = []
 var info_panel: TeamEditorInfoPanel
 var player_panel: TeamEditorPlayerPanel
 var issue_panel: TeamEditorIssuePanel
+var uniform_panel: TeamEditorUniformPanel
 var _editing: bool = false
 
 
@@ -85,7 +86,7 @@ func focus_start() -> void:
 #   戻り値: [void: 表示を切り替えます]
 # }
 func show_tab(index: int) -> void:
-	var panels: Array[Control] = [info_panel, player_panel, issue_panel]
+	var panels: Array[Control] = [info_panel, player_panel, issue_panel, uniform_panel]
 	for number: int in panels.size():
 		panels[number].visible = number == index
 		tab_buttons[number].set_pressed_no_signal(number == index)
@@ -122,6 +123,7 @@ func refresh() -> void:
 	tab_buttons[2].accessibility_name = tab_buttons[2].text
 	info_panel.refresh()
 	player_panel.refresh()
+	uniform_panel.refresh()
 	issue_panel.refresh(issues)
 	if switched:
 		show_tab(0)
@@ -173,7 +175,7 @@ func _build_editor() -> void:
 	editor.add_child(bar)
 	back_button = TeamEditorWidgets.button("一覧へ戻る", _back)
 	bar.add_child(back_button)
-	for title: String in ["チーム情報", "選手", "問題"]:
+	for title: String in ["チーム情報", "選手", "問題", "ユニフォーム"]:
 		var tab: Button = TeamEditorWidgets.button(title, show_tab.bind(tab_buttons.size()))
 		tab.toggle_mode = true
 		bar.add_child(tab)
@@ -183,7 +185,8 @@ func _build_editor() -> void:
 	info_panel = TeamEditorInfoPanel.new(session)
 	player_panel = TeamEditorPlayerPanel.new(session)
 	issue_panel = TeamEditorIssuePanel.new(session)
-	for panel: Control in [info_panel, player_panel, issue_panel]:
+	uniform_panel = TeamEditorUniformPanel.new(session)
+	for panel: Control in [info_panel, player_panel, issue_panel, uniform_panel]:
 		editor.add_child(panel)
 	show_tab(0)
 

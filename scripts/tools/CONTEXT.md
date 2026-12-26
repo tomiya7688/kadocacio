@@ -63,6 +63,7 @@ Forbidden / avoid:
 - `godot_boundary_restart_fixture.py`
 - `godot_contact_fixture.py`
 - `godot_corner_phase_fixture.py`
+- `godot_formation_uniform_fixture.py`
 - `godot_foul_fixture.py`
 - `godot_goal_fixture.py`
 - `godot_intelligence_fixture.py`
@@ -121,6 +122,7 @@ Forbidden / avoid:
 - `migrate_team_metadata.py`
 - `python_trust_check.py`
 - `reseed_k_league_teams.py`
+- `team_adjust.py`
 
 ## Child packages
 - `static_analysis/`

@@ -62,6 +62,10 @@ Godot版の「リーグ戦を開始」で、セーブの一覧・新規開始・
 
   画面へセッションを渡し、戻る操作をつなぐ
 
+- godot/scripts/app/main_menu_view.gd
+
+  「リーグ戦を開始」の説明を今の機能に合わせる
+
 - godot/tests/run_tests.gd
 
   メニューから開いて戻る検査へ更新
@@ -93,6 +97,135 @@ Godot版の「リーグ戦を開始」で、セーブの一覧・新規開始・
 - doc/versions.md
 
   この変更を記録
+
+---
+
+ver 0.7.128
+
+Godot版のチームエディタで、選手の配置とユニフォームを画面から編集できるようにしました（#138 第五段）
+
+追加したファイル
+
+- godot/scripts/app/team_editor/team_editor_formation_grid.gd
+- godot/scripts/app/team_editor/team_editor_formation_grid.gd.uid
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd.uid
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd.uid
+- godot/scripts/data/team_editor_formation_place.gd
+- godot/scripts/data/team_editor_formation_place.gd.uid
+- godot/scripts/data/team_uniform_edit.gd
+- godot/scripts/data/team_uniform_edit.gd.uid
+- godot/scripts/data/team_uniform_file.gd
+- godot/scripts/data/team_uniform_file.gd.uid
+- godot/tests/team_formation_screen_tests.gd
+- godot/tests/team_formation_screen_tests.gd.uid
+- godot/tests/team_formation_uniform_tests.gd
+- godot/tests/team_formation_uniform_tests.gd.uid
+- scripts/tools/godot_formation_uniform_fixture.py
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+- doc/versions.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/scripts/app/team_editor/team_editor_draft.gd
+- godot/scripts/app/team_editor/team_editor_player_panel.gd
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/scripts/app/team_editor/team_editor_view.gd
+- godot/tests/team_editor_screen_tests.gd
+- scripts/tools/CONTEXT.md
+- scripts/tools/godot_runner.py
+
+---
+
+ver 0.7.127
+
+Godot版の試合テストで、2チームの試合を3Dで観戦できるようにしました（#135 第一段）
+
+追加したファイル
+
+- doc/Godot試合表示.md
+- godot/scenes/app/match_view.tscn
+- godot/scripts/app/match_view/match_camera_follow.gd
+- godot/scripts/app/match_view/match_camera_follow.gd.uid
+- godot/scripts/app/match_view/match_frame.gd
+- godot/scripts/app/match_view/match_frame.gd.uid
+- godot/scripts/app/match_view/match_frame_player.gd
+- godot/scripts/app/match_view/match_frame_player.gd.uid
+- godot/scripts/app/match_view/match_frame_reader.gd
+- godot/scripts/app/match_view/match_frame_reader.gd.uid
+- godot/scripts/app/match_view/match_hud.gd
+- godot/scripts/app/match_view/match_hud.gd.uid
+- godot/scripts/app/match_view/match_meshes.gd
+- godot/scripts/app/match_view/match_meshes.gd.uid
+- godot/scripts/app/match_view/match_pitch_builder.gd
+- godot/scripts/app/match_view/match_pitch_builder.gd.uid
+- godot/scripts/app/match_view/match_pitch_space.gd
+- godot/scripts/app/match_view/match_pitch_space.gd.uid
+- godot/scripts/app/match_view/match_playback.gd
+- godot/scripts/app/match_view/match_playback.gd.uid
+- godot/scripts/app/match_view/match_player_node.gd
+- godot/scripts/app/match_view/match_player_node.gd.uid
+- godot/scripts/app/match_view/match_stage.gd
+- godot/scripts/app/match_view/match_stage.gd.uid
+- godot/scripts/app/match_view/match_team_colors.gd
+- godot/scripts/app/match_view/match_team_colors.gd.uid
+- godot/scripts/app/match_view/match_view.gd
+- godot/scripts/app/match_view/match_view.gd.uid
+- godot/scripts/app/match_view/match_view_session.gd
+- godot/scripts/app/match_view/match_view_session.gd.uid
+- godot/tests/match_view_tests.gd
+- godot/tests/match_view_tests.gd.uid
+
+変更したファイル
+
+- AGENTS.md
+- doc/Godot移行.md
+- doc/versions.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/scripts/app/bootstrap.gd
+- godot/scripts/app/main_menu_view.gd
+- godot/scripts/app/match_test_view.gd
+- scripts/tools/godot_runner.py
+- tests/test_godot_runner.py
+
+---
+
+ver 0.7.126
+
+チームの能力値の自動調整を、画面と同じ処理でコマンドからも使えるようにしました（#116）
+
+追加したファイル
+
+- scripts/team/team_adjust_outcome.py
+- scripts/team/team_adjust_request.py
+- scripts/team/team_adjust_service.py
+- scripts/tools/team_adjust.py
+- tests/test_team_adjust_cli.py
+
+変更したファイル
+
+- doc/versions.md
+- doc/クラス一覧.md
+- doc/開発者CLI契約.md
+- doc/開発者ツール対応表.md
+- scripts/team/CONTEXT.md
+- scripts/team/team_editor.py
+- scripts/tools/CONTEXT.md
+- tests/test_check_changed_format.py
+- tests/test_cli_console_encoding.py
+- godot/README.md
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/tests/team_editor_session_tests.gd
+- scripts/tools/check_changed_format.py
+- scripts/tools/cli_parser.py
+- scripts/tools/godot_stat_usage.py
+- scripts/tools/league_stress_test.py
+- tests/test_godot_stat_usage_cli.py
+- tests/test_league_stress_test_cli.py
 
 ---
 

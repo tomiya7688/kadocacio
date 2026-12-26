@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import subprocess
@@ -16,6 +15,7 @@ from typing import Callable, Sequence
 
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_parser import ContractArgumentParser
 from scripts.tools.cli_render import configure_console_streams, emit
 from scripts.tools.cli_result import CliResult
 
@@ -193,6 +193,18 @@ def list_changes(root: Path, base: str | None) -> list[Change]:
 
 
 # {
+#   責務: [ruff_diagnostic: ruffの終了時の標準エラーと標準出力を、エラー文に入れる一行の診断にする]
+#   処理: [1: 標準エラーを優先し、無ければ標準出力を取る; 2: UTF-8で読み、前後の空白を除く; 3: 空なら理由が無い旨を返す]
+#   引数: [result: ruffの実行結果]
+#   戻り値: [str: 診断の文字列（ファイル名・行・理由を含むruffの出力）]
+# }
+def ruff_diagnostic(result: subprocess.CompletedProcess) -> str:
+    raw = result.stderr or result.stdout or b""
+    text = raw.decode("utf-8", "replace").strip()
+    return text or "ruffは診断を出力しませんでした"
+
+
+# {
 #   責務: [base_is_formatted: 基準コミット時点の内容が固定版Ruffで整形済みかを判定する]
 #   処理: [1: 基準のblobを標準入力としてruff format --checkへ渡す; 2: 終了コード0は整形済み、1は未整形、それ以外は中止する]
 #   引数: [root: リポジトリのルート; change: 判定対象; runner: Ruffの呼出し]
@@ -216,7 +228,8 @@ def base_is_formatted(root: Path, change: Change, runner: Runner) -> bool:
     )
     if result.returncode in (0, 1):
         return result.returncode == 0
-    raise CheckError(f"基準時点の整形確認がruffの終了コード{result.returncode}で失敗しました: {change.path}")
+    detail = ruff_diagnostic(result)
+    raise CheckError(f"基準時点の整形確認がruffの終了コード{result.returncode}で失敗しました: {change.path}\n{detail}")
 
 
 # {
@@ -312,7 +325,8 @@ def check_changes(root: Path, base: str, runner: Runner) -> Verdict:
         return Verdict(EXIT_OK, targets, legacy, result.stdout, result.stderr)
     if result.returncode == 1:
         return Verdict(EXIT_UNFORMATTED, targets, legacy, result.stdout, result.stderr)
-    raise CheckError(f"ruff format --check が終了コード{result.returncode}で失敗しました")
+    detail = ruff_diagnostic(result)
+    raise CheckError(f"ruff format --check が終了コード{result.returncode}で失敗しました\n{detail}")
 
 
 # {
@@ -396,11 +410,8 @@ def _json_message(verdict: Verdict) -> str:
 #   戻り値: [int: 終了コード。0成功、1未整形、2中止]
 # }
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None, run_ruff: Runner | None = None) -> int:
-    parser = argparse.ArgumentParser(description="変更されたPythonだけを固定版Ruffで確認します。")
+    parser = ContractArgumentParser(COMMAND, description="変更されたPythonだけを固定版Ruffで確認します。", write_options=False)
     parser.add_argument("--base", default="", help="比較の基準コミット。空または全ゼロならHEAD^を使います。")
-    parser.add_argument(
-        "--json", action="store_true", help="結果を一つのJSONとして標準出力へ書きます（終了コードは同じです）。"
-    )
     arguments = parser.parse_args(argv)
     repository = root or Path(__file__).resolve().parents[2]
     runner = run_ruff or make_ruff_runner(repository)

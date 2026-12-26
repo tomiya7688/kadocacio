@@ -146,8 +146,8 @@ def test_summary_is_written_even_when_run_fails():
         def _write_summary(self, *, timed_out):
             calls.append(timed_out)
 
-    with pytest.raises(RuntimeError):
-        stress.main([], game_factory=FailingGame)
+    # 実行の例外は終了コード3の結果にし、結果の保存（finally）は行われたままにする。
+    assert stress.main([], game_factory=FailingGame) == 3
     assert calls == [True]
 
 
@@ -277,3 +277,123 @@ def test_output_parent_missing_is_usage_error_before_run(tmp_path, capsys):
     report = tmp_path / "no_such_folder" / "report.json"
     assert stress.main(["--json", "--output", str(report)], game_factory=_refusing_factory()) == 2
     assert json.loads(capsys.readouterr().out)["errors"][0]["rule"] == "output-parent-missing"
+
+
+# {
+#   責務: [test_bad_environment_is_usage_error_json: 環境変数の数値の誤りをゲーム起動前にJSONの終了コード2へ変えることを確かめる]
+#   処理: [1: KADOKA_STRESS_MATCHESに数値でない値を入れる; 2: ゲームを作らずに終了コード2になることを確かめる; 3: JSONのエラーを確かめる]
+#   引数: [capsys: 標準出力の捕捉; monkeypatch: 環境変数の差し替え]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_bad_environment_is_usage_error_json(capsys, monkeypatch):
+    monkeypatch.setenv("KADOKA_STRESS_MATCHES", "abc")
+    assert stress.main(["--json"], game_factory=_refusing_factory()) == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["errors"][0]["rule"] == "invalid-environment"
+
+
+# {
+#   責務: [test_run_exception_is_execution_error_without_traceback: ゲームの例外を終了コード3のJSONにし、--debugなしでstack traceを出さないことを確かめる]
+#   処理: [1: 実行で例外を投げるゲームを渡す; 2: 終了コード3と標準出力のJSON1つを確かめる; 3: 標準エラーにTracebackが無いことを確かめる]
+#   引数: [capsys: 標準出力と標準エラーの捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_run_exception_is_execution_error_without_traceback(capsys):
+    class BrokenGame:
+        def __init__(self, settings):
+            self.summary = {}
+            self.log_path = None
+            self._summary_written = True
+
+        def run(self):
+            raise RuntimeError("boom")
+
+    assert stress.main(["--json"], game_factory=BrokenGame) == 3
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert payload["errors"][0]["rule"] == "run-failed"
+    assert "Traceback" not in captured.err
+
+
+# {
+#   責務: [test_json_stdout_has_only_result: --jsonの時、ゲーム中の標準出力の診断が結果のJSONに混ざらないことを確かめる]
+#   処理: [1: 生成と実行の中で標準出力へ書くゲームを渡す; 2: 終了コード0を確かめる; 3: 標準出力がJSON1つだけで、診断は標準エラーに出ることを確かめる]
+#   引数: [capsys: 標準出力と標準エラーの捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_json_stdout_has_only_result(capsys):
+    class NoisyGame:
+        def __init__(self, settings):
+            print("load_team_config diagnostic")
+            self.summary = {"played_matches": 0}
+            self.log_path = None
+            self._summary_written = True
+
+        def run(self):
+            print("run diagnostic")
+
+    assert stress.main(["--json"], game_factory=NoisyGame) == 0
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert payload["status"] == "pass"
+    assert "diagnostic" in captured.err
+
+
+# {
+#   責務: [test_run_failure_with_saved_log_is_partial: 実行の例外の後に診断ログが保存済みなら、終了コード4にしてそのログをartifactsへ入れることを確かめる]
+#   処理: [1: 実行で例外を投げ、保存時に診断ログを作る偽のゲームを渡す; 2: 終了コード4とJSONの状態語partialを確かめる; 3: artifactsに診断ログが入り、メッセージに診断ログが残ったと書かれていることを確かめる]
+#   引数: [tmp_path: 一時フォルダ; capsys: 標準出力の捕捉]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+def test_run_failure_with_saved_log_is_partial(tmp_path, capsys):
+    log = tmp_path / "diagnostic.json"
+
+    class LoggingFailingGame:
+        def __init__(self, settings):
+            self.summary = {}
+            self.log_path = None
+            self._summary_written = False
+
+        def run(self):
+            raise RuntimeError("途中で失敗")
+
+        def _write_summary(self, *, timed_out):
+            self._summary_written = True
+            log.write_text("{}", encoding="utf-8")
+            self.log_path = log
+
+    assert stress.main(["--json"], game_factory=LoggingFailingGame) == 4
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "partial"
+    assert result["artifacts"] == [{"path": str(log), "action": "modified"}]
+    assert result["errors"][0]["rule"] == "run-failed"
+    assert "診断ログは残っています" in result["summary"]["message"]
+
+
+# {
+#   責務: [test_run_failure_without_log_is_execution_error: 診断ログが無い実行の例外は終了コード3のままで、artifactsを空にすることを確かめる]
+#   処理: [1: 生成の段階と実行の段階の両方で例外になる偽のゲームを渡す; 2: どちらも終了コード3・状態語failを確かめる; 3: artifactsが空であることを確かめる]
+#   引数: [capsys: 標準出力の捕捉; fail_at: 例外を投げる段階（"factory"または"run"）]
+#   戻り値: [None: 判定が違えば試験失敗]
+# }
+@pytest.mark.parametrize("fail_at", ["factory", "run"])
+def test_run_failure_without_log_is_execution_error(capsys, fail_at):
+    class NoLogGame:
+        def __init__(self, settings):
+            if fail_at == "factory":
+                raise RuntimeError("生成で失敗")
+            self.summary = {}
+            self.log_path = None
+            self._summary_written = False
+
+        def run(self):
+            raise RuntimeError("途中で失敗")
+
+        def _write_summary(self, *, timed_out):
+            self._summary_written = True
+
+    assert stress.main(["--json"], game_factory=NoLogGame) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "fail"
+    assert result["artifacts"] == []
+    assert result["errors"][0]["rule"] == "run-failed"
