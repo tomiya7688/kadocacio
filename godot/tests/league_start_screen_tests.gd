@@ -53,6 +53,7 @@ func _run() -> void:
 	await _check_create(view, saves)
 	await _check_broken_and_resume(view, saves)
 	await _check_delete(view, saves)
+	await _check_stale_delete(view, saves)
 	await _click(view.back_button)
 	_expect(app.current_route == "menu", "back returns to the menu")
 	app.queue_free()
@@ -138,6 +139,22 @@ func _check_delete(view: GodotLeagueStartView, saves: String) -> void:
 	await _click(view.delete_button)
 	_expect(not FileAccess.file_exists(saves.path_join("テスト_2.json")), "second delete removes the save")
 	_expect(view.message_label.text == "セーブデータを削除しました" and view.save_list.item_count == 2, "deleted save leaves the list")
+
+
+# {
+#   責務: [_check_stale_delete: 保存先が読込中の枠からずれた後でも、読込中の枠の削除で現在の状態が外れることを確かめます]
+#   処理: [1: 読込中のテスト.jsonがあることを確かめます; 2: セッションの保存先を置き場に無い「他.json」へ書き換えて、失敗後の状態を模擬します; 3: テスト.jsonを選んで2回押し、消えて現在の状態が空になることを確かめます]
+#   引数: [view: 画面; saves: セーブ置き場]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_stale_delete(view: GodotLeagueStartView, saves: String) -> void:
+	_expect(view.session.current_state != null, "a save is loaded before the stale check")
+	view.session.store.save_path = saves.path_join("他.json")
+	await _select(view, "テスト.json")
+	await _click(view.delete_button)
+	await _click(view.delete_button)
+	_expect(not FileAccess.file_exists(saves.path_join("テスト.json")), "stale check removes the loaded save")
+	_expect(view.session.current_state == null, "deleting the loaded save clears the current state")
 
 
 # {

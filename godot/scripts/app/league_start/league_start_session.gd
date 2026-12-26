@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueStartSession: リーグ戦を開始する画面の状態です。セーブの一覧・新規作成・再開・削除の確認を、画面に依存せず扱います]
-#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; current_state: 再開または作成した状態（無ければnull）; pending_delete: 削除の確認待ちのファイル名]
+#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
 #   補足: [一覧を開いただけではファイルを書きません。旧単独セーブの移行は行いません]
 # }
 class_name LeagueStartSession
@@ -12,6 +12,7 @@ const DELETED: String = "セーブデータを削除しました"
 
 var store: LeagueSaveStore
 var current_state: LeagueSeasonState = null
+var current_file: String = ""
 var pending_delete: String = ""
 
 
@@ -61,7 +62,7 @@ func list_saves() -> Array:
 
 # {
 #   責務: [create: 新しいセーブを作り、現在の状態にします]
-#   処理: [1: 名前で新規作成します（空白だけなら自動セーブ名になります）; 2: 失敗ならその理由を返します; 3: 成功なら現在の状態にします]
+#   処理: [1: 名前で新規作成します（空白だけなら自動セーブ名になります）; 2: 失敗ならその理由を返し、現在の状態とファイル名は変えません; 3: 成功なら現在の状態とそのファイル名にします]
 #   引数: [name: 入力されたセーブ名]
 #   戻り値: [Dictionary: ok・message]
 # }
@@ -71,12 +72,13 @@ func create(name: String) -> Dictionary:
 		var reason: String = str(result["error"])
 		return {"ok": false, "message": reason if not reason.is_empty() else "新しいセーブを作成できません"}
 	current_state = result["state"] as LeagueSeasonState
+	current_file = str(result["path"]).get_file()
 	return {"ok": true, "message": "新しいリーグ戦を作成しました"}
 
 
 # {
 #   責務: [resume: 指定のセーブを読み込み、現在の状態にします]
-#   処理: [1: 読込を試します; 2: 失敗なら理由の先頭2件を連結します; 3: 成功なら現在の状態にします]
+#   処理: [1: 読込を試します; 2: 失敗なら理由の先頭2件を連結し、現在の状態とファイル名は変えません; 3: 成功なら現在の状態とこのファイル名にします]
 #   引数: [file_name: 置き場直下のファイル名]
 #   戻り値: [Dictionary: ok・message]
 # }
@@ -86,12 +88,13 @@ func resume(file_name: String) -> Dictionary:
 		var errors: Array = result["errors"]
 		return {"ok": false, "message": " / ".join(PackedStringArray(errors.slice(0, 2)))}
 	current_state = result["state"] as LeagueSeasonState
+	current_file = file_name
 	return {"ok": true, "message": "セーブデータを読み込みました"}
 
 
 # {
 #   責務: [request_delete: 削除を二段階で扱います。1回目は確認待ちにし、同じファイルへの2回目で削除します]
-#   処理: [1: 確認待ちと違うファイルなら、確認をそのファイルへ移して止めます; 2: 同じファイルなら確認を解除して削除します; 3: 読込中の枠を消したら現在の状態を外します]
+#   処理: [1: 確認待ちと違うファイルなら、確認をそのファイルへ移して止めます; 2: 同じファイルなら確認を解除し、current_fileと比べて読込中かを決めてから削除します; 3: 削除に成功して読込中だった時は現在の状態とファイル名を外します]
 #   引数: [file_name: 置き場直下のファイル名]
 #   戻り値: [Dictionary: deleted（削除できたか）・message]
 # }
@@ -100,12 +103,13 @@ func request_delete(file_name: String) -> Dictionary:
 		pending_delete = file_name
 		return {"deleted": false, "message": DELETE_CONFIRM}
 	pending_delete = ""
-	var loaded: bool = store.save_path == store.save_dir.path_join(file_name)
+	var loaded: bool = current_file == file_name
 	var failure: String = store.delete_save(file_name)
 	if not failure.is_empty():
 		return {"deleted": false, "message": failure}
 	if loaded:
 		current_state = null
+		current_file = ""
 	return {"deleted": true, "message": DELETED}
 
 
