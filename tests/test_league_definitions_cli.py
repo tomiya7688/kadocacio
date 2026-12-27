@@ -347,5 +347,158 @@ class SafetyTests(CliCase):
         self.assertEqual(payload["status"], "pass")
 
 
+ODD_VALUES = [5, "文字", None, {"a": 1}, [1, 2], True, 1.5]
+LEAGUE_FIELDS = ["リーグ名", "表示色", "開幕日", "最終節日", "上位リーグ", "所属チーム", "開始日"]
+TOURNAMENT_FIELDS = [
+    "トーナメント名",
+    "表示色",
+    "参加方式",
+    "対象リーグ",
+    "対象リーグ一覧",
+    "開始希望日",
+    "前年順位上限",
+]
+
+
+class OddValueTests(CliCase):
+    """どんな型の値が入っても、CLIは例外で落ちず、問題と終了コードで報告することを確かめる。"""
+
+    def assert_no_crash(self, payload: dict) -> None:
+        self.write_template("odd", payload)
+        for argv in (["list"], ["show", "odd"], ["validate"], ["validate", "odd"]):
+            for json_mode in (False, True):
+                with self.subTest(argv=argv, json_mode=json_mode):
+                    extra = ["--json"] if json_mode else []
+                    code, out, _ = self.run_cli(*argv, *extra)
+                    self.assertIn(code, (0, 1))
+                    if json_mode:
+                        parsed = json.loads(out)
+                        self.assertNotIn("check-failed", [item["rule"] for item in parsed["errors"]])
+
+    def test_every_league_field_accepts_odd_values(self) -> None:
+        for field in LEAGUE_FIELDS:
+            for value in ODD_VALUES:
+                with self.subTest(field=field, value=value):
+                    payload = definition("奇妙")
+                    payload["リーグ一覧"][0][field] = value
+                    self.assert_no_crash(payload)
+
+    def test_every_tournament_field_accepts_odd_values(self) -> None:
+        for field in TOURNAMENT_FIELDS:
+            for value in ODD_VALUES:
+                with self.subTest(field=field, value=value):
+                    payload = definition("奇妙")
+                    payload["トーナメント一覧"][0][field] = value
+                    self.assert_no_crash(payload)
+
+    def test_top_level_fields_accept_odd_values(self) -> None:
+        for field in ("リーグ一覧", "トーナメント一覧", "テンプレート名"):
+            for value in ODD_VALUES:
+                with self.subTest(field=field, value=value):
+                    payload = definition("奇妙")
+                    payload[field] = value
+                    self.assert_no_crash(payload)
+
+    def test_non_list_leagues_show_is_a_problem_with_exit_one(self) -> None:
+        self.write_template("odd", {"リーグ一覧": 5})
+        code, _, err = self.run_cli("show", "odd")
+        self.assertEqual(code, 1)
+        self.assertIn("invalid-type", err)
+        code, payload = self.run_json("show", "odd")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["errors"][0]["rule"], "invalid-type")
+
+    def test_non_list_sources_show_does_not_crash(self) -> None:
+        self.write_template(
+            "odd",
+            {"リーグ一覧": [{"リーグ名": "A"}], "トーナメント一覧": [{"トーナメント名": "T", "対象リーグ一覧": 5}]},
+        )
+        code, out, _ = self.run_cli("show", "odd")
+        self.assertEqual(code, 1)
+        self.assertIn("トーナメント:", out)
+
+
+class DisplayFixTests(CliCase):
+    def test_show_uses_legacy_source_key_when_plural_list_is_missing(self) -> None:
+        self.write_template(
+            "legacy",
+            {
+                "テンプレート名": "旧",
+                "リーグ一覧": [{"リーグ名": "A", "開幕日": 14, "最終節日": 330, "上位リーグ": ""}],
+                "トーナメント一覧": [{"トーナメント名": "T", "参加方式": "リーグ全体", "対象リーグ": "A"}],
+            },
+        )
+        _, out, _ = self.run_cli("show", "legacy")
+        self.assertIn("対象 A", out)
+        self.assertIn("・対象 A・", out)
+        _, payload = self.run_json("show", "legacy")
+        self.assertEqual(payload["summary"]["template"]["トーナメント"][0]["対象リーグ一覧"], ["A"])
+
+    def test_legacy_start_day_key_is_checked_and_warned_not_reported_as_missing(self) -> None:
+        payload = definition("旧")
+        league = payload["リーグ一覧"][0]
+        del league["開幕日"]
+        league["開始日"] = 14
+        self.write_template("legacy", payload)
+        code, parsed = self.run_json("validate", "legacy")
+        self.assertEqual(code, 0)
+        rules = [item["rule"] for item in parsed["warnings"]]
+        self.assertIn("start-day-legacy", rules)
+        self.assertNotIn("start-day-missing", rules)
+        code, shown = self.run_json("show", "legacy")
+        self.assertEqual(shown["summary"]["template"]["リーグ"][0]["開幕日"], 14)
+
+    def test_legacy_start_day_value_is_checked_for_range(self) -> None:
+        payload = definition("旧")
+        league = payload["リーグ一覧"][0]
+        del league["開幕日"]
+        league["開始日"] = 999
+        self.write_template("legacy", payload)
+        code, parsed = self.run_json("validate", "legacy")
+        self.assertEqual(code, 1)
+        self.assertIn("date-out-of-range", [item["rule"] for item in parsed["errors"]])
+
+    def test_missing_both_start_days_still_warns_with_default_wording(self) -> None:
+        payload = definition("欠け")
+        del payload["リーグ一覧"][0]["開幕日"]
+        self.write_template("missing", payload)
+        code, parsed = self.run_json("validate", "missing")
+        self.assertEqual(code, 0)
+        self.assertIn("start-day-missing", [item["rule"] for item in parsed["warnings"]])
+
+    def test_default_template_without_name_has_one_display_name_everywhere(self) -> None:
+        payload = definition("")
+        del payload["テンプレート名"]
+        self.leagues.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        _, listed = self.run_json("list")
+        default_row = next(row for row in listed["summary"]["templates"] if row["id"] == "default")
+        self.assertEqual(default_row["name"], "標準テンプレート")
+        _, shown = self.run_json("show", "default")
+        self.assertEqual(shown["summary"]["template"]["テンプレート名"], "標準テンプレート")
+
+    def test_individual_template_without_name_uses_its_id_in_list_and_show(self) -> None:
+        payload = definition("")
+        del payload["テンプレート名"]
+        self.write_template("only", payload)
+        _, listed = self.run_json("list")
+        row = next(row for row in listed["summary"]["templates"] if row["id"] == "only")
+        self.assertEqual(row["name"], "only")
+        _, shown = self.run_json("show", "only")
+        self.assertEqual(shown["summary"]["template"]["テンプレート名"], "only")
+
+    def test_deeply_nested_file_is_reported_as_unreadable_not_a_crash(self) -> None:
+        (self.templates / "deep.json").write_text("[" * 200000, encoding="utf-8")
+        code, parsed = self.run_json("validate")
+        self.assertEqual(code, 1)
+        self.assertIn("deep", [item["path"].split("\\")[-1].split(".")[0] for item in parsed["errors"]])
+
+    def test_unexpected_checker_failure_becomes_a_check_failed_error(self) -> None:
+        self.write_template("boom", definition("爆発"))
+        with patch.object(league_definition_service.DefinitionChecker, "check", side_effect=RuntimeError("試験")):
+            code, parsed = self.run_json("validate", "boom")
+        self.assertEqual(code, 1)
+        self.assertEqual(parsed["errors"][0]["rule"], "check-failed")
+
+
 if __name__ == "__main__":
     unittest.main()

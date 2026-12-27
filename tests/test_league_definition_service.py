@@ -5,8 +5,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.league import league_rules
+from scripts.league import league_definition_service, league_rules
 from scripts.league.league_definition_checker import DefinitionChecker
 from scripts.league.league_definition_service import (
     check_payload,
@@ -292,6 +293,12 @@ class DiscoverTemplatesTests(unittest.TestCase):
         self.assertEqual(problems[0].rule, "io-error")
         self.assertIsNone(entries[0].payload)
 
+    def test_unreadable_template_folder_is_a_problem_and_keeps_the_default(self) -> None:
+        with patch.object(Path, "glob", side_effect=PermissionError("試験")):
+            entries, problems = discover_templates(self.default_path, self.template_dir)
+        self.assertEqual([entry.template_id for entry in entries], ["default"])
+        self.assertEqual([problem.rule for problem in problems], ["io-error"])
+
     def test_file_id_mismatch_is_reported_by_the_checker(self) -> None:
         payload = valid_payload()
         payload["テンプレートID"] = "other"
@@ -347,6 +354,27 @@ class PurityTests(unittest.TestCase):
         original = copy.deepcopy(payload)
         check(payload, team_ids=frozenset({"team:a"}))
         self.assertEqual(payload, original)
+
+
+class SharedRuleTests(unittest.TestCase):
+    def test_start_day_key_prefers_the_current_key_and_falls_back_to_the_legacy_one(self) -> None:
+        from scripts.league import league_rules
+
+        self.assertEqual(league_rules.start_day_key({"開幕日": 1, "開始日": 2}), "開幕日")
+        self.assertEqual(league_rules.start_day_key({"開始日": 2}), "開始日")
+        self.assertIsNone(league_rules.start_day_key({}))
+
+    def test_tournament_sources_follow_the_game_reading(self) -> None:
+        from scripts.league import league_rules
+
+        self.assertEqual(league_rules.tournament_sources({"対象リーグ一覧": ["A", "B"]}), ["A", "B"])
+        self.assertEqual(league_rules.tournament_sources({"対象リーグ": "A"}), ["A"])
+        self.assertEqual(league_rules.tournament_sources({"対象リーグ一覧": [], "対象リーグ": "A"}), ["A"])
+        self.assertEqual(league_rules.tournament_sources({"対象リーグ一覧": 5}), [""])
+
+    def test_read_failure_classifies_deep_nesting_as_invalid_data(self) -> None:
+        rule, _ = league_definition_service.read_failure(RecursionError("深い"))
+        self.assertEqual(rule, "invalid-data")
 
 
 if __name__ == "__main__":

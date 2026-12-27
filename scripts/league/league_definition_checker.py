@@ -157,15 +157,24 @@ class DefinitionChecker:
         playoff_min, _ = league_rules.playoff_day_bounds()
         final_limit = playoff_min - 7
         start_day = None
-        if "開幕日" not in entry:
+        key = league_rules.start_day_key(entry)
+        if key is None:
             self._add(LEVEL_WARNING, f"{location}.開幕日", "start-day-missing", "開幕日がありません（既定の日を使います）")
         else:
-            start_day = self._integer(f"{location}.開幕日", entry["開幕日"])
+            start_location = f"{location}.{key}"
+            if key == "開始日":
+                self._add(
+                    LEVEL_WARNING,
+                    start_location,
+                    "start-day-legacy",
+                    "古い書き方の開始日です（開幕日が無いためゲームは開始日を読みます）。開幕日へ書き換えてください",
+                )
+            start_day = self._integer(start_location, entry[key])
             if start_day is not None and not 1 <= start_day <= league_rules.YEAR_DAYS:
-                self._add(LEVEL_ERROR, f"{location}.開幕日", "date-out-of-range", "開幕日は1年の日数の範囲にしてください")
+                self._add(LEVEL_ERROR, start_location, "date-out-of-range", "開幕日は1年の日数の範囲にしてください")
                 start_day = None
         if start_day is not None and start_day > final_limit:
-            self._add(LEVEL_WARNING, f"{location}.開幕日", "start-day-clamped", "年によって入れ替え戦の前の日に補正されます")
+            self._add(LEVEL_WARNING, f"{location}.{key}", "start-day-clamped", "年によって入れ替え戦の前の日に補正されます")
         if "最終節日" not in entry:
             self._add(LEVEL_WARNING, f"{location}.最終節日", "final-day-missing", "最終節日がありません（既定の日を使います）")
             return
@@ -274,7 +283,7 @@ class DefinitionChecker:
         if raw is not None and not isinstance(raw, list):
             self._add(LEVEL_ERROR, f"{location}.対象リーグ一覧", "invalid-type", "対象リーグ一覧は一覧にしてください")
             return
-        sources = raw if raw else [entry.get("対象リーグ", "")]
+        sources = league_rules.tournament_sources(entry)
         usable = 0
         for index, source in enumerate(sources):
             source_location = f"{location}.対象リーグ一覧[{index}]"

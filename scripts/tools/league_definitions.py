@@ -16,7 +16,7 @@ from scripts.league.league_definition_service import (
     find_entry,
 )
 from scripts.league.league_template_entry import TemplateEntry
-from scripts.league.league_templates import DEFAULT_TEMPLATE_ID
+from scripts.league.league_templates import DEFAULT_TEMPLATE_ID, template_display_name
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
@@ -137,13 +137,12 @@ def _team_catalog(team_loader: Callable[[], Sequence[str]]) -> tuple[frozenset[s
 #   戻り値: [dict: ID・名前・標準か・件数]
 # }
 def _list_row(entry: TemplateEntry) -> dict:
-    payload = entry.payload
-    leagues = payload.get("リーグ一覧") if payload is not None else None
-    tournaments = payload.get("トーナメント一覧") if payload is not None else None
-    name = payload.get("テンプレート名") if payload is not None else None
+    payload = entry.payload if entry.payload is not None else {}
+    leagues = payload.get("リーグ一覧")
+    tournaments = payload.get("トーナメント一覧")
     return {
         "id": entry.template_id,
-        "name": name if isinstance(name, str) else entry.path.stem,
+        "name": template_display_name(entry.template_id, payload),
         "is_default": entry.is_default,
         "leagues": len(leagues) if isinstance(leagues, list) else None,
         "tournaments": len(tournaments) if isinstance(tournaments, list) else None,
@@ -190,7 +189,7 @@ def _detail_lines(action: str, details: dict, teams: bool) -> list[str]:
                 lines.append(f"      {team_id}")
         lines.append("  トーナメント:")
         for tournament in template["トーナメント"]:
-            sources = "・".join(str(name) for name in tournament["対象リーグ一覧"] or []) or "未設定"
+            sources = "・".join(str(name) for name in tournament["対象リーグ一覧"]) or "未設定"
             lines.append(
                 f"    {tournament['トーナメント名']}: 参加方式 {_text(tournament['参加方式'])}・対象 {sources}"
                 f"・開始希望日 {_text(tournament['開始希望日'])}・前年順位上限 {_text(tournament['前年順位上限'])}"

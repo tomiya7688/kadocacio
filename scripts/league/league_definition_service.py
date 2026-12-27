@@ -7,10 +7,11 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from scripts.league import league_rules
 from scripts.league.league_definition_checker import DefinitionChecker
 from scripts.league.league_definition_problem import LEVEL_ERROR, DefinitionProblem, make_problem
 from scripts.league.league_template_entry import TemplateEntry
-from scripts.league.league_templates import DEFAULT_TEMPLATE_ID, DEFAULT_TEMPLATE_NAME, _read_payload
+from scripts.league.league_templates import DEFAULT_TEMPLATE_ID, _read_payload, template_display_name
 
 # テンプレートIDとして使える文字（league_templates._template_path が残す文字と同じ）。
 TEMPLATE_ID_PATTERN = re.compile(r"[0-9a-zA-Z_-]+")
@@ -30,6 +31,8 @@ def read_failure(error: Exception) -> tuple[str, str]:
         return "invalid-encoding", "UTF-8として読めません"
     if isinstance(error, OSError):
         return "io-error", f"ファイルを読めません: {error.strerror or error}"
+    if isinstance(error, RecursionError):
+        return "invalid-data", "入れ子が深すぎて読めません"
     return "invalid-data", str(error)
 
 
@@ -47,7 +50,7 @@ def discover_templates(default_path: Path, template_dir: Path) -> tuple[list[Tem
     default_payload = None
     try:
         default_payload = _read_payload(default_path)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         rule, reason = read_failure(error)
         problems.append(make_problem(LEVEL_ERROR, DEFAULT_TEMPLATE_ID, str(default_path), "", rule, reason))
     entries.append(TemplateEntry(DEFAULT_TEMPLATE_ID, default_path, True, default_payload))
@@ -86,7 +89,7 @@ def discover_templates(default_path: Path, template_dir: Path) -> tuple[list[Tem
         payload = None
         try:
             payload = _read_payload(path)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, RecursionError) as error:
             rule, reason = read_failure(error)
             problems.append(make_problem(LEVEL_ERROR, template_id, str(path), "", rule, reason))
         entries.append(TemplateEntry(template_id, path, False, payload))
@@ -110,8 +113,22 @@ def find_entry(entries: Iterable[TemplateEntry], template_id: str) -> TemplateEn
 #   戻り値: [list[DefinitionProblem]: 見つけた問題（path を付けて返す）]
 # }
 def check_payload(payload: dict, *, template_id: str, path: str, team_ids: frozenset[str] | None) -> list[DefinitionProblem]:
-    checked = DefinitionChecker(template_id, team_ids).check(payload)
+    try:
+        checked = DefinitionChecker(template_id, team_ids).check(payload)
+    except Exception as error:  # noqa: BLE001 - 想定外の値で検査が落ちても、CLIは終了せず誤りとして報告する。
+        reason = f"検査中に想定外の値で止まりました（{type(error).__name__}）。元の値を確かめてください"
+        return [make_problem(LEVEL_ERROR, template_id, path, "", "check-failed", reason)]
     return [DefinitionProblem(item.level, item.template_id, path, item.location, item.rule, item.reason) for item in checked]
+
+
+# {
+#   責務: [_as_list: 値が一覧ならそのまま、それ以外は空の一覧として扱う（表示で型の違いに落ちないため）]
+#   処理: [1: 一覧なら返す; 2: それ以外は空の一覧を返す]
+#   引数: [value: 読んだ値]
+#   戻り値: [list: 一覧、または空の一覧]
+# }
+def _as_list(value: object) -> list:
+    return value if isinstance(value, list) else []
 
 
 # {
@@ -122,14 +139,15 @@ def check_payload(payload: dict, *, template_id: str, path: str, team_ids: froze
 # }
 def describe_payload(template_id: str, payload: dict, *, include_teams: bool) -> dict:
     leagues = []
-    for entry in payload.get("リーグ一覧") or []:
+    for entry in _as_list(payload.get("リーグ一覧")):
         if not isinstance(entry, dict):
             continue
         teams = entry.get("所属チーム")
         teams = teams if isinstance(teams, list) else []
+        key = league_rules.start_day_key(entry)
         row = {
             "リーグ名": entry.get("リーグ名"),
-            "開幕日": entry.get("開幕日"),
+            "開幕日": entry.get(key) if key is not None else None,
             "最終節日": entry.get("最終節日"),
             "上位リーグ": entry.get("上位リーグ") or "",
             "所属チーム数": len(teams),
@@ -138,23 +156,21 @@ def describe_payload(template_id: str, payload: dict, *, include_teams: bool) ->
             row["所属チーム"] = teams
         leagues.append(row)
     tournaments = []
-    for entry in payload.get("トーナメント一覧") or []:
+    for entry in _as_list(payload.get("トーナメント一覧")):
         if not isinstance(entry, dict):
             continue
         tournaments.append(
             {
                 "トーナメント名": entry.get("トーナメント名"),
                 "参加方式": entry.get("参加方式"),
-                "対象リーグ一覧": entry.get("対象リーグ一覧"),
+                "対象リーグ一覧": [source for source in league_rules.tournament_sources(entry) if source not in ("", None)],
                 "開始希望日": entry.get("開始希望日"),
                 "前年順位上限": entry.get("前年順位上限"),
             }
         )
     return {
         "テンプレートID": template_id,
-        "テンプレート名": payload.get(
-            "テンプレート名", DEFAULT_TEMPLATE_NAME if template_id == DEFAULT_TEMPLATE_ID else template_id
-        ),
+        "テンプレート名": template_display_name(template_id, payload),
         "リーグ": leagues,
         "トーナメント": tournaments,
     }
