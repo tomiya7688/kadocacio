@@ -22,6 +22,62 @@ ver num.num.num
 
 ---
 
+ver 0.7.136
+
+Godot版のリーグ進行に、観戦予約と3D観戦の結果記録を追加しました（#136）
+
+追加したファイル
+
+なし
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  第八段（観戦予約と3D観戦）の設計とPythonとの違い
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/README.md
+
+  リーグ観戦の移植状況
+
+- godot/scripts/app/bootstrap.gd
+
+  進行画面と観戦画面の行き来、終了時の記録
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  観戦した試合を直近の結果に残す指定
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  観戦予約、観戦の入力、結果の記録
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  「観戦する」の操作
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  日程の一覧での観戦予約と解除
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  観戦の案内文
+
+- godot/scripts/league/league_selection_rules.gd
+
+  観戦予約の切替の規則
+
+- godot/tests/league_progress_screen_tests.gd
+
+  予約から記録までの検査
+
+---
+
 ver 0.7.135
 
 Godot版の試合表示に、ボール保持者の名前・行動・体力バーを追加しました（#135）
