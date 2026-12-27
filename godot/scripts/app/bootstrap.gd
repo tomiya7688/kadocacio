@@ -1,6 +1,6 @@
 # {
 #   責務: [KadocalcioBootstrap: 起動の入口として、メニューと各画面の切り替え、設定画面、閉じる操作の扱いを行います。データの読み書きは持ちません]
-#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; _league_session: リーグ開始と進行の画面をまたいで持つ状態（メニューへ戻ると捨てます）; _league_match: リーグから観戦中の試合（それ以外はnull）; _league_match_id: リーグから観戦中の試合ID; _unsaved_watch_error: 保存できなかった観戦の結果の理由（進行画面に見せるまで保持）; league_play: 進行画面の裏の計算関数（空なら実際の計算。検査で差し替えます）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
+#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; _league_session: リーグ開始と進行の画面をまたいで持つ状態（メニューへ戻ると捨てます）; _league_match: リーグから観戦中の試合（それ以外はnull）; _league_match_id: リーグから観戦中の試合ID; _unsaved_watch_error: 保存できなかった観戦の結果の理由（別の画面へ移るまで保持）; _unsaved_watch_shown: 理由を見せたか（見せた後の次の閉じる操作は保存せずに終了します）; league_play: 進行画面の裏の計算関数（空なら実際の計算。検査で差し替えます）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
 #   補足: [試合の進行はmatch_view/が担当します]
 # }
 class_name KadocalcioBootstrap
@@ -33,6 +33,8 @@ var _league_match: MatchViewSession
 var _league_match_id: String = ""
 # 観戦の結果を保存できなかった理由です。進行画面に見せるまで保持し、見せたら空にします。
 var _unsaved_watch_error: String = ""
+# 理由を進行画面か設定の案内欄に見せたかです。
+var _unsaved_watch_shown: bool = false
 # 進行画面の裏の計算関数です。空のままなら実際の試合計算を使います。
 var league_play: Callable = Callable()
 # 閉じる操作で終了する処理です。検査では記録用へ差し替えます。
@@ -95,9 +97,12 @@ func _close_window() -> void:
 			settings.status.text = TeamEditorSession.UNSAVED_CLOSE
 		return
 	if not _unsaved_watch_error.is_empty():
-		# 前回の保存の失敗を進行画面で見せていない時は、もう一度そこで理由を見せます。
-		_show_unsaved_watch_error()
-		return
+		if not _unsaved_watch_shown:
+			# 理由をまだ見せていなければ、進行画面か設定の案内欄に見せて留まります。
+			_show_unsaved_watch_error()
+			return
+		# 理由を見せた後の閉じる操作は、保存せずに終了します（案内の文どおりです）。
+		_unsaved_watch_error = ""
 	if page is GodotLeagueProgressView:
 		var progress_view: GodotLeagueProgressView = page as GodotLeagueProgressView
 		progress_view.session.shutdown()
@@ -105,10 +110,11 @@ func _close_window() -> void:
 	if _league_match != null:
 		# 終了するので、残りの試合の計算は始めません（次回「未消化の試合を計算」で計算します）。
 		var watch_session: LeagueProgressSession = _league_session.open_progress()
-		watch_session.finish_watch(_league_match_id, _league_match.kernel, false)
+		var recorded: bool = watch_session.finish_watch(_league_match_id, _league_match.kernel, false)
 		_league_match = null
 		_league_match_id = ""
-		if not watch_session.save_error.is_empty():
+		# 記録しなかった時（途中で閉じた時など）は、古い保存の失敗を理由にしません。
+		if recorded and not watch_session.save_error.is_empty():
 			# 保存できなかった結果はメモリ上の状態に残したまま、進行画面で理由を見せます。
 			_unsaved_watch_error = watch_session.save_error
 			_show_unsaved_watch_error()
@@ -117,8 +123,8 @@ func _close_window() -> void:
 
 
 # {
-#   責務: [_show_unsaved_watch_error: 保存できなかった観戦の結果を、理由と再試行の案内とともに進行画面に見せます]
-#   処理: [1: 設定画面が開いていれば閉じます（閉じられなければ設定の案内欄に理由を出して留まります）; 2: 進行画面を作り直し、保存の失敗と案内を写します; 3: 写したら保留を空にします（次に閉じた時は今までどおり終了します）]
+#   責務: [_show_unsaved_watch_error: 保存できなかった観戦の結果を、理由と再試行の案内とともに見せます]
+#   処理: [1: 設定画面が開いていれば閉じます（閉じられなければ設定の案内欄に理由を出し、見せた印を付けて留まります）; 2: 進行画面を作り直し、保存の失敗と案内を写します; 3: 見せた印を付けます（理由は別の画面へ移るまで残します）]
 #   引数: []
 #   戻り値: [void: 画面を切り替えるか、設定の案内欄に理由を出します]
 # }
@@ -127,6 +133,7 @@ func _show_unsaved_watch_error() -> void:
 		close_settings()
 	if settings.visible:
 		settings.status.text = LeagueProgressSession.UNSAVED_WATCH_NOTICE + "\n" + _unsaved_watch_error
+		_unsaved_watch_shown = true
 		return
 	show_route("league_progress")
 	if not page is GodotLeagueProgressView:
@@ -134,7 +141,7 @@ func _show_unsaved_watch_error() -> void:
 	var progress: GodotLeagueProgressView = page as GodotLeagueProgressView
 	progress.session.save_error = _unsaved_watch_error
 	progress.session.message = LeagueProgressSession.UNSAVED_WATCH_NOTICE
-	_unsaved_watch_error = ""
+	_unsaved_watch_shown = true
 	progress.refresh()
 	progress.focus_start()
 
@@ -150,6 +157,10 @@ func show_route(route: String) -> void:
 		return
 	if route == "league_progress" and (_league_session == null or _league_session.current_state == null):
 		return
+	if route == "menu" or route == "league_start":
+		# 別のリーグやメニューへ移ったら、古い保存の失敗の理由は残しません。
+		_unsaved_watch_error = ""
+		_unsaved_watch_shown = false
 	if route == "menu":
 		_league_session = null
 	if page != null:
@@ -260,7 +271,12 @@ func watch_league_fixture(fixture_id: String) -> void:
 #   戻り値: [void]
 # }
 func _return_from_league_match() -> void:
-	if settings.visible or _league_match == null:
+	if settings.visible:
+		return
+	if _league_match == null:
+		# 設定を閉じられず残った保存の失敗は、「戻る」で進行画面に理由を見せます。
+		if not _unsaved_watch_error.is_empty():
+			_show_unsaved_watch_error()
 		return
 	var watched: MatchViewSession = _league_match
 	var fixture_id: String = _league_match_id

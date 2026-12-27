@@ -62,6 +62,7 @@ func _run() -> void:
 	await _check_shutdown(app)
 	await _check_watch(app, data_root.path_join("user_data/saves"))
 	await _check_watch_close_save(app, data_root.path_join("user_data/saves"))
+	await _check_close_recovery(app, data_root.path_join("user_data/saves"))
 	app.queue_free()
 	await _settle()
 	_finish()
@@ -431,6 +432,129 @@ func _reserve_league_fixture(app: KadocalcioBootstrap) -> String:
 		await _click((app.page as GodotLeagueProgressView).matchday_button)
 	_expect(app.current_route == "match_view", "the match view opens for " + id)
 	return id
+
+
+# {
+#   責務: [_check_close_recovery: 設定もセーブも保存できない時の閉じる操作と、理由の扱いを確かめます]
+#   処理: [1: 設定を閉じられない時は観戦に留まり、案内を出し、設定を直してから「戻る」で進行画面に理由を見せることを確かめる; 2: 案内を見せた後の次の閉じる操作は保存せずに終了することを確かめる; 3: 途中で閉じた時は1回で終了し、古い理由を出さないことを確かめる; 4: 別の画面へ移ると理由が消えることを確かめる]
+#   引数: [app: 起動した画面; folder: セーブの置き場]
+#   戻り値: [void]
+# }
+func _check_close_recovery(app: KadocalcioBootstrap, folder: String) -> void:
+	_set_mode("ok")
+	app.league_play = _fake_play
+	var quits: Array = []
+	app.quit_action = func() -> void: quits.append(true)
+	var prefs: String = MigrationPaths.preferences_path()
+
+	# 1. 設定を保存できない時は、設定の案内欄に理由を出して観戦に留まります。
+	var view: GodotLeagueProgressView = await _new_league_save(app, "回復1")
+	var store: LeagueSaveStore = app._league_session.store
+	var first: String = await _reserve_league_fixture(app)
+	await _finish_match(app.page as GodotMatchView, 2, 1)
+	store.failed_save_path = store.save_path
+	_block_preferences(prefs)
+	app.open_settings()
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await _settle()
+	_expect(quits.size() == 0 and app.current_route == "match_view" and app.settings.visible, "a settings failure keeps the watch screen")
+	_expect(app.settings.status.text.contains("もう一度閉じると"), "the settings note gives the reason: " + app.settings.status.text)
+	app._return_from_league_match()
+	_expect(app.current_route == "match_view" and app.settings.visible, "back does nothing while settings are open")
+	_unblock_preferences(prefs)
+	app.close_settings()
+	_expect(not app.settings.visible, "settings close after the file is writable")
+	app._return_from_league_match()
+	await _settle()
+	view = app.page as GodotLeagueProgressView
+	_expect(app.current_route == "league_progress" and view != null, "back shows the progress screen with the reason")
+	if view == null:
+		_finish()
+		return
+	_expect(view.message_label.text.contains("もう一度閉じると") and view.message_label.text.contains("保存に失敗しました"), "the reason is shown after back: " + view.message_label.text)
+	_expect(_fixture_played(app, first) and _result_count(app, first) == 1, "the result stays in memory")
+
+	# 4. 別の画面へ移ると、古い理由は残りません。
+	app.show_route("league_start")
+	await _settle()
+	_expect(app._unsaved_watch_error.is_empty() and not app._unsaved_watch_shown, "leaving the league clears the reason")
+	app.show_route("league_progress")
+	await _settle()
+	view = app.page as GodotLeagueProgressView
+	_expect(view != null and not view.message_label.text.contains("もう一度閉じると"), "no stale reason on the next progress screen")
+
+	# 2. 案内を見せた後の次の閉じる操作は、保存せずに終了します。
+	view = await _new_league_save(app, "回復2")
+	store = app._league_session.store
+	var second: String = await _reserve_league_fixture(app)
+	await _finish_match(app.page as GodotMatchView, 1, 0)
+	store.failed_save_path = store.save_path
+	_block_preferences(prefs)
+	app.open_settings()
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await _settle()
+	_expect(quits.size() == 0 and app.settings.visible and app.current_route == "match_view", "the first close shows the reason in settings")
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 1, "the close after the reason quits without saving")
+	_expect(_fixture_played(app, second) and not _played_in_file(folder.path_join("回復2.json"), second), "the quit does not save the result")
+	_unblock_preferences(prefs)
+	app.close_settings()
+
+	# 3. 途中で閉じた時は1回で終了し、古い保存の失敗を理由にしません。
+	view = await _new_league_save(app, "回復3")
+	store = app._league_session.store
+	await _reserve_league_fixture(app)
+	store.failed_save_path = store.save_path
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 2 and app._unsaved_watch_error.is_empty(), "a close in the middle of a match quits once without a reason")
+	store.failed_save_path = ""
+	app.league_play = Callable()
+
+
+# {
+#   責務: [_block_preferences: 設定の保存先の親を書けないファイルに置き換え、設定の保存を失敗させます]
+#   処理: [1: 既存の設定フォルダがあれば退避する; 2: 同じ名前にファイルを作って、フォルダを作れないようにする]
+#   引数: [prefs: 設定の保存先のパス]
+#   戻り値: [void: 試験用のフォルダの中だけを変えます]
+# }
+func _block_preferences(prefs: String) -> void:
+	var dir: String = prefs.get_base_dir()
+	if DirAccess.dir_exists_absolute(dir):
+		DirAccess.rename_absolute(dir, dir + "_blocked")
+	var file: FileAccess = FileAccess.open(dir, FileAccess.WRITE)
+	if file != null:
+		file.store_string("blocked")
+		file.close()
+
+
+# {
+#   責務: [_unblock_preferences: _block_preferences で作った障害を取り除き、退避した設定フォルダを戻します]
+#   処理: [1: 障害のファイルを消す; 2: 退避したフォルダがあれば元の名前へ戻す]
+#   引数: [prefs: 設定の保存先のパス]
+#   戻り値: [void: 試験用のフォルダの中だけを変えます]
+# }
+func _unblock_preferences(prefs: String) -> void:
+	var dir: String = prefs.get_base_dir()
+	DirAccess.remove_absolute(dir)
+	if DirAccess.dir_exists_absolute(dir + "_blocked"):
+		DirAccess.rename_absolute(dir + "_blocked", dir)
+
+
+# {
+#   責務: [_new_league_save: 新規のセーブを作り、進行画面でBリーグを選びます]
+#   処理: [1: リーグ開始の画面へ戻り、名前を入れて作成して進行画面を開く; 2: Bリーグを選ぶ; 3: 進行画面を返す]
+#   引数: [app: 起動した画面; name: セーブ名]
+#   戻り値: [GodotLeagueProgressView: 進行画面]
+# }
+func _new_league_save(app: KadocalcioBootstrap, name: String) -> GodotLeagueProgressView:
+	app.show_route("league_start")
+	await _settle()
+	var start: GodotLeagueStartView = app.page as GodotLeagueStartView
+	start.name_field.text = name
+	await _click(start.create_button)
+	await _click(start.progress_button)
+	await _click((app.page as GodotLeagueProgressView).competition_checks["league|Bリーグ"] as CheckBox)
+	return app.page as GodotLeagueProgressView
 
 
 # {
