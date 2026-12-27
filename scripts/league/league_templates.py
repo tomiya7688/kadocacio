@@ -7,6 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from scripts.core.atomic_file import atomic_write_text
+from scripts.league.league_rules import TEMPLATE_NAME_MAX_LENGTH
 
 
 DEFAULT_TEMPLATE_ID = "default"
@@ -93,7 +94,7 @@ def save_template_payload(
     template_dir: Path,
 ) -> None:
     template_id = str(template_id or DEFAULT_TEMPLATE_ID)
-    name = str(template_name).strip()[:40]
+    name = str(template_name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
     if not name:
         raise ValueError("テンプレート名が空です")
     target = default_path if template_id == DEFAULT_TEMPLATE_ID else _template_path(template_id, template_dir)
@@ -114,7 +115,7 @@ def create_league_template(
     default_path: Path,
     template_dir: Path,
 ) -> str:
-    clean_name = str(name).strip()[:40]
+    clean_name = str(name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
     if not clean_name:
         raise ValueError("テンプレート名が空です")
     if any(entry["name"] == clean_name for entry in list_league_templates(default_path, template_dir)):
@@ -137,7 +138,7 @@ def rename_league_template(
     default_path: Path,
     template_dir: Path,
 ) -> None:
-    clean_name = str(name).strip()[:40]
+    clean_name = str(name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
     if not clean_name:
         raise ValueError("テンプレート名が空です")
     if any(

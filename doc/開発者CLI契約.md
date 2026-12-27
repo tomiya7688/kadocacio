@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）にも適用しました（`--json`、`--dry-run`、`--output`、`--overwrite`、`--debug`）。`godot_*_contract` は未適用です。
-- 最終確認日: 2026-12-26
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）、リーグ定義の一覧・内容・検査（`league_definitions`、読むだけ）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）にも適用しました（`--json`、`--dry-run`、`--output`、`--overwrite`、`--debug`）。`godot_*_contract` は未適用です。
+- 最終確認日: 2026-12-27
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
 ## 共通の引数
@@ -57,6 +57,7 @@
 | `godot_stat_usage` | 表示のみ（`--write` で保存） | `--write` と `--dry-run` の同時指定で保存しない（`--dry-run` は `--write` と同時のみ） | `--dry-run` を `--write` なしで使うと終了コード2 |
 | `league_stress_test` | 実行（ゲームを起動） | `--dry-run` で起動しない | - |
 | `check_changed_format` | 検査だけ（書かない） | - | 読むだけのため `--dry-run` は持たない |
+| `league_definitions` | 読むだけ（書かない） | - | `--dry-run`・`--output`・`--overwrite` は持たない（書換えは未対応）。`--teams` は `show` だけ | - |
 | `developer_league_evaluator` | 実行（試合を動かし、保存先へログを書く） | `--dry-run` で試合もフォルダも作らない | `--output` は結果JSONだけ。`--resume` の再開と `--list-templates --json` を使える |
 | `ai_evaluator` | 実行（試合を動かし、JSONとCSVを書く） | `--dry-run` で試合を動かさず、ファイルも書かない | 同じ秒の既存ファイルは上書きせず、番号を付けて別名にする |
 | `team_adjust show` | 読むだけ（書かない） | - | `--write` などは使えない（終了コード2） |
@@ -89,7 +90,7 @@
 | --- | --- | --- |
 | 0 | 成功 | なし |
 | 1 | 検証失敗（入力データが不正） | `invalid-json`、`invalid-encoding`、`invalid-data` |
-| 2 | 使い方の誤り（argparseの2と同じ） | `invalid-usage`、`output-exists`、`output-is-directory`、`output-conflicts` |
+| 2 | 使い方の誤り（argparseの2と同じ） | `invalid-usage`、`output-exists`、`output-is-directory`、`output-conflicts`、`unknown-template`、`invalid-template-id`（`league_definitions`） |
 | 3 | 実行失敗（ファイルは変更していない） | `io-error`、`interrupted`、`unexpected-error`、`gh-failed`、`no-issue`、`no-runnable-issue`、`input-changed`（`team_adjust` で読んだ後に内容が変わった、または消えた、`--expect-sha256` と違う）、`run-failed`（`league_stress_test` で診断ログが無い実行の例外） |
 | 4 | 部分成功（一部を変更した後の失敗） | 失敗の原因の分類名 |
 
@@ -129,6 +130,8 @@
 
 ## 制約
 
+- `league_definitions`（`scripts/tools/league_definitions.py`）は読むだけです。`list` は一覧（読めないファイルは問題として出し、終了コード1）、`show <ID>` は1件の内容、`validate [<ID>...]` は省略で全件を検査します。検査は元のJSONを補正の前の値で見ます。誤り（読込みに失敗する、意味が変わる。例: 形の誤り・名前の空や重複・存在しない上位リーグ・循環・日付の順序違い・参加方式の不正）は終了コード1、注意（ゲームが補正して動く。例: 表示色の形式違い・範囲外の日・存在しないチームID）だけなら終了コード0です。既定のファイルが読めない（`io-error`）は終了コード3です。規則は `scripts/league/league_definition_checker.py` と `scripts/league/league_rules.py` にあり、GUIのリーグ編集と同じ定数を使います。検査の処理は `scripts/league/league_definition_service.py` で、pygameに依存しません。所属チームの存在は、チームのファイルを読んで確かめます（読めなければ注意で、確かめていないことを残します）。IDは英数字・`_`・`-` だけに限り、フォルダの外は読みません。
+
 - 移行ツールの書込みと `--output` の結果ファイルは、`cli_atomic_write.py` で同じフォルダの一時ファイルへ書いてから置き換えます。書込み途中で失敗したファイルは元の内容のまま残り、`artifacts` に含まれません。一部のファイルを変えた後の失敗は終了コード4で示し、変更済みは `artifacts` に入ります。置換の直後に中断された場合も、書込み前後のファイルの識別情報（番号・更新時刻・大きさ）を比べ、置き換わっていれば `artifacts` に入れます。`--output` の結果ファイルの書込み中に中断された時も、結果JSONは出力します。置換の前に止まったら `report` は `artifacts` に入れず、置換の後なら入れます。変更済みがあれば終了コード4、無ければ中断の分類（終了コード3、`interrupted`）にします。
 - `generate_k_league_teams` は、チームとリーグテンプレートを書く前に、全チームの内容を作って検証します。生成先の衝突（上書き指定なし）も書く前に全件検査し、本実行では1件も書かずに終了コード3で止まります。計画表示（`--write` なし）では衝突で失敗させず、終了コード0と `destination-exists` の警告（件数と最初の1件のパス）を返します。 計画の中で生成先が重なる時（`./` や大文字小文字の違いを含む）は、計画表示でも本実行でも、書く前に終了コード1（`invalid-data`）で断ります。
 - `reseed_k_league_teams` は、コピー・テンプレート更新・移動元の削除の途中で失敗したら、作ったコピー先を消し、移動元を戻し、テンプレートを元に戻します。戻し切れた時は `artifacts` を空にし、終了コード3（失敗分類による）で「変更していない」と報告します。元へ戻す復旧は、移動元を同じフォルダの一時ファイル経由で置き換えるため、途中で失敗しても壊れたファイルを移動元の名前では残しません。テンプレートは書換えの前に復旧対象へ入れるため、書換えの直後に中断されても戻します。内容が開始時と同じ（置換の前に失敗した）場合は書き戻さず、変更なしとして扱います。戻せなかった対象（復旧に失敗した対象を含む。存在の有無によらず）は必ず `artifacts` に入り、1件以上あれば終了コード4にします。`errors[].path` にその一つを示します。件数は `summary.changed` と `artifacts` の件数が一致します。復旧用バックアップの場所は `summary.backup` に入ります。バックアップの途中で失敗した時は、フォルダを作った後なら場所を入れ、フォルダを作る前の失敗なら入れません（存在しない場所を示さないため）。復旧の一時ファイルは同じフォルダに一意な名前を排他的に確保するので、同名の既存ファイルを上書きしません。移行ツールの一時ファイルも同じ方式です。
@@ -164,3 +167,4 @@
 | `static_analysis`、`coverage_gate`、`git_workflow` | 未適用 |
 | `context_pack` | 適用済み（既定は書く。`--dry-run` で書かない） |
 | `check_changed_format` | 適用済み（`--json` のみ。終了コードは0・1・2のまま） |
+| `league_definitions`（`list`、`show`、`validate`） | 適用済み（読むだけ。`--json` のみ。`--dry-run`・`--output`・`--overwrite` は持たない。書換えは未対応） |
