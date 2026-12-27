@@ -122,6 +122,18 @@ def check_payload(payload: dict, *, template_id: str, path: str, team_ids: froze
 
 
 # {
+#   責務: [display_name: 表示名を求める。名前の値が文字列でない（null・数・一覧など）時は、名前を未設定として扱う]
+#   処理: [1: テンプレート名があり文字列でなければNoneを返す; 2: それ以外はtemplate_display_nameで決める]
+#   引数: [template_id: テンプレートID; payload: 読んだ元のJSON内容]
+#   戻り値: [str | None: 表示名。値が文字列でなければNone]
+# }
+def display_name(template_id: str, payload: dict) -> str | None:
+    if "テンプレート名" in payload and not isinstance(payload["テンプレート名"], str):
+        return None
+    return template_display_name(template_id, payload)
+
+
+# {
 #   責務: [_as_list: 値が一覧ならそのまま、それ以外は空の一覧として扱う（表示で型の違いに落ちないため）]
 #   処理: [1: 一覧なら返す; 2: それ以外は空の一覧を返す]
 #   引数: [value: 読んだ値]
@@ -170,7 +182,7 @@ def describe_payload(template_id: str, payload: dict, *, include_teams: bool) ->
         )
     return {
         "テンプレートID": template_id,
-        "テンプレート名": template_display_name(template_id, payload),
+        "テンプレート名": display_name(template_id, payload),
         "リーグ": leagues,
         "トーナメント": tournaments,
     }

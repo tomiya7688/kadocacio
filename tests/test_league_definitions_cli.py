@@ -369,8 +369,10 @@ class OddValueTests(CliCase):
             for json_mode in (False, True):
                 with self.subTest(argv=argv, json_mode=json_mode):
                     extra = ["--json"] if json_mode else []
-                    code, out, _ = self.run_cli(*argv, *extra)
+                    code, out, err = self.run_cli(*argv, *extra)
                     self.assertIn(code, (0, 1))
+                    if not json_mode:
+                        self.assertNotIn("None", out + err)
                     if json_mode:
                         parsed = json.loads(out)
                         self.assertNotIn("check-failed", [item["rule"] for item in parsed["errors"]])
@@ -407,6 +409,18 @@ class OddValueTests(CliCase):
         code, payload = self.run_json("show", "odd")
         self.assertEqual(code, 1)
         self.assertEqual(payload["errors"][0]["rule"], "invalid-type")
+
+    def test_list_shows_unknown_counts_in_japanese_not_none(self) -> None:
+        self.write_template("odd", {"リーグ一覧": 5, "トーナメント一覧": "文字"})
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertIn("リーグ不明", out)
+        self.assertIn("トーナメント不明", out)
+        self.assertNotIn("None", out)
+        _, payload = self.run_json("list")
+        row = next(row for row in payload["summary"]["templates"] if row["id"] == "odd")
+        self.assertIsNone(row["leagues"])
+        self.assertIsNone(row["tournaments"])
 
     def test_non_list_sources_show_does_not_crash(self) -> None:
         self.write_template(

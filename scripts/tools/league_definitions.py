@@ -13,10 +13,11 @@ from scripts.league.league_definition_service import (
     check_payload,
     describe_payload,
     discover_templates,
+    display_name,
     find_entry,
 )
 from scripts.league.league_template_entry import TemplateEntry
-from scripts.league.league_templates import DEFAULT_TEMPLATE_ID, template_display_name
+from scripts.league.league_templates import DEFAULT_TEMPLATE_ID
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_issue import CliIssue
 from scripts.tools.cli_parser import ContractArgumentParser
@@ -142,7 +143,7 @@ def _list_row(entry: TemplateEntry) -> dict:
     tournaments = payload.get("トーナメント一覧")
     return {
         "id": entry.template_id,
-        "name": template_display_name(entry.template_id, payload),
+        "name": display_name(entry.template_id, payload),
         "is_default": entry.is_default,
         "leagues": len(leagues) if isinstance(leagues, list) else None,
         "tournaments": len(tournaments) if isinstance(tournaments, list) else None,
@@ -174,15 +175,17 @@ def _detail_lines(action: str, details: dict, teams: bool) -> list[str]:
     if action == "list":
         for row in details["templates"]:
             kind = "標準" if row["is_default"] else "個別"
-            lines.append(f"  {row['id']}\t{row['name']}\t{kind}\tリーグ{row['leagues']}件\tトーナメント{row['tournaments']}件")
+            leagues = _count_text(row["leagues"], "リーグ")
+            tournaments = _count_text(row["tournaments"], "トーナメント")
+            lines.append(f"  {row['id']}\t{_text(row['name'])}\t{kind}\t{leagues}\t{tournaments}")
     elif action == "show" and details.get("template") is not None:
         template = details["template"]
-        lines.append(f"  テンプレート名: {template['テンプレート名']}")
+        lines.append(f"  テンプレート名: {_text(template['テンプレート名'])}")
         lines.append("  リーグ:")
         for league in template["リーグ"]:
             upper = league["上位リーグ"] or "なし"
             lines.append(
-                f"    {league['リーグ名']}: 開幕日 {_text(league['開幕日'])}・最終節日 {_text(league['最終節日'])}"
+                f"    {_text(league['リーグ名'])}: 開幕日 {_text(league['開幕日'])}・最終節日 {_text(league['最終節日'])}"
                 f"・上位リーグ {upper}・所属チーム {league['所属チーム数']}件"
             )
             for team_id in league.get("所属チーム", []):
@@ -191,13 +194,23 @@ def _detail_lines(action: str, details: dict, teams: bool) -> list[str]:
         for tournament in template["トーナメント"]:
             sources = "・".join(str(name) for name in tournament["対象リーグ一覧"]) or "未設定"
             lines.append(
-                f"    {tournament['トーナメント名']}: 参加方式 {_text(tournament['参加方式'])}・対象 {sources}"
+                f"    {_text(tournament['トーナメント名'])}: 参加方式 {_text(tournament['参加方式'])}・対象 {sources}"
                 f"・開始希望日 {_text(tournament['開始希望日'])}・前年順位上限 {_text(tournament['前年順位上限'])}"
             )
     elif action == "validate":
         for template_id, counts in details["per_template"].items():
             lines.append(f"  {template_id}: 誤り{counts['errors']}件・注意{counts['warnings']}件")
     return lines
+
+
+# {
+#   責務: [_count_text: 件数を人向けの文字列にする（件数が分からない時は不明と書く）]
+#   処理: [1: 件数がNoneなら「<名前>不明」と書く; 2: それ以外は「<名前>N件」と書く]
+#   引数: [count: 件数（分からない時はNone）; label: 表示名（リーグ・トーナメント）]
+#   戻り値: [str: 人向けの件数の文字列]
+# }
+def _count_text(count: int | None, label: str) -> str:
+    return f"{label}不明" if count is None else f"{label}{count}件"
 
 
 # {
