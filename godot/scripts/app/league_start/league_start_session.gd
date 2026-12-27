@@ -6,7 +6,7 @@
 class_name LeagueStartSession
 extends RefCounted
 
-const NOTE: String = "『リーグを進める』で進行画面を開きます。観戦はPython版 run_game.bat で行えます。"
+const NOTE: String = "『リーグを進める』で進行画面を開きます。予約した試合は3Dで観戦できます。"
 const DELETE_CONFIRM: String = "もう一度『削除する』を押すと削除します"
 const DELETED: String = "セーブデータを削除しました"
 

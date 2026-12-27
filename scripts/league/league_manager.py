@@ -1534,15 +1534,26 @@ class LeagueManager:
         self.day = next_day
         return self._process_day()
 
+    # {
+    #   責務: [complete_watched_fixture: 観戦した試合の結果を記録し、同日の残りの未消化の試合を返します]
+    #   処理: [1: 未消化の試合だけ記録します（無ければ何もせず空を返します）; 2: 現在日の記録済みの結果を残し、同じ試合は外して観戦の結果を足し、リーグ・回戦・ホーム名の順に並べます; 3: 同日の残りの未消化の試合を求め、観戦を解除して保存を要求します]
+    #   引数: [fixture_id: 観戦した試合ID; home_score: ホームの得点; away_score: アウェイの得点]
+    #   戻り値: [list[dict]: 同日の残りの未消化の試合]
+    # }
     def complete_watched_fixture(self, fixture_id: str, home_score: int, away_score: int) -> list[dict]:
         watched = self.fixture(fixture_id)
         if watched is None or watched.get("played"):
             return []
         self.record_result(watched, home_score, away_score, watched=True)
         self._resolve_promotion_playoff(watched)
-        results = [self.result_from_fixture(watched)]
+        # 同日の記録済みの結果は残し、観戦した試合は重複なく足します（apply_headless_resultsと同じ並び）。
+        accumulated = [
+            result for result in self.last_results
+            if int(result.get("day", -1)) == self.day and str(result.get("fixture_id")) != str(watched["id"])
+        ]
+        accumulated.append(self.result_from_fixture(watched))
         remaining = self.fixtures_on_day(self.day, unplayed_only=True)
-        self.last_results = results
+        self.last_results = sorted(accumulated, key=lambda item: (str(item["league"]), int(item["round"]), str(item["home_name"])))
         self.watch_fixture_id = ""
         self.ensure_promotion_playoffs()
         self.save()

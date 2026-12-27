@@ -1,19 +1,28 @@
 # {
-#   責務: [GodotLeagueSchedulePanel: 次の試合日の日程と、直近の同日結果を表示します]
-#   フィールド: [next_label: 次の試合日の見出し; fixture_list: 次の試合日の日程; result_label: 結果の見出し; result_list: 直近の結果]
+#   責務: [GodotLeagueSchedulePanel: 次の試合日の日程と観戦予約の操作、直近の同日結果を表示します]
+#   フィールド: [next_label: 次の試合日の見出し; fixture_list: 次の試合日の日程; reserve_button: 選んだ試合の観戦予約と解除; result_label: 結果の見出し; result_list: 直近の結果; _fixture_ids: 一覧の行に対応する試合ID; _selected_id: 選んでいる試合ID（読み直しても保ちます）; _reserved_id: 予約中の試合ID; _busy: 裏の計算中か]
 # }
 class_name GodotLeagueSchedulePanel
 extends VBoxContainer
 
+signal reserve_requested(fixture_id: String)
+
+const RESERVED_MARK: String = "【観戦予約】"
+
 var next_label: Label
 var fixture_list: ItemList
+var reserve_button: Button
+var _fixture_ids: PackedStringArray = []
+var _selected_id: String = ""
+var _reserved_id: String = ""
+var _busy: bool = false
 var result_label: Label
 var result_list: ItemList
 
 
 # {
 #   責務: [_ready: 見出しと一覧を作ります]
-#   処理: [1: 日程と結果の見出し・一覧を縦に並べます]
+#   処理: [1: 日程・予約ボタン・結果の見出しと一覧を縦に並べ、選択の通知をつなぎます]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -22,6 +31,11 @@ func _ready() -> void:
 	next_label = UiLayout.label("", 18)
 	add_child(next_label)
 	fixture_list = _list("次の試合日の日程")
+	fixture_list.item_selected.connect(_on_fixture_selected)
+	reserve_button = UiLayout.button("観戦予約")
+	reserve_button.custom_minimum_size.y = 40
+	add_child(reserve_button)
+	reserve_button.pressed.connect(_on_reserve_pressed)
 	result_label = UiLayout.label("", 18)
 	add_child(result_label)
 	result_list = _list("直近の同日結果")
@@ -29,7 +43,7 @@ func _ready() -> void:
 
 # {
 #   責務: [show_session: 日程と直近の結果を読み直します]
-#   処理: [1: 次の試合日の試合を並べます; 2: 直近の結果をPKつきで並べます（無ければ案内）]
+#   処理: [1: 次の試合日の試合を予約の印つきで並べ、選択を戻します; 2: 直近の結果をPKつきで並べます（無ければ案内）]
 #   引数: [session: 表示するセッション]
 #   戻り値: [void]
 # }
@@ -38,17 +52,64 @@ func show_session(session: LeagueProgressSession) -> void:
 	var fixtures: Array = session.next_fixtures()
 	next_label.text = "今季の日程は終了しました" if day == null else "次の試合日　%d日目（全%d試合）" % [day, fixtures.size()]
 	fixture_list.clear()
+	_fixture_ids = PackedStringArray()
+	_reserved_id = session.state.watch_fixture_id
+	_busy = session.is_busy()
 	for fixture: Dictionary in fixtures:
 		var label: String = str(fixture.get("competition_label", ""))
 		if label.is_empty():
 			label = "%s 第%d節" % [str(fixture.get("league", "")), int(JsonValue.number(fixture.get("round", 0), 0.0))]
-		_add(fixture_list, "%s　%s vs %s" % [label, str(fixture.get("home_name", "")), str(fixture.get("away_name", ""))])
+		var fixture_id: String = str(fixture.get("id", ""))
+		var mark: String = RESERVED_MARK if fixture_id == _reserved_id else ""
+		_fixture_ids.append(fixture_id)
+		_add(fixture_list, "%s%s　%s vs %s" % [mark, label, str(fixture.get("home_name", "")), str(fixture.get("away_name", ""))])
+	var selected: int = _fixture_ids.find(_selected_id)
+	if selected >= 0:
+		fixture_list.select(selected)
+	else:
+		_selected_id = ""
+	_update_reserve_button()
 	result_label.text = "直近の同日結果　year%d %d日目" % [session.state.year, session.state.day]
 	result_list.clear()
 	for value: Variant in session.state.last_results:
 		_add(result_list, result_text(value as Dictionary))
 	if session.state.last_results.is_empty():
 		_add(result_list, "この日の結果はまだありません")
+
+
+# {
+#   責務: [_update_reserve_button: 予約ボタンの文言と有効無効を、選択に合わせます]
+#   処理: [1: 予約中の試合を選んでいれば解除の文言にします; 2: 未選択と計算中は無効にします]
+#   引数: []
+#   戻り値: [void]
+# }
+func _update_reserve_button() -> void:
+	var reserved: bool = not _selected_id.is_empty() and _selected_id == _reserved_id
+	reserve_button.text = "観戦予約を解除" if reserved else "観戦予約"
+	reserve_button.accessibility_name = "選んだ試合の観戦予約を解除" if reserved else "選んだ試合を観戦予約"
+	reserve_button.disabled = _busy or _selected_id.is_empty()
+
+
+# {
+#   責務: [_on_fixture_selected: 選んだ試合を覚えます]
+#   処理: [1: 行の試合IDを控えて予約ボタンを合わせます]
+#   引数: [index: 行番号]
+#   戻り値: [void]
+# }
+func _on_fixture_selected(index: int) -> void:
+	_selected_id = _fixture_ids[index]
+	_update_reserve_button()
+
+
+# {
+#   責務: [_on_reserve_pressed: 選んだ試合の予約の切替を画面へ依頼します]
+#   処理: [1: 選択があれば通知します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_reserve_pressed() -> void:
+	if not _selected_id.is_empty():
+		reserve_requested.emit(_selected_id)
 
 
 # {
