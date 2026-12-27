@@ -2,7 +2,7 @@ class_name MatchPlayerList
 extends PanelContainer
 # {
 #   責務: [MatchPlayerList: 両チームのピッチ上の選手を一覧で表示し、閉じる操作を持ちます]
-#   フィールド: [close_button: 閉じるボタン; rank_button: 通常表示と能力ランク表示の切替; rank_mode: 能力ランク表示中か（閉じても保持します）; _title・_subtitle: 見出しと分類の説明; _columns: チームごとの欄; _rows: チームごとの行の表示]
+#   フィールド: [close_button: 閉じるボタン; rank_button: 通常表示と能力ランク表示の切替; rank_mode: 能力ランク表示中か（閉じても保持します）; _title・_subtitle: 見出しと分類の説明; _columns: チームごとの欄; _rows: チームごとの行の表示; _scroll: 両チームの欄を縦に送る器]
 #   補足: [開いていても試合は止めません（Pythonの選手一覧と同じ）。表示中だけ親が選手の値を読んで渡します。能力ランクは元の能力（raw）から求めるため、試合中の消耗では変わりません]
 # }
 
@@ -10,6 +10,10 @@ signal close_pressed
 signal rank_toggled
 
 const ROW_HEIGHT: float = 22.0
+# 能力ランク表示の一人分の高さです。二段の文字（13px）が切れず、11人が窓の高さに収まる値にします。
+const ROW_RANK_HEIGHT: float = 42.0
+# 上下キーで一度に送る量です（画面の高さに対する行数の目安）。
+const SCROLL_STEP: int = 42
 
 var close_button: Button
 var rank_button: Button
@@ -18,6 +22,7 @@ var _title: Label
 var _subtitle: Label
 var _columns: Array[VBoxContainer] = []
 var _rows: Dictionary = {"HOME": [], "AWAY": []}
+var _scroll: ScrollContainer
 
 
 # {
@@ -61,15 +66,17 @@ func _ready() -> void:
 	teams.add_theme_constant_override("separation", 24)
 	teams.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# 行が窓の高さに収まらない時も操作の帯に重ならないよう、チームの欄は縦に送れる器へ入れます。
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(scroll)
-	scroll.add_child(teams)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(_scroll)
+	_scroll.add_child(teams)
 	_refresh_mode_labels()
 	for index: int in 2:
 		var team_column: VBoxContainer = VBoxContainer.new()
 		team_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 行の間の余白をなくし、11人が窓に収まるようにします（行の高さで間隔を決めます）。
+		team_column.add_theme_constant_override("separation", 0)
 		teams.add_child(team_column)
 		_columns.append(team_column)
 	hide()
@@ -141,7 +148,7 @@ func _refresh_mode_labels() -> void:
 #   戻り値: [void: 行の高さを更新します]
 # }
 func _apply_row_height() -> void:
-	var height: float = ROW_HEIGHT * 2.0 if rank_mode else ROW_HEIGHT
+	var height: float = ROW_RANK_HEIGHT if rank_mode else ROW_HEIGHT
 	for side: String in ["HOME", "AWAY"]:
 		for node: Variant in _rows[side] as Array:
 			(node as Label).custom_minimum_size = Vector2(0, height)
@@ -193,3 +200,24 @@ func _row_text(row: Dictionary) -> String:
 	if rank_mode:
 		text += "\n" + str(row["grade_text"])
 	return text
+
+
+# {
+#   責務: [_input: 一覧を開いている時、上下キーでチームの欄を縦に送ります（送りきれない行を見られるようにします）]
+#   処理: [1: 表示中でなければ何もしない; 2: 上下キーの押下なら送りの量だけ縦の位置を動かし、入力を使い切る]
+#   引数: [event: 入力]
+#   戻り値: [void]
+# }
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not (event is InputEventKey):
+		return
+	var key: InputEventKey = event as InputEventKey
+	if not key.pressed:
+		return
+	if key.keycode == KEY_DOWN:
+		_scroll.scroll_vertical += SCROLL_STEP
+	elif key.keycode == KEY_UP:
+		_scroll.scroll_vertical -= SCROLL_STEP
+	else:
+		return
+	get_viewport().set_input_as_handled()

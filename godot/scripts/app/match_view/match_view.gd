@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotMatchView: 3Dの観戦画面を組み立て、進行の操作を中継し、毎フレーム状態を読んで表示します（演算はしません）]
-#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧; _forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番]
+#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧;   _side_before_list: 一覧を開く前の観戦欄の表示（閉じた時に戻します）;_forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番]
 # }
 class_name GodotMatchView
 extends Control
@@ -18,6 +18,7 @@ var frame: MatchFrame
 var prediction: MatchPredictionPanel
 var side: MatchSidePanel
 var player_list: MatchPlayerList
+var _side_before_list: bool = true
 var _forecast: Dictionary = {}
 var _log_sequence: int = 0
 
@@ -109,9 +110,36 @@ func refresh(delta: float) -> void:
 #   戻り値: [void]
 # }
 func _close_list_for_result() -> void:
-	if player_list != null and player_list.visible:
-		player_list.hide()
+	if player_list != null:
+		_hide_list()
 	hud.result_back_button.grab_focus()
+
+
+# {
+#   責務: [_show_list: 選手一覧を開き、その間は右の観戦欄を隠して背後の文字と重ならないようにします]
+#   処理: [1: 一覧が開いていれば何もしない; 2: 開く前の観戦欄の表示を覚える; 3: 観戦欄を隠す; 4: 今の選手の値を読んで一覧を開く]
+#   引数: []
+#   戻り値: [void]
+# }
+func _show_list() -> void:
+	if player_list.visible:
+		return
+	_side_before_list = side.visible
+	side.visible = false
+	player_list.show_rows(MatchFrameReader.read_player_rows(session.kernel))
+
+
+# {
+#   責務: [_hide_list: 選手一覧を閉じ、開く前の観戦欄の表示へ戻します（経路によらず同じ戻し方にします）]
+#   処理: [1: 一覧が閉じていれば何もしない; 2: 一覧を隠す; 3: 観戦欄を開く前の表示へ戻す]
+#   引数: []
+#   戻り値: [void]
+# }
+func _hide_list() -> void:
+	if not player_list.visible:
+		return
+	player_list.hide()
+	side.visible = _side_before_list
 
 
 # {
@@ -155,10 +183,11 @@ func toggle_player_list() -> void:
 	if player_list == null:
 		return
 	if player_list.visible:
-		player_list.hide()
+		_hide_list()
+		# 観戦欄を戻してから、その中の「選手一覧」ボタンへフォーカスを移します（隠れた部品へ移さない）。
 		side.list_button.grab_focus()
 	else:
-		player_list.show_rows(MatchFrameReader.read_player_rows(session.kernel))
+		_show_list()
 		player_list.close_button.grab_focus()
 
 

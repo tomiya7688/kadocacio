@@ -22,6 +22,7 @@ func run(view: GodotMatchView, root: Window) -> Array[String]:
 	await _check_log_and_stats(view)
 	await _check_player_list(view, root)
 	await _check_player_list_rank(view, root)
+	await _check_list_side_and_fit(view, root)
 	await _check_sizes(view, root)
 	await _check_result_closes_list(view, root)
 	root.size = Vector2i(1280, 720)
@@ -223,6 +224,79 @@ func _check_player_list_rank(view: GodotMatchView, root: Window) -> void:
 	_key(root, KEY_L)
 	await _settle(view)
 	_expect(not list.visible, "L closes the list again")
+
+
+# {
+#   責務: [_check_list_side_and_fit: 一覧を開いている間は右の観戦欄を隠し、閉じると元の表示に戻すこと、能力ランク表示の11人目まで送らずに見え、得点表示と操作の帯に重ならないことを確かめます]
+#   処理: [1: 観戦欄が出ている時に開くと隠れ、L・閉じるボタン（閉じる）で戻り、フォーカスが観戦欄の一覧ボタンにあることを確かめる; 2: 元から隠れていた観戦欄は閉じても隠れたままであることを確かめる; 3: 1280x720でランク表示にし、両チームの最後の行の下端・見出しの上端・欄の下端を帯と比べる; 4: 上下キーが縦の送りだけを動かすことを確かめる; 5: 元の状態へ戻す]
+#   引数: [view: 観戦画面; root: 画面の根]
+#   戻り値: [void: 結果を_failuresへ残します]
+# }
+func _check_list_side_and_fit(view: GodotMatchView, root: Window) -> void:
+	var list: MatchPlayerList = view.player_list
+	var side: MatchSidePanel = view.side
+	_expect(not list.visible and side.visible, "side panel is shown while the list is closed")
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(list.visible and not side.visible, "opening the list hides the side panel")
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not list.visible and side.visible and side.list_button.has_focus(), "L closes the list and shows the side panel with focus on its list button")
+	# 閉じるボタンからの閉鎖でも同じように戻ることを確かめます。
+	_key(root, KEY_L)
+	await _settle(view)
+	list.close_button.pressed.emit()
+	await _settle(view)
+	_expect(not list.visible and side.visible and side.list_button.has_focus(), "the close button shows the side panel again")
+	# 元から隠れていた観戦欄は、一覧を閉じても隠れたままにします。
+	side.visible = false
+	_key(root, KEY_L)
+	await _settle(view)
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not side.visible, "a side panel hidden before the list stays hidden")
+	side.visible = true
+	# 観戦欄が隠れている間も、統計と予想は今の値で更新されます（隠すのは表示だけ）。
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not side.visible, "the side panel stays hidden while the list is open")
+	view.refresh(0.0)
+	_expect(list.visible and not side.visible, "refreshing with the list open keeps the side panel hidden")
+	_key(root, KEY_G)
+	await _settle(view)
+	root.size = Vector2i(1280, 720)
+	await _settle(view)
+	_expect(list.rank_mode, "rank view is on for the fit check")
+	var scoreboard_bottom: float = view.hud.scoreboard.get_global_rect().end.y
+	var controls_top: float = view.hud.controls.get_global_rect().position.y
+	_expect(list._title.get_global_rect().position.y >= scoreboard_bottom, "the list title is below the scoreboard band")
+	_expect(list._scroll.get_global_rect().end.y <= controls_top, "the list stays above the control band")
+	var rows: Array[Label] = []
+	for side_name: String in ["HOME", "AWAY"]:
+		rows.append_array(list._rows[side_name] as Array)
+	var labels_ok: bool = true
+	for label: Label in rows:
+		var needed: float = float(label.get_line_height(0) * 2 + label.get_theme_constant("line_spacing"))
+		if needed > label.size.y + 0.5:
+			labels_ok = false
+	_expect(labels_ok, "each rank row is tall enough for its two lines (no cut text)")
+	_expect(rows.size() >= 22, "both teams have rows in the rank view")
+	var last_home: Label = (list._rows["HOME"] as Array)[10] as Label
+	var last_away: Label = (list._rows["AWAY"] as Array)[10] as Label
+	var scroll_bottom: float = list._scroll.get_global_rect().end.y
+	_expect(last_home.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th home row is visible without scrolling")
+	_expect(last_away.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th away row is visible without scrolling")
+	_key(root, KEY_DOWN)
+	await _settle(view)
+	_expect(list._scroll.scroll_vertical >= 0 and list.rank_mode and list.visible, "down arrow only moves the scroll")
+	_key(root, KEY_UP)
+	await _settle(view)
+	_expect(list._scroll.scroll_vertical >= 0 and list.visible, "up arrow only moves the scroll back")
+	_key(root, KEY_G)
+	await _settle(view)
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not list.visible and side.visible, "the side panel returns after the fit check")
 
 
 # {
