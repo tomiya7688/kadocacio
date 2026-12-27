@@ -51,6 +51,7 @@ func _run() -> void:
 		_test_space()
 		_test_camera()
 		_test_presentation()
+		_test_owner_label()
 	_app = (load("res://scenes/app/bootstrap.tscn") as PackedScene).instantiate() as KadocalcioBootstrap
 	root.add_child(_app)
 	await _settle()
@@ -327,6 +328,51 @@ func _test_presentation() -> void:
 	stage.show_frame(frame, 0.5)
 	_expect(stage.follow.focal_length != before and absf(stage.follow.focal_length - target) < absf(before - target), "zoom applies while paused")
 	_expect(stage.follow.focus == focus, "paused zoom keeps the focus")
+	root.remove_child(stage)
+	stage.free()
+
+
+# {
+#   責務: [_test_owner_label: ボール保持者の頭上の文字と体力バーの色を確かめます]
+#   処理: [1: 行動の優先順と表示名を確かめます; 2: 体力バーの色の境界を確かめます; 3: 保持者だけ名前と行動が出て、他の選手は隠れることを確かめます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_owner_label() -> void:
+	_expect(MatchOwnerLabel.action_label("PASS", "IDLE", "IDLE", "") == "パス", "action name is shown")
+	_expect(MatchOwnerLabel.action_label("PASS", "DASH", "IDLE", "") == "ダッシュ", "skill name wins over action")
+	_expect(MatchOwnerLabel.action_label("PASS", "IDLE", "TRAP", "胸トラップ") == "胸トラップ", "trap style wins")
+	_expect(MatchOwnerLabel.action_label("PASS", "IDLE", "TRAP", "") == "パス", "empty trap style keeps action")
+	_expect(MatchOwnerLabel.action_label("PASS", "DASH", "TRAP", "") == "ダッシュ", "empty trap style keeps skill")
+	_expect(MatchOwnerLabel.action_label("UNKNOWN_X", "IDLE", "IDLE", "") == "UNKNOWN_X", "unknown name passes through")
+	_expect(MatchOwnerLabel.stamina_color(0.51) == Color8(73, 190, 103), "stamina above half is green")
+	_expect(MatchOwnerLabel.stamina_color(0.5) == Color8(246, 190, 49), "stamina at half is gold")
+	_expect(MatchOwnerLabel.stamina_color(0.26) == Color8(246, 190, 49), "stamina above quarter is gold")
+	_expect(MatchOwnerLabel.stamina_color(0.25) == Color8(222, 68, 66), "stamina at quarter is red")
+	var colors: MatchTeamColors = MatchTeamColors.from_choices({"primary": [50, 90, 130]}, {"primary": [10, 10, 10]})
+	var stage: MatchStage = MatchStage.new()
+	root.add_child(stage)
+	stage.setup(colors)
+	var frame: MatchFrame = MatchFrame.new()
+	frame.phase = "PLAYING"
+	frame.speed = 1
+	var holder: MatchFramePlayer = MatchFramePlayer.new()
+	holder.owner = true
+	holder.name = "山田"
+	holder.action_label = "ドリブル"
+	holder.stamina_ratio = 0.4
+	var other: MatchFramePlayer = MatchFramePlayer.new()
+	frame.players.append(holder)
+	frame.players.append(other)
+	stage.show_frame(frame, 0.0)
+	var holder_node: MatchPlayerNode = stage.players[0]
+	var other_node: MatchPlayerNode = stage.players[1]
+	_expect(holder_node.owner_label.visible and holder_node.owner_label.text == "山田｜ドリブル", "owner label shows name and action")
+	_expect(holder_node.stamina_fill.visible and holder_node.stamina_back.visible, "owner stamina bar is shown")
+	_expect(not other_node.owner_label.visible and not other_node.stamina_fill.visible and not other_node.stamina_back.visible, "non owner hides label and bar")
+	holder.stamina_ratio = 0.0
+	stage.show_frame(frame, 0.0)
+	_expect(holder_node.stamina_back.visible and not holder_node.stamina_fill.visible, "empty stamina hides the fill and keeps the background")
 	root.remove_child(stage)
 	stage.free()
 
