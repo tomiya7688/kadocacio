@@ -1,12 +1,15 @@
 # {
-#   責務: [LeagueProgressSession: リーグを進める画面の状態です。日付進行・大会の切替・裏の試合計算の順番・保存を、画面に依存せず扱います]
-#   フィールド: [store: セーブ置き場（保存先は設定済み）; state: 進行中の状態; batch: 裏の試合計算の順番; message: 直近の操作の結果; save_error: 直近の保存の失敗（成功なら空）; _confirm: 未消化を残して進む確認待ちの操作名]
+#   責務: [LeagueProgressSession: リーグを進める画面の状態です。日付進行・大会の切替・観戦予約と観戦結果の記録・裏の試合計算の順番・保存を、画面に依存せず扱います]
+#   フィールド: [store: セーブ置き場（保存先は設定済み）; state: 進行中の状態; batch: 裏の試合計算の順番; message: 直近の操作の結果; save_error: 直近の保存の失敗（成功なら空）; _confirm: 未消化を残して進む確認待ちの操作名; _watch_request: 日付を進めた日に観戦へ移る試合ID（画面が受け取ると空にします）]
 #   補足: [状態の書換えは主スレッドだけで行います。計算中は状態を変える操作を受け付けません]
 # }
 class_name LeagueProgressSession
 extends RefCounted
 
 const SKIP_CONFIRM: String = "未消化の試合が%d件あります。残したまま進める場合は、もう一度押してください"
+const WATCH_UNRECORDED: String = "観戦が最後まで進んでいないため、記録していません。「観戦する」で最初から見直せます"
+const WATCH_RECORDED: String = "観戦した試合の結果を記録しました"
+const WATCH_VENUE: String = "HOME"
 
 var store: LeagueSaveStore
 var state: LeagueSeasonState
@@ -14,6 +17,7 @@ var batch: LeagueMatchBatch
 var message: String = ""
 var save_error: String = ""
 var _confirm: String = ""
+var _watch_request: String = ""
 
 
 # {
@@ -134,6 +138,87 @@ func toggle(kind: String, name: String) -> void:
 
 
 # {
+#   責務: [toggle_watch: 観戦予約を切り替えて保存します]
+#   処理: [1: 計算中は何もしません; 2: 規則に沿って予約を切り替え、変わった時だけ保存して結果を文にします]
+#   引数: [fixture_id: 試合ID]
+#   戻り値: [void]
+# }
+func toggle_watch(fixture_id: String) -> void:
+	if is_busy() or not LeagueSelectionRules.toggle_watch(state, fixture_id):
+		return
+	_confirm = ""
+	message = "観戦予約を解除しました" if state.watch_fixture_id.is_empty() else "観戦予約しました"
+	_persist()
+
+
+# {
+#   責務: [watchable_fixture_id: 今すぐ観戦できる予約の試合IDを返します]
+#   処理: [1: 計算中は空にします; 2: 予約の試合が現在日までの未消化にあり、両チームがそろっていればそのIDを返します]
+#   引数: []
+#   戻り値: [String: 試合ID（観戦できなければ空）]
+# }
+func watchable_fixture_id() -> String:
+	if is_busy() or state.watch_fixture_id.is_empty():
+		return ""
+	for fixture: Dictionary in pending_fixtures():
+		if str(fixture.get("id", "")) == state.watch_fixture_id and _has_teams(fixture):
+			return state.watch_fixture_id
+	return ""
+
+
+# {
+#   責務: [take_watch_request: 日付を進めて観戦へ移る要求を、一度だけ受け取ります]
+#   処理: [1: 要求の試合IDを返して空にします]
+#   引数: []
+#   戻り値: [String: 試合ID（要求が無ければ空）]
+# }
+func take_watch_request() -> String:
+	var fixture_id: String = _watch_request
+	_watch_request = ""
+	return fixture_id
+
+
+# {
+#   責務: [watch_payload: 観戦する試合の入力を、裏の計算と同じ条件で組み立てます]
+#   処理: [1: 観戦できない試合なら空にします; 2: 選択データの複製と裏の計算と同じ種から、会場HOMEの入力を作ります]
+#   引数: [fixture_id: 試合ID]
+#   戻り値: [Dictionary: MatchKernel.from_inputに渡す試合入力（観戦できなければ空）]
+# }
+func watch_payload(fixture_id: String) -> Dictionary:
+	if fixture_id.is_empty() or fixture_id != watchable_fixture_id():
+		return {}
+	var fixture: Dictionary = state.fixture_by_id(fixture_id)
+	var home: Dictionary = (state.choices_by_id[str(fixture.get("home_id", ""))] as Dictionary).duplicate(true)
+	var away: Dictionary = (state.choices_by_id[str(fixture.get("away_id", ""))] as Dictionary).duplicate(true)
+	var seed_text: String = LeagueMatchSimulator.fixture_seed_text(fixture.get("id", ""), home.get("name", ""), away.get("name", ""))
+	return MatchViewSession.payload_for(home, away, WATCH_VENUE, seed_text)
+
+
+# {
+#   責務: [finish_watch: 観戦した試合が最後まで進んでいれば、結果を記録して残りの試合を計算します]
+#   処理: [1: 計算中・試合核なし・対象が無いか消化済みなら何もしません; 2: 観測の状態がFULLTIMEでなければ何もしません; 3: 得点を記録して保存し、返った同日の残りを計算します]
+#   引数: [fixture_id: 観戦した試合ID; kernel: 観戦に使った試合核（開始できなければnull）; compute_rest: 残りの計算を始めるか（終了処理ではfalse）]
+#   戻り値: [bool: 記録したらtrue]
+# }
+func finish_watch(fixture_id: String, kernel: MatchKernel, compute_rest: bool = true) -> bool:
+	if is_busy() or kernel == null:
+		return false
+	var fixture: Dictionary = state.fixture_by_id(fixture_id)
+	if fixture.is_empty() or fixture.get("played", false) == true:
+		return false
+	var status: Dictionary = (kernel.observe()["snapshot"] as Dictionary)["status"] as Dictionary
+	if status["state"] != "FULLTIME":
+		return false
+	var remaining: Array = LeagueSeasonProgress.complete_watched_fixture(state, fixture_id, status["home_score"] as int, status["away_score"] as int)
+	_persist()
+	_confirm = ""
+	message = WATCH_RECORDED
+	if compute_rest:
+		_start_batch(remaining, fixture_id)
+	return true
+
+
+# {
 #   責務: [save_now: 現在の状態を保存します（途中保存）]
 #   処理: [1: 計算中は何もしません; 2: 保存して結果を文にします]
 #   引数: []
@@ -202,10 +287,10 @@ func status_text() -> String:
 
 # {
 #   責務: [_advance: 確認を挟んで日付を進め、その日の試合の計算を始めます]
-#   処理: [1: 未消化が残る場合は、同じ操作の2回目まで進めません; 2: 日付を進めて保存します; 3: その日の未消化の選択試合を計算します（観戦予約の試合も含めます）]
+#   処理: [1: 未消化が残る場合は、同じ操作の2回目まで進めません; 2: 日付を進めて保存します; 3: その日に観戦予約の試合があれば計算を始めず観戦を要求します; 4: それ以外はその日の未消化の選択試合を計算します]
 #   引数: [kind: dayかmatchday]
 #   戻り値: [void]
-#   補足: [観戦画面との接続は次の段です。予約された試合も裏で計算し、記録した時に予約を解除します]
+#   補足: [順番は観戦、記録、同じ日の残りの計算です。チームが欠けた予約の試合は観戦せず、他の試合と一緒に計算します]
 # }
 func _advance(kind: String) -> void:
 	if is_busy():
@@ -217,26 +302,36 @@ func _advance(kind: String) -> void:
 		return
 	_confirm = ""
 	message = ""
-	if kind == "day":
-		LeagueSeasonProgress.advance_day(state)
-	else:
-		LeagueSeasonProgress.advance_to_next_matchday(state)
+	var watched: Variant = LeagueSeasonProgress.advance_day(state) if kind == "day" else LeagueSeasonProgress.advance_to_next_matchday(state)
 	_persist()
+	if watched is Dictionary and _has_teams(watched as Dictionary):
+		_watch_request = state.watch_fixture_id
+		return
 	_start_batch(LeagueSeasonProgress.fixtures_on_day(state, state.day, true, true))
 
 
 # {
 #   責務: [_start_batch: 渡された試合の計算を始め、その場で終わった時は結果の文を控えます]
 #   処理: [1: 空なら何もしません; 2: batch.startを呼び、全てすぐ終わった場合は結果の文を控えます]
-#   引数: [fixtures: 試合辞書の配列]
+#   引数: [fixtures: 試合辞書の配列; keep_id: 直近の結果に残す観戦済みの試合ID（無ければ空）]
 #   戻り値: [void]
 # }
-func _start_batch(fixtures: Array) -> void:
+func _start_batch(fixtures: Array, keep_id: String = "") -> void:
 	if fixtures.is_empty():
 		return
-	batch.start(fixtures)
+	batch.start(fixtures, keep_id)
 	if not batch.is_busy():
 		message = batch.summary
+
+
+# {
+#   責務: [_has_teams: 試合の両チームの選択データがあるかを返します]
+#   処理: [1: ホームとアウェイのIDを調べます]
+#   引数: [fixture: 試合辞書]
+#   戻り値: [bool: 両方あればtrue]
+# }
+func _has_teams(fixture: Dictionary) -> bool:
+	return state.choices_by_id.get(str(fixture.get("home_id", "")), null) != null and state.choices_by_id.get(str(fixture.get("away_id", "")), null) != null
 
 
 # {
