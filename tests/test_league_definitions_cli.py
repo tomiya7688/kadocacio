@@ -87,7 +87,7 @@ class CliCase(unittest.TestCase):
 
     def snapshot(self) -> dict[str, str]:
         return {
-            str(path.relative_to(self.root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            path.relative_to(self.root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(self.root.rglob("*"))
             if path.is_file()
         }
@@ -504,7 +504,7 @@ class DisplayFixTests(CliCase):
         (self.templates / "deep.json").write_text("[" * 200000, encoding="utf-8")
         code, parsed = self.run_json("validate")
         self.assertEqual(code, 1)
-        self.assertIn("deep", [item["path"].split("\\")[-1].split(".")[0] for item in parsed["errors"]])
+        self.assertIn("deep", [Path(item["path"]).stem for item in parsed["errors"]])
 
     def test_unexpected_checker_failure_becomes_a_check_failed_error(self) -> None:
         self.write_template("boom", definition("爆発"))

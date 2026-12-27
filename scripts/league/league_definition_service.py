@@ -55,7 +55,8 @@ def discover_templates(default_path: Path, template_dir: Path) -> tuple[list[Tem
         problems.append(make_problem(LEVEL_ERROR, DEFAULT_TEMPLATE_ID, str(default_path), "", rule, reason))
     entries.append(TemplateEntry(DEFAULT_TEMPLATE_ID, default_path, True, default_payload))
     try:
-        paths = sorted(template_dir.glob("*.json"), key=lambda path: path.name.casefold())
+        # 大文字小文字の違いだけの名前でも順序が決まるよう、名前そのものを2つ目の並び替えキーにする。
+        paths = sorted(template_dir.glob("*.json"), key=lambda path: (path.name.casefold(), path.name))
     except OSError as error:
         rule, reason = read_failure(error)
         problems.append(make_problem(LEVEL_ERROR, "", str(template_dir), "", rule, reason))
