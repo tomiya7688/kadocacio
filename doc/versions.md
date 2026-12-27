@@ -22,6 +22,44 @@ ver num.num.num
 
 ---
 
+ver 0.7.138
+
+Godot版で、途中でやめた試合のデータの一部がメモリに残る不具合を直しました
+
+追加したファイル
+
+- godot/tests/match_release_tests.gd
+
+  途中でやめた試合のデータが残らないことの検査
+
+- godot/tests/match_release_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godot試合核.md
+
+  連携相手の参照の持ち方
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/scripts/match/player_body_state.gd
+
+  連携相手を弱い参照で持ち、互いを指し合って解放されなくなるのを防ぎます
+
+- scripts/tools/godot_runner.py
+
+  解放の検査を全件の検査へ登録しました
+
+- tests/test_godot_runner.py
+
+  解放の検査を全件の検査へ登録しました
+
+---
+
 ver 0.7.135
 
 Godot版の試合表示に、ボール保持者の名前・行動・体力バーを追加しました（#135）
