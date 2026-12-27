@@ -2,6 +2,8 @@ extends SceneTree
 ## チームエディタの画面の検査です。指定された一時フォルダだけを読み書きします。--capture指定で描画画像を保存します。
 
 const BOOTSTRAP_SCENE: PackedScene = preload("res://scenes/app/bootstrap.tscn")
+# 目標ランクの切替を出した一覧を確かめる窓の大きさです。
+const RANK_FIT_SIZES: Array[Vector2i] = [Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1920, 1080)]
 
 var _failures: int = 0
 var _assertions: int = 0
@@ -49,7 +51,7 @@ func _run() -> void:
 	_expect(list.list.has_focus() and list.list.item_count == 2, "list shows folder and unreadable file")
 	_expect(list.select_path("broken.json") and list.details.text.contains("読み込み失敗"), "unreadable reason")
 	_check_bounds(view)
-	_check_target_modes(list)
+	await _check_target_modes(list)
 	await _capture("list.png")
 	list.create_button.grab_focus()
 	await _key(KEY_ENTER)
@@ -365,6 +367,9 @@ func _check_target_modes(list: TeamEditorListPanel) -> void:
 	var rank_row: Control = list.target_mode_button.get_parent() as Control
 	_expect(rank_row.get_combined_minimum_size().x <= 1280.0, "rank row fits the window width")
 	_check_bounds(list)
+	# 目標ランクの切替を出した状態を、3つの窓の大きさで確かめ、画像にも残します。
+	await _check_rank_fit(list)
+	await _capture("list-rank.png")
 	_expect(list.target.text == str(TeamRank.target_for_rank(list.rank_select.get_item_text(list.rank_select.selected))),
 		"switching to rank fills the target of the rank")
 	_select_rank_item(list, "S")
@@ -438,6 +443,59 @@ func _check_bounds(view: Control) -> void:
 		if parent is ScrollContainer:
 			inside = rect.position.x >= -1.0 and rect.end.x <= 1281.0
 		_expect(inside, "control within canvas: %s %s %s" % [control.get_class(), control.accessibility_name, rect])
+
+
+# {
+#   責務: [_check_rank_fit: 目標ランクの切替を出した一覧が、3つの窓の大きさで範囲内に収まり、部品が重ならず文字も切れないことを確かめます]
+#   処理: [1: 窓の大きさを順に変えて反映を待つ; 2: 表示中の操作部品と文字の矩形を集める; 3: 範囲・重なり・文字の最小幅を調べる; 4: 元の窓の大きさへ戻す]
+#   引数: [list: ランク指定中の一覧の部品]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_rank_fit(list: TeamEditorListPanel) -> void:
+	var original: Vector2i = root.size
+	for size: Vector2i in RANK_FIT_SIZES:
+		root.size = size
+		await _settle()
+		var label: String = str(size)
+		var items: Array[Dictionary] = _visible_controls(list)
+		_expect(items.size() >= 8, "%s rank list has controls" % label)
+		var bounds: Rect2 = root.get_visible_rect().grow(1)
+		for index: int in items.size():
+			var rect: Rect2 = items[index]["rect"] as Rect2
+			var item_name: String = items[index]["name"] as String
+			_expect(bounds.encloses(rect), "%s rank list inside canvas: %s %s" % [label, item_name, rect])
+			_expect(items[index]["fits"] as bool, "%s rank list text is not cut: %s" % [label, item_name])
+			for other: int in index:
+				var rect_other: Rect2 = items[other]["rect"] as Rect2
+				_expect(not rect_other.grow(-1).intersects(rect), "%s rank list overlap: %s / %s" % [label, items[other]["name"] as String, item_name])
+	root.size = original
+	await _settle()
+
+
+# {
+#   責務: [_visible_controls: 表示中の操作部品と文字の矩形と、文字が切れていないかを集めます]
+#   処理: [1: 一覧の下の表示中のボタン・文字・入力欄・一覧を探す; 2: 画面上の矩形と名前を作る; 3: 文字の最小幅が欄の幅に収まるかを記録する]
+#   引数: [root_node: 一覧の部品]
+#   戻り値: [Array[Dictionary]: 名前・矩形・収まりの有無の一覧]
+# }
+func _visible_controls(root_node: Node) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for node: Node in root_node.find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if not control.is_visible_in_tree():
+			continue
+		if not (control is BaseButton or control is LineEdit or control is ItemList or (control is Label and not (control as Label).text.is_empty())):
+			continue
+		var fits: bool = true
+		if control is Label:
+			# 文字の最小幅が欄より広いと、文字が切れて見えるため収まらないとします。
+			fits = (control as Label).get_minimum_size().x <= control.size.x + 1.0 or (control as Label).autowrap_mode != TextServer.AUTOWRAP_OFF
+		result.append({
+			"name": control.accessibility_name if not control.accessibility_name.is_empty() else control.get_class(),
+			"rect": control.get_global_rect(),
+			"fits": fits,
+		})
+	return result
 
 
 # {

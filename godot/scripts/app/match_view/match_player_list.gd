@@ -29,9 +29,10 @@ var _rows: Dictionary = {"HOME": [], "AWAY": []}
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	offset_left = 32.0
-	offset_top = 24.0
+	# 上端は得点表示の帯（高さ74まで）の下、下端は操作の帯（下から74まで）の上に置きます。
+	offset_top = 84.0
 	offset_right = -32.0
-	offset_bottom = -24.0
+	offset_bottom = -84.0
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	add_child(column)
@@ -58,8 +59,13 @@ func _ready() -> void:
 	header.add_child(close_button)
 	var teams: HBoxContainer = HBoxContainer.new()
 	teams.add_theme_constant_override("separation", 24)
-	teams.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(teams)
+	teams.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 行が窓の高さに収まらない時も操作の帯に重ならないよう、チームの欄は縦に送れる器へ入れます。
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
+	scroll.add_child(teams)
 	_refresh_mode_labels()
 	for index: int in 2:
 		var team_column: VBoxContainer = VBoxContainer.new()
