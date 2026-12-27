@@ -307,6 +307,16 @@ func _check_list_side_and_fit(view: GodotMatchView, root: Window) -> void:
 	_expect(last_home.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th home row is visible without scrolling")
 	_expect(last_away.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th away row is visible without scrolling")
 	# 両チームが収まる時は上下キーを使い切らず、送れません（フォーカス移動に任せます）。
+	# 欄が収まる時は、下キーで閉じるボタンから下の操作の帯（戻るボタン）へフォーカスが移り、一覧の中へは移りません。
+	list.close_button.grab_focus()
+	await _settle(view)
+	_key(root, KEY_DOWN)
+	await _settle(view)
+	var moved_to: Control = root.gui_get_focus_owner()
+	_expect(moved_to == view.hud.back_button, "down arrow moves focus from the close button to the bottom back button: %s" % str(moved_to))
+	_expect(moved_to != null and moved_to.is_visible_in_tree() and not list.is_ancestor_of(moved_to), "the focused control is visible and outside the list")
+	list.close_button.grab_focus()
+	await _settle(view)
 	_expect(not list.can_scroll(), "the rows fit, so the list cannot scroll")
 	_expect(not list.scroll_by_key(KEY_DOWN) and not list.scroll_by_key(KEY_UP) and list._scroll.scroll_vertical == 0,
 		"arrow keys do not scroll when the rows fit")
@@ -316,12 +326,17 @@ func _check_list_side_and_fit(view: GodotMatchView, root: Window) -> void:
 	await _settle(view)
 	_expect(list.can_scroll(), "a shortened list can scroll")
 	var start_at: int = list._scroll.scroll_vertical
+	# 送れる時は下キーで欄が送られ、フォーカスは閉じるボタンのまま動きません。
+	list.close_button.grab_focus()
+	await _settle(view)
 	_key(root, KEY_DOWN)
 	await _settle(view)
 	_expect(list._scroll.scroll_vertical > start_at, "the down arrow scrolls the teams down")
+	_expect(root.gui_get_focus_owner() == list.close_button, "when the teams scroll, the arrow key does not move the focus")
 	_key(root, KEY_UP)
 	await _settle(view)
 	_expect(list._scroll.scroll_vertical == start_at, "the up arrow scrolls back to the top")
+	_expect(root.gui_get_focus_owner() == list.close_button, "the up arrow keeps the focus on the close button too")
 	list.offset_top = saved_top
 	await _settle(view)
 	_key(root, KEY_G)
