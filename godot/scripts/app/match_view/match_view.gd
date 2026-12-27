@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotMatchView: 3Dの観戦画面を組み立て、進行の操作を中継し、毎フレーム状態を読んで表示します（演算はしません）]
-#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧;   _side_before_list: 一覧を開く前の観戦欄の表示（閉じた時に戻します）;_forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番]
+#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧; _side_before_list: 一覧を開く前の観戦欄の表示（閉じた時に戻します）; _forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番]
 # }
 class_name GodotMatchView
 extends Control

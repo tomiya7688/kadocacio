@@ -262,6 +262,26 @@ func _check_list_side_and_fit(view: GodotMatchView, root: Window) -> void:
 	_expect(not side.visible, "the side panel stays hidden while the list is open")
 	view.refresh(0.0)
 	_expect(list.visible and not side.visible, "refreshing with the list open keeps the side panel hidden")
+	# 一覧を開いたまま試合を進め、隠れた観戦欄の文字が今の試合の値になることを文字で確かめます。
+	var shots_label: Label = side.stats._shots
+	var percent_label: Label = side.stats._percent
+	var shots_before: String = shots_label.text
+	var percent_before: String = percent_label.text
+	var saved_budget: int = view.playback.time_budget_usec
+	view.playback.time_budget_usec = MatchPlayback.DEFAULT_TIME_BUDGET_USEC
+	for index: int in 400:
+		view.playback.advance(0.05)
+		view.refresh(0.0)
+		if shots_label.text != shots_before or percent_label.text != percent_before:
+			break
+	view.playback.time_budget_usec = saved_budget
+	_expect(shots_label.text != shots_before or percent_label.text != percent_before, "the hidden stats changed while the match moved")
+	_expect(list.visible and not side.visible, "the list stays open and the side panel stays hidden while the match moves")
+	var expected_shots: String = "シュート %d - %d" % [view.frame.home_shots, view.frame.away_shots]
+	_expect(shots_label.text == expected_shots, "hidden shots text is current: %s / %s" % [shots_label.text, expected_shots])
+	var home_percent: int = MatchPredictionRules.possession_percent(view.frame.home_possession, view.frame.away_possession)
+	var expected_percent: String = "支配率 ホーム %d%% / アウェイ %d%%" % [home_percent, 100 - home_percent]
+	_expect(percent_label.text == expected_percent, "hidden possession text is current: %s / %s" % [percent_label.text, expected_percent])
 	_key(root, KEY_G)
 	await _settle(view)
 	root.size = Vector2i(1280, 720)
@@ -286,12 +306,24 @@ func _check_list_side_and_fit(view: GodotMatchView, root: Window) -> void:
 	var scroll_bottom: float = list._scroll.get_global_rect().end.y
 	_expect(last_home.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th home row is visible without scrolling")
 	_expect(last_away.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th away row is visible without scrolling")
+	# 両チームが収まる時は上下キーを使い切らず、送れません（フォーカス移動に任せます）。
+	_expect(not list.can_scroll(), "the rows fit, so the list cannot scroll")
+	_expect(not list.scroll_by_key(KEY_DOWN) and not list.scroll_by_key(KEY_UP) and list._scroll.scroll_vertical == 0,
+		"arrow keys do not scroll when the rows fit")
+	# 窓の下端を上へ縮めて送れる状態を作り、下で送り、上で元へ戻ることを確かめます。
+	var saved_top: float = list.offset_top
+	list.offset_top = 300.0
+	await _settle(view)
+	_expect(list.can_scroll(), "a shortened list can scroll")
+	var start_at: int = list._scroll.scroll_vertical
 	_key(root, KEY_DOWN)
 	await _settle(view)
-	_expect(list._scroll.scroll_vertical >= 0 and list.rank_mode and list.visible, "down arrow only moves the scroll")
+	_expect(list._scroll.scroll_vertical > start_at, "the down arrow scrolls the teams down")
 	_key(root, KEY_UP)
 	await _settle(view)
-	_expect(list._scroll.scroll_vertical >= 0 and list.visible, "up arrow only moves the scroll back")
+	_expect(list._scroll.scroll_vertical == start_at, "the up arrow scrolls back to the top")
+	list.offset_top = saved_top
+	await _settle(view)
 	_key(root, KEY_G)
 	await _settle(view)
 	_key(root, KEY_L)

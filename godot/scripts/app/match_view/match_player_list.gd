@@ -203,8 +203,37 @@ func _row_text(row: Dictionary) -> String:
 
 
 # {
-#   責務: [_input: 一覧を開いている時、上下キーでチームの欄を縦に送ります（送りきれない行を見られるようにします）]
-#   処理: [1: 表示中でなければ何もしない; 2: 上下キーの押下なら送りの量だけ縦の位置を動かし、入力を使い切る]
+#   責務: [can_scroll: 両チームの欄が表示の高さより長く、縦に送れるかを返します]
+#   処理: [1: 縦のスクロールバーの最大値から表示の大きさを引いた範囲を見る; 2: 範囲が0より大きければ送れると返す]
+#   引数: []
+#   戻り値: [bool: 送れる時true]
+# }
+func can_scroll() -> bool:
+	var bar: VScrollBar = _scroll.get_v_scroll_bar()
+	return bar.max_value - bar.page > 0.0
+
+
+# {
+#   責務: [scroll_by_key: 上下キーで両チームの欄を縦に送ります]
+#   処理: [1: 送れない時は何もせずfalseを返す（キーをフォーカス移動に任せるため）; 2: 下キーは送りを足し、上キーは送りを引く; 3: 送った時はtrueを返す]
+#   引数: [keycode: 押されたキー]
+#   戻り値: [bool: 縦に送った時true、上下キーでない時や送れない時はfalse]
+# }
+func scroll_by_key(keycode: Key) -> bool:
+	if not can_scroll():
+		return false
+	if keycode == KEY_DOWN:
+		_scroll.scroll_vertical += SCROLL_STEP
+		return true
+	if keycode == KEY_UP:
+		_scroll.scroll_vertical -= SCROLL_STEP
+		return true
+	return false
+
+
+# {
+#   責務: [_input: 一覧を開いている時、送れる状態の上下キーだけを縦の送りに使います]
+#   処理: [1: 表示中でない・キーでない・離した時は何もしない; 2: 縦に送れた時だけ入力を使い切る（送れない時は通し、フォーカス移動に任せる）]
 #   引数: [event: 入力]
 #   戻り値: [void]
 # }
@@ -214,10 +243,5 @@ func _input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if not key.pressed:
 		return
-	if key.keycode == KEY_DOWN:
-		_scroll.scroll_vertical += SCROLL_STEP
-	elif key.keycode == KEY_UP:
-		_scroll.scroll_vertical -= SCROLL_STEP
-	else:
-		return
-	get_viewport().set_input_as_handled()
+	if scroll_by_key(key.keycode):
+		get_viewport().set_input_as_handled()
