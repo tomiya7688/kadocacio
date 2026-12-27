@@ -165,6 +165,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_match_simulator_checks", return_value=0))
@@ -423,6 +424,20 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_VIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_match_release_checks_run_the_release_script: 試合を捨てた後の検査が正しい検査スクリプトと完了の印で実行されることを確かめる]
+    #   処理: [1: 実行を模擬して引数・時間・完了の印を確かめる]
+    #   引数: []
+    #   戻り値: [None: 登録の誤りは試験失敗]
+    # }
+    def test_match_release_checks_run_the_release_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_release_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_release_tests.gd", command)
+        self.assertEqual(180.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_RELEASE_TESTS:",), markers)
 
     def test_uniform_preview_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=4) as checked:
