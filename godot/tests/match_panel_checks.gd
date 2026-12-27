@@ -21,6 +21,8 @@ func run(view: GodotMatchView, root: Window) -> Array[String]:
 	_check_forecast(view)
 	await _check_log_and_stats(view)
 	await _check_player_list(view, root)
+	await _check_player_list_rank(view, root)
+	await _check_list_side_and_fit(view, root)
 	await _check_sizes(view, root)
 	await _check_result_closes_list(view, root)
 	root.size = Vector2i(1280, 720)
@@ -172,6 +174,179 @@ func _check_player_list(view: GodotMatchView, root: Window) -> void:
 
 
 # {
+#   責務: [_check_player_list_rank: Gキーで能力ランク表示へ切り替え、閉じている時は無視し、各行が元の能力のランクを表すことを確かめます]
+#   処理: [1: 閉じている時のGが状態を変えないことを確かめる; 2: 開いてGで切り替え、見出し・行の二段目を照合する; 3: 試合中の消耗で値が変わらないことを確かめる; 4: 閉じて開いても表示の状態が残ることを確かめる; 5: 通常表示へ戻す]
+#   引数: [view: 観戦画面; root: 画面の根]
+#   戻り値: [void]
+# }
+func _check_player_list_rank(view: GodotMatchView, root: Window) -> void:
+	var list: MatchPlayerList = view.player_list
+	_expect(not list.visible and not list.rank_mode, "rank starts off with the list closed")
+	_key(root, KEY_G)
+	await _settle(view)
+	_expect(not list.visible and not list.rank_mode, "G does nothing while the list is closed")
+	_key(root, KEY_L)
+	await _settle(view)
+	_key(root, KEY_G)
+	await _settle(view)
+	_expect(list.rank_mode, "G turns on the rank view while the list is open")
+	_expect(list._title.text.contains("能力ランク") and list.rank_button.text.contains("(G)"), "rank view has a title and a G label")
+	_expect(list._subtitle.visible and list._subtitle.text.contains("キ=キック系"), "rank view explains the short names")
+	var kernel_state: MatchState = view.session.kernel._state
+	var players: Array[PlayerState] = []
+	for team: TeamState in [kernel_state.home, kernel_state.away]:
+		players.append_array(team.players)
+	var labels: Array[Label] = []
+	for side: String in ["HOME", "AWAY"]:
+		labels.append_array(list._rows[side] as Array)
+	var matched: int = 0
+	for index: int in mini(players.size(), labels.size()):
+		var expected: String = TeamRank.compact_text(players[index].definition.raw)
+		_expect(labels[index].text.ends_with("\n" + expected), "row %d shows its rank line" % index)
+		matched += 1
+	_expect(matched == players.size() and players.size() > 0, "every on-pitch player has a rank line")
+	var sample: PlayerState = players[0]
+	# 一段目はスタミナを含むため、ランクの二段目だけを比べます。
+	var before_grade: String = labels[0].text.get_slice("\n", 1)
+	var saved_stamina: float = sample.stamina
+	sample.stamina = 0.0
+	view.refresh(0.0)
+	_expect(labels[0].text.get_slice("\n", 1) == before_grade, "rank line ignores stamina loss")
+	sample.stamina = saved_stamina
+	_key(root, KEY_L)
+	await _settle(view)
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(list.visible and list.rank_mode, "the rank view stays on after closing and reopening")
+	_key(root, KEY_G)
+	await _settle(view)
+	_expect(not list.rank_mode and not labels[0].text.contains("\n"), "G returns to the normal rows")
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not list.visible, "L closes the list again")
+
+
+# {
+#   責務: [_check_list_side_and_fit: 一覧を開いている間は右の観戦欄を隠し、閉じると元の表示に戻すこと、能力ランク表示の11人目まで送らずに見え、得点表示と操作の帯に重ならないことを確かめます]
+#   処理: [1: 観戦欄が出ている時に開くと隠れ、L・閉じるボタン（閉じる）で戻り、フォーカスが観戦欄の一覧ボタンにあることを確かめる; 2: 元から隠れていた観戦欄は閉じても隠れたままであることを確かめる; 3: 1280x720でランク表示にし、両チームの最後の行の下端・見出しの上端・欄の下端を帯と比べる; 4: 上下キーが縦の送りだけを動かすことを確かめる; 5: 元の状態へ戻す]
+#   引数: [view: 観戦画面; root: 画面の根]
+#   戻り値: [void: 結果を_failuresへ残します]
+# }
+func _check_list_side_and_fit(view: GodotMatchView, root: Window) -> void:
+	var list: MatchPlayerList = view.player_list
+	var side: MatchSidePanel = view.side
+	_expect(not list.visible and side.visible, "side panel is shown while the list is closed")
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(list.visible and not side.visible, "opening the list hides the side panel")
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not list.visible and side.visible and side.list_button.has_focus(), "L closes the list and shows the side panel with focus on its list button")
+	# 閉じるボタンからの閉鎖でも同じように戻ることを確かめます。
+	_key(root, KEY_L)
+	await _settle(view)
+	list.close_button.pressed.emit()
+	await _settle(view)
+	_expect(not list.visible and side.visible and side.list_button.has_focus(), "the close button shows the side panel again")
+	# 元から隠れていた観戦欄は、一覧を閉じても隠れたままにします。
+	side.visible = false
+	_key(root, KEY_L)
+	await _settle(view)
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not side.visible, "a side panel hidden before the list stays hidden")
+	side.visible = true
+	# 観戦欄が隠れている間も、統計と予想は今の値で更新されます（隠すのは表示だけ）。
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not side.visible, "the side panel stays hidden while the list is open")
+	view.refresh(0.0)
+	_expect(list.visible and not side.visible, "refreshing with the list open keeps the side panel hidden")
+	# 一覧を開いたまま試合を進め、隠れた観戦欄の文字が今の試合の値になることを文字で確かめます。
+	var shots_label: Label = side.stats._shots
+	var percent_label: Label = side.stats._percent
+	var shots_before: String = shots_label.text
+	var percent_before: String = percent_label.text
+	var saved_budget: int = view.playback.time_budget_usec
+	view.playback.time_budget_usec = MatchPlayback.DEFAULT_TIME_BUDGET_USEC
+	for index: int in 400:
+		view.playback.advance(0.05)
+		view.refresh(0.0)
+		if shots_label.text != shots_before or percent_label.text != percent_before:
+			break
+	view.playback.time_budget_usec = saved_budget
+	_expect(shots_label.text != shots_before or percent_label.text != percent_before, "the hidden stats changed while the match moved")
+	_expect(list.visible and not side.visible, "the list stays open and the side panel stays hidden while the match moves")
+	var expected_shots: String = "シュート %d - %d" % [view.frame.home_shots, view.frame.away_shots]
+	_expect(shots_label.text == expected_shots, "hidden shots text is current: %s / %s" % [shots_label.text, expected_shots])
+	var home_percent: int = MatchPredictionRules.possession_percent(view.frame.home_possession, view.frame.away_possession)
+	var expected_percent: String = "支配率 ホーム %d%% / アウェイ %d%%" % [home_percent, 100 - home_percent]
+	_expect(percent_label.text == expected_percent, "hidden possession text is current: %s / %s" % [percent_label.text, expected_percent])
+	_key(root, KEY_G)
+	await _settle(view)
+	root.size = Vector2i(1280, 720)
+	await _settle(view)
+	_expect(list.rank_mode, "rank view is on for the fit check")
+	var scoreboard_bottom: float = view.hud.scoreboard.get_global_rect().end.y
+	var controls_top: float = view.hud.controls.get_global_rect().position.y
+	_expect(list._title.get_global_rect().position.y >= scoreboard_bottom, "the list title is below the scoreboard band")
+	_expect(list._scroll.get_global_rect().end.y <= controls_top, "the list stays above the control band")
+	var rows: Array[Label] = []
+	for side_name: String in ["HOME", "AWAY"]:
+		rows.append_array(list._rows[side_name] as Array)
+	var labels_ok: bool = true
+	for label: Label in rows:
+		var needed: float = float(label.get_line_height(0) * 2 + label.get_theme_constant("line_spacing"))
+		if needed > label.size.y + 0.5:
+			labels_ok = false
+	_expect(labels_ok, "each rank row is tall enough for its two lines (no cut text)")
+	_expect(rows.size() >= 22, "both teams have rows in the rank view")
+	var last_home: Label = (list._rows["HOME"] as Array)[10] as Label
+	var last_away: Label = (list._rows["AWAY"] as Array)[10] as Label
+	var scroll_bottom: float = list._scroll.get_global_rect().end.y
+	_expect(last_home.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th home row is visible without scrolling")
+	_expect(last_away.get_global_rect().end.y <= scroll_bottom + 0.5, "the 11th away row is visible without scrolling")
+	# 両チームが収まる時は上下キーを使い切らず、送れません（フォーカス移動に任せます）。
+	# 欄が収まる時は、下キーで閉じるボタンから下の操作の帯（戻るボタン）へフォーカスが移り、一覧の中へは移りません。
+	list.close_button.grab_focus()
+	await _settle(view)
+	_key(root, KEY_DOWN)
+	await _settle(view)
+	var moved_to: Control = root.gui_get_focus_owner()
+	_expect(moved_to == view.hud.back_button, "down arrow moves focus from the close button to the bottom back button: %s" % str(moved_to))
+	_expect(moved_to != null and moved_to.is_visible_in_tree() and not list.is_ancestor_of(moved_to), "the focused control is visible and outside the list")
+	list.close_button.grab_focus()
+	await _settle(view)
+	_expect(not list.can_scroll(), "the rows fit, so the list cannot scroll")
+	_expect(not list.scroll_by_key(KEY_DOWN) and not list.scroll_by_key(KEY_UP) and list._scroll.scroll_vertical == 0,
+		"arrow keys do not scroll when the rows fit")
+	# 窓の下端を上へ縮めて送れる状態を作り、下で送り、上で元へ戻ることを確かめます。
+	var saved_top: float = list.offset_top
+	list.offset_top = 300.0
+	await _settle(view)
+	_expect(list.can_scroll(), "a shortened list can scroll")
+	var start_at: int = list._scroll.scroll_vertical
+	# 送れる時は下キーで欄が送られ、フォーカスは閉じるボタンのまま動きません。
+	list.close_button.grab_focus()
+	await _settle(view)
+	_key(root, KEY_DOWN)
+	await _settle(view)
+	_expect(list._scroll.scroll_vertical > start_at, "the down arrow scrolls the teams down")
+	_expect(root.gui_get_focus_owner() == list.close_button, "when the teams scroll, the arrow key does not move the focus")
+	_key(root, KEY_UP)
+	await _settle(view)
+	_expect(list._scroll.scroll_vertical == start_at, "the up arrow scrolls back to the top")
+	_expect(root.gui_get_focus_owner() == list.close_button, "the up arrow keeps the focus on the close button too")
+	list.offset_top = saved_top
+	await _settle(view)
+	_key(root, KEY_G)
+	await _settle(view)
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not list.visible and side.visible, "the side panel returns after the fit check")
+
+
+# {
 #   責務: [_check_sizes: 三つの大きさで、予想と選手一覧の部品が画面内にあり、互いに重ならないことを確かめます]
 #   処理: [1: 試合を止める; 2: 大きさを変えて待つ; 3: 予想を出して、見えていることを確かめ部品の矩形を集め比べる; 4: 選手一覧を開いて同様に比べる; 5: 停止状態を元に戻す]
 #   引数: [view: 観戦画面; root: 画面の根]
@@ -196,6 +371,12 @@ func _check_sizes(view: GodotMatchView, root: Window) -> void:
 		_key(root, KEY_L)
 		await _settle(view)
 		_check_rects(_visible_rects(view.player_list), root, "player list %s" % str(size))
+		# 能力ランク表示は行が二段になるため、同じ大きさで文字と重なりを確かめます。
+		_key(root, KEY_G)
+		await _settle(view)
+		_check_rects(_visible_rects(view.player_list), root, "player list rank %s" % str(size))
+		_key(root, KEY_G)
+		await _settle(view)
 		_key(root, KEY_L)
 		await _settle(view)
 	# 元の停止状態へ戻します（結果欄の有無にかかわらず、再生の状態だけを直接戻します）。

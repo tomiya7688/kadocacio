@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamEditorListPanel: 場所とフォルダの移動、チームの選択・削除・新規作成と、読めないファイルの理由を表示します]
-#   フィールド: [session: 表示と操作の対象; root_select: 場所; up_button: 上へ; list: フォルダとチーム; details: 選択中の詳細; open_button: 開く; delete_button: 削除; template_select: ひな形; target: 目標値; spread_select: ばらつき; profile_select: 生成プロファイル; create_button: 作成; menu_button: メインメニューへ; _keys: 一覧の各行の識別子]
+#   フィールド: [session: 表示と操作の対象; root_select: 場所; up_button: 上へ; list: フォルダとチーム; details: 選択中の詳細; open_button: 開く; delete_button: 削除; template_select: ひな形; target: 目標値（数値の欄。ランク指定中は読み取り専用で、ランクの目標値を表示します）; target_mode_button: 数値とランクの指定方法の切替; rank_select: 目標ランクの選択; target_note: 目標値の注意; spread_select: ばらつき; profile_select: 生成プロファイル; create_button: 作成; menu_button: メインメニューへ; _keys: 一覧の各行の識別子; _rank_mode: ランクで目標値を指定中か]
 # }
 class_name TeamEditorListPanel
 extends VBoxContainer
@@ -16,11 +16,15 @@ var open_button: Button
 var delete_button: Button
 var template_select: OptionButton
 var target: LineEdit
+var target_mode_button: Button
+var rank_select: OptionButton
+var target_note: Label
 var spread_select: OptionButton
 var profile_select: OptionButton
 var create_button: Button
 var menu_button: Button
 var _keys: PackedStringArray = PackedStringArray()
+var _rank_mode: bool = false
 
 
 # {
@@ -112,10 +116,138 @@ func _build_creation() -> void:
 	for entry: Dictionary in source["generation_profiles"] as Array:
 		TeamEditorWidgets.add_value(profile_select, str(entry.get("id")), str(entry.get("label")))
 	row.add_child(profile_select)
-	create_button = TeamEditorWidgets.button("作成", func() -> void:
-		session.create(TeamEditorWidgets.value_of(template_select), target.text,
-			TeamEditorWidgets.value_of(spread_select), TeamEditorWidgets.value_of(profile_select)))
+	create_button = TeamEditorWidgets.button("作成", _create)
 	row.add_child(create_button)
+	_build_target_mode()
+
+
+# {
+#   責務: [_build_target_mode: 目標値を数値で入れるか、ランクで選ぶかの行を作ります]
+#   処理: [1: 指定方法を切り替える操作を作る; 2: ランクの選択欄を契約のランク名から作り、今の数値のランクを選ぶ; 3: 数値の欄の変更で注意の文を消す; 4: 操作の可否を合わせる]
+#   引数: []
+#   戻り値: [void: 子部品を追加します]
+# }
+func _build_target_mode() -> void:
+	var rank_row: HBoxContainer = HBoxContainer.new()
+	add_child(rank_row)
+	rank_row.add_child(TeamEditorWidgets.caption("目標の指定"))
+	target_mode_button = TeamEditorWidgets.button("ランクで指定", _toggle_target_mode)
+	target_mode_button.custom_minimum_size.x = 180
+	rank_row.add_child(target_mode_button)
+	rank_row.add_child(TeamEditorWidgets.caption("目標ランク"))
+	rank_select = TeamEditorWidgets.options("目標ランク", [])
+	rank_select.custom_minimum_size.x = 120
+	for label: String in TeamRank.rank_labels():
+		TeamEditorWidgets.add_value(rank_select, label)
+	rank_select.item_selected.connect(_on_rank_selected)
+	rank_row.add_child(rank_select)
+	target_note = TeamEditorWidgets.caption("")
+	target_note.accessibility_name = "目標値の注意"
+	rank_row.add_child(target_note)
+	target.text_changed.connect(func(_text: String) -> void: target_note.text = "")
+	_select_rank(TeamRank.rank_for_average(TeamEditorNumber.to_number(target.text)))
+	_show_target_mode()
+
+
+# {
+#   責務: [_create: 新規作成を、目標値の欄が有効な時だけ開始します]
+#   処理: [1: 目標値テンプレートで数値が不正なら作成せず注意を出す（入力は変えない）; 2: それ以外は今までどおり、目標値の文字列を渡して作成する]
+#   引数: []
+#   戻り値: [void: 作成するか注意を出します]
+# }
+func _create() -> void:
+	var template: String = TeamEditorWidgets.value_of(template_select)
+	# 目標値は目標値テンプレートだけで使うため、ほかのひな形では欄の値を検査しません。
+	if template == TeamEditorTemplate.MODE_TARGET and not _is_valid_target(target.text):
+		target_note.text = "目標値は0以上の整数で入力してください（入力は変えず、作成しません）"
+		target.grab_focus()
+		return
+	session.create(template, target.text,
+		TeamEditorWidgets.value_of(spread_select), TeamEditorWidgets.value_of(profile_select))
+
+
+# {
+#   責務: [_is_valid_target: 目標値の文字が、0以上の整数として解釈できるかを返します]
+#   処理: [1: 前後の空白を除いて数値に直す; 2: 有限で0以上、かつ整数なら有効とする]
+#   引数: [text: 目標値の欄の文字]
+#   戻り値: [bool: 有効ならtrue。空欄・文字・負数・小数の非整数はfalse]
+# }
+static func _is_valid_target(text: String) -> bool:
+	var number: float = TeamEditorNumber.to_number(text.strip_edges())
+	return is_finite(number) and number >= 0.0 and number == floorf(number)
+
+
+# {
+#   責務: [_toggle_target_mode: 数値とランクの指定方法を切り替えます]
+#   処理: [1: ランクから数値へ戻すときは欄の値をそのまま残す; 2: 数値からランクへは、不正な数値なら切り替えず注意を出す; 3: 有効なら今の数値のランクを選び、そのランクの目標値を欄へ入れる]
+#   引数: []
+#   戻り値: [void: 表示を更新します]
+# }
+func _toggle_target_mode() -> void:
+	if _rank_mode:
+		_rank_mode = false
+		target_note.text = ""
+		_show_target_mode()
+		return
+	if not _is_valid_target(target.text):
+		# 不正な数値を既定値へ黙って替えないよう、切り替えを止めて理由を示します。
+		target_note.text = "ランクへ切り替えるには、目標値を0以上の整数にしてください"
+		target.grab_focus()
+		return
+	_rank_mode = true
+	var number: float = TeamEditorNumber.to_number(target.text.strip_edges())
+	_select_rank(TeamRank.rank_for_average(number))
+	_apply_rank()
+	target_note.text = ""
+	_show_target_mode()
+
+
+# {
+#   責務: [_on_rank_selected: 選んだランクの目標値を数値の欄へ入れます]
+#   処理: [1: 選んだランク名を取り出す; 2: そのランクの目標値を欄へ入れる]
+#   引数: [_index: 選んだ行の番号（使わない）]
+#   戻り値: [void]
+# }
+func _on_rank_selected(_index: int) -> void:
+	_apply_rank()
+
+
+# {
+#   責務: [_apply_rank: 選ばれたランクの目標値を数値の欄へ入れます]
+#   処理: [1: 選択欄の値（ランク名）を取る; 2: 目標値へ換算して文字にし、欄へ入れる]
+#   引数: []
+#   戻り値: [void: 欄の文字を更新します]
+# }
+func _apply_rank() -> void:
+	target.text = str(TeamRank.target_for_rank(TeamEditorWidgets.value_of(rank_select)))
+	target_note.text = ""
+
+
+# {
+#   責務: [_select_rank: ランク名の行を選びます]
+#   処理: [1: 行を順に見てランク名が一致するものを選ぶ; 2: 無ければ何も変えない]
+#   引数: [rank: ランク名]
+#   戻り値: [void]
+# }
+func _select_rank(rank: String) -> void:
+	for index: int in rank_select.item_count:
+		if rank_select.get_item_text(index) == rank:
+			rank_select.select(index)
+			return
+
+
+# {
+#   責務: [_show_target_mode: 今の指定方法に合わせて操作の文字と可否を整えます]
+#   処理: [1: 切替ボタンの文字と名前を変える; 2: ランク指定中は数値の欄を読み取り専用にし、ランクの選択を有効にする]
+#   引数: []
+#   戻り値: [void]
+# }
+func _show_target_mode() -> void:
+	target_mode_button.text = "数値で指定に戻す" if _rank_mode else "ランクで指定"
+	target_mode_button.accessibility_name = "目標値の指定方法を数値に戻す" if _rank_mode else "目標値の指定方法をランクに切り替える"
+	target.editable = not _rank_mode
+	target.accessibility_name = "目標値（ランク指定中は読み取り専用）" if _rank_mode else "目標値"
+	rank_select.disabled = not _rank_mode
 
 
 # {

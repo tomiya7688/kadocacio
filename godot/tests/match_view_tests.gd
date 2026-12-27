@@ -463,6 +463,16 @@ func _test_flow() -> void:
 		for index: int in 90:
 			view.refresh(0.05)
 		await _capture("zoom.png")
+		# 選手一覧を開いて能力ランク表示にし、撮った後に元の閉じた状態へ戻します。
+		_key(KEY_L)
+		await _settle()
+		_key(KEY_G)
+		await _settle()
+		await _capture("ranks.png")
+		_key(KEY_G)
+		await _settle()
+		_key(KEY_L)
+		await _settle()
 	var state: MatchState = view.session.kernel._state
 	# 終了画面の部品と戻り先だけを短時間で見るため、終了直前の状態を設定します。
 	# 状態を設定せず最後まで進める確認は --full-match（_test_full_match）で行います。

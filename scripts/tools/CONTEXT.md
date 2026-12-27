@@ -102,6 +102,7 @@ Forbidden / avoid:
 - `godot_team_file_fixture.py`
 - `godot_team_oracle.py`
 - `godot_team_oracle_repository.py`
+- `godot_team_rank_fixture.py`
 - `godot_team_reference_builder.py`
 - `godot_team_repair_fixture.py`
 - `godot_team_synthetic_cases.py`

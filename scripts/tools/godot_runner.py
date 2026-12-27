@@ -197,6 +197,23 @@ def _run_team_editor_check(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [_run_team_rank_check: 能力ランクの換算と目標値の換算をPython参照のfixtureで照合します]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_rank_tests.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_rank_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_rank_fixture import write_fixture as write_rank_fixture
+
+    # 入力は契約とPython参照の値だけで、チーム原本は開かないため指紋の照合は行いません。
+    oracle = write_rank_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/team_rank_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_RANK_TESTS:",))
+
+
+# {
 #   責務: [_run_team_file_check: チームファイル操作の照合を隔離fixtureで実行し、原本の不変を確かめます]
 #   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_file_store_tests.gd を実行します; 3: 実行の前後で原本の指紋を照合します]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -334,7 +351,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
     if status:
         return status
     stages = (
-        _run_team_editor_check, _run_team_file_check, _run_team_repair_check,
+        _run_team_editor_check, _run_team_rank_check, _run_team_file_check, _run_team_repair_check,
         _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
     )
     for stage in stages:
