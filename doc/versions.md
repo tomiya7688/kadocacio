@@ -22,6 +22,104 @@ ver num.num.num
 
 ---
 
+ver 0.7.139
+
+Godot版で、選手の能力をランクでも見られるようにし、新しいチームの目標をランクで選べるようにしました
+
+追加したファイル
+
+- godot/scripts/data/team_rank.gd
+
+  能力値を10分類のランクに直す計算と、ランクからの目標値
+
+- godot/scripts/data/team_rank.gd.uid
+
+  Godotの識別子
+
+- godot/tests/team_rank_tests.gd
+
+  ランクの計算をPython版の結果と照合する検査
+
+- godot/tests/team_rank_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_team_rank_fixture.py
+
+  照合に使うPython版の結果を作るツール
+
+- tests/test_godot_team_rank.py
+
+  照合用のツールとランクの計算の試験
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+
+  目標のランク選択
+
+- doc/Godot試合表示.md
+
+  選手一覧の能力ランクと観戦欄の扱い
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/README.md
+
+  移植状況の更新
+
+- godot/data/team_editor_contract.json
+
+  ランクの分類と段階
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  選手一覧にランクの文字を渡します
+
+- godot/scripts/app/match_view/match_player_list.gd
+
+  状態と能力ランクの切替、11人が収まる配置、上下キーでの送り
+
+- godot/scripts/app/match_view/match_view.gd
+
+  一覧を開いている間は観戦欄を隠し、閉じると戻します
+
+- godot/scripts/app/team_editor/team_editor_list_panel.gd
+
+  新規作成の目標をランクでも選べるようにしました
+
+- godot/tests/match_panel_checks.gd
+
+  ランク表示・重なり・送り・観戦欄の検査
+
+- godot/tests/match_view_tests.gd
+
+  ランク表示の撮影と検査
+
+- godot/tests/team_editor_screen_tests.gd
+
+  目標のランク選択と配置の検査
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧の更新
+
+- scripts/tools/godot_runner.py
+
+  ランクの検査を全件の検査へ登録しました
+
+- scripts/tools/godot_team_editor_contract.py
+
+  エディタへ渡す定義にランクの分類と段階を加えました
+
+- tests/test_godot_runner.py
+
+  ランクの検査の呼び出しの試験
+
+---
+
 ver 0.7.135
 
 Godot版の試合表示に、ボール保持者の名前・行動・体力バーを追加しました（#135）
