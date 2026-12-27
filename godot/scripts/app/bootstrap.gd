@@ -31,7 +31,7 @@ var _league_session: LeagueStartSession
 # リーグの進行画面から観戦している間の試合です。進行画面は作り直すので、ここで持ちます。
 var _league_match: MatchViewSession
 var _league_match_id: String = ""
-# 観戦の結果を保存できなかった理由です。進行画面に見せるまで保持し、見せたら空にします。
+# 観戦の結果を保存できなかった理由です。別の画面（メニュー・リーグ開始）へ移るか、終了するまで保持します。
 var _unsaved_watch_error: String = ""
 # 理由を進行画面か設定の案内欄に見せたかです。
 var _unsaved_watch_shown: bool = false
