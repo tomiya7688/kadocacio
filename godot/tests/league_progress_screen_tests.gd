@@ -61,6 +61,7 @@ func _run() -> void:
 	await _check_year_and_save_failure(app, view, saved)
 	await _check_shutdown(app)
 	await _check_watch(app, data_root.path_join("user_data/saves"))
+	await _check_watch_close_save(app, data_root.path_join("user_data/saves"))
 	app.queue_free()
 	await _settle()
 	_finish()
@@ -325,6 +326,149 @@ func _check_watch(app: KadocalcioBootstrap, folder: String) -> void:
 	await _check_match_test_return(app)
 	app.show_route("league_start")
 	await _settle()
+
+
+# {
+#   責務: [_check_watch_close_save: 観戦の最後で閉じた時の保存の成否で、終了と理由の表示が正しいことを確かめます]
+#   処理: [1: 保存できる時は1回で終了し、結果が保存されることを確かめる; 2: 保存できない時は終了せず、進行画面に理由を出し、結果を状態に残すことを確かめる; 3: 次に閉じると保存せずに終了し、二重に記録しないことを確かめる; 4: 設定画面を開いたまま閉じても同じ案内を出し、途中保存で再試行できることを確かめる]
+#   引数: [app: 起動した画面; folder: セーブの置き場]
+#   戻り値: [void]
+# }
+func _check_watch_close_save(app: KadocalcioBootstrap, folder: String) -> void:
+	_set_mode("ok")
+	app.league_play = _fake_play
+	var quits: Array = []
+	app.quit_action = func() -> void: quits.append(true)
+	var start: GodotLeagueStartView = app.page as GodotLeagueStartView
+	start.name_field.text = "閉じる"
+	await _click(start.create_button)
+	await _click(start.progress_button)
+	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
+	var saved: String = folder.path_join("閉じる.json")
+	await _click(view.competition_checks["league|Bリーグ"] as CheckBox)
+	view = app.page as GodotLeagueProgressView
+	var store: LeagueSaveStore = app._league_session.store
+
+	var first: String = await _reserve_league_fixture(app)
+	await _finish_match(app.page as GodotMatchView, 2, 0)
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 1, "a successful save quits once")
+	_expect(_played_in_file(saved, first) and _result_count(app, first) == 1, "the successful save records the result once")
+	app.show_route("league_progress")
+	await _settle()
+
+	var second: String = await _reserve_league_fixture(app)
+	await _finish_match(app.page as GodotMatchView, 1, 1)
+	store.failed_save_path = store.save_path
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 1, "a failed save does not quit")
+	view = app.page as GodotLeagueProgressView
+	_expect(app.current_route == "league_progress" and view != null, "the progress screen opens with the failure")
+	if view == null:
+		_finish()
+		return
+	_expect(view.message_label.text.contains("保存できませんでした") and view.message_label.text.contains("保存に失敗しました") and view.message_label.text.contains("もう一度閉じると"), "the reason and the next step are shown: " + view.message_label.text)
+	_expect(_result_count(app, second) == 1 and _fixture_played(app, second), "the failed result stays in memory")
+	_expect(not _played_in_file(saved, second), "the failed result is not in the file")
+
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 2, "the next close quits without saving")
+	_expect(_result_count(app, second) == 1 and not _played_in_file(saved, second), "the next close does not record twice or save")
+
+	# 試合が残る別のセーブで、設定画面を開いたまま閉じる場合を確かめます。
+	app.show_route("league_start")
+	await _settle()
+	var start_again: GodotLeagueStartView = app.page as GodotLeagueStartView
+	start_again.name_field.text = "閉じる2"
+	await _click(start_again.create_button)
+	await _click(start_again.progress_button)
+	view = app.page as GodotLeagueProgressView
+	await _click(view.competition_checks["league|Bリーグ"] as CheckBox)
+	view = app.page as GodotLeagueProgressView
+	var saved_again: String = folder.path_join("閉じる2.json")
+	store = app._league_session.store
+	var third: String = await _reserve_league_fixture(app)
+	await _finish_match(app.page as GodotMatchView, 0, 2)
+	store.failed_save_path = store.save_path
+	app.open_settings()
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await _settle()
+	_expect(quits.size() == 2, "a failed save with settings open does not quit")
+	view = app.page as GodotLeagueProgressView
+	_expect(view != null and not app.settings.visible and view.message_label.text.contains("もう一度閉じると"), "settings close and the reason is shown")
+	store.failed_save_path = ""
+	await _click(view.save_button)
+	_expect(view.message_label.text == "途中保存しました", "the retry reports the save: " + view.message_label.text)
+	_expect(_played_in_file(saved_again, third), "the retry writes the result to " + saved_again)
+	_expect(_result_count(app, third) == 1, "no result is duplicated after the retry")
+
+
+# {
+#   責務: [_reserve_league_fixture: 次の試合日の通常の試合を1件予約して、その日に観戦画面を開きます]
+#   処理: [1: 次の試合日の試合から通常の試合を選ぶ; 2: 予約して日付を進める; 3: 観戦画面が開いたことを確かめる]
+#   引数: [app: 起動した画面]
+#   戻り値: [String: 予約した試合ID]
+# }
+func _reserve_league_fixture(app: KadocalcioBootstrap) -> String:
+	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
+	# 既定で選ばれている大会を外し、次の試合日の通常の試合だけを対象にします。
+	var tournament_box: CheckBox = view.competition_checks["tournament|杯"] as CheckBox
+	if tournament_box.button_pressed:
+		await _click(tournament_box)
+	view = app.page as GodotLeagueProgressView
+	var id: String = ""
+	for fixture_value: Variant in view.session.next_fixtures():
+		var fixture: Dictionary = fixture_value as Dictionary
+		if fixture.get("fixture_type") == "REGULAR":
+			id = str(fixture["id"])
+			break
+	_expect(not id.is_empty(), "a regular fixture is due: %s" % str(view.session.next_day()))
+	view.session.toggle_watch(id)
+	view.refresh()
+	await _click(view.matchday_button)
+	# 未消化の試合が残る日は、1回目は確認だけになるため、2回目で進みます。
+	if app.current_route != "match_view":
+		await _click((app.page as GodotLeagueProgressView).matchday_button)
+	_expect(app.current_route == "match_view", "the match view opens for " + id)
+	return id
+
+
+# {
+#   責務: [_played_in_file: 保存ファイルで試合が消化済みかを読み返します]
+#   処理: [1: 保存の試合一覧から試合IDを探します; 2: 消化済みなら真を返します]
+#   引数: [path: セーブのパス; id: 試合ID]
+#   戻り値: [bool: 保存された消化済みならtrue]
+# }
+func _played_in_file(path: String, id: String) -> bool:
+	for fixture_value: Variant in _saved(path).get("fixtures", []) as Array:
+		var fixture: Dictionary = fixture_value as Dictionary
+		if str(fixture.get("id", "")) == id:
+			return fixture.get("played") == true
+	return false
+
+
+# {
+#   責務: [_fixture_played: 画面の状態で試合が消化済みかを確かめます]
+#   処理: [1: 現在の状態から試合IDで探します]
+#   引数: [app: 起動した画面; id: 試合ID]
+#   戻り値: [bool: 消化済みならtrue]
+# }
+func _fixture_played(app: KadocalcioBootstrap, id: String) -> bool:
+	return app._league_session.current_state.fixture_by_id(id).get("played") == true
+
+
+# {
+#   責務: [_result_count: 直近の結果に同じ試合が何件あるかを数えます]
+#   処理: [1: 現在の状態の直近の結果から試合IDが一致する件数を数えます]
+#   引数: [app: 起動した画面; id: 試合ID]
+#   戻り値: [int: 件数]
+# }
+func _result_count(app: KadocalcioBootstrap, id: String) -> int:
+	var count: int = 0
+	for result_value: Variant in app._league_session.current_state.last_results:
+		if str((result_value as Dictionary).get("fixture_id", "")) == id:
+			count += 1
+	return count
 
 
 # {

@@ -9,6 +9,7 @@ extends RefCounted
 const SKIP_CONFIRM: String = "未消化の試合が%d件あります。残したまま進める場合は、もう一度押してください"
 const WATCH_UNRECORDED: String = "観戦が最後まで進んでいないため、記録していません。「観戦する」で最初から見直せます"
 const WATCH_RECORDED: String = "観戦した試合の結果を記録しました"
+const UNSAVED_WATCH_NOTICE: String = "観戦の結果を保存できませんでした。途中保存で再試行できます。もう一度閉じると保存せずに終了します"
 const WATCH_VENUE: String = "HOME"
 
 var store: LeagueSaveStore

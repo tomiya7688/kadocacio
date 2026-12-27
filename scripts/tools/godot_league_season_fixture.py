@@ -299,16 +299,19 @@ class SeasonStub:
 
     # {
     #   責務: [complete_watched_fixture: 観戦試合の記録を行い、適用された場合を記録します]
-    #   処理: [1: 適用前に未消化だったかを調べます; 2: 参照の処理を行います; 3: 未消化だったなら記録します]
+    #   処理: [1: 適用前に未消化だったかと、現在日の記録済みの結果があったかを調べます; 2: 参照の処理を行います; 3: 未消化だったなら記録します。同日の結果があった場合も別に記録します]
     #   引数: [fixture_id: 試合ID; home_score: ホームの得点; away_score: アウェイの得点]
     #   戻り値: [list[dict]: 同日の残り]
     # }
     def complete_watched_fixture(self, fixture_id: str, home_score: int, away_score: int) -> list[dict]:
         target = self.fixture(fixture_id)
         was_open = target is not None and not target.get("played")
+        had_same_day_results = any(int(result.get("day", -1)) == self.day for result in self.last_results)
         remaining = LeagueManager.complete_watched_fixture(self, fixture_id, home_score, away_score)
         if was_open:
             self._record("watched_completed")
+            if had_same_day_results:
+                self._record("watched_with_same_day_results")
         return remaining
 
 
