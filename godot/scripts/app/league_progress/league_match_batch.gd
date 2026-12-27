@@ -48,12 +48,14 @@ func is_busy() -> bool:
 # {
 #   責務: [start: 渡された試合を順に計算し始めます（計算中は呼びません）]
 #   処理: [1: 未着手の一覧と進み具合を初期化します; 2: 最初の試合を始めます]
-#   引数: [fixtures: 試合辞書の配列]
+#   引数: [fixtures: 試合辞書の配列; keep_id: 計算はせず、直近の結果に残す試合ID（観戦で記録した試合。無ければ空）]
 #   戻り値: [void]
 # }
-func start(fixtures: Array) -> void:
+func start(fixtures: Array, keep_id: String = "") -> void:
 	_queue.clear()
 	_ids = {}
+	if not keep_id.is_empty():
+		_ids[keep_id] = true
 	for fixture: Dictionary in fixtures:
 		var fixture_id: String = str(fixture.get("id", ""))
 		_queue.append(fixture_id)

@@ -274,7 +274,7 @@ static func start_next_year(state: LeagueSeasonState) -> void:
 
 # {
 #   責務: [complete_watched_fixture: 観戦した試合の結果を記録し、同日の残りの試合を返します]
-#   処理: [1: 未消化の試合だけ記録します（無ければ何もせず空を返します）; 2: 残りの同日の未消化試合を先に求めます; 3: 直近の結果を置き換え、観戦を解除して入替戦を作り保存を要求します]
+#   処理: [1: 未消化の試合だけ記録します（無ければ何もせず空を返します）; 2: 残りの同日の未消化試合を先に求めます; 3: 現在日の記録済みの結果を残し、同じ試合は外して観戦の結果を足し、リーグ・回戦・ホーム名の順に並べます; 4: 観戦を解除して入替戦を作り保存を要求します]
 #   引数: [state: リーグ進行の状態; fixture_id: 観戦した試合ID; home_score: ホームの得点; away_score: アウェイの得点]
 #   戻り値: [Array: 同日の残りの未消化の選択試合の配列]
 # }
@@ -284,9 +284,15 @@ static func complete_watched_fixture(state: LeagueSeasonState, fixture_id: Strin
 		return []
 	record_result(state, watched, home_score, away_score, true)
 	LeaguePromotionRules.resolve_playoff(state, watched)
-	var results: Array = [result_from_fixture(watched)]
+	# apply_headless_resultsと同じく、現在日の結果だけを残します。観戦した試合は同じIDの古い項目を外してから足します。
+	var accumulated: Array = []
+	for result_value: Variant in state.last_results:
+		var previous: Dictionary = result_value as Dictionary
+		if int(JsonValue.number(previous.get("day", -1), -1.0)) == state.day and str(previous.get("fixture_id", "")) != fixture_id:
+			accumulated.append(previous)
+	accumulated.append(result_from_fixture(watched))
 	var remaining: Array = fixtures_on_day(state, state.day, true, true)
-	state.last_results = results
+	state.last_results = _sort_results(accumulated)
 	state.watch_fixture_id = ""
 	LeaguePromotionRules.ensure_playoffs(state)
 	state.request_save()

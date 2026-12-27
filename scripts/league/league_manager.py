@@ -10,7 +10,20 @@ from pathlib import Path
 
 from scripts.core.atomic_file import atomic_write_text
 from scripts.core.paths import LEAGUE_TEMPLATE_DIR, PROJECT_ROOT
-from scripts.core.settings import clamp, parse_hex_color
+from scripts.core.color_text import parse_hex_color
+from scripts.core.settings import clamp
+from scripts.league import league_rules
+from scripts.league.league_rules import (
+    LEAGUE_NAME_MAX_LENGTH,
+    MAX_LEAGUES,
+    MAX_TOURNAMENTS,
+    PARTICIPATION_MODES,
+    RANK_LIMIT_MAX,
+    RANK_LIMIT_MIN,
+    TEMPLATE_NAME_MAX_LENGTH,
+    TOURNAMENT_NAME_MAX_LENGTH,
+    YEAR_DAYS,
+)
 from scripts.league.league_simulation_session import LeagueSimulationSession
 from scripts.league.save_migrations import (
     CURRENT_FORMAT_VERSION,
@@ -43,11 +56,8 @@ LEAGUES_PATH = ROOT / "leagues.json"
 LEAGUE_STATE_PATH = ROOT / "league_state.json"
 LEAGUE_SAVE_DIR = ROOT / "league_save"
 DEFAULT_SAVE_NAME = "自動セーブ"
-YEAR_DAYS = 365
 SCHEDULE_VERSION = 5
 SAVE_VERSION = 3
-MAX_LEAGUES = 999
-MAX_TOURNAMENTS = 999
 
 
 def available_memory_bytes() -> int:
@@ -212,7 +222,7 @@ class LeagueManager:
 
     def rename_template(self, name: str) -> None:
         rename_league_template(self.template_id, name, LEAGUES_PATH, LEAGUE_TEMPLATE_DIR)
-        self.template_name = str(name).strip()[:40]
+        self.template_name = str(name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
 
     def delete_template(self) -> None:
         delete_league_template(self.template_id, LEAGUE_TEMPLATE_DIR)
@@ -250,7 +260,7 @@ class LeagueManager:
     def add_league(self, league_name: str) -> str:
         if self.season_has_started():
             raise ValueError("開幕後はリーグを追加できません")
-        name = str(league_name).strip()[:30]
+        name = str(league_name).strip()[:LEAGUE_NAME_MAX_LENGTH]
         if not name:
             raise ValueError("リーグ名が空です")
         if "|" in name:
@@ -276,7 +286,7 @@ class LeagueManager:
     def add_tournament(self, tournament_name: str) -> str:
         if self.season_has_started():
             raise ValueError("開幕後はトーナメントを追加できません")
-        name = str(tournament_name).strip()[:30]
+        name = str(tournament_name).strip()[:TOURNAMENT_NAME_MAX_LENGTH]
         if not name:
             raise ValueError("トーナメント名が空です")
         if "|" in name:
@@ -316,7 +326,7 @@ class LeagueManager:
         if self.season_has_started():
             return "開幕後はトーナメント名を変更できません"
         definition = self.tournament_definition(old_name)
-        name = str(new_name).strip()[:30]
+        name = str(new_name).strip()[:TOURNAMENT_NAME_MAX_LENGTH]
         if not definition:
             return "変更するトーナメントが見つかりません"
         if not name:
@@ -354,11 +364,11 @@ class LeagueManager:
             definition["対象リーグ一覧"] = cleaned
             definition["対象リーグ"] = cleaned[0]
         if participation is not None:
-            if participation not in ("リーグ全体", "前年順位"):
+            if participation not in PARTICIPATION_MODES:
                 return "参加方式が不正です"
             definition["参加方式"] = participation
         if rank_limit is not None:
-            definition["前年順位上限"] = max(1, min(999, int(rank_limit)))
+            definition["前年順位上限"] = max(RANK_LIMIT_MIN, min(RANK_LIMIT_MAX, int(rank_limit)))
         if preferred_day is not None:
             definition["開始希望日"] = max(1, min(self.promotion_playoff_day(self.year) - 14, int(preferred_day)))
         self._save_definitions()
@@ -449,7 +459,7 @@ class LeagueManager:
 
     def rename_league(self, old_name: str, new_name: str) -> str:
         old_name = str(old_name)
-        name = str(new_name).strip()[:30]
+        name = str(new_name).strip()[:LEAGUE_NAME_MAX_LENGTH]
         if self.season_has_started():
             return "開幕後はリーグ名を変更できません"
         if old_name not in self.league_names:
@@ -1264,9 +1274,7 @@ class LeagueManager:
         year1 starts on Monday and this 365-day calendar advances weekdays by
         one each year.  The result is always between day 342 and day 348.
         """
-        jan_first_weekday = (max(1, int(year)) - 1) % 7  # Monday == 0
-        december_first_weekday = (jan_first_weekday + 334) % 7
-        return 335 + ((5 - december_first_weekday) % 7) + 7
+        return league_rules.promotion_playoff_day(year)
 
     def _fixture_selected(self, fixture: dict) -> bool:
         if fixture.get("fixture_type") == "TOURNAMENT":
@@ -1534,15 +1542,26 @@ class LeagueManager:
         self.day = next_day
         return self._process_day()
 
+    # {
+    #   責務: [complete_watched_fixture: 観戦した試合の結果を記録し、同日の残りの未消化の試合を返します]
+    #   処理: [1: 未消化の試合だけ記録します（無ければ何もせず空を返します）; 2: 現在日の記録済みの結果を残し、同じ試合は外して観戦の結果を足し、リーグ・回戦・ホーム名の順に並べます; 3: 同日の残りの未消化の試合を求め、観戦を解除して保存を要求します]
+    #   引数: [fixture_id: 観戦した試合ID; home_score: ホームの得点; away_score: アウェイの得点]
+    #   戻り値: [list[dict]: 同日の残りの未消化の試合]
+    # }
     def complete_watched_fixture(self, fixture_id: str, home_score: int, away_score: int) -> list[dict]:
         watched = self.fixture(fixture_id)
         if watched is None or watched.get("played"):
             return []
         self.record_result(watched, home_score, away_score, watched=True)
         self._resolve_promotion_playoff(watched)
-        results = [self.result_from_fixture(watched)]
+        # 同日の記録済みの結果は残し、観戦した試合は重複なく足します（apply_headless_resultsと同じ並び）。
+        accumulated = [
+            result for result in self.last_results
+            if int(result.get("day", -1)) == self.day and str(result.get("fixture_id")) != str(watched["id"])
+        ]
+        accumulated.append(self.result_from_fixture(watched))
         remaining = self.fixtures_on_day(self.day, unplayed_only=True)
-        self.last_results = results
+        self.last_results = sorted(accumulated, key=lambda item: (str(item["league"]), int(item["round"]), str(item["home_name"])))
         self.watch_fixture_id = ""
         self.ensure_promotion_playoffs()
         self.save()

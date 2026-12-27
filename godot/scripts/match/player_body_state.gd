@@ -86,8 +86,43 @@ var keeper_read_shot_serial: int = -1
 var keeper_wrong_read: bool = false
 var combination_timer: float = 0.0
 var combination_quality: float = 0.0
-var combination_partner: PlayerState = null
+# {
+#   責務: [combination_partner: 連携相手の選手を、相手の身体状態からの参照を強参照にせず保持します]
+#   処理: [1: 設定時は相手をWeakRefで包んで保持する; 2: 取得時は生存中の相手を返し、解放済みや未設定ならnullを返す]
+#   引数: [設定: PlayerState or null（連携相手）]
+#   戻り値: [取得: PlayerState or null（生存中の連携相手）]
+#   補足: [選手は試合の選手配列が強参照で持つため、試合中に相手が消えることはありません。強参照にすると連携した2人が互いを指して輪になり、試合を捨てても解放されません]
+# }
+var combination_partner: PlayerState:
+	get:
+		return _get_combination_partner()
+	set(value):
+		_set_combination_partner(value)
+# 連携相手への弱参照。nullなら連携相手なし。相手が解放済みならget_refがnullを返す。
+var _combination_partner_ref: WeakRef = null
 var combination_target: SimulationCoordinate = SimulationCoordinate.new()
+
+
+# {
+#   責務: [_get_combination_partner: 保持中の連携相手を生存確認して返します]
+#   処理: [1: WeakRefが無ければnullを返す; 2: WeakRefから相手を取り出し、解放済みならnullを返す]
+#   引数: []
+#   戻り値: [PlayerState or null: 生存中の連携相手]
+# }
+func _get_combination_partner() -> PlayerState:
+	if _combination_partner_ref == null:
+		return null
+	return _combination_partner_ref.get_ref() as PlayerState
+
+
+# {
+#   責務: [_set_combination_partner: 連携相手を弱参照で保存します]
+#   処理: [1: 相手がnullなら参照を消す; 2: 相手をWeakRefで包んで保存する]
+#   引数: [value: PlayerState or null（連携相手）]
+#   戻り値: []
+# }
+func _set_combination_partner(value: PlayerState) -> void:
+	_combination_partner_ref = weakref(value) if value != null else null
 
 
 # {

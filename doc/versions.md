@@ -120,6 +120,210 @@ Godot版で、選手の能力をランクでも見られるようにし、新し
 
 ---
 
+ver 0.7.138
+
+Godot版で、途中でやめた試合のデータの一部がメモリに残る不具合を直しました
+
+追加したファイル
+
+- godot/tests/match_release_tests.gd
+
+  途中でやめた試合のデータが残らないことの検査
+
+- godot/tests/match_release_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godot試合核.md
+
+  連携相手の参照の持ち方
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/scripts/match/player_body_state.gd
+
+  連携相手を弱い参照で持ち、互いを指し合って解放されなくなるのを防ぎます
+
+- scripts/tools/godot_runner.py
+
+  解放の検査を全件の検査へ登録しました
+
+- tests/test_godot_runner.py
+
+  解放の検査の呼び出しの試験
+
+---
+
+ver 0.7.137
+
+リーグ定義の一覧・表示・検査をコマンドからできるようにしました（#116）
+
+追加したファイル
+
+- scripts/core/color_text.py
+
+  色の文字列（#RRGGBB）を読む処理を、画面に依存しない場所へ分けました
+
+- scripts/league/league_definition_checker.py
+
+  リーグ定義の中身を検査し、誤りと注意を場所つきで返します
+
+- scripts/league/league_definition_problem.py
+
+  検査で見つけた問題1件の形です
+
+- scripts/league/league_definition_service.py
+
+  リーグ定義の一覧・内容・検査を、ゲームの画面なしで行う共通の処理です
+
+- scripts/league/league_rules.py
+
+  リーグの上限数や文字数などの決まりを1か所にまとめました
+
+- scripts/league/league_template_entry.py
+
+  見つけたテンプレート1件の形です
+
+- scripts/tools/league_definitions.py
+
+  list・show・validate の3つの操作をするコマンドです。読むだけで、書き換えません
+
+- tests/test_league_definition_service.py
+
+  リーグ定義の一覧・内容・検査を、ゲームの画面なしで行う共通の処理です
+
+- tests/test_league_definitions_cli.py
+
+  コマンドの終了コードと出力の試験です
+
+変更したファイル
+
+- doc/versions.md
+
+  この項目を足しました
+
+- doc/クラス一覧.md
+
+  新しいクラスを足しました
+
+- doc/実行時データ配置.md
+
+  leagues.json をコマンドで検査できることを書きました
+
+- doc/開発者CLI契約.md
+
+  契約に合わせたツールとして足しました
+
+- doc/開発者ツール対応表.md
+
+  コマンドの使い方と扱うファイルを足しました
+
+- scripts/core/CONTEXT.md
+
+  色を読む処理の置き場所を書きました
+
+- scripts/core/settings.py
+
+  色を読む処理を color_text.py から使うようにしました
+
+- scripts/league/CONTEXT.md
+
+  新しいファイルの役割を書きました
+
+- scripts/league/league_manager.py
+
+  上限数や文字数を league_rules.py から使うようにしました。動きは変わりません
+
+- scripts/league/league_templates.py
+
+  表示名の決め方を1つの関数にまとめ、コマンドと共用しました
+
+- scripts/tools/CONTEXT.md
+
+  新しいコマンドの役割を書きました
+
+---
+
+ver 0.7.136
+
+Godot版のリーグ進行に、観戦予約と3D観戦の結果記録を追加しました（#136）
+
+追加したファイル
+
+なし
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  第八段（観戦予約と3D観戦）の設計とPythonとの違い
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/README.md
+
+  リーグ観戦の移植状況
+
+- godot/scripts/app/bootstrap.gd
+
+  進行画面と観戦画面の行き来、終了時の記録と保存に失敗した時の案内
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  観戦した試合を直近の結果に残す指定
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  観戦予約、観戦の入力、結果の記録
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  「観戦する」の操作
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  日程の一覧での観戦予約と解除
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  観戦の案内文
+
+- godot/scripts/league/league_season_progress.gd
+
+  観戦の結果を足す時に、同じ日の結果を残す
+
+- godot/scripts/league/league_selection_rules.gd
+
+  観戦予約の切替の規則
+
+- godot/tests/league_progress_screen_tests.gd
+
+  予約から記録まで、閉じる時の保存の失敗の検査
+
+- scripts/league/league_manager.py
+
+  Python版でも同じ日の結果を残す
+
+- scripts/tools/godot_league_season_fixture.py
+
+  同じ日に結果がある場合の照合資料
+
+- tests/test_godot_league_season.py
+
+  照合資料に必要な事象の追加
+
+- tests/test_league_manager.py
+
+  同じ日の結果を残し、別の日の結果を外す試験
+
+---
+
 ver 0.7.135
 
 Godot版の試合表示に、ボール保持者の名前・行動・体力バーを追加しました（#135）
