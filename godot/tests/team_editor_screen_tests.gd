@@ -49,6 +49,7 @@ func _run() -> void:
 	_expect(list.list.has_focus() and list.list.item_count == 2, "list shows folder and unreadable file")
 	_expect(list.select_path("broken.json") and list.details.text.contains("読み込み失敗"), "unreadable reason")
 	_check_bounds(view)
+	_check_target_modes(list)
 	await _capture("list.png")
 	list.create_button.grab_focus()
 	await _key(KEY_ENTER)
@@ -344,6 +345,77 @@ func _check_title(view: GodotTeamEditorView) -> void:
 	await _click(view.back_button)
 	await _click(view.back_button)
 	_expect(view.session.draft == null and heading.text == "チームエディタ", "list title after discard")
+
+
+# {
+#   責務: [_check_target_modes: 目標値の数値とランクの切替、ランク変更、不正な数値の扱い、作成の拒否を確かめます]
+#   処理: [1: 初期値が数値とランクの両方で一致することを確かめる; 2: ランクへ切り替えて選ぶと目標値が変わる; 3: 数値へ戻しても値が残る; 4: 不正な数値ではランクへ切り替えず、作成もしない; 5: 目標値の検査は作成の前後で欄を変えない]
+#   引数: [list: 一覧の部品]
+#   戻り値: [void]
+# }
+func _check_target_modes(list: TeamEditorListPanel) -> void:
+	var default_target: String = str(TeamEditorNumber.as_int((TeamEditorContract.values()["stat"] as Dictionary)["default_target"]))
+	_expect(list.target.text == default_target and not list._rank_mode, "target starts as the number")
+	_expect(list.rank_select.get_item_text(list.rank_select.selected) == TeamRank.rank_for_average(float(default_target)),
+		"rank list starts at the rank of the default target")
+	_expect(list.target.editable and list.rank_select.disabled, "number mode edits the number, not the rank")
+	list.target_mode_button.pressed.emit()
+	_expect(list._rank_mode and not list.target.editable and not list.rank_select.disabled, "rank mode locks the number field")
+	# ランク指定中の行は、操作部品が窓の内側に収まり、行の最小幅も窓の幅を超えないことを確かめます。
+	var rank_row: Control = list.target_mode_button.get_parent() as Control
+	_expect(rank_row.get_combined_minimum_size().x <= 1280.0, "rank row fits the window width")
+	_check_bounds(list)
+	_expect(list.target.text == str(TeamRank.target_for_rank(list.rank_select.get_item_text(list.rank_select.selected))),
+		"switching to rank fills the target of the rank")
+	_select_rank_item(list, "S")
+	list.rank_select.item_selected.emit(list.rank_select.selected)
+	_expect(list.target.text == "5250", "choosing S fills 5250: " + list.target.text)
+	list.target_mode_button.pressed.emit()
+	_expect(not list._rank_mode and list.target.text == "5250" and list.target.editable, "back to number keeps the value")
+	list.target.text = "abc"
+	list.target_mode_button.pressed.emit()
+	_expect(not list._rank_mode and list.target.text == "abc" and not list.target_note.text.is_empty(),
+		"invalid number refuses the rank switch and keeps the text")
+	_expect(not TeamEditorListPanel._is_valid_target("-5") and not TeamEditorListPanel._is_valid_target("2.5")
+		and not TeamEditorListPanel._is_valid_target("") and TeamEditorListPanel._is_valid_target("0")
+		and TeamEditorListPanel._is_valid_target("5500"), "target text validity")
+	var saved_template: int = list.template_select.selected
+	_select_template(list, TeamEditorTemplate.MODE_TARGET)
+	list.target.text = "-5"
+	list._create()
+	_expect(list.session.draft == null and list.target.text == "-5" and not list.target_note.text.is_empty(),
+		"invalid target refuses to create and keeps the text")
+	list.target.text = "1,5"
+	list._create()
+	_expect(list.session.draft == null and list.target.text == "1,5", "comma target is not converted")
+	list.template_select.select(saved_template)
+	list.target.text = str(TeamEditorNumber.as_int((TeamEditorContract.values()["stat"] as Dictionary)["default_target"]))
+	list.target_note.text = ""
+
+
+# {
+#   責務: [_select_rank_item: 目標ランクの欄で、指定したランクの行を選びます]
+#   処理: [1: 行の名前を順に比べる; 2: 一致した行を選ぶ]
+#   引数: [list: 一覧の部品; rank: ランク名]
+#   戻り値: [void]
+# }
+func _select_rank_item(list: TeamEditorListPanel, rank: String) -> void:
+	for index: int in list.rank_select.item_count:
+		if list.rank_select.get_item_text(index) == rank:
+			list.rank_select.select(index)
+
+
+# {
+#   責務: [_select_template: ひな形の欄で、指定した識別子の行を選びます]
+#   処理: [1: 行の識別子を順に比べる; 2: 一致した行を選ぶ]
+#   引数: [list: 一覧の部品; value: ひな形の識別子]
+#   戻り値: [void]
+# }
+func _select_template(list: TeamEditorListPanel, value: String) -> void:
+	for index: int in list.template_select.item_count:
+		if str(list.template_select.get_item_metadata(index)) == value:
+			list.template_select.select(index)
+			return
 
 
 # {

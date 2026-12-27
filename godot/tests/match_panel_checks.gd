@@ -21,6 +21,7 @@ func run(view: GodotMatchView, root: Window) -> Array[String]:
 	_check_forecast(view)
 	await _check_log_and_stats(view)
 	await _check_player_list(view, root)
+	await _check_player_list_rank(view, root)
 	await _check_sizes(view, root)
 	await _check_result_closes_list(view, root)
 	root.size = Vector2i(1280, 720)
@@ -172,6 +173,59 @@ func _check_player_list(view: GodotMatchView, root: Window) -> void:
 
 
 # {
+#   責務: [_check_player_list_rank: Gキーで能力ランク表示へ切り替え、閉じている時は無視し、各行が元の能力のランクを表すことを確かめます]
+#   処理: [1: 閉じている時のGが状態を変えないことを確かめる; 2: 開いてGで切り替え、見出し・行の二段目を照合する; 3: 試合中の消耗で値が変わらないことを確かめる; 4: 閉じて開いても表示の状態が残ることを確かめる; 5: 通常表示へ戻す]
+#   引数: [view: 観戦画面; root: 画面の根]
+#   戻り値: [void]
+# }
+func _check_player_list_rank(view: GodotMatchView, root: Window) -> void:
+	var list: MatchPlayerList = view.player_list
+	_expect(not list.visible and not list.rank_mode, "rank starts off with the list closed")
+	_key(root, KEY_G)
+	await _settle(view)
+	_expect(not list.visible and not list.rank_mode, "G does nothing while the list is closed")
+	_key(root, KEY_L)
+	await _settle(view)
+	_key(root, KEY_G)
+	await _settle(view)
+	_expect(list.rank_mode, "G turns on the rank view while the list is open")
+	_expect(list._title.text.contains("能力ランク") and list.rank_button.text.contains("(G)"), "rank view has a title and a G label")
+	_expect(list._subtitle.visible and list._subtitle.text.contains("キ=キック系"), "rank view explains the short names")
+	var kernel_state: MatchState = view.session.kernel._state
+	var players: Array[PlayerState] = []
+	for team: TeamState in [kernel_state.home, kernel_state.away]:
+		players.append_array(team.players)
+	var labels: Array[Label] = []
+	for side: String in ["HOME", "AWAY"]:
+		labels.append_array(list._rows[side] as Array)
+	var matched: int = 0
+	for index: int in mini(players.size(), labels.size()):
+		var expected: String = TeamRank.compact_text(players[index].definition.raw)
+		_expect(labels[index].text.ends_with("\n" + expected), "row %d shows its rank line" % index)
+		matched += 1
+	_expect(matched == players.size() and players.size() > 0, "every on-pitch player has a rank line")
+	var sample: PlayerState = players[0]
+	# 一段目はスタミナを含むため、ランクの二段目だけを比べます。
+	var before_grade: String = labels[0].text.get_slice("\n", 1)
+	var saved_stamina: float = sample.stamina
+	sample.stamina = 0.0
+	view.refresh(0.0)
+	_expect(labels[0].text.get_slice("\n", 1) == before_grade, "rank line ignores stamina loss")
+	sample.stamina = saved_stamina
+	_key(root, KEY_L)
+	await _settle(view)
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(list.visible and list.rank_mode, "the rank view stays on after closing and reopening")
+	_key(root, KEY_G)
+	await _settle(view)
+	_expect(not list.rank_mode and not labels[0].text.contains("\n"), "G returns to the normal rows")
+	_key(root, KEY_L)
+	await _settle(view)
+	_expect(not list.visible, "L closes the list again")
+
+
+# {
 #   責務: [_check_sizes: 三つの大きさで、予想と選手一覧の部品が画面内にあり、互いに重ならないことを確かめます]
 #   処理: [1: 試合を止める; 2: 大きさを変えて待つ; 3: 予想を出して、見えていることを確かめ部品の矩形を集め比べる; 4: 選手一覧を開いて同様に比べる; 5: 停止状態を元に戻す]
 #   引数: [view: 観戦画面; root: 画面の根]
@@ -196,6 +250,12 @@ func _check_sizes(view: GodotMatchView, root: Window) -> void:
 		_key(root, KEY_L)
 		await _settle(view)
 		_check_rects(_visible_rects(view.player_list), root, "player list %s" % str(size))
+		# 能力ランク表示は行が二段になるため、同じ大きさで文字と重なりを確かめます。
+		_key(root, KEY_G)
+		await _settle(view)
+		_check_rects(_visible_rects(view.player_list), root, "player list rank %s" % str(size))
+		_key(root, KEY_G)
+		await _settle(view)
 		_key(root, KEY_L)
 		await _settle(view)
 	# 元の停止状態へ戻します（結果欄の有無にかかわらず、再生の状態だけを直接戻します）。

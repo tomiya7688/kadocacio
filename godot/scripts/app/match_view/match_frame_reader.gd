@@ -76,7 +76,7 @@ static func read_log_after(kernel: MatchKernel, sequence: int) -> Array[Dictiona
 
 # {
 #   責務: [read_player_rows: 両チームの選手の一覧に必要な値を読みます（一覧を開いている時だけ呼びます）]
-#   処理: [1: HOME、AWAYの順に選手ごとの背番号・役割・名前・状態・スタミナを集める; 2: ボールの保持者の印を付ける]
+#   処理: [1: HOME、AWAYの順に選手ごとの背番号・役割・名前・状態・スタミナを集める; 2: ボールの保持者の印を付ける; 3: 元の能力から能力ランクの文字を付ける（試合中の消耗では変わりません）]
 #   引数: [kernel: 開始済みの試合核]
 #   戻り値: [Array[Dictionary]: 選手ごとの表示用の値]
 # }
@@ -92,5 +92,6 @@ static func read_player_rows(kernel: MatchKernel) -> Array[Dictionary]:
 				"stamina": player.stamina, "stamina_max": player.stamina_max,
 				"stamina_ratio": clampf(PlayerBodySystem.stamina_ratio(player), 0.0, 1.0),
 				"owner": state.ball.owner == player,
+				"grade_text": TeamRank.compact_text(player.definition.raw),
 			})
 	return rows

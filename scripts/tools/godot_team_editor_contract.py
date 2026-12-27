@@ -13,12 +13,14 @@ from scripts.core.settings import TACTIC_NAMES
 from scripts.core.stat_scale import (
     MANAGER_ACTIVITY_DEFAULT,
     MANAGER_INTELLIGENCE_DEFAULT,
+    PLAYER_GRADE_THRESHOLDS,
     PLAYER_STAT_DEFAULT,
     PLAYER_STAT_INITIAL,
     PLAYER_STAT_MAX,
     PLAYER_STAT_MIN,
     legacy_player_stat_delta,
 )
+from scripts.team import team_rating
 from scripts.match.player_style_system import PLAYER_TYPES
 from scripts.match.skill_system import ALL_SKILLS
 from scripts.team.team_editor import TeamEditor
@@ -66,6 +68,33 @@ def _numeric_bounds() -> dict:
 
 
 # {
+#   責務: [_rank_section: 能力ランクの表示と目標値の計算に使うしきい値・分類を、Python正本から導出します]
+#   処理: [1: 表示用のしきい値（team_rating）と目標値用のしきい値（PLAYER_GRADE_THRESHOLDS）を別々に写します; 2: 分類ごとに表示名・短い名前・日本語の項目名と、それに対応する正準キーを並べます]
+#   引数: []
+#   戻り値: [dict: thresholds・target_thresholds・categoriesを持つ新しい辞書]
+# }
+def _rank_section() -> dict:
+    # 正準キーは現行の別名表から解決し、Godot側で別名の逆引きを持たないようにします。
+    categories = []
+    for category in team_rating.TUNER_CATEGORIES:
+        fields = [str(field) for field in category.get("fields", ())]
+        categories.append(
+            {
+                "id": str(category.get("id")),
+                "label": str(category.get("label", "")),
+                "short": str(category.get("short", category.get("label", "?"))),
+                "fields": fields,
+                "keys": [team_rating.JAPANESE_TO_CANONICAL.get(field, field) for field in fields],
+            }
+        )
+    return {
+        "thresholds": [dict(entry) for entry in team_rating.RANK_THRESHOLDS],
+        "target_thresholds": [dict(entry) for entry in PLAYER_GRADE_THRESHOLDS],
+        "categories": categories,
+    }
+
+
+# {
 #   責務: [build: 編集サービスが使う項目一覧とフォーメーション雛形を、Python正本の値から導出します]
 #   処理: [1: team_editor_dataの定数を読みます; 2: 雛形の座標をJSON配列へ直し、契約の版番号と共に返します; 3: スキルの絞り込みが空なら、画面と同じく全スキルにします]
 #   引数: []
@@ -92,6 +121,7 @@ def build() -> dict:
         },
         "stat_groups": {group: list(fields) for group, fields in STAT_GROUPS.items()},
         "numeric_bounds": _numeric_bounds(),
+        "rank": _rank_section(),
         "player_types": list(PLAYER_TYPES),
         "tactic_names": list(TACTIC_NAMES),
         "stat": {

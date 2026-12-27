@@ -62,6 +62,7 @@ func _ready() -> void:
 	player_list = MatchPlayerList.new()
 	add_child(player_list)
 	player_list.close_pressed.connect(toggle_player_list)
+	player_list.rank_toggled.connect(_refresh_player_list)
 	hud.pause_pressed.connect(toggle_pause)
 	hud.speed_selected.connect(set_speed)
 	hud.zoom_requested.connect(change_zoom)
@@ -130,6 +131,16 @@ func _show_panels() -> void:
 	if not entries.is_empty():
 		_log_sequence = entries[entries.size() - 1]["sequence"] as int
 		side.log.append(entries)
+	_refresh_player_list()
+
+
+# {
+#   責務: [_refresh_player_list: 選手一覧を開いている時だけ、選手の値を読み直して行を作り直します]
+#   処理: [1: 一覧が閉じていれば何もしない; 2: 開いていれば今の選手の値で行を描く]
+#   引数: []
+#   戻り値: [void]
+# }
+func _refresh_player_list() -> void:
 	if player_list.visible:
 		player_list.show_rows(MatchFrameReader.read_player_rows(session.kernel))
 
@@ -214,6 +225,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		set_speed(int(speeds[key - KEY_1] as float))
 	elif key == KEY_L:
 		toggle_player_list()
+	elif key == KEY_G and player_list.visible:
+		# 能力ランク表示は選手一覧の表示中だけ切り替えます（閉じている時のGは何もしません）。
+		player_list.toggle_rank_mode()
 	elif ZOOM_OUT_KEYS.has(key):
 		change_zoom(-1)
 	elif ZOOM_IN_KEYS.has(key):
