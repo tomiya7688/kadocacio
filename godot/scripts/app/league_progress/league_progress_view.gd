@@ -1,11 +1,12 @@
 # {
-#   責務: [GodotLeagueProgressView: リーグを進める画面です。大会の切替・日付進行・保存を状態クラスへ中継し、順位表と日程を表示します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; date_label: 年と日; competition_box: 大会の切替の置き場; competition_checks: 大会のキーから切替; day_button: 1日進める; matchday_button: 次の試合日まで; pending_button: 未消化の計算; save_button: 途中保存; back_button: 保存してセーブ選択へ; progress_box: 計算中の表示; progress_label: 進み具合; progress_bar: 進み具合の棒; cancel_button: 中止; message_label: 操作の結果; tabs: 成績と日程の切替; standings: 順位表; schedule: 日程と結果; _return_focus: 計算後にフォーカスを戻す先; _leave_confirm: 保存に失敗したまま戻る確認待ちか]
+#   責務: [GodotLeagueProgressView: リーグを進める画面です。大会の切替・日付進行・観戦予約・保存を状態クラスへ中継し、順位表と日程を表示します]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; date_label: 年と日; competition_box: 大会の切替の置き場; competition_checks: 大会のキーから切替; day_button: 1日進める; matchday_button: 次の試合日まで; pending_button: 未消化の計算; watch_button: 予約の試合を観戦する; save_button: 途中保存; back_button: 保存してセーブ選択へ; progress_box: 計算中の表示; progress_label: 進み具合; progress_bar: 進み具合の棒; cancel_button: 中止; message_label: 操作の結果; tabs: 成績と日程の切替; standings: 順位表; schedule: 日程と結果; _return_focus: 計算後にフォーカスを戻す先; _leave_confirm: 保存に失敗したまま戻る確認待ちか]
 # }
 class_name GodotLeagueProgressView
 extends Control
 
 signal back_requested
+signal watch_requested(fixture_id: String)
 
 const LEAVE_CONFIRM: String = "もう一度押すと、保存せずにセーブ選択へ戻ります"
 
@@ -16,6 +17,7 @@ var competition_checks: Dictionary = {}
 var day_button: Button
 var matchday_button: Button
 var pending_button: Button
+var watch_button: Button
 var save_button: Button
 var back_button: Button
 var progress_box: VBoxContainer
@@ -77,23 +79,28 @@ func _ready() -> void:
 	message_label.accessibility_name = "操作の結果"
 	message_label.size_flags_vertical = Control.SIZE_FILL
 	side.add_child(message_label)
+	var main: VBoxContainer = VBoxContainer.new()
+	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.add_theme_constant_override("separation", 6)
+	body.add_child(main)
 	tabs = TabContainer.new()
-	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(tabs)
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main.add_child(tabs)
 	standings = GodotLeagueStandingsPanel.new()
 	standings.name = "成績"
 	tabs.add_child(standings)
 	schedule = GodotLeagueSchedulePanel.new()
 	schedule.name = "日程と結果"
 	tabs.add_child(schedule)
+	watch_button = _button(main, "観戦する")
 	day_button.pressed.connect(_on_day_pressed)
 	matchday_button.pressed.connect(_on_matchday_pressed)
 	pending_button.pressed.connect(_on_pending_pressed)
 	cancel_button.pressed.connect(_on_cancel_pressed)
 	save_button.pressed.connect(_on_save_pressed)
 	back_button.pressed.connect(_on_back_pressed)
-	if not session.state.watch_fixture_id.is_empty():
-		session.message = "観戦はまだ使えないため、観戦予約の試合もここで計算します"
+	watch_button.pressed.connect(_on_watch_pressed)
+	schedule.reserve_requested.connect(_on_reserve_requested)
 	refresh()
 
 
@@ -124,12 +131,15 @@ func _exit_tree() -> void:
 
 # {
 #   責務: [focus_start: 最初の操作へフォーカスを移します]
-#   処理: [1: 計算中は中止、それ以外は次の試合日のボタンにします]
+#   処理: [1: 計算中は中止、観戦できる予約があれば観戦、それ以外は次の試合日のボタンにします]
 #   引数: []
 #   戻り値: [void]
 # }
 func focus_start() -> void:
-	(cancel_button if session.is_busy() else matchday_button).grab_focus()
+	if session.is_busy():
+		cancel_button.grab_focus()
+		return
+	(matchday_button if watch_button.disabled else watch_button).grab_focus()
 
 
 # {
@@ -156,8 +166,26 @@ func refresh() -> void:
 	progress_bar.value = session.batch.completed
 	cancel_button.disabled = session.batch.cancelling
 	message_label.text = session.status_text()
+	_refresh_watch_button()
 	standings.show_session(session)
 	schedule.show_session(session)
+
+
+# {
+#   責務: [_refresh_watch_button: 観戦ボタンに予約の対戦を出し、観戦できる時だけ有効にします]
+#   処理: [1: 予約があれば対戦名を文言と読み上げ名に入れます; 2: 現在日までの未消化にある時だけ押せるようにします]
+#   引数: []
+#   戻り値: [void]
+# }
+func _refresh_watch_button() -> void:
+	var fixture: Dictionary = session.state.fixture_by_id(session.state.watch_fixture_id)
+	var text: String = "観戦する"
+	if not fixture.is_empty():
+		text += "（予約: %s vs %s）" % [str(fixture.get("home_name", "")), str(fixture.get("away_name", ""))]
+	watch_button.text = text
+	watch_button.tooltip_text = text
+	watch_button.accessibility_name = text
+	watch_button.disabled = session.watchable_fixture_id().is_empty()
 
 
 # {
@@ -252,23 +280,60 @@ func _on_competition_toggled(_pressed: bool, kind: String, competition: String) 
 
 # {
 #   責務: [_on_day_pressed: 1日進めます]
-#   処理: [1: 状態に依頼して表示を整えます]
+#   処理: [1: 状態に依頼して表示を整えます; 2: 予約の試合の日なら観戦を要求します]
 #   引数: []
 #   戻り値: [void]
 # }
 func _on_day_pressed() -> void:
 	session.advance_day()
 	_after_operation()
+	_emit_watch_request()
 
 
 # {
 #   責務: [_on_matchday_pressed: 次の試合日まで進めます]
-#   処理: [1: 状態に依頼して表示を整えます]
+#   処理: [1: 状態に依頼して表示を整えます; 2: 予約の試合の日なら観戦を要求します]
 #   引数: []
 #   戻り値: [void]
 # }
 func _on_matchday_pressed() -> void:
 	session.advance_matchday()
+	_after_operation()
+	_emit_watch_request()
+
+
+# {
+#   責務: [_emit_watch_request: 日付を進めて観戦の要求が出ていれば、画面の切替を依頼します]
+#   処理: [1: 要求を受け取り、あれば通知します（通知で画面が外れるため、ハンドラの最後に呼びます）]
+#   引数: []
+#   戻り値: [void]
+# }
+func _emit_watch_request() -> void:
+	var fixture_id: String = session.take_watch_request()
+	if not fixture_id.is_empty():
+		watch_requested.emit(fixture_id)
+
+
+# {
+#   責務: [_on_watch_pressed: 予約の試合の観戦を要求します]
+#   処理: [1: 観戦できる試合があれば通知します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_watch_pressed() -> void:
+	var fixture_id: String = session.watchable_fixture_id()
+	if not fixture_id.is_empty():
+		watch_requested.emit(fixture_id)
+
+
+# {
+#   責務: [_on_reserve_requested: 観戦予約を切り替えて表示を整えます]
+#   処理: [1: 状態に依頼して表示を更新します]
+#   引数: [fixture_id: 試合ID]
+#   戻り値: [void]
+# }
+func _on_reserve_requested(fixture_id: String) -> void:
+	session.toggle_watch(fixture_id)
 	_after_operation()
 
 

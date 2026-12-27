@@ -125,6 +125,48 @@ class LeagueScheduleTests(unittest.TestCase):
         self.assertEqual(len(manager.last_results), 2)
         self.assertEqual({result["league"] for result in manager.last_results}, {"Aリーグ", "Bリーグ"})
 
+    # {
+    #   責務: [test_watch_keeps_same_day_results_and_drops_other_days: 同日の裏計算の結果を残し、観戦の結果を足し、別の日の結果を外すことを確かめます]
+    #   処理: [1: 同日の試合Aを裏計算の結果として記録する; 2: 同日の別の試合Bを観戦の結果として記録する; 3: 前日の結果が外れ、AとBが重複なく並ぶことを確かめる; 4: 記録済みのBは再度の記録で増えないことを確かめる]
+    #   引数: []
+    #   戻り値: [void: 試験の結果を検証します]
+    # }
+    def test_watch_keeps_same_day_results_and_drops_other_days(self):
+        choices = [deepcopy(choice) for choice in discover_team_choices()[:4]]
+        for index, choice in enumerate(choices):
+            choice["league"] = "Aリーグ" if index < 2 else "Bリーグ"
+        manager = LeagueManager(choices)
+        manager.selected_leagues = {"Aリーグ", "Bリーグ"}
+        first_day = min(fixture["day"] for fixture in manager.fixtures)
+        manager.day = first_day
+        due = manager.fixtures_on_day(first_day, unplayed_only=True)
+        self.assertGreaterEqual(len(due), 2)
+        first, second = due[0], due[1]
+
+        stale = deepcopy(manager.result_from_fixture(first))
+        stale["fixture_id"] = "stale-previous-day"
+        stale["day"] = first_day - 1
+        manager.last_results = [stale]
+
+        manager.apply_headless_results([
+            {"fixture_id": first["id"], "home_score": 1, "away_score": 0, "engine_steps": 10800}
+        ])
+        self.assertEqual([result["fixture_id"] for result in manager.last_results], [first["id"]])
+
+        manager.complete_watched_fixture(second["id"], 0, 2)
+        ids = [result["fixture_id"] for result in manager.last_results]
+        self.assertNotIn("stale-previous-day", ids)
+        self.assertEqual(sorted(ids), sorted([first["id"], second["id"]]))
+        self.assertEqual(len(ids), len(set(ids)))
+        keys = [(result["league"], int(result["round"]), str(result["home_name"])) for result in manager.last_results]
+        self.assertEqual(keys, sorted(keys))
+        watched_result = next(result for result in manager.last_results if result["fixture_id"] == second["id"])
+        self.assertTrue(watched_result["watched"])
+
+        # 記録済みの試合を再度観戦しても、結果は増えません。
+        self.assertEqual(manager.complete_watched_fixture(second["id"], 5, 5), [])
+        self.assertEqual(len(manager.last_results), 2)
+
     def test_incomplete_headless_result_does_not_enter_standings(self):
         manager = LeagueManager(discover_team_choices())
         fixture = next(fixture for fixture in manager.fixtures if not fixture.get("played"))

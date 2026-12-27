@@ -65,6 +65,21 @@ static func toggle_tournament(state: LeagueSeasonState, tournament_name: String)
 
 
 # {
+#   責務: [toggle_watch: 観戦予約を、Python参照のtoggle_watchと同じ規則で切り替えます（予約は常に1件です）]
+#   処理: [1: 試合が無い・消化済み・大会が未選択なら何もしません; 2: 同じ試合なら解除し、別の試合なら付け替えます; 3: 保存を要求します]
+#   引数: [state: リーグ進行の状態; fixture_id: 試合ID]
+#   戻り値: [bool: 予約の状態を変えたらtrue]
+# }
+static func toggle_watch(state: LeagueSeasonState, fixture_id: String) -> bool:
+	var fixture: Dictionary = state.fixture_by_id(fixture_id)
+	if fixture.is_empty() or fixture.get("played", false) == true or not LeagueSeasonProgress.fixture_selected(state, fixture):
+		return false
+	state.watch_fixture_id = "" if state.watch_fixture_id == fixture_id else fixture_id
+	state.request_save()
+	return true
+
+
+# {
 #   責務: [_due_fixtures: 指定の大会の、現在日までの未消化の試合を返します]
 #   処理: [1: キーの値が一致し未消化で、日が現在日以下の試合を集めます（日が無い試合は除きます）]
 #   引数: [state: 状態; key: 大会を表すキー（leagueかtournament）; name: 大会名]

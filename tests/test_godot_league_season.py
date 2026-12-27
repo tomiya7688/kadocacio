@@ -25,6 +25,7 @@ REQUIRED_EVENTS = {
     "watch_hit",
     "watch_missed",
     "watched_completed",
+    "watched_with_same_day_results",
     "year_switch",
     "year_three",
     "fulltime_ignored",
