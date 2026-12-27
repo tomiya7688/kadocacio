@@ -22,6 +22,36 @@ ver num.num.num
 
 ---
 
+ver 0.7.135
+
+Godot版の試合表示に、ボール保持者の名前・行動・体力バーを追加しました（#135）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_owner_label.gd
+
+  保持者の行動名と体力バーの色の規則
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更履歴
+
+- doc/Godot試合表示.md / doc/クラス一覧.md / godot/README.md
+
+  保持者の表示の設計と対応表
+
+- godot/scripts/app/match_view/match_frame_player.gd / match_frame_reader.gd / match_player_node.gd
+
+  保持者の名前・行動・体力を読み取り、頭上に表示
+
+- godot/tests/match_view_tests.gd
+
+  行動名の優先順・体力の色の境界・表示の切替の検査
+
+---
+
 ver 0.7.134
 
 勝敗予想の照合に控えのいるケースを加え、照合データの作成ツールに試験を追加しました（#135）

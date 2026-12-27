@@ -9,7 +9,7 @@ extends RefCounted
 
 # {
 #   責務: [read: 現在の試合状態を新しいMatchFrameへ写します]
-#   処理: [1: 得点・時計・案内・停止と速度を写します; 2: ボールと両チームの選手の座標を写します]
+#   処理: [1: 得点・時計・案内・停止と速度を写します; 2: ボールと両チームの選手の座標を写します; 3: ボール保持者だけ名前・行動・体力の残量比を写します]
 #   引数: [kernel: 開始済みの試合核]
 #   戻り値: [MatchFrame: 演算と共有しない値。時間と乱数は進めません]
 # }
@@ -43,6 +43,11 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 			item.velocity = Vector2(player.velocity.x, player.velocity.y)
 			item.direction = player.direction
 			item.sent_off = player.sent_off
+			item.owner = state.ball.owner == player
+			if item.owner:
+				item.name = player.definition.name
+				item.action_label = MatchOwnerLabel.action_label(player.body.action_command, player.body.skill_command, player.body.technique_command, player.body.last_trap_style)
+				item.stamina_ratio = clampf(PlayerBodySystem.stamina_ratio(player), 0.0, 1.0)
 			frame.players.append(item)
 	return frame
 

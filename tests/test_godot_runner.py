@@ -464,6 +464,34 @@ class GodotRunnerTests(unittest.TestCase):
         focal = {int(key): value for key, value in re.findall(r"(\d+): ([\d.]+)", constant("FOCAL_LENGTHS"))}
         self.assertEqual({key: float(value) for key, value in focal.items()}, settings.CAMERA_FOCAL_LENGTHS)
 
+    def test_owner_label_palette_follows_python_rendering(self):
+        import ast
+
+        folder = runner.GODOT_PROJECT / "scripts" / "app" / "match_view"
+        source = "".join(
+            (folder / name).read_text(encoding="utf-8") for name in ("match_player_node.gd", "match_owner_label.gd")
+        )
+        python_root = runner.GODOT_PROJECT.parent / "scripts"
+        python_rendering = (python_root / "app" / "rendering.py").read_text(encoding="utf-8")
+        # pygameを読み込まずに設定値の定数だけを取り出します。
+        settings_tree = ast.parse((python_root / "core" / "settings.py").read_text(encoding="utf-8"))
+        settings = {
+            target.id: ast.literal_eval(node.value)
+            for node in settings_tree.body if isinstance(node, ast.Assign)
+            for target in node.targets if isinstance(target, ast.Name) and target.id in ("INK", "CREAM", "GOLD", "HOME_RED")
+        }
+        height = re.search(r"const OWNER_LABEL_HEIGHT\b[^=]*= ([\d.]+) \* MatchPitchSpace\.PLAYER_VISUAL_SCALE", source)
+        self.assertEqual(float(height.group(1)), 63.0)
+        self.assertIn("63 * PLAYER_VISUAL_SCALE", python_rendering)
+        godot_colors = {tuple(int(value) for value in match) for match in re.findall(r"Color8\((\d+), (\d+), (\d+)\)", source)}
+        for name, rgb in (
+            ("INK", settings["INK"]), ("CREAM", settings["CREAM"]), ("GOLD", settings["GOLD"]), ("HOME_RED", settings["HOME_RED"]),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(tuple(rgb), godot_colors)
+        self.assertIn("(73, 190, 103)", python_rendering)
+        self.assertIn((73, 190, 103), godot_colors)
+
     def test_timeout_bounds(self):
         self.assertEqual(runner.positive_timeout("0.5"), 0.5)
         for value in ("0", "-1", "901", "inf", "nan"):
