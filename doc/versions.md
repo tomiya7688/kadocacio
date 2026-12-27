@@ -60,6 +60,96 @@ Godot版で、途中でやめた試合のデータの一部がメモリに残る
 
 ---
 
+ver 0.7.137
+
+リーグ定義の一覧・表示・検査をコマンドからできるようにしました（#116）
+
+追加したファイル
+
+- scripts/core/color_text.py
+
+  色の文字列（#RRGGBB）を読む処理を、画面に依存しない場所へ分けました
+
+- scripts/league/league_definition_checker.py
+
+  リーグ定義の中身を検査し、誤りと注意を場所つきで返します
+
+- scripts/league/league_definition_problem.py
+
+  検査で見つけた問題1件の形です
+
+- scripts/league/league_definition_service.py
+
+  リーグ定義の一覧・内容・検査を、ゲームの画面なしで行う共通の処理です
+
+- scripts/league/league_rules.py
+
+  リーグの上限数や文字数などの決まりを1か所にまとめました
+
+- scripts/league/league_template_entry.py
+
+  見つけたテンプレート1件の形です
+
+- scripts/tools/league_definitions.py
+
+  list・show・validate の3つの操作をするコマンドです。読むだけで、書き換えません
+
+- tests/test_league_definition_service.py
+
+  リーグ定義の一覧・内容・検査を、ゲームの画面なしで行う共通の処理です
+
+- tests/test_league_definitions_cli.py
+
+  コマンドの終了コードと出力の試験です
+
+変更したファイル
+
+- doc/versions.md
+
+  この項目を足しました
+
+- doc/クラス一覧.md
+
+  新しいクラスを足しました
+
+- doc/実行時データ配置.md
+
+  leagues.json をコマンドで検査できることを書きました
+
+- doc/開発者CLI契約.md
+
+  契約に合わせたツールとして足しました
+
+- doc/開発者ツール対応表.md
+
+  コマンドの使い方と扱うファイルを足しました
+
+- scripts/core/CONTEXT.md
+
+  色を読む処理の置き場所を書きました
+
+- scripts/core/settings.py
+
+  色を読む処理を color_text.py から使うようにしました
+
+- scripts/league/CONTEXT.md
+
+  新しいファイルの役割を書きました
+
+- scripts/league/league_manager.py
+
+  上限数や文字数を league_rules.py から使うようにしました。動きは変わりません
+
+- scripts/league/league_templates.py
+
+  表示名の決め方を1つの関数にまとめ、コマンドと共用しました
+
+- scripts/tools/CONTEXT.md
+
+  新しいコマンドの役割を書きました
+
+---
+
 ver 0.7.136
 
 Godot版のリーグ進行に、観戦予約と3D観戦の結果記録を追加しました（#136）

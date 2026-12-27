@@ -108,6 +108,7 @@ Forbidden / avoid:
 - `godot_throw_in_fixture.py`
 - `godot_ui_contract.py`
 - `issue_priority.py`
+- `league_definitions.py`
 - `league_evaluation_report.py`
 - `league_evaluation_runner.py`
 - `league_stress_test.py`
