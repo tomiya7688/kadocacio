@@ -79,7 +79,7 @@ func show_frame(frame: MatchFrame, dt: float) -> void:
 			add_child(node)
 			node.setup(_colors.primary[item.side] as Color, _colors.secondary[item.side] as Color, _colors.number[item.side] as Color)
 			players.append(node)
-		players[index].show_state(item)
+		players[index].show_state(item, frame.simulation_elapsed)
 	ball.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, maxf(frame.ball.z, MatchPitchSpace.BALL_RADIUS))
 	ball_shadow.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, 1.4)
 	if frame.paused or frame.phase != "PLAYING":
