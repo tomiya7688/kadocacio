@@ -46,6 +46,10 @@ func _run() -> void:
 	await _check_controller_stops()
 	await _check_watch_modes()
 	await _check_watch_interruptions()
+	await _check_past_leftovers("過去7", 5, 5, 7)
+	await _check_past_leftovers("過去3と5の当日", 3, 5, 5)
+	await _check_past_leftovers("過去3と5の後日", 3, 5, 7)
+	await _check_menu_transitions()
 	_app.queue_free()
 	await _settle()
 	_finish()
@@ -553,6 +557,76 @@ func _check_watch_modes() -> void:
 		await _finish_match(watching, 0, 0 if fixture.get("fixture_type") == "REGULAR" else 1)
 		await _wait_until(func() -> bool: return _app.current_route == "league_progress")
 	_app.auto_progress.stop(null)
+
+
+# {
+#   責務: [_check_past_leftovers: 現在日以前に残った2試合が、誤停止も繰り返しも無く消化されてから日付が進むことを確かめます]
+#   処理: [1: リーグの試合を複製して2試合を指定の日へ置き、現在日を設定します; 2: 観戦を順に最後まで進めます; 3: 両方が1回ずつ記録されるまで日付が進まず、停止しないことを確かめます]
+#   引数: [name: セーブ名; first_day: 1件目の日; second_day: 2件目の日; today: 現在日]
+#   戻り値: [void]
+# }
+func _check_past_leftovers(name: String, first_day: int, second_day: int, today: int) -> void:
+	await _new_save(name, LeagueAutoConfig.WATCH_RANDOM)
+	var session: LeagueProgressSession = _view().session
+	var first: Dictionary = {}
+	for fixture: Dictionary in session.state.fixtures:
+		if fixture.get("league", "") == "Aリーグ" and fixture.get("fixture_type", "") == "REGULAR":
+			first = fixture
+			break
+	var second: Dictionary = first.duplicate(true)
+	second["id"] = str(first["id"]) + "-2"
+	first["day"] = first_day
+	second["day"] = second_day
+	session.state.fixtures.insert(session.state.fixtures.find(first) + 1, second)
+	session.state.day = today
+	var ids: Array = [str(first["id"]), str(second["id"])]
+	var watched: Array = []
+	await _start_auto()
+	for round_index: int in 3:
+		await _wait_until(func() -> bool: return _app.current_route == "match_view" or not _app.auto_progress.running)
+		if not _app.auto_progress.running or not ids.has(_app._league_match_id):
+			break
+		watched.append(_app._league_match_id)
+		_expect(_app._league_session.current_state.day == today, "the day does not advance while leftovers remain: " + name)
+		await _finish_match(_app.page as GodotMatchView, 2, 1)
+		await _wait_until(func() -> bool: return _app.current_route == "league_progress")
+	var state: LeagueSeasonState = _app._league_session.current_state
+	_expect(_app.auto_progress.running, "no false stop: %s %s" % [name, _view().session.message if _app.current_route == "league_progress" else ""])
+	_expect(state.fixture_by_id(str(ids[0])).get("played") == true and state.fixture_by_id(str(ids[1])).get("played") == true, "both leftovers are played: " + name)
+	_expect(not watched.is_empty() and watched[0] == ids[0] and (watched.size() < 2 or watched[1] == ids[1]), "each leftover is watched at most once: %s %s" % [name, watched])
+	_app.auto_progress.stop(null)
+	_app.show_route("menu")
+	await _settle()
+
+
+# {
+#   責務: [_check_menu_transitions: 進行画面の計算中と観戦中にメニューへ移ると、オートが止まることを確かめます]
+#   処理: [1: 計算中にメニューへ移り、停止・待ち合わせ・未記録を確かめます; 2: 観戦中にメニューへ移り、停止と未記録を確かめます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_menu_transitions() -> void:
+	var view: GodotLeagueProgressView = await _new_save("メニュー計算中", LeagueAutoConfig.WATCH_NONE)
+	_set_mode("gate")
+	await _start_auto()
+	await _wait_until(func() -> bool: return view.session.is_busy())
+	var left: LeagueProgressSession = view.session
+	var day: int = left.state.day
+	_app.show_route("menu")
+	await _settle()
+	await _frames(10)
+	_expect(_app.current_route == "menu" and not _app.auto_progress.running and not left.is_busy() and left.state.day == day and _played(left.state.fixtures) == 0, "the menu stops auto while computing")
+	_set_mode("ok")
+
+	await _new_save("メニュー観戦中", LeagueAutoConfig.WATCH_RANDOM)
+	await _start_auto()
+	await _watch_started()
+	var id: String = _app._league_match_id
+	var watched_state: LeagueSeasonState = _app._league_session.current_state
+	_app.show_route("menu")
+	await _settle()
+	await _frames(20)
+	_expect(_app.current_route == "menu" and not _app.auto_progress.running and watched_state.fixture_by_id(id).get("played") != true, "the menu stops auto while watching")
 
 
 # {
