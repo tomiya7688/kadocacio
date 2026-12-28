@@ -357,7 +357,7 @@ Python版のリーグ画面の「チーム別の戦績」（チームごとの�
 
 - 参照: `scripts/tools/godot_league_team_history_fixture.py` が、`LeagueManager` の戦績メソッドを必要な属性だけのスタブに束縛して、5つの場合（標準、古い保存の復元、読み飛ばせる壊れた値、初年度、結果の無い年度）の参照を作ります。文字列の大小の組は11件です。実行はgodot_runnerの `_run_league_team_history_check` で、`godot/tests/league_team_history_tests.gd` が293検査で照合します（失敗0）。Pythonが例外で止まる壊れた値と、nullの名前・IDは、Godot側だけで検査します。
 - `tests/test_godot_league_team_history.py` が16件で、参照の決定性、今季の消化済みの判定、同日の並び（同じチーム・同じ日・同じ回戦で試合IDだけが違う R9・R10 を、入力順 R9 → R10 で置き、Pythonの並び（日、回戦、試合IDの文字列）で R10 が先になることを確かめます）、名前だけの結果、復元の重複除去、読み飛ばし、初年度、空の年度、新しい名前の採用、選択肢の名前の優先、文字列の大小、複製、隔離した書き出しを確かめます。fixtureモジュールは文・分岐とも100%です。
-- `godot/tests/league_progress_screen_tests.gd` の `_check_team_history` が、切替、既定のチーム、前後の循環、一覧の選択と前後の一致、`<null>` の無い文字、過去の年でのチームの保持、今季の結果の記録による表の更新と年度・チームの保持、試合の記録で一覧を作り直さないこと、隠れている間は読まないこと、日程タブを開いている間は読まないこと、成績タブへ戻った時の最新化、開いた時の最新化、同じ一覧の時のフォーカスと一覧の保持、960×540と1280×720の配置、順位表が成績タブの残りの高さいっぱいに広がること、Enterでの戻りを確かめます。実行はgodot_runnerの `run_league_progress_checks`（ok 1595）です。
+- `godot/tests/league_progress_screen_tests.gd` の `_check_team_history` が、切替、既定のチーム、前後の循環、一覧の選択と前後の一致、`<null>` の無い文字、過去の年でのチームの保持、今季の結果の記録による表の更新と年度・チームの保持、試合の記録で一覧を作り直さないこと、隠れている間は読まないこと、日程タブを開いている間は読まないこと、成績タブへ戻った時の最新化、開いた時の最新化、同じ一覧の時のフォーカスと一覧の保持、960×540と1280×720の配置、順位表が成績タブの残りの高さいっぱいに広がること、Enterでの戻りを確かめます。実行はgodot_runnerの `run_league_progress_checks`（ok 1797）です。
 - 順位表の先頭の行が辞書でない・IDが空の時は、`GodotLeagueTeamHistoryPanel.first_team_id` が読み飛ばして次の行を使います。
 
 ## 第十段: オート進行

@@ -59,10 +59,17 @@ class RecordingRng:
 #   引数: [fid: 試合ID; home: ホームのID; away: アウェイのID; played: 消化済みか; league: リーグ名; kind: 種類; tournament: 大会名]
 #   戻り値: [dict: 試合の辞書]
 # }
-def match_row(fid: str, home: str, away: str, played: bool = False, league: str = "A", kind: str = "REGULAR", tournament: str = "") -> dict:
+def match_row(
+    fid: str, home: str, away: str, played: bool = False, league: str = "A", kind: str = "REGULAR", tournament: str = ""
+) -> dict:
     return {
-        "id": fid, "home_id": home, "away_id": away, "played": played,
-        "league": league, "fixture_type": kind, "tournament": tournament,
+        "id": fid,
+        "home_id": home,
+        "away_id": away,
+        "played": played,
+        "league": league,
+        "fixture_type": kind,
+        "tournament": tournament,
     }
 
 
@@ -73,7 +80,12 @@ def match_row(fid: str, home: str, away: str, played: bool = False, league: str 
 #   戻り値: [list[dict]: 照合の場合の一覧]
 # }
 def choice_cases() -> list[dict]:
-    fixtures = [match_row("m1", "a", "b"), match_row("m2", "c", "d"), match_row("m3", "d", "a", True), match_row("m4", "b", "c")]
+    fixtures = [
+        match_row("m1", "a", "b"),
+        match_row("m2", "c", "d"),
+        match_row("m3", "d", "a", True),
+        match_row("m4", "b", "c"),
+    ]
     lists = {"mixed": fixtures, "empty": [], "all_played": [match_row("p1", "a", "b", True)]}
     cases = []
     for name, rows in lists.items():
@@ -83,11 +95,18 @@ def choice_cases() -> list[dict]:
                     config = LeagueAutoProgressConfig(watch_mode=mode, speed_multiplier=3, focus_team_id=focus)
                     rng = RecordingRng(index)
                     chosen = choose_auto_watch_fixture(rows, config, rng)
-                    cases.append({
-                        "list": name, "fixtures": rows, "mode": mode, "focus": focus, "index": index,
-                        "candidates": rng.seen, "chosen": "" if chosen is None else chosen["id"],
-                        "normalized_mode": config.watch_mode,
-                    })
+                    cases.append(
+                        {
+                            "list": name,
+                            "fixtures": rows,
+                            "mode": mode,
+                            "focus": focus,
+                            "index": index,
+                            "candidates": rng.seen,
+                            "chosen": "" if chosen is None else chosen["id"],
+                            "normalized_mode": config.watch_mode,
+                        }
+                    )
     return cases
 
 
@@ -112,18 +131,26 @@ def speed_cases() -> list[dict]:
 #   引数: [name: 場合の名前; choices: チーム; fixtures: 試合; leagues: 選択中のリーグ; tournaments: 選択中の大会; focus: 指定ID]
 #   戻り値: [dict: 照合の場合]
 # }
-def focus_case(name: str, choices: list[dict], fixtures: list[dict], leagues: list[str], tournaments: list[str], focus: str) -> dict:
+def focus_case(
+    name: str, choices: list[dict], fixtures: list[dict], leagues: list[str], tournaments: list[str], focus: str
+) -> dict:
     manager = SimpleNamespace(
-        fixtures=fixtures, team_choices=choices,
-        selected_leagues=set(leagues), selected_tournaments=set(tournaments),
+        fixtures=fixtures,
+        team_choices=choices,
+        selected_leagues=set(leagues),
+        selected_tournaments=set(tournaments),
     )
     manager._fixture_selected = lambda fixture: LeagueManager._fixture_selected(manager, fixture)
     game = SimpleNamespace(league_manager=manager, league_auto_config=LeagueAutoProgressConfig(focus_team_id=focus))
     game.league_auto_focus_choices = lambda: Game.league_auto_focus_choices(game)
     Game.current_league_auto_focus_choice(game)
     return {
-        "name": name, "choices": choices, "fixtures": fixtures, "leagues": leagues,
-        "tournaments": tournaments, "focus": focus,
+        "name": name,
+        "choices": choices,
+        "fixtures": fixtures,
+        "leagues": leagues,
+        "tournaments": tournaments,
+        "focus": focus,
         "expected": [str(choice["id"]) for choice in game.league_auto_focus_choices()],
         "resolved": game.league_auto_config.focus_team_id,
     }
@@ -137,8 +164,12 @@ def focus_case(name: str, choices: list[dict], fixtures: list[dict], leagues: li
 # }
 def focus_cases() -> list[dict]:
     choices = [
-        {"id": "t1", "name": "delta"}, {"id": "t2", "name": "Bravo"}, {"id": "t3", "name": "alpha"},
-        {"id": "t4", "name": "alpha"}, {"id": "t5", "name": "青"}, {"id": "t6", "name": "Charlie"},
+        {"id": "t1", "name": "delta"},
+        {"id": "t2", "name": "Bravo"},
+        {"id": "t3", "name": "alpha"},
+        {"id": "t4", "name": "alpha"},
+        {"id": "t5", "name": "青"},
+        {"id": "t6", "name": "Charlie"},
     ]
     cup = match_row("c1", "t5", "t6", league="", kind="TOURNAMENT", tournament="杯")
     playoff = {**match_row("p1", "t2", "t4", league="", kind="PLAYOFF"), "upper_league": "A", "lower_league": "B"}
