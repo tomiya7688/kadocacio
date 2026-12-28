@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotLeagueProgressView: リーグを進める画面です。大会の切替・日付進行・観戦予約・保存を状態クラスへ中継し、順位表と日程を表示します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; date_label: 年と日; competition_box: 大会の切替の置き場; competition_checks: 大会のキーから切替; day_button: 1日進める; matchday_button: 次の試合日まで; pending_button: 未消化の計算; watch_button: 予約の試合を観戦する; save_button: 途中保存; back_button: 保存してセーブ選択へ; progress_box: 計算中の表示; progress_label: 進み具合; progress_bar: 進み具合の棒; cancel_button: 中止; message_label: 操作の結果; tabs: 成績と日程の切替; standings: 順位表; schedule: 日程と結果; _return_focus: 計算後にフォーカスを戻す先; _leave_confirm: 保存に失敗したまま戻る確認待ちか]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; date_label: 年と日; competition_box: 大会の切替の置き場; competition_checks: 大会のキーから切替; day_button: 1日進める; matchday_button: 次の試合日まで; pending_button: 未消化の計算; watch_button: 予約の試合を観戦する; save_button: 途中保存; back_button: 保存してセーブ選択へ; progress_box: 計算中の表示; progress_label: 進み具合; progress_bar: 進み具合の棒; cancel_button: 中止; message_label: 操作の結果; tabs: 成績と日程の切替; standings_tab: 成績の置き場（順位表と戦績を切り替えます）; history_button: 順位表とチーム別の戦績を切り替える押しボタン; standings: 順位表; team_history: チーム別の戦績; schedule: 日程と結果; _return_focus: 計算後にフォーカスを戻す先; _leave_confirm: 保存に失敗したまま戻る確認待ちか; _show_history: チーム別の戦績を表示中か]
 # }
 class_name GodotLeagueProgressView
 extends Control
@@ -9,6 +9,8 @@ signal back_requested
 signal watch_requested(fixture_id: String)
 
 const LEAVE_CONFIRM: String = "もう一度押すと、保存せずにセーブ選択へ戻ります"
+const HISTORY_SHOW_TEXT: String = "チーム別の戦績を見る"
+const HISTORY_HIDE_TEXT: String = "順位表に戻る"
 
 var session: LeagueProgressSession
 var date_label: Label
@@ -26,10 +28,14 @@ var progress_bar: ProgressBar
 var cancel_button: Button
 var message_label: RichTextLabel
 var tabs: TabContainer
+var standings_tab: VBoxContainer
+var history_button: Button
 var standings: GodotLeagueStandingsPanel
+var team_history: GodotLeagueTeamHistoryPanel
 var schedule: GodotLeagueSchedulePanel
 var _return_focus: Control = null
 var _leave_confirm: bool = false
+var _show_history: bool = false
 
 
 # {
@@ -86,9 +92,23 @@ func _ready() -> void:
 	tabs = TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main.add_child(tabs)
+	standings_tab = VBoxContainer.new()
+	standings_tab.name = "成績"
+	standings_tab.add_theme_constant_override("separation", 8)
+	tabs.add_child(standings_tab)
+	history_button = UiLayout.button(HISTORY_SHOW_TEXT)
+	history_button.custom_minimum_size.y = 40
+	history_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	history_button.pressed.connect(_on_history_pressed)
+	standings_tab.add_child(history_button)
 	standings = GodotLeagueStandingsPanel.new()
-	standings.name = "成績"
-	tabs.add_child(standings)
+	# 成績タブの残りの高さいっぱいに広げます（ボタンの下の余りを埋めます）。
+	standings.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	standings_tab.add_child(standings)
+	team_history = GodotLeagueTeamHistoryPanel.new()
+	team_history.visible = false
+	team_history.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	standings_tab.add_child(team_history)
 	schedule = GodotLeagueSchedulePanel.new()
 	schedule.name = "日程と結果"
 	tabs.add_child(schedule)
@@ -101,6 +121,7 @@ func _ready() -> void:
 	back_button.pressed.connect(_on_back_pressed)
 	watch_button.pressed.connect(_on_watch_pressed)
 	schedule.reserve_requested.connect(_on_reserve_requested)
+	tabs.tab_changed.connect(_on_tab_changed)
 	refresh()
 
 
@@ -168,6 +189,9 @@ func refresh() -> void:
 	message_label.text = session.status_text()
 	_refresh_watch_button()
 	standings.show_session(session)
+	# 戦績は見えている時だけ読み直します（隠れている間は試合が進んでも集計しません）。
+	if _team_history_visible():
+		team_history.show_session(session, standings.selected_league())
 	schedule.show_session(session)
 
 
@@ -265,6 +289,44 @@ func _restore_focus() -> void:
 	if target == null or not is_instance_valid(target) or not target.is_visible_in_tree() or (target is BaseButton and (target as BaseButton).disabled):
 		target = matchday_button
 	target.grab_focus()
+
+
+# {
+#   責務: [_on_history_pressed: 順位表とチーム別の戦績を切り替えます]
+#   処理: [1: 表示の状態を反転させ、押したボタンの文言と読み上げ名を合わせます; 2: 表示する方の表だけを見せます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_history_pressed() -> void:
+	_show_history = not _show_history
+	# 開く時は、隠れている間に進んだ試合を含めて最新の状態で読み直します。
+	if _team_history_visible():
+		team_history.show_session(session, standings.selected_league())
+	history_button.text = HISTORY_HIDE_TEXT if _show_history else HISTORY_SHOW_TEXT
+	history_button.accessibility_name = history_button.text
+	standings.visible = not _show_history
+	team_history.visible = _show_history
+
+
+# {
+#   責務: [_team_history_visible: チーム別の戦績が実際に見えているかを返します]
+#   処理: [1: 戦績を表示する設定かを確かめます; 2: 「成績」タブが選ばれているかを確かめます; 3: 両方を満たす時だけtrueにします]
+#   引数: []
+#   戻り値: [bool: 見えていればtrue]
+# }
+func _team_history_visible() -> bool:
+	return _show_history and tabs.get_current_tab_control() == standings_tab
+
+
+# {
+#   責務: [_on_tab_changed: タブを切り替えた時、戦績が見えるようになったら最新の内容に読み直します]
+#   処理: [1: 見えている時だけ戦績を読み直します; 2: 見えていなければ何もしません]
+#   引数: [_tab: 選ばれたタブの位置（使いません）]
+#   戻り値: [void]
+# }
+func _on_tab_changed(_tab: int) -> void:
+	if _team_history_visible():
+		team_history.show_session(session, standings.selected_league())
 
 
 # {
