@@ -23,6 +23,7 @@ from scripts.league.league_templates import (
     DEFAULT_TEMPLATE_ID,
     list_league_templates,
     save_template_payload,
+    template_display_name,
 )
 from scripts.tools.cli_exit_code import ExitCode
 from scripts.tools.cli_failure import CliFailure
@@ -62,7 +63,8 @@ DEFAULT_LEAGUES_PATH = PROJECT_ROOT / "leagues.json"
 # {
 #   責務: [_Template: 編集の対象テンプレートを、読んだ時点の内容として持つ]
 #   フィールド: [template_id: テンプレートID; path: 保存先のファイル; raw: 読んだバイト列; sha256: rawのSHA-256（16進小文字）;
-#     payload: JSONとして読んだ内容; leagues: リーグ一覧（元の内容）; tournaments: トーナメント一覧（元の内容）; name: テンプレート名（元の内容）]
+#     payload: JSONとして読んだ内容; leagues: リーグ一覧（元の内容）; tournaments: トーナメント一覧（元の内容）;
+#     name: テンプレート名（キーが無い時はゲームと同じ template_display_name の名前。キーがあれば値のまま）]
 # }
 class _Template:
     def __init__(self, template_id: str, path: Path, raw: bytes, payload: dict) -> None:
@@ -73,7 +75,8 @@ class _Template:
         self.payload = payload
         self.leagues: list = payload.get("リーグ一覧", [])
         self.tournaments: list = payload.get("トーナメント一覧", [])
-        self.name = str(payload.get("テンプレート名", ""))
+        # キーが無い標準・個別テンプレートも、ゲームが表示する名前を使う（空の名前で保存して検査に落ちないため）。
+        self.name = template_display_name(template_id, payload)
 
 
 # {

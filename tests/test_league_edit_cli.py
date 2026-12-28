@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts.core.paths import PROJECT_ROOT
 from scripts.league.league_definition_problem import DefinitionProblem
 from scripts.tools import league_edit as cli
 
@@ -531,6 +532,97 @@ class OperationCoverageTests(LeagueEditCliTestCase):
                 "--write",
             )
         self.assertEqual((code, self.rules(result)), (2, ["target-exists"]))
+
+
+class MissingNameAndRealFileTests(LeagueEditCliTestCase):
+    # {
+    #   責務: [MissingNameAndRealFileTests: テンプレート名のキーが無い標準・個別テンプレートと、配布中の実物の定義を、CLIが拒否せず扱えることを確かめる]
+    #   フィールド: [root・leagues・tpl は LeagueEditCliTestCase と同じ（一時フォルダ）]
+    # }
+
+    # {
+    #   責務: [test_nameless_standard_template_saves_with_game_name: テンプレート名の無い標準テンプレートで、計画は成功し保存後の名前がゲームの「標準テンプレート」になることを確かめる]
+    #   処理: [1: 名前の無い標準テンプレートを置く; 2: 計画の終了コードと警告を見る; 3: 保存して名前を確かめる; 4: 変更の無い操作は書かないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の結果を検証する]
+    # }
+    def test_nameless_standard_template_saves_with_game_name(self) -> None:
+        self.write_json(self.leagues, {"リーグ一覧": template_payload()["リーグ一覧"], "トーナメント一覧": []})
+        before = self.sha(self.leagues)
+        code, result = self.run_json("league-add", "試験リーグ")
+        self.assertEqual((code, result["status"]), (0, "pass"))
+        self.assertEqual(result["summary"]["name"], "標準テンプレート")
+        self.assertIn("template-name-missing", [issue["rule"] for issue in result["warnings"]])
+        code, result = self.run_json("team-remove", "team:none", "--league", "Aリーグ")
+        self.assertEqual(code, 0)
+        self.assertIn("変更はありません", result["summary"]["message"])
+        self.assertEqual(self.sha(self.leagues), before)
+        code, _result = self.run_json("league-add", "試験リーグ", "--expect-sha256", before, "--write")
+        self.assertEqual(code, 0)
+        saved = json.loads(self.leagues.read_text(encoding="utf-8"))
+        self.assertEqual(saved["テンプレート名"], "標準テンプレート")
+        self.assertIn("試験リーグ", [league["リーグ名"] for league in saved["リーグ一覧"]])
+
+    # {
+    #   責務: [test_nameless_individual_template_uses_its_id: テンプレート名の無い個別テンプレートで、名前がファイル名（テンプレートID）になることを確かめる]
+    #   処理: [1: 名前の無い個別テンプレートを置く; 2: 計画の名前を見る; 3: 保存して名前を確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の結果を検証する]
+    # }
+    def test_nameless_individual_template_uses_its_id(self) -> None:
+        self.write_json(self.tpl / "solo.json", {"リーグ一覧": template_payload()["リーグ一覧"], "トーナメント一覧": []})
+        code, result = self.run_json("league-add", "試験リーグ", "--template", "solo")
+        self.assertEqual((code, result["summary"]["name"]), (0, "solo"))
+        code, _result = self.run_json(
+            "league-add", "試験リーグ", "--template", "solo", "--expect-sha256", self.sha(self.tpl / "solo.json"), "--write"
+        )
+        self.assertEqual(code, 0)
+        saved = json.loads((self.tpl / "solo.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["テンプレート名"], "solo")
+
+    # {
+    #   責務: [test_real_definition_plans_every_operation: 配布中の実物の定義（写し）で、列挙した全操作の計画が終了コード0になり、実物は変わらないことを確かめる]
+    #   処理: [1: 実物を一時フォルダへ写す; 2: 全操作を計画で実行する; 3: 写しに --write も1回行う; 4: 実物のSHA-256が変わらないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の結果を検証する]
+    # }
+    def test_real_definition_plans_every_operation(self) -> None:
+        real = PROJECT_ROOT / "leagues.json"
+        real_before = hashlib.sha256(real.read_bytes()).hexdigest()
+        self.leagues.write_bytes(real.read_bytes())
+        real_payload = json.loads(self.leagues.read_text(encoding="utf-8"))
+        members = [team for league in real_payload["リーグ一覧"] for team in league.get("所属チーム", [])]
+
+        # {
+        #   責務: [loader: 試験用のチームIDの一覧を返す（実物の所属チームと新しいチーム）]
+        #   処理: [1: 所属チームを集め、新しいチームを足して並べる]
+        #   引数: []
+        #   戻り値: [list[str]: チームIDの一覧]
+        # }
+        def loader() -> list[str]:
+            return sorted(set(members + ["team:new"]))
+
+        operations = [
+            ("league-add", "試験リーグ"),
+            ("league-rename", "Aリーグ", "改Aリーグ"),
+            ("league-delete", "Cリーグ"),
+            ("tournament-add", "試験杯"),
+            ("tournament-rename", "Aton", "改Aton"),
+            ("tournament-delete", "Aton"),
+            ("tournament-configure", "Aton", "--rank-limit", "4"),
+            ("team-add", "team:new", "--league", "Cリーグ"),
+            ("team-remove", members[0], "--league", "Aリーグ"),
+            ("template-duplicate", "複製"),
+        ]
+        for argv in operations:
+            with self.subTest(action=argv[0]):
+                code, result = self.run_json(*argv, team_loader=loader)
+                self.assertEqual((code, result["status"]), (0, "pass"), result["errors"])
+        code, _result = self.run_json(
+            "league-add", "試験リーグ", "--expect-sha256", self.sha(self.leagues), "--write", team_loader=loader
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(hashlib.sha256(real.read_bytes()).hexdigest(), real_before)
 
 
 if __name__ == "__main__":
