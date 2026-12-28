@@ -74,9 +74,11 @@ func _test_list_key() -> void:
 	state.fixtures[0]["played"] = true
 	_expect(LeagueTeamHistory.team_list_key(state) == before, "a played match keeps the team list key")
 	state.choices_by_id["t1"] = {"id": "t1", "name": "Beta"}
-	_expect(LeagueTeamHistory.team_list_key(state) != before, "a renamed choice changes the team list key")
+	var renamed: Array = LeagueTeamHistory.team_list_key(state)
+	_expect(renamed != before, "a renamed choice changes the team list key")
+	# 履歴の追加は、名前を変えた後の条件を基準にして比べます（名前の変更だけで成功しないようにするため）。
 	state.history = [{"year": 1, "leagues": {}}]
-	_expect(LeagueTeamHistory.team_list_key(state) != before, "a new history entry changes the team list key")
+	_expect(LeagueTeamHistory.team_list_key(state) != renamed, "a new history entry changes the team list key")
 
 
 # {
