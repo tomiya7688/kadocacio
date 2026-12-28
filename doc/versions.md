@@ -78,6 +78,10 @@ ver 0.7.143
 
   道具の一覧を更新
 
+- tests/test_tournaments_and_ime.py
+
+  リーグ数の上限の読込み先を変更
+
 ---
 
 ver 0.7.142
