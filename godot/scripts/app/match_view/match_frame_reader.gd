@@ -9,7 +9,7 @@ extends RefCounted
 
 # {
 #   責務: [read: 現在の試合状態を新しいMatchFrameへ写します]
-#   処理: [1: 得点・時計・案内・停止と速度を写します; 2: ボールと両チームの選手の座標を写します; 3: ボール保持者だけ名前・行動・体力の残量比を写します]
+#   処理: [1: 得点・時計・案内・停止と速度を写します; 2: ボールと両チームの選手の座標と身体の姿勢の値を写します; 3: ボール保持者だけ名前・行動・体力の残量比を写します]
 #   引数: [kernel: 開始済みの試合核]
 #   戻り値: [MatchFrame: 演算と共有しない値。時間と乱数は進めません]
 # }
@@ -32,6 +32,7 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 	frame.away_shots = state.away.shots
 	frame.home_possession = state.home.possession
 	frame.away_possession = state.away.possession
+	frame.simulation_elapsed = state.clock.simulation_elapsed
 	frame.kickoff_preview = state.clock.state == "PLAYING" and state.clock.banner == "KICK OFF" and state.clock.banner_timer > 0.0 and state.clock.game_time <= 0.0001
 	frame.ball = Vector3(state.ball.position.x, state.ball.position.y, state.ball.position.z)
 	for team: TeamState in [state.home, state.away]:
@@ -42,6 +43,17 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 			item.position = Vector3(player.position.x, player.position.y, player.body.z)
 			item.velocity = Vector2(player.velocity.x, player.velocity.y)
 			item.direction = player.direction
+			var body: PlayerBodyState = player.body
+			item.kick_progress = body.kick_motion_progress
+			item.heading_motion = body.heading_motion
+			item.heading_timer = body.heading_motion_timer
+			item.heading_direction = Vector2(body.heading_direction_x, body.heading_direction_y)
+			item.fallen_timer = body.fallen_timer
+			item.relax_timer = body.relax_timer
+			item.slide_timer = body.slide_timer
+			item.slide_direction = Vector2(body.slide_direction_x, body.slide_direction_y)
+			item.knockback_timer = body.knockback_timer
+			item.knockback_velocity = Vector2(body.knockback_velocity.x, body.knockback_velocity.y)
 			item.sent_off = player.sent_off
 			item.owner = state.ball.owner == player
 			if item.owner:
