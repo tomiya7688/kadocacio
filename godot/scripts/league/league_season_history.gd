@@ -31,6 +31,16 @@ static func available_years(state: LeagueSeasonState) -> Array:
 #   戻り値: [Array: 順位行の配列]
 # }
 static func standings_for_year(state: LeagueSeasonState, league_name: String, year: int) -> Array:
+	return standings_ref_for_year(state, league_name, year).duplicate(true)
+
+
+# {
+#   責務: [standings_ref_for_year: 指定の年のリーグの順位表を、複製せずに返します（読むだけの呼び出し元用）]
+#   処理: [1: 今年は現在の順位表にします; 2: 過去の年は履歴の順位表をそのまま返し、無ければ空にします]
+#   引数: [state: リーグ進行の状態; league_name: リーグ名; year: 年]
+#   戻り値: [Array: 順位行の配列（呼び出し側は書き換えないこと）]
+# }
+static func standings_ref_for_year(state: LeagueSeasonState, league_name: String, year: int) -> Array:
 	if year == state.year:
 		return state.standings(league_name)
 	var leagues: Variant = _history_entry(state, year).get("leagues", {})
@@ -40,7 +50,7 @@ static func standings_for_year(state: LeagueSeasonState, league_name: String, ye
 	if not league is Dictionary:
 		return []
 	var table: Variant = (league as Dictionary).get("standings", [])
-	return (table as Array).duplicate(true) if table is Array else []
+	return table as Array if table is Array else []
 
 
 # {
@@ -54,6 +64,16 @@ static func promotion_events_for_year(state: LeagueSeasonState, year: int) -> Ar
 		return state.promotion_events.duplicate(true)
 	var events: Variant = _history_entry(state, year).get("promotion_events", [])
 	return (events as Array).duplicate(true) if events is Array else []
+
+
+# {
+#   責務: [entry_for_year: 指定の年の履歴を、読み取りのために返します]
+#   処理: [1: 年が一致する最初の履歴を、そのまま返します（呼び出し側は書き換えず、返す値は複製します）]
+#   引数: [state: リーグ進行の状態; year: 年]
+#   戻り値: [Dictionary: 履歴（無ければ空）]
+# }
+static func entry_for_year(state: LeagueSeasonState, year: int) -> Dictionary:
+	return _history_entry(state, year)
 
 
 # {

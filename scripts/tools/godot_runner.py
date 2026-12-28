@@ -149,6 +149,36 @@ def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int
 
 
 # {
+#   責務: [_run_league_team_history_check: チーム別戦績の読み出しを隔離fixtureで照合し、原本の不変を確かめます]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: 実行の後で原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: Godot照合の終了コード（成功は0）]
+# }
+def _run_league_team_history_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_team_history_fixture import write_fixture as write_team_history_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_team_history_fixture()
+    try:
+        return run_checked(
+            engine_command(
+                engine,
+                project,
+                "--headless",
+                "--script",
+                "res://tests/league_team_history_tests.gd",
+                "--",
+                "--oracle",
+                str(oracle),
+            ),
+            timeout,
+            ("KADOCALCIO_LEAGUE_TEAM_HISTORY_TESTS:",),
+        )
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
 #   責務: [_run_league_save_check: リーグのセーブ処理を隔離fixtureで照合し、Godotの保存をPythonで読み返します]
 #   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: Godotが書いたセーブを参照で読み返し、原本の指紋を照合します]
 #   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
@@ -373,6 +403,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         return status
     return _first_failure((
         lambda: _run_league_season_check(engine, project, timeout),
+        lambda: _run_league_team_history_check(engine, project, timeout),
         lambda: _run_league_save_check(engine, project, timeout),
         lambda: _run_league_editor_check(engine, project, timeout),
     ))
@@ -583,6 +614,32 @@ def run_slide_checks(engine: Path, project: Path, timeout: float) -> int:
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/slide_tests.gd", "--", "--fixture", str(fixture),
     ), timeout, ("KADOCALCIO_SLIDE_TESTS:",))
+
+
+# {
+#   責務: [run_match_pose_checks: 選手の姿勢の計算がPythonのdraw_playerの投影の点と一致するかを実Godotで検査する]
+#   処理: [1: Pythonの描画の式を多数の入力で動かし参照値を作る; 2: 実エンジンでmatch_pose_tests.gdを実行する; 3: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_match_pose_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_pose_fixture import write_pose_fixture
+
+    fixture = write_pose_fixture()
+    return run_checked(
+        engine_command(
+            engine,
+            project,
+            "--headless",
+            "--script",
+            "res://tests/match_pose_tests.gd",
+            "--",
+            "--fixture",
+            str(fixture),
+        ),
+        timeout,
+        ("KADOCALCIO_MATCH_POSE_TESTS:",),
+    )
 
 
 # {
@@ -1043,7 +1100,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_release_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
         status = check(engine, project, timeout)
         if status:
             return status

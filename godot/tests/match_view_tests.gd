@@ -52,6 +52,7 @@ func _run() -> void:
 		_test_camera()
 		_test_presentation()
 		_test_owner_label()
+		_test_pose()
 	_app = (load("res://scenes/app/bootstrap.tscn") as PackedScene).instantiate() as KadocalcioBootstrap
 	root.add_child(_app)
 	await _settle()
@@ -375,6 +376,104 @@ func _test_owner_label() -> void:
 	_expect(holder_node.stamina_back.visible and not holder_node.stamina_fill.visible, "empty stamina hides the fill and keeps the background")
 	root.remove_child(stage)
 	stage.free()
+
+
+# {
+#   責務: [_test_pose: 選手ノードの姿勢の反映（部品数・脚の向き・水平と直立の切替・退場・速い線・非有限と長さ0の入力）を確かめます]
+#   処理: [1: 部品数が姿勢で増えず、脚が腰から足へ向くことを確かめる; 2: 水平から直立へ戻り、一時停止の同じ値で動かないことを確かめる; 3: 退場で隠れ、速い線が速さで出ることを確かめる; 4: 非有限と長さ0の入力で壊れないことを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_pose() -> void:
+	var colors: MatchTeamColors = MatchTeamColors.from_choices({"primary": [50, 90, 130]}, {"primary": [10, 10, 10]})
+	var stage: MatchStage = MatchStage.new()
+	root.add_child(stage)
+	stage.setup(colors)
+	var runner: MatchFramePlayer = MatchFramePlayer.new()
+	runner.position = Vector3(100.0, -50.0, 0.0)
+	runner.velocity = Vector2(300.0, 0.0)
+	runner.number = 9
+	runner.direction = 1
+	var frame: MatchFrame = MatchFrame.new()
+	frame.phase = "PLAYING"
+	frame.simulation_elapsed = 1.3
+	frame.players.append(runner)
+	stage.show_frame(frame, 0.0)
+	var node: MatchPlayerNode = stage.players[0]
+	var parts: int = node.get_child_count()
+	_expect(node.trail.visible, "a fast run shows the trail")
+	var pose: Dictionary = MatchPlayerPose.compute(runner, 1.3)
+	var points: Dictionary = pose["points"] as Dictionary
+	var hip: Vector3 = _to_local(points["hip_l"] as Vector3, node)
+	var foot: Vector3 = _to_local(points["foot_l"] as Vector3, node)
+	var leg: Transform3D = node.legs[0].transform
+	_expect(leg.origin.is_equal_approx((hip + foot) * 0.5), "the leg sits midway between hip and foot")
+	_expect(leg.basis.z.is_equal_approx(foot - hip), "the leg points from hip to foot without a second rotation")
+	_expect(node.rotation.is_equal_approx(Vector3.ZERO), "the player node keeps no rotation")
+	var standing: Array[Transform3D] = []
+	for part: MeshInstance3D in [node.torso, node.legs[0], node.legs[1], node.arms[0], node.arms[1]]:
+		standing.append(part.transform)
+	stage.show_frame(frame, 0.5)
+	_expect(node.get_child_count() == parts, "the parts are not added for each frame")
+	_expect(node.legs[0].transform.is_equal_approx(leg), "a paused match gives the same pose")
+	runner.fallen_timer = 0.3
+	stage.show_frame(frame, 0.0)
+	_expect(not node.trail.visible, "lying down hides the trail")
+	_expect(not node.legs[0].transform.is_equal_approx(leg), "lying down changes the legs")
+	_expect(absf(node.shadow.transform.basis.x.length() - 48.0 / 21.0) < 0.001, "the shadow is long along the body when lying down")
+	runner.fallen_timer = 0.0
+	stage.show_frame(frame, 0.0)
+	_expect(node.legs[0].transform.is_equal_approx(leg) and node.torso.transform.is_equal_approx(standing[0]), "standing up restores the pose")
+	_expect(absf(node.shadow.transform.basis.x.length() - 1.0) < 0.001, "the shadow is round when standing")
+	runner.sent_off = true
+	stage.show_frame(frame, 0.0)
+	_expect(not node.visible, "a sent off player is hidden")
+	runner.sent_off = false
+	runner.velocity = Vector2(100.0, 0.0)
+	stage.show_frame(frame, 0.0)
+	_expect(node.visible and not node.trail.visible, "a slower run hides the trail")
+	var odd: MatchFramePlayer = MatchFramePlayer.new()
+	odd.position = Vector3(0.0, 0.0, 5.0)
+	odd.velocity = Vector2(NAN, 0.0)
+	odd.heading_motion = "DIVING"
+	odd.heading_direction = Vector2.ZERO
+	odd.kick_progress = 0.5
+	odd.knockback_timer = 0.2
+	odd.knockback_velocity = Vector2(0.0, 0.0)
+	var odd_frame: MatchFrame = MatchFrame.new()
+	odd_frame.phase = "PLAYING"
+	odd_frame.players.append(odd)
+	stage.show_frame(odd_frame, 0.0)
+	_expect(_transform_finite(node.legs[0].transform) and _transform_finite(node.arms[1].transform), "NaN and zero directions keep the parts finite")
+	_expect(_transform_finite(node.torso.transform) and _transform_finite(node.head.transform), "the torso and head stay finite")
+	var still: MeshInstance3D = node.arms[0]
+	node._place_segment(still, Vector3.ZERO, Vector3.ZERO, 0.01, Vector3.FORWARD)
+	_expect(_transform_finite(still.transform) and absf(still.transform.origin.x) < 0.00001 and absf(still.transform.origin.z) < 0.00001 and still.transform.origin.y >= 0.0, "a zero length limb stays at its point above the ground")
+	root.remove_child(stage)
+	stage.free()
+
+
+# {
+#   責務: [_to_local: 試合座標の点を、選手ノードの原点基準の3D座標へ変えます]
+#   処理: [1: 試合座標を3D座標へ変える; 2: ノードの原点を引く]
+#   引数: [point: 試合座標の点; node: 選手ノード]
+#   戻り値: [Vector3: ノード基準の3D座標]
+# }
+func _to_local(point: Vector3, node: MatchPlayerNode) -> Vector3:
+	return MatchPitchSpace.to_world(point.x, point.y, point.z) - node.position
+
+
+# {
+#   責務: [_transform_finite: 変換の基底と原点が全て有限かを返します]
+#   処理: [1: 3軸と原点の全成分を調べる]
+#   引数: [value: 調べる変換]
+#   戻り値: [bool: 全て有限ならtrue]
+# }
+func _transform_finite(value: Transform3D) -> bool:
+	for axis: Vector3 in [value.basis.x, value.basis.y, value.basis.z, value.origin]:
+		if not (is_finite(axis.x) and is_finite(axis.y) and is_finite(axis.z)):
+			return false
+	return true
 
 
 # {

@@ -165,6 +165,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
@@ -302,15 +303,19 @@ class GodotRunnerTests(unittest.TestCase):
                     "scripts.tools.godot_league_season_fixture.write_fixture",
                     return_value=(Path("season"), {"season": "hash"}),
                 ),
+                patch(
+                    "scripts.tools.godot_league_team_history_fixture.write_fixture",
+                    return_value=(Path("team_history"), {"team_history": "hash"}),
+                ),
                 patch("scripts.tools.godot_team_rank_fixture.write_fixture", return_value=Path("rank")),
                 patch("scripts.tools.godot_team_repair_fixture.write_fixture", return_value=Path("repair")),
                 patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
                 patch.object(runner, "run_checked", return_value=status) as checked,
             ):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
-                # 実行順は 元 → 編集 → ランク → チームファイル → 修復 → 日程 → リーグ進行 → セーブ → リーグ編集 です。
+                # 実行順は 元 → 編集 → ランク → チームファイル → 修復 → 日程 → リーグ進行 → 戦績 → セーブ → リーグ編集 です。
                 # 失敗した時は最初の段だけを照合して止まります。
-                stages = ("file", "editor", "team_file", "league", "season", "save", "league_editor")
+                stages = ("file", "editor", "team_file", "league", "season", "team_history", "save", "league_editor")
                 expected = [call({name: "hash"}) for name in (stages if status == 0 else stages[:1])]
                 self.assertEqual(unchanged.call_args_list, expected)
                 if status == 0:
@@ -418,6 +423,19 @@ class GodotRunnerTests(unittest.TestCase):
     #   引数: []
     #   戻り値: [None: 登録の誤りは試験失敗]
     # }
+    def test_match_pose_checks_run_the_pose_fixture_script(self):
+        with (
+            patch("scripts.tools.godot_pose_fixture.write_pose_fixture", return_value=Path("pose.json")) as writer,
+            patch.object(runner, "run_checked", return_value=4) as checked,
+        ):
+            self.assertEqual(runner.run_match_pose_checks(Path("engine"), Path("project"), 5), 4)
+        writer.assert_called_once_with()
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_pose_tests.gd", command)
+        self.assertEqual(["--fixture", str(Path("pose.json"))], command[-2:])
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_POSE_TESTS:",), markers)
+
     def test_match_view_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_match_view_checks(Path("engine"), Path("project"), 5), 3)
