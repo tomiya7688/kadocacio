@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueProgressSession: リーグを進める画面の状態です。日付進行・大会の切替・観戦予約と観戦結果の記録・裏の試合計算の順番・保存を、画面に依存せず扱います]
-#   フィールド: [store: セーブ置き場（保存先は設定済み）; state: 進行中の状態; batch: 裏の試合計算の順番; message: 直近の操作の結果; save_error: 直近の保存の失敗（成功なら空）; _confirm: 未消化を残して進む確認待ちの操作名; _watch_request: 日付を進めた日に観戦へ移る試合ID（画面が受け取ると空にします）]
+#   フィールド: [store: セーブ置き場（保存先は設定済み）; state: 進行中の状態; batch: 裏の試合計算の順番; message: 直近の操作の結果; save_error: 直近の保存の失敗（成功なら空）; _confirm: 未消化を残して進む確認待ちの操作名; _watch_request: 日付を進めた日に観戦へ移る試合ID（画面が受け取ると空にします）; auto_running: オート進行中か（手動の進行操作を受け付けず、チームが欠けた試合は計算せず未消化で残します）; stop_notice: 計算中にオートを止めた時の文（失敗が無ければ計算の後も残します）]
 #   補足: [状態の書換えは主スレッドだけで行います。計算中は状態を変える操作を受け付けません]
 # }
 class_name LeagueProgressSession
@@ -17,6 +17,8 @@ var state: LeagueSeasonState
 var batch: LeagueMatchBatch
 var message: String = ""
 var save_error: String = ""
+var auto_running: bool = false
+var stop_notice: String = ""
 var _confirm: String = ""
 var _watch_request: String = ""
 
@@ -110,12 +112,12 @@ func advance_matchday() -> void:
 
 # {
 #   責務: [compute_pending: 未消化で残っている試合を計算します]
-#   処理: [1: 計算中は何もしません; 2: 未消化の試合の計算を始めます]
+#   処理: [1: 計算中とオート中は何もしません; 2: 未消化の試合の計算を始めます]
 #   引数: []
 #   戻り値: [void]
 # }
 func compute_pending() -> void:
-	if is_busy():
+	if is_busy() or auto_running:
 		return
 	_confirm = ""
 	message = ""
@@ -124,12 +126,12 @@ func compute_pending() -> void:
 
 # {
 #   責務: [toggle: 大会の選択を切り替え、返った過去の試合を計算します]
-#   処理: [1: 計算中は何もしません; 2: 切り替えて保存します; 3: 過去の未消化の試合の計算を始めます]
+#   処理: [1: 計算中とオート中は何もしません; 2: 切り替えて保存します; 3: 過去の未消化の試合の計算を始めます]
 #   引数: [kind: leagueかtournament; name: 大会名]
 #   戻り値: [void]
 # }
 func toggle(kind: String, name: String) -> void:
-	if is_busy():
+	if is_busy() or auto_running:
 		return
 	_confirm = ""
 	message = ""
@@ -140,12 +142,12 @@ func toggle(kind: String, name: String) -> void:
 
 # {
 #   責務: [toggle_watch: 観戦予約を切り替えて保存します]
-#   処理: [1: 計算中は何もしません; 2: 規則に沿って予約を切り替え、変わった時だけ保存して結果を文にします]
+#   処理: [1: 計算中とオート中は何もしません; 2: 規則に沿って予約を切り替え、変わった時だけ保存して結果を文にします]
 #   引数: [fixture_id: 試合ID]
 #   戻り値: [void]
 # }
 func toggle_watch(fixture_id: String) -> void:
-	if is_busy() or not LeagueSelectionRules.toggle_watch(state, fixture_id):
+	if is_busy() or auto_running or not LeagueSelectionRules.toggle_watch(state, fixture_id):
 		return
 	_confirm = ""
 	message = "観戦予約を解除しました" if state.watch_fixture_id.is_empty() else "観戦予約しました"
@@ -162,7 +164,7 @@ func watchable_fixture_id() -> String:
 	if is_busy() or state.watch_fixture_id.is_empty():
 		return ""
 	for fixture: Dictionary in pending_fixtures():
-		if str(fixture.get("id", "")) == state.watch_fixture_id and _has_teams(fixture):
+		if str(fixture.get("id", "")) == state.watch_fixture_id and has_teams(fixture):
 			return state.watch_fixture_id
 	return ""
 
@@ -193,6 +195,45 @@ func watch_payload(fixture_id: String) -> Dictionary:
 	var away: Dictionary = (state.choices_by_id[str(fixture.get("away_id", ""))] as Dictionary).duplicate(true)
 	var seed_text: String = LeagueMatchSimulator.fixture_seed_text(fixture.get("id", ""), home.get("name", ""), away.get("name", ""))
 	return MatchViewSession.payload_for(home, away, WATCH_VENUE, seed_text)
+
+
+# {
+#   責務: [auto_begin: オート進行の1試合日を始めます。未消化の試合が無い時だけ日付を進めるため、手動の再確認を飛ばしません]
+#   処理: [1: 計算中は何もしません; 2: 観戦予約を選んだ試合へ置き換えます（観戦なしは空）; 3: 日付を進めるか、直近の結果を空にして保存します; 4: 保存に失敗したら何も始めません; 5: 観戦する試合があれば観戦を要求し、無ければ未消化の計算を始めます]
+#   引数: [watch_id: 観戦する試合ID（無ければ空）; advance: 次の試合日へ進めるか（未消化が無い時だけtrue）]
+#   戻り値: [void]
+# }
+func auto_begin(watch_id: String, advance: bool) -> void:
+	if is_busy() or (advance and not pending_fixtures().is_empty()):
+		return
+	_confirm = ""
+	message = ""
+	state.watch_fixture_id = watch_id
+	if advance:
+		LeagueSeasonProgress.advance_to_next_matchday(state)
+	else:
+		state.last_results = []
+	_persist()
+	if not save_error.is_empty():
+		return
+	if not watch_id.is_empty() and watchable_fixture_id() == watch_id:
+		_watch_request = watch_id
+		return
+	_start_batch(pending_fixtures())
+
+
+# {
+#   責務: [start_next_season: 次の試合日が無い時に、年末の日へ飛んで翌年へ進みます]
+#   処理: [1: 日を年末にして1日進め、保存します]
+#   引数: []
+#   戻り値: [bool: 年が変わればtrue]
+# }
+func start_next_season() -> bool:
+	var previous: int = state.year
+	state.day = LeagueSeasonProgress.YEAR_DAYS
+	LeagueSeasonProgress.advance_day(state)
+	_persist()
+	return state.year != previous
 
 
 # {
@@ -254,7 +295,9 @@ func poll() -> bool:
 	if not batch.poll():
 		return false
 	if not batch.is_busy():
-		message = batch.summary
+		# 計算中にオートを止めた時は、失敗が無ければ停止の文を残します。
+		message = stop_notice if not stop_notice.is_empty() and batch.failures().is_empty() and not batch.was_cancelled() else batch.summary
+		stop_notice = ""
 	return true
 
 
@@ -288,13 +331,13 @@ func status_text() -> String:
 
 # {
 #   責務: [_advance: 確認を挟んで日付を進め、その日の試合の計算を始めます]
-#   処理: [1: 未消化が残る場合は、同じ操作の2回目まで進めません; 2: 日付を進めて保存します; 3: その日に観戦予約の試合があれば計算を始めず観戦を要求します; 4: それ以外はその日の未消化の選択試合を計算します]
+#   処理: [1: 計算中とオート中は何もせず、未消化が残る場合は同じ操作の2回目まで進めません; 2: 日付を進めて保存します; 3: その日に観戦予約の試合があれば計算を始めず観戦を要求します; 4: それ以外はその日の未消化の選択試合を計算します]
 #   引数: [kind: dayかmatchday]
 #   戻り値: [void]
 #   補足: [順番は観戦、記録、同じ日の残りの計算です。チームが欠けた予約の試合は観戦せず、他の試合と一緒に計算します]
 # }
 func _advance(kind: String) -> void:
-	if is_busy():
+	if is_busy() or auto_running:
 		return
 	var pending: int = pending_fixtures().size()
 	if pending > 0 and _confirm != kind:
@@ -305,7 +348,7 @@ func _advance(kind: String) -> void:
 	message = ""
 	var watched: Variant = LeagueSeasonProgress.advance_day(state) if kind == "day" else LeagueSeasonProgress.advance_to_next_matchday(state)
 	_persist()
-	if watched is Dictionary and _has_teams(watched as Dictionary):
+	if watched is Dictionary and has_teams(watched as Dictionary):
 		_watch_request = state.watch_fixture_id
 		return
 	_start_batch(LeagueSeasonProgress.fixtures_on_day(state, state.day, true, true))
@@ -313,11 +356,14 @@ func _advance(kind: String) -> void:
 
 # {
 #   責務: [_start_batch: 渡された試合の計算を始め、その場で終わった時は結果の文を控えます]
-#   処理: [1: 空なら何もしません; 2: batch.startを呼び、全てすぐ終わった場合は結果の文を控えます]
+#   処理: [1: オート中はチームが欠けた試合を除き、空なら何もしません; 2: batch.startを呼び、全てすぐ終わった場合は結果の文を控えます]
 #   引数: [fixtures: 試合辞書の配列; keep_id: 直近の結果に残す観戦済みの試合ID（無ければ空）]
 #   戻り値: [void]
 # }
 func _start_batch(fixtures: Array, keep_id: String = "") -> void:
+	if auto_running:
+		# オート中はPython版の一括計算と同じく、チームが欠けた試合を記録せず未消化で残します。
+		fixtures = fixtures.filter(func(fixture: Dictionary) -> bool: return has_teams(fixture))
 	if fixtures.is_empty():
 		return
 	batch.start(fixtures, keep_id)
@@ -326,12 +372,12 @@ func _start_batch(fixtures: Array, keep_id: String = "") -> void:
 
 
 # {
-#   責務: [_has_teams: 試合の両チームの選択データがあるかを返します]
+#   責務: [has_teams: 試合の両チームの選択データがあるかを返します]
 #   処理: [1: ホームとアウェイのIDを調べます]
 #   引数: [fixture: 試合辞書]
 #   戻り値: [bool: 両方あればtrue]
 # }
-func _has_teams(fixture: Dictionary) -> bool:
+func has_teams(fixture: Dictionary) -> bool:
 	return state.choices_by_id.get(str(fixture.get("home_id", "")), null) != null and state.choices_by_id.get(str(fixture.get("away_id", "")), null) != null
 
 

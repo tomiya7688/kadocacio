@@ -71,6 +71,7 @@ Forbidden / avoid:
 - `godot_keeper_save_fixture.py`
 - `godot_kernel_fixture.py`
 - `godot_kick_fixture.py`
+- `godot_league_auto_fixture.py`
 - `godot_league_editor_fixture.py`
 - `godot_league_match_fixture.py`
 - `godot_league_save_fixture.py`
@@ -127,6 +128,7 @@ Forbidden / avoid:
 - `python_trust_check.py`
 - `reseed_k_league_teams.py`
 - `team_adjust.py`
+- `test_godot_league_auto.py`
 
 ## Child packages
 - `static_analysis/`

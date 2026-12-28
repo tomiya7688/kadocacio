@@ -1,6 +1,6 @@
 # {
 #   責務: [KadocalcioBootstrap: 起動の入口として、メニューと各画面の切り替え、設定画面、閉じる操作の扱いを行います。データの読み書きは持ちません]
-#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; _league_session: リーグ開始と進行の画面をまたいで持つ状態（メニューへ戻ると捨てます）; _league_match: リーグから観戦中の試合（それ以外はnull）; _league_match_id: リーグから観戦中の試合ID; _unsaved_watch_error: 保存できなかった観戦の結果の理由（別の画面へ移るまで保持）; _unsaved_watch_shown: 理由を見せたか（見せた後の次の閉じる操作は保存せずに終了します）; league_play: 進行画面の裏の計算関数（空なら実際の計算。検査で差し替えます）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
+#   フィールド: [preferences: 表示設定; catalog: 読込済みのチーム一覧; page: 表示中の画面; settings: 設定の重ね表示; current_route: 表示中の画面の名前; _content: 画面を載せる領域; _previous_focus: 設定を開く前のフォーカス; _pending_session: 観戦画面へ渡す試合（渡したら持ちません）; _league_session: リーグ開始と進行の画面をまたいで持つ状態（メニューへ戻ると捨てます）; _league_match: リーグから観戦中の試合（それ以外はnull）; _league_match_id: リーグから観戦中の試合ID; auto_progress: リーグのオート進行の状態（画面をまたいで持ち、メニューかセーブ選択へ移ると止めます）; _unsaved_watch_error: 保存できなかった観戦の結果の理由（別の画面へ移るまで保持）; _unsaved_watch_shown: 理由を見せたか（見せた後の次の閉じる操作は保存せずに終了します）; league_play: 進行画面の裏の計算関数（空なら実際の計算。検査で差し替えます）; quit_action: 終了の処理（検査で差し替えます）; _repository: 表示設定の保存口]
 #   補足: [試合の進行はmatch_view/が担当します]
 # }
 class_name KadocalcioBootstrap
@@ -31,6 +31,8 @@ var _league_session: LeagueStartSession
 # リーグの進行画面から観戦している間の試合です。進行画面は作り直すので、ここで持ちます。
 var _league_match: MatchViewSession
 var _league_match_id: String = ""
+# オート進行の状態です。設定はPython版と同じくアプリの実行中だけ保持します。
+var auto_progress: LeagueAutoProgress = LeagueAutoProgress.new()
 # 観戦の結果を保存できなかった理由です。別の画面（メニュー・リーグ開始）へ移るか、終了するまで保持します。
 var _unsaved_watch_error: String = ""
 # 理由を進行画面か設定の案内欄に見せたかです。
@@ -64,12 +66,30 @@ func _ready() -> void:
 	settings.hide()
 	settings.close_requested.connect(close_settings)
 	settings.display_changed.connect(_apply_display)
+	settings.auto_stop_requested.connect(_stop_auto_from_settings)
 	if not _repository.diagnostic.is_empty():
 		settings.status.text = _repository.diagnostic
 	_apply_display()
 	print("KADOCALCIO_BOOTSTRAP_READY")
 	if OS.get_cmdline_user_args().has("--smoke-exit"):
 		_request_exit.call_deferred()
+
+
+# {
+#   責務: [_process: オート中の観戦が終わったら、結果を短い間見せてから進行画面へ戻ります]
+#   処理: [1: オート中のリーグの観戦で、設定画面が閉じている時だけ扱います; 2: 進行が拒否された試合はオートを止めて画面に残します; 3: 結果欄が出て規定の秒がたてば、手動の「戻る」と同じ処理で記録して戻ります]
+#   引数: [delta: 経過秒]
+#   戻り値: [void]
+# }
+func _process(delta: float) -> void:
+	if not auto_progress.running or _league_match == null or not page is GodotMatchView or settings.visible:
+		return
+	var watching: GodotMatchView = page as GodotMatchView
+	if watching.playback != null and not watching.playback.error.is_empty():
+		auto_progress.stop(null, LeagueAutoProgress.PLAYBACK_STOPPED)
+		return
+	if (watching.playback == null or watching.hud.result_panel.visible) and auto_progress.wait_result(delta):
+		_return_from_league_match()
 
 
 # {
@@ -85,11 +105,14 @@ func _notification(what: int) -> void:
 
 # {
 #   責務: [_close_window: 未保存の編集があれば一度だけ止め、それ以外は終了します]
-#   処理: [1: チームエディタが拒否したら理由の見える状態にします; 2: 設定画面は閉じ、閉じられなければその案内欄にも理由を出します; 3: 前回の保存の失敗が未表示なら進行画面で理由を見せて留まります; 4: リーグの進行画面では計算のスレッドを待ち合わせます; 5: リーグの観戦が最後まで進んでいれば結果を記録し、保存に失敗したら理由を見せて留まります; 6: 拒否されなければ終了します]
+#   処理: [0: オート進行を止めます; 1: チームエディタが拒否したら理由の見える状態にします; 2: 設定画面は閉じ、閉じられなければその案内欄にも理由を出します; 3: 前回の保存の失敗が未表示なら進行画面で理由を見せて留まります; 4: リーグの進行画面では計算のスレッドを待ち合わせます; 5: リーグの観戦が最後まで進んでいれば結果を記録し、保存に失敗したら理由を見せて留まります; 6: 拒否されなければ終了します]
 #   引数: []
 #   戻り値: [void: 終了するか、画面に理由を示します]
 # }
 func _close_window() -> void:
+	# 閉じる操作の後に次の試合日へ進まないように、先にオートを止めます。
+	var stopping: LeagueProgressSession = (page as GodotLeagueProgressView).session if page is GodotLeagueProgressView else null
+	auto_progress.stop(stopping, LeagueAutoProgress.STOPPED)
 	if page is GodotTeamEditorView and not (page as GodotTeamEditorView).request_close():
 		if settings.visible:
 			close_settings()
@@ -148,7 +171,7 @@ func _show_unsaved_watch_error() -> void:
 
 # {
 #   責務: [show_route: 指定した画面へ切り替えます]
-#   処理: [1: 前の画面を外します; 2: シーンを作り、画面ごとの状態とシグナルをつなぎます（観戦画面には預かった試合を渡し、戻る先は試合テストならチーム選択、リーグの観戦なら進行画面です）]
+#   処理: [0: メニューとセーブ選択へ移る時はオート進行を止めます; 1: 前の画面を外します; 2: シーンを作り、画面ごとの状態とシグナルをつなぎます（観戦画面には預かった試合を渡し、戻る先は試合テストならチーム選択、リーグの観戦なら進行画面です）]
 #   引数: [route: 画面の名前]
 #   戻り値: [void: 画面を切り替えます]
 # }
@@ -161,6 +184,7 @@ func show_route(route: String) -> void:
 		# 別のリーグやメニューへ移ったら、古い保存の失敗の理由は残しません。
 		_unsaved_watch_error = ""
 		_unsaved_watch_shown = false
+		auto_progress.stop(null, LeagueAutoProgress.STOPPED)
 	if route == "menu":
 		_league_session = null
 	if page != null:
@@ -186,6 +210,8 @@ func show_route(route: String) -> void:
 	elif page is GodotLeagueProgressView:
 		var progress_session: LeagueProgressSession = _league_session.open_progress()
 		progress_session.batch.play = league_play
+		progress_session.auto_running = auto_progress.running
+		(page as GodotLeagueProgressView).auto = auto_progress
 		(page as GodotLeagueProgressView).session = progress_session
 	_content.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -248,7 +274,7 @@ func start_match(session: MatchViewSession) -> void:
 
 # {
 #   責務: [watch_league_fixture: 進行画面の予約の試合を観戦画面で始めます]
-#   処理: [1: 設定画面の表示中・進行画面以外・裏の計算中は無視します; 2: 裏の計算と同じ入力で試合を開始します; 3: 試合IDと試合核を控えて画面を切り替えます]
+#   処理: [1: 設定画面の表示中・進行画面以外・裏の計算中は無視します; 2: 裏の計算と同じ入力で試合を開始し、オート中は指定の速さにします（開始できなければオートを止めます）; 3: 試合IDと試合核を控えて画面を切り替えます]
 #   引数: [fixture_id: 観戦する試合ID]
 #   戻り値: [void]
 # }
@@ -257,8 +283,17 @@ func watch_league_fixture(fixture_id: String) -> void:
 		return
 	var payload: Dictionary = (page as GodotLeagueProgressView).session.watch_payload(fixture_id)
 	if payload.is_empty():
+		if auto_progress.running:
+			var progress_view: GodotLeagueProgressView = page as GodotLeagueProgressView
+			auto_progress.stop(progress_view.session, LeagueAutoProgress.UNSTARTABLE)
+			progress_view.refresh()
 		return
 	var match_session: MatchViewSession = MatchViewSession.from_payload(payload)
+	if not auto_progress.running:
+		# 以前の停止の文を、この観戦の後に出し直さないようにします。
+		auto_progress.notice = ""
+	if auto_progress.running and match_session.kernel != null:
+		match_session.kernel.apply({"kind": "SET_SPEED", "value": auto_progress.config.speed_multiplier})
 	_league_match = match_session
 	_league_match_id = fixture_id
 	start_match(match_session)
@@ -266,7 +301,7 @@ func watch_league_fixture(fixture_id: String) -> void:
 
 # {
 #   責務: [_return_from_league_match: リーグの観戦から進行画面へ戻り、最後まで進んでいれば記録します]
-#   処理: [1: 控えた試合を取り出して空にします（二重に記録しないためです）; 2: 進行画面を作り直します; 3: 記録できなければ理由を表示します]
+#   処理: [1: 控えた試合を取り出して空にします（二重に記録しないためです）; 2: 進行画面を作り直します; 3: 記録できなければ理由を表示し、オート中なら止めます（保存の失敗も止めます）]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -286,6 +321,14 @@ func _return_from_league_match() -> void:
 	var progress: GodotLeagueProgressView = page as GodotLeagueProgressView
 	if not progress.session.finish_watch(fixture_id, watched.kernel):
 		progress.session.message = LeagueProgressSession.WATCH_UNRECORDED if watched.error.is_empty() else "観戦を開始できませんでした: " + watched.error
+		# 同じ試合を自動で観戦し直し続けないように、オートを止めます。
+		if auto_progress.running:
+			auto_progress.stop(progress.session, progress.session.message + "\n" + LeagueAutoProgress.UNRECORDED)
+	elif auto_progress.running and not progress.session.save_error.is_empty():
+		auto_progress.stop(progress.session, LeagueAutoProgress.SAVE_FAILED)
+	elif not auto_progress.running and auto_progress.notice == LeagueAutoProgress.STOPPED:
+		progress.session.stop_notice = LeagueAutoProgress.STOPPED
+		progress.session.message = LeagueAutoProgress.STOPPED
 	progress.refresh()
 	progress.focus_start()
 
@@ -302,14 +345,37 @@ func _leave_team_editor() -> void:
 	show_route("menu")
 
 
+# {
+#   責務: [open_settings: 今の画面を隠して設定画面を開きます]
+#   処理: [1: オート進行中だけ停止のボタンを見せます; 2: 設定画面を表示してフォーカスを移します]
+#   引数: []
+#   戻り値: [void]
+# }
 func open_settings() -> void:
 	if settings.visible:
 		return
+	settings.auto_stop_button.visible = auto_progress.running
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	_previous_focus = weakref(focused) if focused != null else null
 	_content.hide()
 	settings.show()
 	settings.close_button.grab_focus()
+
+
+# {
+#   責務: [_stop_auto_from_settings: 設定画面の操作でオート進行を止めて閉じます]
+#   処理: [1: 進行画面があれば理由を表示して止め、観戦中なら状態だけ止めます; 2: 停止ボタンを隠して設定を閉じます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _stop_auto_from_settings() -> void:
+	var progress: GodotLeagueProgressView = page as GodotLeagueProgressView
+	auto_progress.stop(progress.session if progress != null else null, LeagueAutoProgress.STOPPED)
+	if progress != null:
+		progress.refresh()
+	settings.auto_stop_button.visible = false
+	settings.close_button.grab_focus()
+	close_settings()
 
 
 func close_settings() -> void:

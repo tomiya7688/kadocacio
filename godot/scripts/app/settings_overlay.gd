@@ -1,9 +1,14 @@
+# {
+#   責務: [GodotSettingsOverlay: 表示と希望値の設定欄を出し、オート進行中は停止の操作も出します]
+#   フィールド: [preferences: 保存する設定; cpu・modes・dimensions・fullscreen・gpu: 設定の部品; close_button: 閉じる; auto_stop_button: オート進行の停止; status: 案内]
+# }
 class_name GodotSettingsOverlay
 extends Control
 ## Native, keyboard/IME-capable settings controls. Simulation knobs are pending.
 
 signal close_requested
 signal display_changed
+signal auto_stop_requested
 
 var preferences: UiPreferences
 var cpu: SpinBox
@@ -12,9 +17,16 @@ var dimensions: OptionButton
 var fullscreen: CheckButton
 var gpu: CheckButton
 var close_button: Button
+var auto_stop_button: Button
 var status: Label
 
 
+# {
+#   責務: [_ready: 設定欄の部品を組み立てます]
+#   処理: [1: 設定の部品と案内を並べます; 2: 隠したオート停止と閉じるボタンを置きます]
+#   引数: []
+#   戻り値: [void]
+# }
 func _ready() -> void:
 	var column: VBoxContainer = UiLayout.page(self, "設定 / Escで戻る")
 	var scroll: ScrollContainer = ScrollContainer.new()
@@ -68,6 +80,11 @@ func _ready() -> void:
 	form.add_child(UiLayout.label("CPU上限・計算モードは試合核の移行後に適用します。現在は希望値の保存のみです。\nGodotの画面描画はGPUを使用します。この項目によるCPU描画への切替・GPU試合演算は未実装です。", 16))
 	status = UiLayout.label("Godot専用設定へ保存します。Python版の設定・チーム・セーブは変更しません。", 16)
 	column.add_child(status)
+	# リーグのオート進行中だけ見せます（観戦中もここから止められます）。
+	auto_stop_button = UiLayout.button("オート進行を停止")
+	auto_stop_button.visible = false
+	auto_stop_button.pressed.connect(auto_stop_requested.emit)
+	column.add_child(auto_stop_button)
 	close_button = UiLayout.button("設定を保存して閉じる")
 	close_button.pressed.connect(close_requested.emit)
 	column.add_child(close_button)

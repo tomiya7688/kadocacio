@@ -122,7 +122,7 @@ func _check_layout(view: GodotLeagueProgressView) -> void:
 # }
 func _expect_fits(view: GodotLeagueProgressView, context: String) -> void:
 	var controls: Array = [view.date_label, view.day_button, view.matchday_button, view.pending_button, view.progress_label,
-		view.cancel_button, view.save_button, view.back_button, view.message_label, view.tabs,
+		view.cancel_button, view.auto_button, view.save_button, view.back_button, view.message_label, view.tabs,
 		view.standings.table, view.standings.league_select, view.schedule.fixture_list, view.schedule.result_list,
 		view.schedule.reserve_button, view.watch_button, view.history_button, view.team_history.year_select,
 		view.team_history.previous_button, view.team_history.next_button, view.team_history.team_select, view.team_history.ranks, view.team_history.results]
