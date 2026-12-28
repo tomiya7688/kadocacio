@@ -27,10 +27,14 @@ def test_current_season_results_are_played_only() -> None:
 
 
 def test_same_day_and_round_sorted_by_fixture_id_text() -> None:
-    # 同じ日と回戦の試合は、試合IDの文字列の順（year3:R10 が year3:R9 より前）で並ぶことを確かめます。
+    # 同じチーム・同じ日・同じ回戦で、試合IDだけが違う year3:R9 と year3:R10 を、入力順（R9 が先）で用意します。
+    # Python の並びは（日, 回戦, 試合IDの文字列）なので、文字列として R10 が R9 より前になることを確かめます。
     _, state = fixture.scenario_current_and_history()
+    input_ids = [row.get("id") for row in state["fixtures"]]
+    assert input_ids.index("year3:R9") < input_ids.index("year3:R10")
     team = fixture.evaluate(state)["years"]["3"]["teams"]["t1"]["results"]
     ids = [row["fixture_id"] for row in team]
+    assert ids.index("year3:R10") < ids.index("year3:R9")
     assert ids.index("year3:R10") < ids.index("year3:C1")
 
 
