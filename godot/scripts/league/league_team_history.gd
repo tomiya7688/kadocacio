@@ -1,50 +1,90 @@
 # {
 #   責務: [LeagueTeamHistory: チーム別の戦績（チームの一覧・年度ごとのリーグ名・順位・試合結果）を、Python参照のLeagueManagerと同じ規則で読み出します]
 #   フィールド: []
-#   補足: [読み取り専用で状態を書き換えません。返す値は複製です。小文字化はcasefoldの代わりにto_lowerを使うため、一部の文字（例: ß）で並び順がPythonと異なります]
+#   補足: [読み取り専用で状態を書き換えません。公開の関数は複製を返し、内部の関数（_で始まるもの）は読むだけで複製しません。小文字化はcasefoldの代わりにto_lowerを使うため、一部の文字（例: ß）で並び順がPythonと異なります。nullの名前やIDは空の文字（名前はIDの代わり）として扱い、表示に"<null>"を出しません]
 # }
 class_name LeagueTeamHistory
 extends RefCounted
 
 
 # {
-#   責務: [historical_teams: 選択肢と履歴の全チームを、名前の小文字の順で返します]
-#   処理: [1: 選択肢のチームを名前付きで登録します（名前が無ければIDを名前にします）; 2: 新しい年から順に、順位表と試合結果に出るチームを未登録の時だけ足します; 3: 小文字の名前で並べ、同じ名前は登録の順を保ちます]
+#   責務: [text_of: 読み込んだ値を表示や照合に使う文字にします]
+#   処理: [1: nullならfallbackを返します; 2: それ以外は文字列に変換します]
+#   引数: [value: 読み込んだ値; fallback: nullの時に使う文字]
+#   戻り値: [String: 文字]
+# }
+static func text_of(value: Variant, fallback: String = "") -> String:
+	return fallback if value == null else str(value)
+
+
+# {
+#   責務: [team_list_key: チーム一覧を作り直すかを判断する条件を返します（Pythonのhistorical_teamsのキャッシュ条件と同じ）]
+#   処理: [1: 履歴の件数と今年を入れます; 2: 選択肢のIDを並べ、IDと名前の組を入れます]
+#   引数: [state: リーグ進行の状態]
+#   戻り値: [Array: 条件の配列（前回と == で比べます）]
+# }
+static func team_list_key(state: LeagueSeasonState) -> Array:
+	var key: Array = [state.history.size(), state.year]
+	var choice_ids: Array = state.choices_by_id.keys()
+	choice_ids.sort()
+	for choice_key: Variant in choice_ids:
+		var choice: Variant = state.choices_by_id[choice_key]
+		var choice_name: String = text_of((choice as Dictionary).get("name")) if choice is Dictionary else ""
+		key.append([str(choice_key), choice_name])
+	return key
+
+
+# {
+#   責務: [historical_teams: 選択肢と履歴の全チームを、名前の小文字の順で複製して返します]
+#   処理: [1: 内部でチーム一覧を作ります; 2: 各項目を複製して返します]
 #   引数: [state: リーグ進行の状態]
 #   戻り値: [Array: {team_id, name} の辞書の配列]
 # }
 static func historical_teams(state: LeagueSeasonState) -> Array:
+	var ordered: Array = []
+	for team: Dictionary in _team_entries(state):
+		ordered.append(team.duplicate(true))
+	return ordered
+
+
+# {
+#   責務: [_team_entries: 全チームを名前の小文字の順で、複製せずに作ります]
+#   処理: [1: 選択肢のチームを名前付きで登録します（名前が無ければIDを名前にします）; 2: 新しい年から順に、順位表と試合結果に出るチームを未登録の時だけ足します; 3: 小文字の名前で並べ、同じ名前は登録の順を保ちます]
+#   引数: [state: リーグ進行の状態]
+#   戻り値: [Array: {team_id, name} の辞書の配列（読むだけで書き換えないこと）]
+# }
+static func _team_entries(state: LeagueSeasonState) -> Array:
 	var teams: Dictionary = {}
 	var order: Array = []
 	for choice_key: Variant in state.choices_by_id.keys():
 		var choice_id: String = str(choice_key)
 		var choice: Variant = state.choices_by_id[choice_key]
-		var name: String = str((choice as Dictionary).get("name", choice_id)) if choice is Dictionary else choice_id
-		_register_team(teams, order, choice_id, name)
+		var choice_name: String = text_of((choice as Dictionary).get("name"), choice_id) if choice is Dictionary else choice_id
+		_register_team(teams, order, choice_id, choice_name)
 	for year: int in LeagueSeasonHistory.available_years(state):
 		for league_name: String in league_names_for_year(state, year):
-			for row: Variant in LeagueSeasonHistory.standings_for_year(state, league_name, year):
+			for row: Variant in LeagueSeasonHistory.standings_ref_for_year(state, league_name, year):
 				if not row is Dictionary:
 					continue
 				var entry: Dictionary = row as Dictionary
-				var team_id: String = str(entry.get("team_id", ""))
+				var team_id: String = text_of(entry.get("team_id"))
 				if not team_id.is_empty():
-					_register_team(teams, order, team_id, str(entry.get("name", team_id)))
-		for result: Variant in all_results_for_year(state, year):
+					_register_team(teams, order, team_id, text_of(entry.get("name"), team_id))
+		for result: Variant in _results_ref(state, year):
 			for side: String in ["home", "away"]:
 				var result_entry: Dictionary = result as Dictionary
-				var side_id: String = str(result_entry.get(side + "_id", ""))
+				var side_id: String = text_of(result_entry.get(side + "_id"))
 				if not side_id.is_empty():
-					_register_team(teams, order, side_id, str(result_entry.get(side + "_name", side_id)))
+					_register_team(teams, order, side_id, text_of(result_entry.get(side + "_name"), side_id))
 	var entries: Array = []
 	for index: int in order.size():
 		var team: Dictionary = teams[order[index]] as Dictionary
 		entries.append([str(team["name"]).to_lower(), index, team])
 	entries.sort_custom(_compare_team_entries)
-	var ordered: Array = []
+	var sorted: Array = []
 	for entry: Array in entries:
-		ordered.append((entry[2] as Dictionary).duplicate(true))
-	return ordered
+		sorted.append(entry[2])
+	return sorted
 
 
 # {
@@ -62,15 +102,20 @@ static func _register_team(teams: Dictionary, order: Array, team_id: String, nam
 
 # {
 #   責務: [league_names_for_year: 指定の年に存在したリーグ名を順に返します]
-#   処理: [1: 今年は今季のリーグ名を返します; 2: 過去の年は履歴のリーグの名前を、履歴の順に返します（無い・辞書でない時は空）]
+#   処理: [1: 今年は登録のリーグ名を、空でないものだけ返します; 2: 過去の年は履歴のリーグの名前を、履歴の順に返します（無い・辞書でない時は空）]
 #   引数: [state: リーグ進行の状態; year: 年]
 #   戻り値: [Array: リーグ名の文字列の配列]
 # }
 static func league_names_for_year(state: LeagueSeasonState, year: int) -> Array:
-	if year == state.year:
-		return state.league_names()
-	var leagues: Variant = LeagueSeasonHistory.entry_for_year(state, year).get("leagues", {})
 	var names: Array = []
+	if year == state.year:
+		for entry: Variant in state.definitions:
+			if entry is Dictionary:
+				var name: String = text_of((entry as Dictionary).get("リーグ名"))
+				if not name.is_empty():
+					names.append(name)
+		return names
+	var leagues: Variant = LeagueSeasonHistory.entry_for_year(state, year).get("leagues", {})
 	if leagues is Dictionary:
 		for name: Variant in (leagues as Dictionary).keys():
 			names.append(str(name))
@@ -86,10 +131,10 @@ static func league_names_for_year(state: LeagueSeasonState, year: int) -> Array:
 static func team_standings_for_year(state: LeagueSeasonState, team_id: String, year: int) -> Array:
 	var standings: Array = []
 	for league_name: String in league_names_for_year(state, year):
-		var table: Array = LeagueSeasonHistory.standings_for_year(state, league_name, year)
+		var table: Array = LeagueSeasonHistory.standings_ref_for_year(state, league_name, year)
 		for index: int in table.size():
 			var row: Variant = table[index]
-			if not row is Dictionary or str((row as Dictionary).get("team_id", "")) != team_id:
+			if not row is Dictionary or text_of((row as Dictionary).get("team_id")) != team_id:
 				continue
 			var item: Dictionary = (row as Dictionary).duplicate(true)
 			item["year"] = year
@@ -108,17 +153,19 @@ static func team_standings_for_year(state: LeagueSeasonState, team_id: String, y
 static func team_results_for_year(state: LeagueSeasonState, team_id: String, year: int) -> Array:
 	var known_names: Dictionary = {}
 	var choice: Variant = state.choices_by_id.get(team_id, {})
-	if choice is Dictionary and not str((choice as Dictionary).get("name", "")).is_empty():
-		known_names[str((choice as Dictionary).get("name", ""))] = true
+	if choice is Dictionary:
+		var choice_name: String = text_of((choice as Dictionary).get("name"))
+		if not choice_name.is_empty():
+			known_names[choice_name] = true
 	for row: Variant in team_standings_for_year(state, team_id, year):
-		var name: String = str((row as Dictionary).get("name", ""))
+		var name: String = text_of((row as Dictionary).get("name"))
 		if not name.is_empty():
 			known_names[name] = true
 	var matched: Array = []
-	for result: Variant in all_results_for_year(state, year):
+	for result: Variant in _results_ref(state, year):
 		var result_entry: Dictionary = result as Dictionary
-		var ids: Array = [str(result_entry.get("home_id", "")), str(result_entry.get("away_id", ""))]
-		var names: Array = [str(result_entry.get("home_name", "")), str(result_entry.get("away_name", ""))]
+		var ids: Array = [text_of(result_entry.get("home_id")), text_of(result_entry.get("away_id"))]
+		var names: Array = [text_of(result_entry.get("home_name")), text_of(result_entry.get("away_name"))]
 		var side: String = ""
 		if ids[0] == team_id or ids[1] == team_id:
 			side = "home" if ids[0] == team_id else "away"
@@ -137,7 +184,7 @@ static func team_results_for_year(state: LeagueSeasonState, team_id: String, yea
 		entries.append([
 			int(JsonValue.number(item.get("day", 0), 0.0)),
 			int(JsonValue.number(item.get("round", 0), 0.0)),
-			str(item.get("fixture_id", "")),
+			text_of(item.get("fixture_id")),
 			index,
 			item,
 		])
@@ -150,11 +197,24 @@ static func team_results_for_year(state: LeagueSeasonState, team_id: String, yea
 
 # {
 #   責務: [all_results_for_year: 指定の年の全ての消化済みの試合結果を、複製の配列で返します]
-#   処理: [1: 今年は消化済みの試合を結果にします; 2: 過去の年は結果の一覧を複製します; 3: 結果の一覧が無ければ、リーグの結果と入替戦の結果をIDで重複を除いて復元します]
+#   処理: [1: 内部で結果の一覧を読みます; 2: 各項目を複製して返します]
 #   引数: [state: リーグ進行の状態; year: 年]
 #   戻り値: [Array: 結果の辞書の複製の配列]
 # }
 static func all_results_for_year(state: LeagueSeasonState, year: int) -> Array:
+	var copied: Array = []
+	for result: Variant in _results_ref(state, year):
+		copied.append((result as Dictionary).duplicate(true))
+	return copied
+
+
+# {
+#   責務: [_results_ref: 指定の年の全ての消化済みの試合結果を、複製せずに返します]
+#   処理: [1: 今年は消化済みの試合を結果にします; 2: 過去の年は結果の一覧の辞書を集めます; 3: 結果の一覧が無ければ、リーグの結果と入替戦の結果をIDで重複を除いて復元します]
+#   引数: [state: リーグ進行の状態; year: 年]
+#   戻り値: [Array: 結果の辞書の配列（読むだけで書き換えないこと）]
+# }
+static func _results_ref(state: LeagueSeasonState, year: int) -> Array:
 	if year == state.year:
 		var current: Array = []
 		for fixture: Variant in state.fixtures:
@@ -164,11 +224,11 @@ static func all_results_for_year(state: LeagueSeasonState, year: int) -> Array:
 	var entry: Dictionary = LeagueSeasonHistory.entry_for_year(state, year)
 	var stored: Variant = entry.get("results")
 	if stored is Array:
-		var copied: Array = []
+		var items: Array = []
 		for item: Variant in stored as Array:
 			if item is Dictionary:
-				copied.append((item as Dictionary).duplicate(true))
-		return copied
+				items.append(item)
+		return items
 	# 古いセーブは結果の一覧を持たないため、リーグごとの結果と入替戦の結果から同じ規則で復元します。
 	var reconstructed: Array = []
 	var known: Dictionary = {}
@@ -189,18 +249,18 @@ static func all_results_for_year(state: LeagueSeasonState, year: int) -> Array:
 
 
 # {
-#   責務: [_append_unknown_result: 辞書の結果を、既知のIDでなければ複製して足します]
-#   処理: [1: 辞書でなければ何もしません; 2: IDが空でなく既に登録済みなら何もしません; 3: 複製を足し、空でないIDを登録します]
+#   責務: [_append_unknown_result: 辞書の結果を、既知のIDでなければ足します]
+#   処理: [1: 辞書でなければ何もしません; 2: IDが空でなく既に登録済みなら何もしません; 3: 辞書を足し、空でないIDを登録します]
 #   引数: [results: 結果の配列; known: 登録済みの試合ID; value: 結果の値]
 #   戻り値: [void: 配列と登録済みIDを書き換えます]
 # }
 static func _append_unknown_result(results: Array, known: Dictionary, value: Variant) -> void:
 	if not value is Dictionary:
 		return
-	var fixture_id: String = str((value as Dictionary).get("fixture_id", ""))
+	var fixture_id: String = text_of((value as Dictionary).get("fixture_id"))
 	if not fixture_id.is_empty() and known.has(fixture_id):
 		return
-	results.append((value as Dictionary).duplicate(true))
+	results.append(value)
 	if not fixture_id.is_empty():
 		known[fixture_id] = true
 

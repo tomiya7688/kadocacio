@@ -186,7 +186,9 @@ func refresh() -> void:
 	message_label.text = session.status_text()
 	_refresh_watch_button()
 	standings.show_session(session)
-	team_history.show_session(session, standings.selected_league())
+	# 戦績は見えている時だけ読み直します（隠れている間は試合が進んでも集計しません）。
+	if _show_history:
+		team_history.show_session(session, standings.selected_league())
 	schedule.show_session(session)
 
 
@@ -294,6 +296,9 @@ func _restore_focus() -> void:
 # }
 func _on_history_pressed() -> void:
 	_show_history = not _show_history
+	# 開く時は、隠れている間に進んだ試合を含めて最新の状態で読み直します。
+	if _show_history:
+		team_history.show_session(session, standings.selected_league())
 	history_button.text = HISTORY_HIDE_TEXT if _show_history else HISTORY_SHOW_TEXT
 	history_button.accessibility_name = history_button.text
 	standings.visible = not _show_history

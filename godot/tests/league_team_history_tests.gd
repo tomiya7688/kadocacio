@@ -23,8 +23,60 @@ func _initialize() -> void:
 	_test_cases()
 	_test_string_order()
 	_test_broken_values()
+	_test_null_values()
 	_test_copies_are_independent()
+	_test_list_key()
 	_finish()
+
+
+# {
+#   責務: [_test_null_values: null の名前とIDが「<null>」として出ず、空の扱いと代わりのIDになることを確かめます]
+#   処理: [1: nullの名前・IDを含む履歴を作ります; 2: チーム一覧が代わりのIDを名前に使うことを比べます; 3: リーグ名と結果の読み出しに<null>が出ないことを比べます]
+#   引数: []
+#   戻り値: [void: 差分があれば試験失敗を記録します]
+# }
+func _test_null_values() -> void:
+	var state: LeagueSeasonState = LeagueSeasonState.new()
+	state.year = 3
+	state.definitions = [{"リーグ名": null}, {"リーグ名": "東部リーグ"}]
+	state.choices_by_id = {"t1": {"id": "t1", "name": null}}
+	state.season_standings_snapshot = {"東部リーグ": []}
+	state.history = [{
+		"year": 2,
+		"leagues": {"東部リーグ": {"standings": [{"team_id": null, "name": null}, {"team_id": "t2", "name": null}], "results": [{"fixture_id": null, "home_id": "t2", "home_name": null, "away_id": null, "away_name": null, "day": 1, "round": 1}]}},
+	}]
+	_expect_same(LeagueTeamHistory.text_of(null, "x"), "x", "null text uses the fallback")
+	_expect_same(LeagueTeamHistory.historical_teams(state), [
+		{"team_id": "t1", "name": "t1"},
+		{"team_id": "t2", "name": "t2"},
+	], "a null name is replaced by the id and a null id is skipped")
+	_expect_same(LeagueTeamHistory.league_names_for_year(state, 3), ["東部リーグ"], "a null league name is skipped")
+	var rows: Array = LeagueTeamHistory.team_standings_for_year(state, "t2", 2)
+	_expect_same(rows.size(), 1, "the team's rank is found after a null id row")
+	var results: Array = LeagueTeamHistory.team_results_for_year(state, "t2", 2)
+	_expect_same(results.size(), 1, "the team's result is found by id")
+	_expect_same(LeagueTeamHistory.text_of((results[0] as Dictionary).get("fixture_id")), "", "a null fixture id is empty text")
+
+
+# {
+#   責務: [_test_list_key: チーム一覧を作り直す条件が、履歴の件数・年・選択肢の変化にだけ反応することを確かめます]
+#   処理: [1: 試合の消化だけでは条件が変わらないことを比べます; 2: 履歴の件数・年・選択肢の名前で変わることを比べます]
+#   引数: []
+#   戻り値: [void: 差分があれば試験失敗を記録します]
+# }
+func _test_list_key() -> void:
+	var state: LeagueSeasonState = LeagueSeasonState.new()
+	state.year = 2
+	state.definitions = [{"リーグ名": "東部リーグ"}]
+	state.choices_by_id = {"t1": {"id": "t1", "name": "Alpha"}}
+	state.fixtures = [_fixture("a", 1, 1, false)]
+	var before: Array = LeagueTeamHistory.team_list_key(state)
+	state.fixtures[0]["played"] = true
+	_expect(LeagueTeamHistory.team_list_key(state) == before, "a played match keeps the team list key")
+	state.choices_by_id["t1"] = {"id": "t1", "name": "Beta"}
+	_expect(LeagueTeamHistory.team_list_key(state) != before, "a renamed choice changes the team list key")
+	state.history = [{"year": 1, "leagues": {}}]
+	_expect(LeagueTeamHistory.team_list_key(state) != before, "a new history entry changes the team list key")
 
 
 # {

@@ -125,7 +125,7 @@ func _expect_fits(view: GodotLeagueProgressView, context: String) -> void:
 		view.cancel_button, view.save_button, view.back_button, view.message_label, view.tabs,
 		view.standings.table, view.standings.league_select, view.schedule.fixture_list, view.schedule.result_list,
 		view.schedule.reserve_button, view.watch_button, view.history_button, view.team_history.year_select,
-		view.team_history.previous_button, view.team_history.next_button, view.team_history.ranks, view.team_history.results]
+		view.team_history.previous_button, view.team_history.next_button, view.team_history.team_select, view.team_history.ranks, view.team_history.results]
 	var visible: Array = controls.filter(func(control: Control) -> bool: return control.is_visible_in_tree())
 	var screen: Rect2 = view.get_global_rect().grow(0.5)
 	for control: Control in visible:
@@ -298,6 +298,11 @@ func _check_team_history(view: GodotLeagueProgressView) -> void:
 	_expect(panel.selected_team_id() == first, "the previous team returns")
 	await _click(panel.previous_button)
 	_expect(panel.selected_team_id() == ids[(index - 1 + ids.size()) % ids.size()], "the previous team wraps around")
+	_expect(_select_synced(panel, ids), "the team list shows the same team as the buttons")
+	_expect(panel.team_select.accessibility_name == "戦績のチーム" and panel.team_select.item_count == ids.size(), "the team list has every team and a name")
+	_expect(_no_null_label(panel.team_select), "the team list shows no <null> text")
+	_expect(GodotLeagueTeamHistoryPanel.first_team_id([7, {"team_id": null}, {"team_id": "t9"}]) == "t9", "the top team skips non-dictionary and null rows")
+	_expect(GodotLeagueTeamHistoryPanel.first_team_id([]) == "" and GodotLeagueTeamHistoryPanel.first_team_id([{"team_id": null}]) == "", "no top team gives an empty id")
 	await _click(panel.next_button)
 	var chosen: String = panel.selected_team_id()
 	var past: int = view.session.state.year - 1
@@ -314,10 +319,26 @@ func _check_team_history(view: GodotLeagueProgressView) -> void:
 	_expect(ids.has(target), "an unplayed fixture of this season exists")
 	await _select_team(panel, target, ids)
 	var before: int = _tree_rows(panel.results)
+	var builds: int = panel.team_list_build_count
 	LeagueSeasonProgress.record_result(view.session.state, fixture, 1, 0, false)
 	view.refresh()
 	await _settle()
 	_expect(_tree_rows(panel.results) == before + 1 and panel.selected_year() == current and panel.selected_team_id() == target, "a played result is shown after a refresh and the year and team are kept")
+	_expect(panel.team_list_build_count == builds, "a played match does not rebuild the team list")
+	_expect(_select_synced(panel, ids), "the team list follows the chosen team after a refresh")
+	await _click(view.history_button)
+	var shows: int = panel.show_count
+	view.refresh()
+	await _settle()
+	_expect(panel.show_count == shows and not panel.visible, "a hidden history is not read on refresh")
+	await _click(view.history_button)
+	_expect(panel.show_count == shows + 1 and panel.visible and _tree_rows(panel.results) == before + 1, "opening the history reads the latest state")
+	panel.team_select.grab_focus()
+	var select_id: int = panel.team_select.get_instance_id()
+	var select_count: int = panel.team_select.item_count
+	view.refresh()
+	await _settle()
+	_expect(panel.team_select.has_focus() and panel.team_select.get_instance_id() == select_id and panel.team_select.item_count == select_count, "a refresh with the same teams keeps the list and its focus")
 	var original: Vector2i = root.size
 	for size: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720)]:
 		root.size = size
@@ -354,6 +375,29 @@ func _select_team(panel: GodotLeagueTeamHistoryPanel, team_id: String, ids: Arra
 		if panel.selected_team_id() == team_id:
 			return
 		await _click(panel.next_button)
+
+
+# {
+#   責務: [_select_synced: チーム選択の行が、選んでいるチームと同じ位置かを返します]
+#   処理: [1: 一覧の中の位置と選択の行を比べます]
+#   引数: [panel: チーム別の戦績; ids: 全チームのID（一覧の順）]
+#   戻り値: [bool: 同じならtrue]
+# }
+func _select_synced(panel: GodotLeagueTeamHistoryPanel, ids: Array) -> bool:
+	return panel.team_select.selected == ids.find(panel.selected_team_id())
+
+
+# {
+#   責務: [_no_null_label: 選択の行に"<null>"が無いかを返します]
+#   処理: [1: 全ての行の文字を調べます; 2: 1つでも含めば偽にします]
+#   引数: [select: チーム選択]
+#   戻り値: [bool: 含まなければtrue]
+# }
+func _no_null_label(select: OptionButton) -> bool:
+	for index: int in select.item_count:
+		if select.get_item_text(index).contains("<null>"):
+			return false
+	return true
 
 
 # {
