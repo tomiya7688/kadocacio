@@ -320,7 +320,7 @@ Python版のリーグ画面の「チーム別の戦績」（チームごとの�
 | `historical_teams` / `league_names_for_year` / `team_standings_for_year` / `team_results_for_year` / `all_results_for_year` | `godot/scripts/league/league_team_history.gd`（`LeagueTeamHistory`） | チームの一覧、年のリーグ名、チームの年度別の順位行、チームの試合結果、年の全結果を、Python参照と同じ規則で返します。返す値は複製です。 |
 | `available_years` / `standings_for_year` | `godot/scripts/league/league_season_history.gd`（`LeagueSeasonHistory`） | 既存の読み出し。履歴の1年分を読むための `entry_for_year` を足しています。 |
 | `_draw_team_history` / `_draw_team_year_ranks` / `_draw_team_year_results` / `_draw_team_result_row` | `godot/scripts/app/league_progress/league_team_history_panel.gd`（`GodotLeagueTeamHistoryPanel`） | 年度の選択、チームの前へ・次へ（末尾から先頭へ回る）、年度の順位（全行）、試合結果の一覧（勝敗は文字でも示す）。 |
-| 「リーグ順位」と「チーム別」の切替（`history_mode`） | `godot/scripts/app/league_progress/league_progress_view.gd` の `history_button` | 成績タブの中で順位表とチーム別の戦績を切り替えます。計算中も閲覧できます。戦績は見えている時だけ読み直し、開く時に最新の状態で読みます。 |
+| 「リーグ順位」と「チーム別」の切替（`history_mode`） | `godot/scripts/app/league_progress/league_progress_view.gd` の `history_button` | 成績タブの中で順位表とチーム別の戦績を切り替えます。計算中も閲覧できます。戦績は「成績」タブで見えている時だけ読み直し、開く時と成績タブへ戻る時に最新の状態で読みます。 |
 
 ### 規則
 
@@ -336,7 +336,7 @@ Python版のリーグ画面の「チーム別の戦績」（チームごとの�
 
 - チーム一覧は、Python版の `_historical_teams_cache` と同じ条件（履歴の件数、今年、選択肢のIDと名前）が変わった時だけ作り直します。今季の試合が進むだけでは作り直しません。
 - 一覧を作る処理は、履歴の結果と順位表を複製せずに読みます。公開の関数（`historical_teams` など）だけが複製を返します。
-- 戦績が隠れている間は、試合が進んでも戦績の読み直しを行いません。開いた時に最新の状態で読みます。
+- 戦績は、戦績を表示する設定で「成績」タブが選ばれている間だけ読み直します（`_team_history_visible`）。日程タブを開いている間や、戦績を隠している間は、試合が進んでも読み直しません。開く時と「成績」タブへ戻る時（`_on_tab_changed`）に最新の状態で読みます。
 - 計測（Godot 4.7.2、100チーム・過去20年・各年2000試合の結果・今季2000試合（1000試合消化済み）、`godot/tests/league_team_history_bench.gd` を一時的に実行。コミットしていません）:
   - 一覧の作成（条件が変わった時）: 約598ms（1回）
   - 表示中の読み直しで一覧を作り直す時（初回）: 約587ms
@@ -356,8 +356,8 @@ Python版のリーグ画面の「チーム別の戦績」（チームごとの�
 ### 検証（第九段）
 
 - 参照: `scripts/tools/godot_league_team_history_fixture.py` が、`LeagueManager` の戦績メソッドを必要な属性だけのスタブに束縛して、5つの場合（標準、古い保存の復元、読み飛ばせる壊れた値、初年度、結果の無い年度）の参照を作ります。文字列の大小の組は11件です。実行はgodot_runnerの `_run_league_team_history_check` で、`godot/tests/league_team_history_tests.gd` が293検査で照合します（失敗0）。Pythonが例外で止まる壊れた値と、nullの名前・IDは、Godot側だけで検査します。
-- `tests/test_godot_league_team_history.py` が16件で、参照の決定性、今季の消化済みの判定、同日の並び、名前だけの結果、復元の重複除去、読み飛ばし、初年度、空の年度、新しい名前の採用、選択肢の名前の優先、文字列の大小、複製、隔離した書き出しを確かめます。fixtureモジュールは文・分岐とも100%です。
-- `godot/tests/league_progress_screen_tests.gd` の `_check_team_history` が、切替、既定のチーム、前後の循環、一覧の選択と前後の一致、`<null>` の無い文字、過去の年でのチームの保持、今季の結果の記録による表の更新と年度・チームの保持、試合の記録で一覧を作り直さないこと、隠れている間は読まないこと、開いた時の最新化、同じ一覧の時のフォーカスと一覧の保持、960×540と1280×720の配置、Enterでの戻りを確かめます。実行はgodot_runnerの `run_league_progress_checks`（ok 1590）です。
+- `tests/test_godot_league_team_history.py` が16件で、参照の決定性、今季の消化済みの判定、同日の並び（同じチーム・同じ日・同じ回戦で試合IDだけが違う R9・R10 を、入力順 R9 → R10 で置き、Pythonの並び（日、回戦、試合IDの文字列）で R10 が先になることを確かめます）、名前だけの結果、復元の重複除去、読み飛ばし、初年度、空の年度、新しい名前の採用、選択肢の名前の優先、文字列の大小、複製、隔離した書き出しを確かめます。fixtureモジュールは文・分岐とも100%です。
+- `godot/tests/league_progress_screen_tests.gd` の `_check_team_history` が、切替、既定のチーム、前後の循環、一覧の選択と前後の一致、`<null>` の無い文字、過去の年でのチームの保持、今季の結果の記録による表の更新と年度・チームの保持、試合の記録で一覧を作り直さないこと、隠れている間は読まないこと、日程タブを開いている間は読まないこと、成績タブへ戻った時の最新化、開いた時の最新化、同じ一覧の時のフォーカスと一覧の保持、960×540と1280×720の配置、順位表が成績タブの残りの高さいっぱいに広がること、Enterでの戻りを確かめます。実行はgodot_runnerの `run_league_progress_checks`（ok 1595）です。
 - 順位表の先頭の行が辞書でない・IDが空の時は、`GodotLeagueTeamHistoryPanel.first_team_id` が読み飛ばして次の行を使います。
 
 ## 第十段: オート進行

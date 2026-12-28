@@ -178,8 +178,10 @@ def history_entry(year: Any, leagues: dict[str, Any], results: Any, playoffs: li
 # }
 def scenario_current_and_history() -> tuple[str, dict[str, Any]]:
     year3 = [
+        # 同じチーム（ALPHA）・同じ日・同じ回戦で、試合IDだけが違う組を入力順 R9 → R10 で置きます。
+        # Python は (日, 回戦, 試合IDの文字列) で並べるため、R10 が R9 より前になります。
+        fixture_row("year3:R9", 3, EAST, 2, 1, ALPHA, ECOLE_UPPER, 0, 0),
         fixture_row("year3:R10", 3, EAST, 2, 1, ALPHA, TOKYO, 2, 1),
-        fixture_row("year3:R9", 3, EAST, 2, 1, ALPHA_LOWER, ECOLE_UPPER, 0, 0),
         fixture_row("year3:U1", 3, WEST, 3, 2, TOKYO, BETA, 1, 1, played=False),
         fixture_row(
             "year3:C1",

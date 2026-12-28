@@ -339,6 +339,22 @@ func _check_team_history(view: GodotLeagueProgressView) -> void:
 	view.refresh()
 	await _settle()
 	_expect(panel.team_select.has_focus() and panel.team_select.get_instance_id() == select_id and panel.team_select.item_count == select_count, "a refresh with the same teams keeps the list and its focus")
+	# 日程タブを開いている間は、戦績を読まずに、成績タブへ戻った時に最新の結果を出します。
+	var standings_index: int = view.tabs.get_tab_idx_from_control(view.standings_tab)
+	var schedule_index: int = view.tabs.get_tab_idx_from_control(view.schedule)
+	view.tabs.current_tab = schedule_index
+	await _settle()
+	var reads_on_schedule: int = panel.show_count
+	var unplayed_for_target: Dictionary = _first_unplayed_of(view.session.state, target)
+	_expect(not unplayed_for_target.is_empty(), "an unplayed fixture of the chosen team exists for the tab check")
+	LeagueSeasonProgress.record_result(view.session.state, unplayed_for_target, 0, 1, false)
+	view.refresh()
+	await _settle()
+	_expect(panel.show_count == reads_on_schedule, "the team history is not read while the schedule tab is open")
+	var rows_before_tab: int = _tree_rows(panel.results)
+	view.tabs.current_tab = standings_index
+	await _settle()
+	_expect(panel.show_count == reads_on_schedule + 1 and _tree_rows(panel.results) == rows_before_tab + 1, "returning to the standings tab shows the latest results")
 	var original: Vector2i = root.size
 	for size: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720)]:
 		root.size = size
@@ -349,6 +365,28 @@ func _check_team_history(view: GodotLeagueProgressView) -> void:
 	view.history_button.grab_focus()
 	await _key(KEY_ENTER)
 	_expect(view.standings.visible and not panel.visible and view.history_button.text == "チーム別の戦績を見る", "Enter returns to the standings")
+	# 順位表は、成績タブの残りの高さいっぱいに広がります（下端が成績タブの下端と揃います）。
+	for size: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720)]:
+		root.size = size
+		view.tabs.current_tab = 0
+		await _settle()
+		var tab_bottom: float = view.standings_tab.global_position.y + view.standings_tab.size.y
+		var table_bottom: float = view.standings.global_position.y + view.standings.size.y
+		_expect(absf(tab_bottom - table_bottom) <= 2.0, "the standings table fills the rest of the tab at %s" % size)
+	root.size = original
+
+
+# {
+#   責務: [_first_unplayed_of: 指定のチームが関わる未消化の試合を最初の1件返します（無ければ空の辞書）]
+#   処理: [1: 試合を順に調べ、消化済みでなく指定のチームが home か away のものを返します; 2: 無ければ空の辞書を返します]
+#   引数: [state: リーグ進行の状態; team_id: チームID]
+#   戻り値: [Dictionary: 試合の辞書（無ければ空）]
+# }
+func _first_unplayed_of(state: LeagueSeasonState, team_id: String) -> Dictionary:
+	for fixture: Dictionary in state.fixtures:
+		if fixture.get("played") != true and (str(fixture.get("home_id", "")) == team_id or str(fixture.get("away_id", "")) == team_id):
+			return fixture
+	return {}
 
 
 # {
