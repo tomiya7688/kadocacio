@@ -124,7 +124,8 @@ func _expect_fits(view: GodotLeagueProgressView, context: String) -> void:
 	var controls: Array = [view.date_label, view.day_button, view.matchday_button, view.pending_button, view.progress_label,
 		view.cancel_button, view.save_button, view.back_button, view.message_label, view.tabs,
 		view.standings.table, view.standings.league_select, view.schedule.fixture_list, view.schedule.result_list,
-		view.schedule.reserve_button, view.watch_button]
+		view.schedule.reserve_button, view.watch_button, view.history_button, view.team_history.year_select,
+		view.team_history.previous_button, view.team_history.next_button, view.team_history.ranks, view.team_history.results]
 	var visible: Array = controls.filter(func(control: Control) -> bool: return control.is_visible_in_tree())
 	var screen: Rect2 = view.get_global_rect().grow(0.5)
 	for control: Control in visible:
@@ -259,6 +260,7 @@ func _check_year_and_save_failure(app: KadocalcioBootstrap, view: GodotLeaguePro
 	view.standings.year_select.select(1)
 	view.standings.year_select.item_selected.emit(1)
 	_expect(view.standings.table.get_root().get_child_count() == 2 and view.standings.year_select.get_item_text(1).contains("最終成績"), "last year's table is shown")
+	await _check_team_history(view)
 	view.session.store.failed_save_path = view.session.store.save_path
 	await _click(view.save_button)
 	_expect(view.message_label.text.contains("保存に失敗しました"), "save failure is shown: " + view.message_label.text)
@@ -271,6 +273,99 @@ func _check_year_and_save_failure(app: KadocalcioBootstrap, view: GodotLeaguePro
 	var start: GodotLeagueStartView = app.page as GodotLeagueStartView
 	_expect(app.current_route == "league_start" and start != null, "back returns to the save screen")
 	_expect(start.progress_button.has_focus() and start.save_list.get_item_text(0).contains("year2") and start.detail.text.contains("2年目"), "the list is refreshed and focus is kept")
+
+
+# {
+#   責務: [_check_team_history: チーム別の戦績の切替・年度とチームの保持・結果の更新・配置・キーボードでの切替を確かめます]
+#   処理: [1: 表示の切替と文言を確かめ、既定のチームが一覧にあることを確かめます; 2: 次と前のチームを押し、末尾から先頭へ回ることを確かめます; 3: 過去の年を選んでも同じチームを保つことを確かめます; 4: 今季の未消化の試合を1件記録し、表が増えて年度とチームが保たれることを確かめます; 5: 2つの窓の大きさで収まりを確かめ、Enterで順位表へ戻します]
+#   引数: [view: 進行画面]
+#   戻り値: [void]
+# }
+func _check_team_history(view: GodotLeagueProgressView) -> void:
+	var panel: GodotLeagueTeamHistoryPanel = view.team_history
+	var ids: Array = []
+	for team: Variant in LeagueTeamHistory.historical_teams(view.session.state):
+		ids.append(str((team as Dictionary)["team_id"]))
+	await _click(view.history_button)
+	_expect(panel.visible and not view.standings.visible and view.history_button.text == "順位表に戻る", "the team history replaces the standings")
+	_expect(view.history_button.has_focus(), "focus stays on the toggle")
+	var first: String = panel.selected_team_id()
+	_expect(ids.has(first), "the default team is one of the teams: " + first)
+	var index: int = ids.find(first)
+	await _click(panel.next_button)
+	_expect(panel.selected_team_id() == ids[(index + 1) % ids.size()], "the next team is chosen")
+	await _click(panel.previous_button)
+	_expect(panel.selected_team_id() == first, "the previous team returns")
+	await _click(panel.previous_button)
+	_expect(panel.selected_team_id() == ids[(index - 1 + ids.size()) % ids.size()], "the previous team wraps around")
+	await _click(panel.next_button)
+	var chosen: String = panel.selected_team_id()
+	var past: int = view.session.state.year - 1
+	panel.year_select.select(1)
+	panel.year_select.item_selected.emit(1)
+	_expect(panel.selected_year() == past and panel.selected_team_id() == chosen, "a past year keeps the chosen team")
+	var past_rows: int = LeagueTeamHistory.team_standings_for_year(view.session.state, chosen, past).size()
+	_expect(_tree_rows(panel.ranks) == past_rows, "the past year's ranks are listed in full")
+	var current: int = view.session.state.year
+	panel.year_select.select(0)
+	panel.year_select.item_selected.emit(0)
+	var fixture: Dictionary = _first_unplayed(view.session.state)
+	var target: String = str(fixture.get("home_id", ""))
+	_expect(ids.has(target), "an unplayed fixture of this season exists")
+	await _select_team(panel, target, ids)
+	var before: int = _tree_rows(panel.results)
+	LeagueSeasonProgress.record_result(view.session.state, fixture, 1, 0, false)
+	view.refresh()
+	await _settle()
+	_expect(_tree_rows(panel.results) == before + 1 and panel.selected_year() == current and panel.selected_team_id() == target, "a played result is shown after a refresh and the year and team are kept")
+	var original: Vector2i = root.size
+	for size: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720)]:
+		root.size = size
+		view.tabs.current_tab = 0
+		await _settle()
+		_expect_fits(view, "team history %s" % size)
+	root.size = original
+	view.history_button.grab_focus()
+	await _key(KEY_ENTER)
+	_expect(view.standings.visible and not panel.visible and view.history_button.text == "チーム別の戦績を見る", "Enter returns to the standings")
+
+
+# {
+#   責務: [_first_unplayed: 今季の未消化の試合を最初の1件返します（無ければ空の辞書）]
+#   処理: [1: 試合を順に調べ、消化済みでないものを返します; 2: 無ければ空の辞書を返します]
+#   引数: [state: リーグ進行の状態]
+#   戻り値: [Dictionary: 試合の辞書（無ければ空）]
+# }
+func _first_unplayed(state: LeagueSeasonState) -> Dictionary:
+	for fixture: Dictionary in state.fixtures:
+		if fixture.get("played") != true:
+			return fixture
+	return {}
+
+
+# {
+#   責務: [_select_team: 戦績のチームを次へ押して、指定のチームを選びます]
+#   処理: [1: 選んでいるチームが指定と同じになるまで次へを押します; 2: 一覧の数を超えたら止めます]
+#   引数: [panel: チーム別の戦績; team_id: 選ぶチームID; ids: 全チームのID]
+#   戻り値: [void]
+# }
+func _select_team(panel: GodotLeagueTeamHistoryPanel, team_id: String, ids: Array) -> void:
+	for _step: int in ids.size():
+		if panel.selected_team_id() == team_id:
+			return
+		await _click(panel.next_button)
+
+
+# {
+#   責務: [_tree_rows: 表の行数を返します（行が無い時は0）]
+#   処理: [1: 根の項目が無ければ0; 2: 根の子の数を返します]
+#   引数: [tree: 行数を数える表]
+#   戻り値: [int: 行数]
+# }
+func _tree_rows(tree: Tree) -> int:
+	var root_item: TreeItem = tree.get_root()
+	return 0 if root_item == null else root_item.get_child_count()
+
 
 
 # {

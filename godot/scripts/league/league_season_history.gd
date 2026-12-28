@@ -57,6 +57,16 @@ static func promotion_events_for_year(state: LeagueSeasonState, year: int) -> Ar
 
 
 # {
+#   責務: [entry_for_year: 指定の年の履歴を、読み取りのために返します]
+#   処理: [1: 年が一致する最初の履歴を、そのまま返します（呼び出し側は書き換えず、返す値は複製します）]
+#   引数: [state: リーグ進行の状態; year: 年]
+#   戻り値: [Dictionary: 履歴（無ければ空）]
+# }
+static func entry_for_year(state: LeagueSeasonState, year: int) -> Dictionary:
+	return _history_entry(state, year)
+
+
+# {
 #   責務: [_history_entry: 指定の年の履歴を返します]
 #   処理: [1: 年が一致する最初の履歴を返し、無ければ空にします]
 #   引数: [state: 状態; year: 年]
