@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: Codex、CI、shellスクリプトが、ツールごとの出力の書き方を解釈せずに結果を読めるようにします。
-- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）、リーグ定義の一覧・内容・検査（`league_definitions`、読むだけ）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）にも適用しました（`--json`、`--dry-run`、`--output`、`--overwrite`、`--debug`）。`godot_*_contract` は未適用です。
-- 最終確認日: 2026-12-27
+- 状態: 移行ツール3つ（能力値スケール、チームメタデータ、チームID）、チームの能力値（`team_adjust`、show・adjust）、書込み系3つ（K1〜K9生成、評価後の再配置、元チーム生成）、配布（`distribution_layout`）、作業資料（`context_pack`）、生成（`context_docs`、`godot_stat_usage`）、負荷試験（`league_stress_test`）、読むだけの検査（`check_changed_format`）、リーグ定義の一覧・内容・検査（`league_definitions`、読むだけ）に適用しました。評価（`developer_league_evaluator`、`ai_evaluator`）にも適用しました（`--json`、`--dry-run`、`--output`、`--overwrite`、`--debug`）。リーグ定義の編集（`league_edit`、計画と `--write`）に適用しました。`godot_*_contract` は未適用です。
+- 最終確認日: 2026-12-28
 - 関連: Issue #115（本書の起点）、Issue #41、Issue #52、[開発者ツール対応表](開発者ツール対応表.md)
 
 ## 共通の引数
@@ -58,6 +58,7 @@
 | `league_stress_test` | 実行（ゲームを起動） | `--dry-run` で起動しない | - |
 | `check_changed_format` | 検査だけ（書かない） | - | 読むだけのため `--dry-run` は持たない |
 | `league_definitions` | 読むだけ（書かない） | - | `--dry-run`・`--output`・`--overwrite` は持たない（書換えは未対応）。`--teams` は `show` だけ | - |
+| `league_edit` | 計画だけ表示（書かない） | `--write` で保存。`--expect-sha256 <値>` で読んだ内容を確かめる | `--dry-run`・`--output`・`--overwrite` は持たない（既定が計画のため） | `--write` と `--expect-sha256` の形式の誤りは終了コード2 |
 | `developer_league_evaluator` | 実行（試合を動かし、保存先へログを書く） | `--dry-run` で試合もフォルダも作らない | `--output` は結果JSONだけ。`--resume` の再開と `--list-templates --json` を使える |
 | `ai_evaluator` | 実行（試合を動かし、JSONとCSVを書く） | `--dry-run` で試合を動かさず、ファイルも書かない | 同じ秒の既存ファイルは上書きせず、番号を付けて別名にする |
 | `team_adjust show` | 読むだけ（書かない） | - | `--write` などは使えない（終了コード2） |
@@ -152,6 +153,8 @@
 - `context_docs` の人向けの表示は、契約の形（1行目が要約、続いて件数と変更予定）になりました。`generate_context_docs` は従来の呼出し用に残しています。
 - `league_stress_test` は、引数・環境変数・既定値の順に設定を決めます（引数が優先）。`--json` の時は進行の表示を標準エラーへ回し、標準出力には結果のJSONだけを出します。計測の上限時間で終えた時は、BATとの互換のため終了コード0のまま警告を出します。`--output` の既存ファイルは、起動の前に `--overwrite` が無ければ終了コード2で断ります。
 
+- `league_edit`（`scripts/tools/league_edit.py`）は、リーグ定義（テンプレート）を画面（`LeagueManager`）と同じ規則（`scripts/league/league_definition_editor.py`）で編集します。対象は標準（`leagues.json`）と個別テンプレート（`league_templates/<ID>.json`）です。操作は、リーグの追加・改名・削除、大会の追加・改名・削除・設定（`tournament-configure`）、チームの所属の追加・削除（`team-add`・`team-remove`。`--league` が必要で、既に所属・未所属なら「変更なし」）、テンプレートの複製・改名（`template-duplicate`・`template-rename`）です。テンプレートの削除、上位リーグの設定、チームの自動配置は対象外です。テンプレート名のキーが無い時は、ゲームと同じ名前（標準は「標準テンプレート」、個別はテンプレートID）で扱います。計画の警告 `template-name-missing` で分かり、保存する時に名前を書き込みます。既定は計画だけを表示し、`--write` の時だけ保存します。`--expect-sha256` で読んだ内容を確かめ、違えば保存も計画もせず終了コード3（`input-changed`）にします。保存の直前にも同じ確認をします。ただし確認から置き換えまでの短い隙間は残ります（ロックは作りません）。保存の前に、画面の保存で消えるもの（トップレベルの未知のキー、名前の無い項目、保存で変わるテンプレート名）があれば拒否します（終了コード1、`would-drop-keys`）。編集後の検査（`check_payload`）で、元の問題とは別に新しく増えた問題があれば拒否します（終了コード1、`new-problems`）。元からの問題は警告として報告します。規則が拒否した操作（存在しない名前、空、`|`、重複、上限超過、最後の1件の削除など）は終了コード2（`rule-rejected`）です。チームIDは、チームのファイルを読んで存在を確かめます。チームを読めない時は追加を拒否します（終了コード3、`team-catalog-unavailable`）。規則の拒否は、定義を途中まで変えません（検査を全て終えてから変えます）。**進行中のセーブへの影響**: セーブは作成時に定義の写し（`competition_template`）を持ち、読込みでもその写しを使います（`LeagueManager._apply_state`）。テンプレートを読み直さないため、CLIの編集は既存のセーブに影響しません。新しいセーブ（`create_new_save`）と、次に起動した時の新しいリーグ戦が、編集後の定義を使います。ただし、写しのリーグ一覧が空のセーブだけは、読込みでテンプレートファイルの定義を使うため、編集が反映されます。**未解決**: 画面を開いたままCLIで編集すると、その画面が次に定義を編集して保存した時に、CLIの変更を上書きします。CLIは画面の保存を止められません。
+
 ## 適用状況と残り
 
 | ツール | 状況 |
@@ -168,3 +171,4 @@
 | `context_pack` | 適用済み（既定は書く。`--dry-run` で書かない） |
 | `check_changed_format` | 適用済み（`--json` のみ。終了コードは0・1・2のまま） |
 | `league_definitions`（`list`、`show`、`validate`） | 適用済み（読むだけ。`--json` のみ。`--dry-run`・`--output`・`--overwrite` は持たない。書換えは未対応） |
+| `league_edit`（リーグ・大会・チームの所属・テンプレートの複製と改名） | 適用済み（`--json`、計画（既定）と `--write`、`--expect-sha256`。`--dry-run`・`--output` は持たない。テンプレートの削除は未対応） |

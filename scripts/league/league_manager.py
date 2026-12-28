@@ -13,15 +13,10 @@ from scripts.core.paths import LEAGUE_TEMPLATE_DIR, PROJECT_ROOT
 from scripts.core.color_text import parse_hex_color
 from scripts.core.settings import clamp
 from scripts.league import league_rules
+from scripts.league import league_definition_editor as definition_editor
+from scripts.league.league_definition_editor import LeagueEditError
 from scripts.league.league_rules import (
-    LEAGUE_NAME_MAX_LENGTH,
-    MAX_LEAGUES,
-    MAX_TOURNAMENTS,
-    PARTICIPATION_MODES,
-    RANK_LIMIT_MAX,
-    RANK_LIMIT_MIN,
     TEMPLATE_NAME_MAX_LENGTH,
-    TOURNAMENT_NAME_MAX_LENGTH,
     YEAR_DAYS,
 )
 from scripts.league.league_simulation_session import LeagueSimulationSession
@@ -260,24 +255,7 @@ class LeagueManager:
     def add_league(self, league_name: str) -> str:
         if self.season_has_started():
             raise ValueError("開幕後はリーグを追加できません")
-        name = str(league_name).strip()[:LEAGUE_NAME_MAX_LENGTH]
-        if not name:
-            raise ValueError("リーグ名が空です")
-        if "|" in name:
-            raise ValueError("リーグ名に | は使用できません")
-        if name in self.league_names:
-            raise ValueError("同じ名前のリーグが既にあります")
-        if len(self.definitions) >= MAX_LEAGUES:
-            raise ValueError(f"リーグは最大{MAX_LEAGUES}個までです")
-        palette = ("#E35D5B", "#4C83D1", "#50A56C", "#B17AD4", "#D99B39", "#42A7A1", "#D36F9B")
-        self.definitions.append({
-            "リーグ名": name,
-            "表示色": palette[len(self.definitions) % len(palette)],
-            "開幕日": 14,
-            "最終節日": 330,
-            "上位リーグ": self.league_names[-1] if self.league_names else "",
-            "所属チーム": [],
-        })
+        name = definition_editor.add_league(self.definitions, league_name)
         self._save_definitions()
         self.team_signature[name] = []
         self.save()
@@ -286,25 +264,7 @@ class LeagueManager:
     def add_tournament(self, tournament_name: str) -> str:
         if self.season_has_started():
             raise ValueError("開幕後はトーナメントを追加できません")
-        name = str(tournament_name).strip()[:TOURNAMENT_NAME_MAX_LENGTH]
-        if not name:
-            raise ValueError("トーナメント名が空です")
-        if "|" in name:
-            raise ValueError("トーナメント名に | は使用できません")
-        if name in self.tournament_names or name in self.league_names:
-            raise ValueError("同じ名前の大会が既にあります")
-        if len(self.tournaments) >= MAX_TOURNAMENTS:
-            raise ValueError(f"トーナメントは最大{MAX_TOURNAMENTS}個までです")
-        source = self.league_names[0] if self.league_names else ""
-        self.tournaments.append({
-            "トーナメント名": name,
-            "表示色": "#D87C3F",
-            "参加方式": "リーグ全体",
-            "対象リーグ": source,
-            "対象リーグ一覧": [source] if source else [],
-            "前年順位上限": 4,
-            "開始希望日": 40,
-        })
+        name = definition_editor.add_tournament(self.definitions, self.tournaments, tournament_name)
         self.selected_tournaments.add(name)
         self._save_definitions()
         self._rebuild_editor_schedule()
@@ -313,9 +273,10 @@ class LeagueManager:
     def delete_tournament(self, tournament_name: str) -> str:
         if self.season_has_started():
             return "開幕後はトーナメントを削除できません"
-        if tournament_name not in self.tournament_names:
-            return "削除するトーナメントが見つかりません"
-        self.tournaments = [entry for entry in self.tournaments if entry.get("トーナメント名") != tournament_name]
+        try:
+            definition_editor.delete_tournament(self.tournaments, tournament_name)
+        except LeagueEditError as error:
+            return str(error)
         self.selected_tournaments.discard(tournament_name)
         self.tournament_progress.pop(tournament_name, None)
         self._save_definitions()
@@ -325,17 +286,10 @@ class LeagueManager:
     def rename_tournament(self, old_name: str, new_name: str) -> str:
         if self.season_has_started():
             return "開幕後はトーナメント名を変更できません"
-        definition = self.tournament_definition(old_name)
-        name = str(new_name).strip()[:TOURNAMENT_NAME_MAX_LENGTH]
-        if not definition:
-            return "変更するトーナメントが見つかりません"
-        if not name:
-            return "トーナメント名が空です"
-        if "|" in name:
-            return "トーナメント名に | は使用できません"
-        if name != old_name and (name in self.tournament_names or name in self.league_names):
-            return "同じ名前の大会が既にあります"
-        definition["トーナメント名"] = name
+        try:
+            name = definition_editor.rename_tournament(self.definitions, self.tournaments, old_name, new_name)
+        except LeagueEditError as error:
+            return str(error)
         if old_name in self.selected_tournaments:
             self.selected_tournaments.remove(old_name)
             self.selected_tournaments.add(name)
@@ -343,34 +297,32 @@ class LeagueManager:
         self._rebuild_editor_schedule()
         return ""
 
-    def configure_tournament(self, tournament_name: str, *, source_league: str | None = None,
-                             source_leagues: list[str] | None = None,
-                             participation: str | None = None, rank_limit: int | None = None,
-                             preferred_day: int | None = None) -> str:
+    def configure_tournament(
+        self,
+        tournament_name: str,
+        *,
+        source_league: str | None = None,
+        source_leagues: list[str] | None = None,
+        participation: str | None = None,
+        rank_limit: int | None = None,
+        preferred_day: int | None = None,
+    ) -> str:
         if self.season_has_started():
             return "開幕後はトーナメント設定を変更できません"
-        definition = self.tournament_definition(tournament_name)
-        if not definition:
-            return "トーナメントが見つかりません"
-        if source_league is not None:
-            if source_league not in self.league_names:
-                return "対象リーグが見つかりません"
-            definition["対象リーグ"] = source_league
-            definition["対象リーグ一覧"] = [source_league]
-        if source_leagues is not None:
-            cleaned = [name for name in self.league_names if name in {str(value) for value in source_leagues}]
-            if not cleaned:
-                return "参加元リーグを1つ以上選んでください"
-            definition["対象リーグ一覧"] = cleaned
-            definition["対象リーグ"] = cleaned[0]
-        if participation is not None:
-            if participation not in PARTICIPATION_MODES:
-                return "参加方式が不正です"
-            definition["参加方式"] = participation
-        if rank_limit is not None:
-            definition["前年順位上限"] = max(RANK_LIMIT_MIN, min(RANK_LIMIT_MAX, int(rank_limit)))
-        if preferred_day is not None:
-            definition["開始希望日"] = max(1, min(self.promotion_playoff_day(self.year) - 14, int(preferred_day)))
+        try:
+            definition_editor.configure_tournament(
+                self.definitions,
+                self.tournaments,
+                tournament_name,
+                source_league=source_league,
+                source_leagues=source_leagues,
+                participation=participation,
+                rank_limit=rank_limit,
+                preferred_day=preferred_day,
+                preferred_day_limit=definition_editor.preferred_day_limit_for(self.promotion_playoff_day(self.year)),
+            )
+        except LeagueEditError as error:
+            return str(error)
         self._save_definitions()
         self._rebuild_editor_schedule()
         return ""
@@ -413,19 +365,15 @@ class LeagueManager:
             return "配置先リーグが見つかりません"
         participating = list(self.league_participations.get(team_id, []))
         if league_name:
-            definition = self.league_definition(league_name)
-            members = [str(value) for value in definition.setdefault("所属チーム", [])]
             if league_name in participating:
                 participating.remove(league_name)
-                definition["所属チーム"] = [value for value in members if value != team_id]
+                definition_editor.remove_team_from_league(self.definitions, league_name, team_id)
             else:
                 participating.append(league_name)
-                if team_id not in members:
-                    definition["所属チーム"].append(team_id)
+                definition_editor.add_team_to_league(self.definitions, league_name, team_id)
         else:
             participating = []
-            for definition in self.definitions:
-                definition["所属チーム"] = [value for value in definition.get("所属チーム", []) if str(value) != team_id]
+            definition_editor.clear_team_from_all(self.definitions, team_id)
         self.league_participations[team_id] = [name for name in self.league_names if name in participating]
         priority = self.league_memberships.get(team_id, "")
         if priority not in self.league_participations[team_id]:
@@ -459,25 +407,12 @@ class LeagueManager:
 
     def rename_league(self, old_name: str, new_name: str) -> str:
         old_name = str(old_name)
-        name = str(new_name).strip()[:LEAGUE_NAME_MAX_LENGTH]
         if self.season_has_started():
             return "開幕後はリーグ名を変更できません"
-        if old_name not in self.league_names:
-            return "変更するリーグが見つかりません"
-        if not name:
-            return "リーグ名が空です"
-        if "|" in name:
-            return "リーグ名に | は使用できません"
-        if name != old_name and name in self.league_names:
-            return "同じ名前のリーグが既にあります"
-        self.league_definition(old_name)["リーグ名"] = name
-        for definition in self.definitions:
-            if definition.get("上位リーグ") == old_name:
-                definition["上位リーグ"] = name
-        for tournament in self.tournaments:
-            if tournament.get("対象リーグ") == old_name:
-                tournament["対象リーグ"] = name
-            tournament["対象リーグ一覧"] = [name if value == old_name else value for value in tournament.get("対象リーグ一覧", [])]
+        try:
+            name = definition_editor.rename_league(self.definitions, self.tournaments, old_name, new_name)
+        except LeagueEditError as error:
+            return str(error)
         for team_id, leagues in list(self.league_participations.items()):
             self.league_participations[team_id] = [name if value == old_name else value for value in leagues]
         for team_id, league_name in list(self.league_memberships.items()):
@@ -495,29 +430,22 @@ class LeagueManager:
     def delete_league(self, league_name: str) -> str:
         if self.season_has_started():
             return "開幕後はリーグを削除できません"
-        if league_name not in self.league_names:
-            return "削除するリーグが見つかりません"
-        if len(self.definitions) <= 1:
-            return "最後のリーグは削除できません"
-        self.definitions = [entry for entry in self.definitions if entry.get("リーグ名") != league_name]
-        for definition in self.definitions:
-            if definition.get("上位リーグ") == league_name:
-                definition["上位リーグ"] = ""
+        try:
+            definition_editor.delete_league(self.definitions, self.tournaments, league_name)
+        except LeagueEditError as error:
+            return str(error)
         for team_id, current in list(self.league_memberships.items()):
             if current == league_name:
                 self.league_memberships[team_id] = ""
                 if team_id in self.choices_by_id:
                     self.choices_by_id[team_id]["league"] = ""
         self.selected_leagues.discard(league_name)
-        replacement = self.league_names[0] if self.league_names else ""
-        for tournament in self.tournaments:
-            if tournament.get("対象リーグ") == league_name:
-                tournament["対象リーグ"] = replacement
-            tournament["対象リーグ一覧"] = [value for value in tournament.get("対象リーグ一覧", []) if value != league_name]
         for team_id, leagues in list(self.league_participations.items()):
             self.league_participations[team_id] = [value for value in leagues if value != league_name]
             if self.league_memberships.get(team_id, "") not in self.league_participations[team_id]:
-                self.league_memberships[team_id] = self.league_participations[team_id][0] if self.league_participations[team_id] else ""
+                self.league_memberships[team_id] = (
+                    self.league_participations[team_id][0] if self.league_participations[team_id] else ""
+                )
         if not self.selected_leagues and self.league_names:
             self.selected_leagues.add(self.league_names[0])
         self._save_definitions()

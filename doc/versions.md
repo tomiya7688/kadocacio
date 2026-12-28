@@ -22,6 +22,68 @@ ver num.num.num
 
 ---
 
+ver 0.7.143
+
+リーグ定義を編集するコマンドを追加し、編集規則を画面と共有しました
+
+追加したファイル
+
+- scripts/league/league_definition_editor.py
+
+  リーグと大会の編集規則を画面から分離
+
+- scripts/tools/league_edit.py
+
+  リーグ定義を編集するコマンド
+
+- tests/test_league_definition_editor.py
+
+  リーグと大会の編集規則を画面から分離
+
+- tests/test_league_edit_cli.py
+
+  編集コマンドの試験
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  編集規則の例外とCLIの内部クラスを追加
+
+- doc/実行時データ配置.md
+
+  リーグ定義の書換えの入口を追記
+
+- doc/開発者CLI契約.md
+
+  編集コマンドの保存条件と拒否、終了コードを追記
+
+- doc/開発者ツール対応表.md
+
+  編集コマンドを対応済みへ更新
+
+- scripts/league/CONTEXT.md
+
+  編集規則のファイルを追加
+
+- scripts/league/league_manager.py
+
+  画面の編集が共通の規則を使うよう変更
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+- tests/test_tournaments_and_ime.py
+
+  リーグ数の上限の読込み先を変更
+
+---
+
 ver 0.7.142
 
 Godot版の3D試合で、選手が走る・蹴る・倒れるなどの動きを表示するようにしました

@@ -40,6 +40,7 @@ Forbidden / avoid:
 ## Current modules
 - `league_auto_progress.py`
 - `league_definition_checker.py`
+- `league_definition_editor.py`
 - `league_definition_problem.py`
 - `league_definition_service.py`
 - `league_live_view.py`
