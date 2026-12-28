@@ -302,15 +302,19 @@ class GodotRunnerTests(unittest.TestCase):
                     "scripts.tools.godot_league_season_fixture.write_fixture",
                     return_value=(Path("season"), {"season": "hash"}),
                 ),
+                patch(
+                    "scripts.tools.godot_league_team_history_fixture.write_fixture",
+                    return_value=(Path("team_history"), {"team_history": "hash"}),
+                ),
                 patch("scripts.tools.godot_team_rank_fixture.write_fixture", return_value=Path("rank")),
                 patch("scripts.tools.godot_team_repair_fixture.write_fixture", return_value=Path("repair")),
                 patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
                 patch.object(runner, "run_checked", return_value=status) as checked,
             ):
                 self.assertEqual(runner.run_team_checks(Path("engine"), Path("project"), 5), status)
-                # 実行順は 元 → 編集 → ランク → チームファイル → 修復 → 日程 → リーグ進行 → セーブ → リーグ編集 です。
+                # 実行順は 元 → 編集 → ランク → チームファイル → 修復 → 日程 → リーグ進行 → 戦績 → セーブ → リーグ編集 です。
                 # 失敗した時は最初の段だけを照合して止まります。
-                stages = ("file", "editor", "team_file", "league", "season", "save", "league_editor")
+                stages = ("file", "editor", "team_file", "league", "season", "team_history", "save", "league_editor")
                 expected = [call({name: "hash"}) for name in (stages if status == 0 else stages[:1])]
                 self.assertEqual(unchanged.call_args_list, expected)
                 if status == 0:
