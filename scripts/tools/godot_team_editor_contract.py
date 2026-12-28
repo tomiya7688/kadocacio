@@ -94,9 +94,51 @@ def _rank_section() -> dict:
     }
 
 
+# 色見本の上限です。Pygame版の描画と同じく、PとSを含めた先頭の件数で切ります。
+UNIFORM_SWATCH_LIMIT = 18
+# 色見本の記号です。描画色はチームカラーから求めるため、契約の色の列には含めません。
+UNIFORM_TOKENS = ("P", "S")
+
+
+# {
+#   責務: [_uniform_swatch_candidates: 色見本の候補を、Pygame版と同じく大文字化・重複除去・記号と#始まりの絞り込みで並べます]
+#   処理: [1: 配列でなければ空の値として扱います; 2: 先頭にPとSを置き、各値を文字列にして大文字化します; 3: 重複を除き、PとS・#始まりの値だけを残します]
+#   引数: [values: 契約元の色の値。JSONの配列を想定します]
+#   戻り値: [list[str]: 重複の無い色見本の候補。先頭にPとSを含みます]
+# }
+def _uniform_swatch_candidates(values: object) -> list[str]:
+    # 配列以外は色として扱わず、記号だけの候補にします。
+    if not isinstance(values, (list, tuple)):
+        values = ()
+    candidates = [*UNIFORM_TOKENS, *(str(value).upper() for value in values)]
+    return list(dict.fromkeys(value for value in candidates if value in UNIFORM_TOKENS or value.startswith("#")))
+
+
+# {
+#   責務: [_uniform_swatches: 画面に並べる色見本の列を、上限件数で切って返します]
+#   処理: [1: 候補を求めます; 2: 先頭から上限件数だけを残します]
+#   引数: [values: 契約元の色の値。JSONの配列を想定します]
+#   戻り値: [list[str]: PとSを含む色見本の列（最大18件）]
+# }
+def _uniform_swatches(values: object) -> list[str]:
+    # 上限はPygame版の描画と同じく、記号を含めた件数で決めます。
+    return _uniform_swatch_candidates(values)[:UNIFORM_SWATCH_LIMIT]
+
+
+# {
+#   責務: [uniform_palette: ユニフォームの色の列を、色見本からPとSを除いた形で返します]
+#   処理: [1: 色見本の列を求めます; 2: PとSを除き、残りの色の順序を保ちます]
+#   引数: [values: 契約元の色の値。Python正本のeditor_options.uniform_paletteを想定します]
+#   戻り値: [list[str]: #RRGGBB形式の色の列。PとSはGodot側が別に加えます]
+# }
+def uniform_palette(values: object) -> list[str]:
+    # 記号はチームカラーから描画するため、この列には載せません。
+    return [value for value in _uniform_swatches(values) if value not in UNIFORM_TOKENS]
+
+
 # {
 #   責務: [build: 編集サービスが使う項目一覧とフォーメーション雛形を、Python正本の値から導出します]
-#   処理: [1: team_editor_dataの定数を読みます; 2: 雛形の座標をJSON配列へ直し、契約の版番号と共に返します; 3: スキルの絞り込みが空なら、画面と同じく全スキルにします]
+#   処理: [1: team_editor_dataの定数を読みます; 2: 雛形の座標をJSON配列へ直し、版番号と共に返します; 3: スキルが空なら全スキルにします; 4: ユニフォームの色の列を色見本の規則で導きます]
 #   引数: []
 #   戻り値: [dict: contract_version・team_fields・player_required_fields・stat_fields・formation_templatesを持つ新しい辞書]
 # }
@@ -117,6 +159,7 @@ def build() -> dict:
             "generation_profiles": list(_EDITOR_OPTIONS.get("generation_profiles", [])),
             "team_templates": list(_EDITOR_OPTIONS.get("team_templates", [])),
             "spread_options": list(_EDITOR_OPTIONS.get("spread_options", [])),
+            "uniform_palette": uniform_palette(_EDITOR_OPTIONS.get("uniform_palette")),
             "skills": [name for name in _EDITOR_OPTIONS.get("skills", ALL_SKILLS) if name in ALL_SKILLS] or list(ALL_SKILLS),
         },
         "stat_groups": {group: list(fields) for group, fields in STAT_GROUPS.items()},

@@ -5,12 +5,6 @@
 class_name TeamEditorUniformPanel
 extends VBoxContainer
 
-const PALETTE: Array = [
-	"#FFFFFF", "#111827", "#D84442", "#2463A7", "#F1C232", "#2E8B57",
-	"#8E44AD", "#F28C28", "#74C0FC", "#F4A6C1", "#7F8C8D", "#7A4B2A",
-	"#00A6A6", "#EDE6D6", "#B8E986", "#F5F5F5",
-]
-
 var session: TeamEditorSession
 var part_buttons: Array[Button] = []
 var grid: TeamEditorUniformGrid
@@ -68,7 +62,7 @@ func _init(target_session: TeamEditorSession = null) -> void:
 	palette.columns = 6
 	side.add_child(palette)
 	var swatches: Array = ["P", "S"]
-	swatches.append_array(PALETTE)
+	swatches.append_array(palette_colors())
 	for value: String in swatches:
 		var swatch: Button = Button.new()
 		swatch.toggle_mode = true
@@ -110,6 +104,25 @@ func _init(target_session: TeamEditorSession = null) -> void:
 	scroll.add_child(files)
 	_select_part("胸")
 	_select_color("P")
+
+
+# {
+#   責務: [palette_colors: 色見本のうちPとS以外の色を、契約のユニフォーム色の列から文字列の配列で返します]
+#   処理: [1: 契約の編集オプションを読みます; 2: 色の列が配列でなければ空にします; 3: 各値を文字列にして順序を保って返します]
+#   引数: []
+#   戻り値: [Array: #RRGGBB形式の文字列の配列（契約が無ければ空）]
+# }
+static func palette_colors() -> Array:
+	# PとSは契約に含めず、チームカラーから描画するため、ここでは加えません。
+	var options: Variant = TeamEditorContract.values().get("editor_options", {})
+	if not options is Dictionary:
+		return []
+	var source: Variant = (options as Dictionary).get("uniform_palette", [])
+	var colors: Array = []
+	if source is Array:
+		for value: Variant in source as Array:
+			colors.append(str(value))
+	return colors
 
 
 # {

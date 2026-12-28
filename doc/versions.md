@@ -22,6 +22,50 @@ ver num.num.num
 
 ---
 
+ver 0.7.140
+
+Godot版のユニフォームの色見本を、Python版の設定から作る契約で読むようにしました
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- scripts/tools/godot_team_editor_contract.py
+
+  ユニフォームの色の列をPython版の色見本と同じ規則で契約へ書き出す
+
+- godot/data/team_editor_contract.json
+
+  契約へユニフォームの色の列を追加
+
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+
+  直書きの16色をやめ、契約の色の列を読む
+
+- godot/tests/team_formation_screen_tests.gd
+
+  色見本が契約の色の列と一致することの検査
+
+- tests/test_godot_team_editor.py
+
+  色の列の規則（重複・小文字・上限・配列以外）の試験
+
+- doc/Godotチームエディタ.md
+
+  色見本の出所と残件
+
+- doc/Godot移行.md
+
+  #138 の進捗と残件
+
+- doc/versions.md
+
+  この変更の記録
+
+---
+
 ver 0.7.139
 
 Godot版で、選手の能力をランクでも見られるようにし、新しいチームの目標をランクで選べるようにしました

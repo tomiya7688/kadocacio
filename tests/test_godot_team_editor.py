@@ -30,6 +30,43 @@ def test_editor_contract_skills_fall_back_to_all(monkeypatch: pytest.MonkeyPatch
     assert contract.build()["editor_options"]["skills"] == list(ALL_SKILLS)
 
 
+# {
+#   責務: [test_uniform_palette_contract_matches_pygame_rule: 契約の色の列が、Pygame版の色見本からPとSを除いた結果と一致することを確かめます]
+#   処理: [1: 正本の色の列からPygame版と同じ規則で色見本を求めます; 2: 契約の色の列と比べます]
+#   引数: []
+#   戻り値: [None: 不一致を試験失敗として扱います]
+# }
+def test_uniform_palette_contract_matches_pygame_rule() -> None:
+    # 契約の値が、画面の色見本の規則を別の書き方で求めた結果と一致することを確かめます。
+    raw = editor._EDITOR_OPTIONS["uniform_palette"]
+    swatches = list(
+        dict.fromkeys(
+            value for value in ["P", "S", *(str(item).upper() for item in raw)] if value in ("P", "S") or value.startswith("#")
+        )
+    )[:18]
+    expected = [value for value in swatches if value not in ("P", "S")]
+    assert contract.build()["editor_options"]["uniform_palette"] == expected
+    assert len(expected) == 16
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (["#fff", "#FFF", "#abc"], ["#FFF", "#ABC"]),
+        (["red", "123456", "#00ff00"], ["#00FF00"]),
+        (["p", "s", "#111111"], ["#111111"]),
+        ([f"#{index:06X}" for index in range(1, 20)], [f"#{index:06X}" for index in range(1, 17)]),
+        ([1, None, "#abcdef"], ["#ABCDEF"]),
+        (None, []),
+        ("#FFFFFF", []),
+        ({"#FFFFFF": 1}, []),
+    ],
+)
+def test_uniform_palette_rule_handles_edge_values(values: object, expected: list[str]) -> None:
+    # 重複・小文字・#無し・PとSの混入・19個以上・非配列を、色見本の規則どおりに扱うことを確かめます。
+    assert contract.uniform_palette(values) == expected
+
+
 def test_base_team_has_no_issues() -> None:
     # 基準チームが検証を通ることを、後続の変異ケースの前提として確かめます。
     assert editor.validate_payload(_base()) == []
