@@ -418,7 +418,7 @@ flowchart TD
 
 ### 検証（第十段）
 
-- 参照: `scripts/tools/godot_league_auto_fixture.py` が、Pythonの選択と指定チームの実コードから参照値を作ります。`scripts/tools/test_godot_league_auto.py` が決定性と各分岐を確かめます。
+- 参照: `scripts/tools/godot_league_auto_fixture.py` が、Pythonの選択と指定チームの実コードから参照値を作ります。`tests/test_godot_league_auto.py` が決定性と各分岐を確かめます（fixtureモジュールは文・分岐とも100%）。
 - `godot/tests/league_auto_tests.gd` が、参照の照合、設定欄のキーボード操作と配置、停止・中止・失敗・保存の失敗・チーム欠け・年度の切替、3つの観戦の方法、途中の離脱・終了を一時フォルダで確かめます。実行はgodot_runnerの `run_league_auto_checks` です。
 - 通しは4チーム1リーグと杯を、観戦なしと短い偽の計算（2-1）で1年以上動かし、レギュラー12試合が順位表の試合数の合計（24）の半分と一致することを確かめます。
 - 実際の長さの試合を使ったオートの通しと、実機の読み上げは検査していません。

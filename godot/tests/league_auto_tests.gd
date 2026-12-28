@@ -40,6 +40,7 @@ func _run() -> void:
 	await _check_screen_and_year()
 	await _check_long_year(data_root)
 	await _check_stop_and_cancel()
+	await _check_hidden_history()
 	await _check_failures()
 	await _check_missing_team_and_past()
 	await _check_controller_stops()
@@ -356,6 +357,28 @@ func _check_stop_and_cancel() -> void:
 	_app.show_route("league_start")
 	await _settle()
 	_expect(not _app.auto_progress.running and left.state.day == day and not left.is_busy(), "leaving the screen stops auto and joins the thread")
+
+
+# {
+#   責務: [_check_hidden_history: オート中も、見えていないチーム別の戦績は集計しないことを確かめます]
+#   処理: [1: 戦績を開いて日程タブへ移り、オートで複数の試合を消化します; 2: 戦績が読まれないことと、成績タブへ戻ると読むことを確かめます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_hidden_history() -> void:
+	var view: GodotLeagueProgressView = await _new_save("隠れた戦績", LeagueAutoConfig.WATCH_NONE)
+	await _click(view.history_button)
+	view.tabs.current_tab = 1
+	await _settle()
+	var shows: int = view.team_history.show_count
+	await _start_auto()
+	await _wait_until(func() -> bool: return _played(view.session.state.fixtures) >= 2)
+	_expect(_app.auto_progress.running and view.team_history.show_count == shows, "a hidden history is not read during auto")
+	_app.auto_progress.stop(view.session, LeagueAutoProgress.STOPPED)
+	await _wait_until(func() -> bool: return not view.session.is_busy())
+	view.tabs.current_tab = 0
+	await _settle()
+	_expect(view.team_history.show_count > shows, "the history is read when it becomes visible")
 
 
 # {
