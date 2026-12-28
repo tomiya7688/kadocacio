@@ -102,6 +102,8 @@ func _ready() -> void:
 	history_button.pressed.connect(_on_history_pressed)
 	standings_tab.add_child(history_button)
 	standings = GodotLeagueStandingsPanel.new()
+	# 成績タブの残りの高さいっぱいに広げます（ボタンの下の余りを埋めます）。
+	standings.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	standings_tab.add_child(standings)
 	team_history = GodotLeagueTeamHistoryPanel.new()
 	team_history.visible = false
@@ -119,6 +121,7 @@ func _ready() -> void:
 	back_button.pressed.connect(_on_back_pressed)
 	watch_button.pressed.connect(_on_watch_pressed)
 	schedule.reserve_requested.connect(_on_reserve_requested)
+	tabs.tab_changed.connect(_on_tab_changed)
 	refresh()
 
 
@@ -187,7 +190,7 @@ func refresh() -> void:
 	_refresh_watch_button()
 	standings.show_session(session)
 	# 戦績は見えている時だけ読み直します（隠れている間は試合が進んでも集計しません）。
-	if _show_history:
+	if _team_history_visible():
 		team_history.show_session(session, standings.selected_league())
 	schedule.show_session(session)
 
@@ -297,12 +300,33 @@ func _restore_focus() -> void:
 func _on_history_pressed() -> void:
 	_show_history = not _show_history
 	# 開く時は、隠れている間に進んだ試合を含めて最新の状態で読み直します。
-	if _show_history:
+	if _team_history_visible():
 		team_history.show_session(session, standings.selected_league())
 	history_button.text = HISTORY_HIDE_TEXT if _show_history else HISTORY_SHOW_TEXT
 	history_button.accessibility_name = history_button.text
 	standings.visible = not _show_history
 	team_history.visible = _show_history
+
+
+# {
+#   責務: [_team_history_visible: チーム別の戦績が実際に見えているかを返します]
+#   処理: [1: 戦績を表示する設定かを確かめます; 2: 「成績」タブが選ばれているかを確かめます; 3: 両方を満たす時だけtrueにします]
+#   引数: []
+#   戻り値: [bool: 見えていればtrue]
+# }
+func _team_history_visible() -> bool:
+	return _show_history and tabs.get_current_tab_control() == standings_tab
+
+
+# {
+#   責務: [_on_tab_changed: タブを切り替えた時、戦績が見えるようになったら最新の内容に読み直します]
+#   処理: [1: 見えている時だけ戦績を読み直します; 2: 見えていなければ何もしません]
+#   引数: [_tab: 選ばれたタブの位置（使いません）]
+#   戻り値: [void]
+# }
+func _on_tab_changed(_tab: int) -> void:
+	if _team_history_visible():
+		team_history.show_session(session, standings.selected_league())
 
 
 # {
