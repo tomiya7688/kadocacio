@@ -301,6 +301,14 @@ func _test_uniform_swatches() -> void:
 	panel.refresh()
 	var switched: StyleBoxFlat = panel.palette_buttons[0].get_theme_stylebox("normal") as StyleBoxFlat
 	_expect(switched.bg_color.is_equal_approx(Color("#F1C232")), "switching teams changes the P swatch")
+	# 色見本は P・S に契約の uniform_palette を続けた列と一致し、直書きの色へ戻っていないことを確かめます。
+	var contract_palette: Array = (TeamEditorContract.values()["editor_options"] as Dictionary)["uniform_palette"] as Array
+	var expected_swatches: Array = ["P", "S"]
+	for value: Variant in contract_palette:
+		expected_swatches.append(str(value))
+	_expect(panel._palette_values == expected_swatches, "the swatches are P, S and the contract uniform_palette")
+	_expect(panel.palette_buttons.size() == expected_swatches.size(), "each swatch has one button")
+	_expect(panel._palette_values.size() <= 18, "the swatches fit the 18 slot limit")
 	panel.queue_free()
 
 
