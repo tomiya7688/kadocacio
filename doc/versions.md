@@ -22,6 +22,84 @@ ver num.num.num
 
 ---
 
+ver 0.7.141
+
+Godot版のリーグ進行画面で、チーム別の戦績（年度ごとの順位と試合結果）を見られるようにしました
+
+追加したファイル
+
+- godot/scripts/app/league_progress/league_team_history_panel.gd
+
+  年度とチームを選んで順位と試合結果を見る画面
+
+- godot/scripts/app/league_progress/league_team_history_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_team_history.gd
+
+  チームの一覧、年度の順位、試合結果を求める規則
+
+- godot/scripts/league/league_team_history.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_team_history_tests.gd
+
+  戦績の規則をPythonの参照値と照合する検査
+
+- godot/tests/league_team_history_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_league_team_history_fixture.py
+
+  Pythonの戦績の処理から参照値を作る道具
+
+- tests/test_godot_league_team_history.py
+
+  参照値の道具と検査の試験
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  チーム別の戦績の設計、Pythonとの違い、測定の結果
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  戦績の2クラスを追加
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  順位表と戦績の切替。隠れている間は戦績を読まない
+
+- godot/scripts/league/league_season_history.gd
+
+  年度の順位表を複製せずに読む関数
+
+- godot/tests/league_progress_screen_tests.gd
+
+  戦績の画面の検査
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+- scripts/tools/godot_runner.py
+
+  戦績の検査を登録
+
+- tests/test_godot_runner.py
+
+  戦績の検査を試験の段の一覧と差し替えの指定へ登録
+
+---
+
 ver 0.7.140
 
 Godot版のユニフォームの色見本を、Python版の設定から作る契約で読むようにしました
