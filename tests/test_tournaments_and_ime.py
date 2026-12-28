@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.app.game_app import Game
-from scripts.league.league_manager import LeagueManager, MAX_LEAGUES
+from scripts.league.league_manager import LeagueManager
+from scripts.league.league_rules import MAX_LEAGUES
 from scripts.team.team_data import discover_team_choices
 
 
