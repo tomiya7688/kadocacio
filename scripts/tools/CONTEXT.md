@@ -86,6 +86,7 @@ Forbidden / avoid:
 - `godot_owner_decision_fixture.py`
 - `godot_pass_decision_fixture.py`
 - `godot_pending_kick_fixture.py`
+- `godot_pose_fixture.py`
 - `godot_positioning_fixture.py`
 - `godot_prediction_fixture.py`
 - `godot_release_fixture.py`
@@ -112,6 +113,7 @@ Forbidden / avoid:
 - `godot_ui_contract.py`
 - `issue_priority.py`
 - `league_definitions.py`
+- `league_edit.py`
 - `league_evaluation_report.py`
 - `league_evaluation_runner.py`
 - `league_stress_test.py`

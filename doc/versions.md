@@ -22,6 +22,146 @@ ver num.num.num
 
 ---
 
+ver 0.7.143
+
+リーグ定義を編集するコマンドを追加し、編集規則を画面と共有しました
+
+追加したファイル
+
+- scripts/league/league_definition_editor.py
+
+  リーグと大会の編集規則を画面から分離
+
+- scripts/tools/league_edit.py
+
+  リーグ定義を編集するコマンド
+
+- tests/test_league_definition_editor.py
+
+  リーグと大会の編集規則を画面から分離
+
+- tests/test_league_edit_cli.py
+
+  編集コマンドの試験
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  編集規則の例外とCLIの内部クラスを追加
+
+- doc/実行時データ配置.md
+
+  リーグ定義の書換えの入口を追記
+
+- doc/開発者CLI契約.md
+
+  編集コマンドの保存条件と拒否、終了コードを追記
+
+- doc/開発者ツール対応表.md
+
+  編集コマンドを対応済みへ更新
+
+- scripts/league/CONTEXT.md
+
+  編集規則のファイルを追加
+
+- scripts/league/league_manager.py
+
+  画面の編集が共通の規則を使うよう変更
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+---
+
+ver 0.7.142
+
+Godot版の3D試合で、選手が走る・蹴る・倒れるなどの動きを表示するようにしました
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_player_pose.gd
+
+  Pythonのdraw_playerと同じ式で姿勢の点を求める
+
+- godot/scripts/app/match_view/match_player_pose.gd.uid
+
+  Godotの識別子
+
+- godot/tests/match_pose_tests.gd
+
+  姿勢の点をPythonの参照値と照合する検査
+
+- godot/tests/match_pose_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_pose_fixture.py
+
+  Pythonの描画の処理から姿勢の参照値を作る道具
+
+- tests/test_godot_pose_fixture.py
+
+  Pythonの描画の処理から姿勢の参照値を作る道具
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  選手の姿勢の設計、Pythonとの照合、描画時間の測定
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  姿勢を求めるクラスを追加
+
+- godot/scripts/app/match_view/match_frame.gd
+
+  姿勢に使う試合の経過時間を持つ
+
+- godot/scripts/app/match_view/match_frame_player.gd
+
+  速度・キック・ヘディング・転倒などの読み取り値を追加
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  追加した読み取り値を試合から写す
+
+- godot/scripts/app/match_view/match_player_node.gd
+
+  手足・胴・頭・影・走りの線を姿勢に合わせて動かす
+
+- godot/scripts/app/match_view/match_stage.gd
+
+  選手の表示へ経過時間を渡す
+
+- godot/tests/match_view_tests.gd
+
+  試合画面での姿勢の検査
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+- scripts/tools/godot_runner.py
+
+  姿勢の検査を登録
+
+- tests/test_godot_runner.py
+
+  姿勢の検査を登録
+
+---
+
 ver 0.7.141
 
 Godot版のリーグ進行画面で、チーム別の戦績（年度ごとの順位と試合結果）を見られるようにしました

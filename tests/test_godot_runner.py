@@ -165,6 +165,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
@@ -423,6 +424,19 @@ class GodotRunnerTests(unittest.TestCase):
     #   引数: []
     #   戻り値: [None: 登録の誤りは試験失敗]
     # }
+    def test_match_pose_checks_run_the_pose_fixture_script(self):
+        with (
+            patch("scripts.tools.godot_pose_fixture.write_pose_fixture", return_value=Path("pose.json")) as writer,
+            patch.object(runner, "run_checked", return_value=4) as checked,
+        ):
+            self.assertEqual(runner.run_match_pose_checks(Path("engine"), Path("project"), 5), 4)
+        writer.assert_called_once_with()
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_pose_tests.gd", command)
+        self.assertEqual(["--fixture", str(Path("pose.json"))], command[-2:])
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_POSE_TESTS:",), markers)
+
     def test_match_view_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_match_view_checks(Path("engine"), Path("project"), 5), 3)
