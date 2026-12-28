@@ -39,13 +39,8 @@ def resolve_engine(explicit: str | None = None) -> Path:
 def validate_engine(engine: Path, project: Path) -> str:
     expected = (project / "engine_version.txt").read_text(encoding="utf-8").strip()
     result = subprocess.run(
-        [str(engine), "--version"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=15,
-        check=False,
+        [str(engine), "--version"], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=15, check=False,
     )
     version = result.stdout.strip()
     if result.returncode or not version.startswith(expected + ".stable."):
@@ -77,13 +72,8 @@ def _print_safely(text: str, end: str = "\n") -> None:
 def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
     """Godot can log import/script errors and still exit 0; fail on either."""
     result = subprocess.run(
-        list(command),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-        check=False,
+        list(command), capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=timeout, check=False,
     )
     _print_safely(result.stdout, end="")
     _print_safely(result.stderr, end="")
@@ -103,17 +93,9 @@ def check_scripts(engine: Path, project: Path, timeout: float) -> int:
     for script in sorted(project.rglob("*.gd")):
         if ".godot" in script.relative_to(project).parts:
             continue
-        status = run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--check-only",
-                "--script",
-                str(script),
-            ),
-            timeout,
-        )
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--check-only", "--script", str(script),
+        ), timeout)
         if status:
             return status
     return 0
@@ -127,22 +109,10 @@ def check_error_detection(engine: Path, project: Path, timeout: float) -> int:
         for kind in ("syntax", "type"):
             target = Path(temporary) / f"invalid_{kind}.gd"
             shutil.copyfile(project / "tests" / "fixtures" / f"invalid_{kind}.gd.txt", target)
-            result = subprocess.run(
-                engine_command(
-                    engine,
-                    project,
-                    "--headless",
-                    "--check-only",
-                    "--script",
-                    str(target),
-                ),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                check=False,
-            )
+            result = subprocess.run(engine_command(
+                engine, project, "--headless", "--check-only", "--script", str(target),
+            ), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=timeout, check=False)
             if not result.returncode or "Parse Error" not in result.stdout + result.stderr:
                 print(f"FAIL: Godot did not reject the {kind} fixture")
                 return 1
@@ -152,21 +122,9 @@ def check_error_detection(engine: Path, project: Path, timeout: float) -> int:
 
 def run_smoke(engine: Path, project: Path, timeout: float, headless: bool) -> int:
     options = ["--headless"] if headless else ["--windowed"]
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            *options,
-            "--audio-driver",
-            "Dummy",
-            "--quit-after",
-            "120",
-            "--",
-            "--smoke-exit",
-        ),
-        timeout,
-        ("KADOCALCIO_BOOTSTRAP_READY", "KADOCALCIO_BOOTSTRAP_STOP"),
-    )
+    return run_checked(engine_command(
+        engine, project, *options, "--audio-driver", "Dummy", "--quit-after", "120", "--", "--smoke-exit",
+    ), timeout, ("KADOCALCIO_BOOTSTRAP_READY", "KADOCALCIO_BOOTSTRAP_STOP"))
 
 
 # {
@@ -182,20 +140,10 @@ def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int
     # リーグ進行のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合します。
     oracle, fingerprints = write_league_season_fixture()
     try:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/league_season_tests.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_LEAGUE_SEASON_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_season_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SEASON_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
 
@@ -212,20 +160,10 @@ def _run_league_save_check(engine: Path, project: Path, timeout: float) -> int:
 
     oracle, fingerprints = write_fixture()
     try:
-        status = run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/run_league_save_checks.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_LEAGUE_SAVE_TESTS:",),
-        )
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_league_save_checks.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SAVE_TESTS:",))
         if status:
             return status
         document = json.loads(oracle.read_text(encoding="utf-8"))
@@ -250,20 +188,10 @@ def _run_team_editor_check(engine: Path, project: Path, timeout: float) -> int:
     # 編集用のfixtureは隔離フォルダへ書き、書き出し後の検査で原本の不変を照合してから終了します。
     oracle, fingerprints = write_fixture()
     try:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/team_editor_tests.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_TEAM_EDITOR_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_editor_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_EDITOR_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
 
@@ -279,20 +207,10 @@ def _run_team_rank_check(engine: Path, project: Path, timeout: float) -> int:
 
     # 入力は契約とPython参照の値だけで、チーム原本は開かないため指紋の照合は行いません。
     oracle = write_rank_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/team_rank_tests.gd",
-            "--",
-            "--oracle",
-            str(oracle),
-        ),
-        timeout,
-        ("KADOCALCIO_TEAM_RANK_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/team_rank_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_RANK_TESTS:",))
 
 
 # {
@@ -308,20 +226,10 @@ def _run_team_file_check(engine: Path, project: Path, timeout: float) -> int:
     # チームファイル操作のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合してから実行します。
     oracle, fingerprints = write_team_file_fixture()
     try:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/team_file_store_tests.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_TEAM_FILE_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_file_store_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_FILE_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
 
@@ -337,20 +245,10 @@ def _run_team_repair_check(engine: Path, project: Path, timeout: float) -> int:
 
     # 入力は合成データだけで、チーム原本の場所は開かないため指紋の照合は行いません。
     oracle = write_repair_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/run_team_repair_checks.gd",
-            "--",
-            "--oracle",
-            str(oracle),
-        ),
-        timeout,
-        ("KADOCALCIO_TEAM_REPAIR_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_team_repair_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_REPAIR_TESTS:",))
 
 
 # {
@@ -364,20 +262,10 @@ def _run_formation_uniform_check(engine: Path, project: Path, timeout: float) ->
 
     # 入力は合成データと隔離フォルダだけで、チーム原本や実ユニフォームは開きません。
     oracle = write_formation_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/team_formation_uniform_tests.gd",
-            "--",
-            "--oracle",
-            str(oracle),
-        ),
-        timeout,
-        ("KADOCALCIO_FORMATION_UNIFORM_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/team_formation_uniform_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_FORMATION_UNIFORM_TESTS:",))
 
 
 # {
@@ -395,20 +283,9 @@ def _run_team_screen_check(engine: Path, project: Path, timeout: float) -> int:
             ("team_editor_screen_tests.gd", "KADOCALCIO_TEAM_EDITOR_SCREEN_TESTS:"),
             ("team_formation_screen_tests.gd", "KADOCALCIO_FORMATION_SCREEN_TESTS:"),
         ):
-            status = run_checked(
-                engine_command(
-                    engine,
-                    project,
-                    "--headless",
-                    "--script",
-                    f"res://tests/{script}",
-                    "--",
-                    "--data-root",
-                    temporary,
-                ),
-                timeout,
-                (marker,),
-            )
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", f"res://tests/{script}", "--", "--data-root", temporary,
+            ), timeout, (marker,))
             if status:
                 return status
     return 0
@@ -424,20 +301,10 @@ def run_uniform_preview_checks(engine: Path, project: Path, timeout: float) -> i
     output_root = USER_LOG_DIR / "godot"
     output_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="uniform-preview-", dir=output_root) as temporary:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/team_uniform_preview_tests.gd",
-                "--",
-                "--data-root",
-                temporary,
-            ),
-            max(timeout, 180.0),
-            ("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_uniform_preview_tests.gd",
+            "--", "--data-root", temporary,
+        ), max(timeout, 180.0), ("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",))
 
 
 # {
@@ -452,17 +319,9 @@ def _run_team_parser_checks(engine: Path, project: Path, timeout: float) -> int:
         ("team_payload_decoder_tests.gd", "KADOCALCIO_TEAM_DECODER_TESTS:"),
         ("team_json_repository_tests.gd", "KADOCALCIO_TEAM_REPOSITORY_TESTS:"),
     ):
-        status = run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                f"res://tests/{script}",
-            ),
-            timeout,
-            (marker,),
-        )
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", f"res://tests/{script}",
+        ), timeout, (marker,))
         if status:
             return status
     return 0
@@ -480,20 +339,10 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
 
     oracle, fingerprints = write_oracle()
     try:
-        status = run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/team_data_tests.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_TEAM_TESTS:",),
-        )
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_data_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
     if status:
@@ -502,13 +351,8 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
     if status:
         return status
     stages = (
-        _run_team_editor_check,
-        _run_team_rank_check,
-        _run_team_file_check,
-        _run_team_repair_check,
-        _run_formation_uniform_check,
-        _run_team_screen_check,
-        run_uniform_preview_checks,
+        _run_team_editor_check, _run_team_rank_check, _run_team_file_check, _run_team_repair_check,
+        _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
     )
     for stage in stages:
         status = stage(engine, project, timeout)
@@ -519,31 +363,19 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
     # リーグ日程と順位表のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合します。
     oracle, fingerprints = write_league_schedule_fixture()
     try:
-        status = run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/league_schedule_tests.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_LEAGUE_SCHEDULE_TESTS:",),
-        )
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_schedule_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SCHEDULE_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
-    return _first_failure(
-        (
-            lambda: _run_league_season_check(engine, project, timeout),
-            lambda: _run_league_save_check(engine, project, timeout),
-            lambda: _run_league_editor_check(engine, project, timeout),
-        )
-    )
+    return _first_failure((
+        lambda: _run_league_season_check(engine, project, timeout),
+        lambda: _run_league_save_check(engine, project, timeout),
+        lambda: _run_league_editor_check(engine, project, timeout),
+    ))
 
 
 # {
@@ -572,20 +404,10 @@ def _run_league_editor_check(engine: Path, project: Path, timeout: float) -> int
 
     oracle, fingerprints = write_league_editor_fixture()
     try:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/run_league_editor_checks.gd",
-                "--",
-                "--oracle",
-                str(oracle),
-            ),
-            timeout,
-            ("KADOCALCIO_LEAGUE_EDITOR_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_league_editor_checks.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_EDITOR_TESTS:",))
     finally:
         assert_sources_unchanged(fingerprints)
 
@@ -600,20 +422,10 @@ def run_match_view_checks(engine: Path, project: Path, timeout: float) -> int:
     output_root = USER_LOG_DIR / "godot"
     output_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="match-view-", dir=output_root) as temporary:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/match_view_tests.gd",
-                "--",
-                "--data-root",
-                temporary,
-            ),
-            max(timeout, 180.0),
-            ("KADOCALCIO_MATCH_VIEW_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/match_view_tests.gd",
+            "--", "--data-root", temporary,
+        ), max(timeout, 180.0), ("KADOCALCIO_MATCH_VIEW_TESTS:",))
 
 
 # {
@@ -623,18 +435,9 @@ def run_match_view_checks(engine: Path, project: Path, timeout: float) -> int:
 #   戻り値: [int: 成功0、失敗時は非0]
 # }
 def run_match_release_checks(engine: Path, project: Path, timeout: float) -> int:
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/match_release_tests.gd",
-        ),
-        max(timeout, 180.0),
-        ("KADOCALCIO_MATCH_RELEASE_TESTS:",),
-    )
-
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_release_tests.gd",
+    ), max(timeout, 180.0), ("KADOCALCIO_MATCH_RELEASE_TESTS:",))
 
 def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:
     from scripts.tools.godot_ui_contract import check_contract
@@ -644,18 +447,9 @@ def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -
         return 1
     options = ["--headless"] if headless else ["--windowed", "--audio-driver", "Dummy"]
     arguments = [] if headless else ["--", "--ui-window-test"]
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            *options,
-            "--script",
-            "res://tests/run_tests.gd",
-            *arguments,
-        ),
-        timeout,
-        ("KADOCALCIO_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, *options, "--script", "res://tests/run_tests.gd", *arguments,
+    ), timeout, ("KADOCALCIO_TESTS:",))
 
 
 # {
@@ -668,53 +462,34 @@ def run_match_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_match_fixture import write_fixture
 
     fixture, fingerprints = write_fixture()
-    return run_native_trace_check(
-        engine, project, timeout, fixture, fingerprints, "match_contract_tests.gd", "KADOCALCIO_MATCH_CONTRACT_TESTS:"
-    )
+    return run_native_trace_check(engine, project, timeout, fixture, fingerprints,
+                                  "match_contract_tests.gd", "KADOCALCIO_MATCH_CONTRACT_TESTS:")
 
 
 def run_kernel_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_kernel_fixture import write_kernel_fixture
 
     fixture, fingerprints = write_kernel_fixture()
-    return run_native_trace_check(
-        engine, project, timeout, fixture, fingerprints, "match_kernel_tests.gd", "KADOCALCIO_MATCH_KERNEL_TESTS:"
-    )
+    return run_native_trace_check(engine, project, timeout, fixture, fingerprints,
+                                  "match_kernel_tests.gd", "KADOCALCIO_MATCH_KERNEL_TESTS:")
 
 
-def run_native_trace_check(
-    engine: Path, project: Path, timeout: float, fixture: Path, fingerprints: dict[str, str], script: str, marker: str
-) -> int:
+def run_native_trace_check(engine: Path, project: Path, timeout: float, fixture: Path,
+                           fingerprints: dict[str, str], script: str, marker: str) -> int:
     from scripts.core.match_trace_comparison import compare_traces
     from scripts.tools.godot_team_oracle import assert_sources_unchanged
 
     try:
         with tempfile.TemporaryDirectory(prefix="native-", dir=fixture.parent) as temporary:
             native = Path(temporary) / "trace.json"
-            status = run_checked(
-                engine_command(
-                    engine,
-                    project,
-                    "--headless",
-                    "--script",
-                    "res://tests/" + script,
-                    "--",
-                    "--fixture",
-                    str(fixture),
-                    "--output",
-                    str(native),
-                ),
-                timeout,
-                (marker,),
-            )
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", "res://tests/" + script,
+                "--", "--fixture", str(fixture), "--output", str(native),
+            ), timeout, (marker,))
             if status:
                 return status
-            report = compare_traces(
-                json.loads(fixture.read_text(encoding="utf-8"))["reference"], json.loads(native.read_text(encoding="utf-8"))
-            )
-            (fixture.parent / "diff.json").write_text(
-                json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
-            )
+            report = compare_traces(json.loads(fixture.read_text(encoding="utf-8"))["reference"], json.loads(native.read_text(encoding="utf-8")))
+            (fixture.parent / "diff.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
             print("MATCH OBSERVATIONS: PASS" if report["same_observations"] else "MATCH OBSERVATIONS: DIFFER")
             return 0 if report["same_observations"] else 1
     finally:
@@ -731,9 +506,8 @@ def run_ball_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_ball_fixture import write_ball_fixture
 
     fixture, fingerprints = write_ball_fixture()
-    return run_native_trace_check(
-        engine, project, timeout, fixture, fingerprints, "ball_physics_tests.gd", "KADOCALCIO_BALL_TESTS:"
-    )
+    return run_native_trace_check(engine, project, timeout, fixture, fingerprints,
+                                  "ball_physics_tests.gd", "KADOCALCIO_BALL_TESTS:")
 
 
 # {
@@ -746,20 +520,9 @@ def run_body_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_body_fixture import write_body_fixture
 
     fixture = write_body_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/body_rules_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_BODY_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/body_rules_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BODY_TESTS:",))
 
 
 # {
@@ -772,20 +535,9 @@ def run_body_state_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_body_state_fixture import write_body_state_fixture
 
     fixture, _ = write_body_state_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/body_state_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_BODY_STATE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/body_state_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BODY_STATE_TESTS:",))
 
 
 # {
@@ -798,20 +550,9 @@ def run_contact_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_contact_fixture import write_contact_fixture
 
     fixture, _ = write_contact_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/player_contact_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_PLAYER_CONTACT_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/player_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PLAYER_CONTACT_TESTS:",))
 
 
 # {
@@ -824,20 +565,9 @@ def run_kick_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_kick_fixture import write_kick_fixture
 
     fixture, _ = write_kick_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/kick_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_KICK_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/kick_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_KICK_TESTS:",))
 
 
 # {
@@ -850,20 +580,9 @@ def run_slide_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_slide_fixture import write_slide_fixture
 
     fixture, _ = write_slide_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/slide_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_SLIDE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/slide_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SLIDE_TESTS:",))
 
 
 # {
@@ -902,20 +621,9 @@ def run_keeper_contact_checks(engine: Path, project: Path, timeout: float) -> in
     from scripts.tools.godot_keeper_contact_fixture import write_keeper_contact_fixture
 
     fixture, _ = write_keeper_contact_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/keeper_contact_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_KEEPER_CONTACT_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/keeper_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_KEEPER_CONTACT_TESTS:",))
 
 
 # {
@@ -928,20 +636,9 @@ def run_keeper_save_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_keeper_save_fixture import write_keeper_save_fixture
 
     fixture, _ = write_keeper_save_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/keeper_save_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_KEEPER_SAVE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/keeper_save_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_KEEPER_SAVE_TESTS:",))
 
 
 # {
@@ -954,20 +651,9 @@ def run_corner_phase_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_corner_phase_fixture import write_corner_phase_fixture
 
     fixture, _ = write_corner_phase_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/corner_phase_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_CORNER_PHASE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/corner_phase_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_CORNER_PHASE_TESTS:",))
 
 
 # {
@@ -980,20 +666,9 @@ def run_set_piece_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_set_piece_fixture import write_set_piece_fixture
 
     fixture, _ = write_set_piece_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/set_piece_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_SET_PIECE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/set_piece_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SET_PIECE_TESTS:",))
 
 
 # {
@@ -1006,20 +681,9 @@ def run_set_piece_kick_checks(engine: Path, project: Path, timeout: float) -> in
     from scripts.tools.godot_set_piece_kick_fixture import write_set_piece_kick_fixture
 
     fixture, _ = write_set_piece_kick_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/set_piece_kick_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_SET_PIECE_KICK_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/set_piece_kick_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SET_PIECE_KICK_TESTS:",))
 
 
 # {
@@ -1032,20 +696,9 @@ def run_throw_in_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_throw_in_fixture import write_throw_in_fixture
 
     fixture, _ = write_throw_in_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/throw_in_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_THROW_IN_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/throw_in_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_THROW_IN_TESTS:",))
 
 
 # {
@@ -1058,20 +711,9 @@ def run_boundary_restart_checks(engine: Path, project: Path, timeout: float) -> 
     from scripts.tools.godot_boundary_restart_fixture import write_boundary_restart_fixture
 
     fixture, _ = write_boundary_restart_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/boundary_restart_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_BOUNDARY_RESTART_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/boundary_restart_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BOUNDARY_RESTART_TESTS:",))
 
 
 # {
@@ -1084,20 +726,9 @@ def run_aerial_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_aerial_fixture import write_aerial_fixture
 
     fixture, _ = write_aerial_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/aerial_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_AERIAL_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/aerial_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_AERIAL_TESTS:",))
 
 
 # {
@@ -1110,20 +741,9 @@ def run_ball_contact_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_ball_contact_fixture import write_ball_contact_fixture
 
     fixture, _ = write_ball_contact_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/ball_contact_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_BALL_CONTACT_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/ball_contact_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_BALL_CONTACT_TESTS:",))
 
 
 # {
@@ -1136,20 +756,9 @@ def run_loose_ball_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_loose_ball_fixture import write_loose_ball_fixture
 
     fixture, _ = write_loose_ball_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/loose_ball_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_LOOSE_BALL_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/loose_ball_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_LOOSE_BALL_TESTS:",))
 
 
 # {
@@ -1162,20 +771,9 @@ def run_goal_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_goal_fixture import write_goal_fixture
 
     fixture, _ = write_goal_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/goal_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_GOAL_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/goal_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_GOAL_TESTS:",))
 
 
 # {
@@ -1188,20 +786,9 @@ def run_foul_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_foul_fixture import write_foul_fixture
 
     fixture, _ = write_foul_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/foul_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_FOUL_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/foul_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_FOUL_TESTS:",))
 
 
 # {
@@ -1214,20 +801,9 @@ def run_positioning_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_positioning_fixture import write_positioning_fixture
 
     fixture, _ = write_positioning_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/positioning_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_POSITIONING_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/positioning_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_POSITIONING_TESTS:",))
 
 
 # {
@@ -1240,20 +816,9 @@ def run_release_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_release_fixture import write_release_fixture
 
     fixture, _ = write_release_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/release_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_RELEASE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/release_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_RELEASE_TESTS:",))
 
 
 # {
@@ -1266,20 +831,9 @@ def run_pending_kick_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_pending_kick_fixture import write_pending_kick_fixture
 
     fixture, _ = write_pending_kick_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/pending_kick_apply_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_PENDING_KICK_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/pending_kick_apply_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PENDING_KICK_TESTS:",))
 
 
 # {
@@ -1292,20 +846,9 @@ def run_tackle_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_tackle_fixture import write_tackle_fixture
 
     fixture, _ = write_tackle_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/tackle_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_TACKLE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/tackle_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_TACKLE_TESTS:",))
 
 
 # {
@@ -1318,20 +861,9 @@ def run_owner_decision_checks(engine: Path, project: Path, timeout: float) -> in
     from scripts.tools.godot_owner_decision_fixture import write_owner_decision_fixture
 
     fixture, _ = write_owner_decision_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/owner_decision_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_OWNER_DECISION_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/owner_decision_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_OWNER_DECISION_TESTS:",))
 
 
 # {
@@ -1344,20 +876,9 @@ def run_pass_decision_checks(engine: Path, project: Path, timeout: float) -> int
     from scripts.tools.godot_pass_decision_fixture import write_pass_decision_fixture
 
     fixture, _ = write_pass_decision_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/pass_decision_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_PASS_DECISION_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/pass_decision_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PASS_DECISION_TESTS:",))
 
 
 # {
@@ -1370,20 +891,9 @@ def run_skill_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_skill_fixture import write_skill_fixture
 
     fixture, _ = write_skill_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/skill_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_SKILL_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/skill_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_SKILL_TESTS:",))
 
 
 # {
@@ -1396,20 +906,9 @@ def run_movement_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_movement_fixture import write_movement_fixture
 
     fixture, _ = write_movement_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/movement_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_MOVEMENT_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/movement_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_MOVEMENT_TESTS:",))
 
 
 # {
@@ -1422,20 +921,9 @@ def run_intelligence_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_intelligence_fixture import write_intelligence_fixture
 
     fixture, _ = write_intelligence_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/intelligence_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_INTELLIGENCE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/intelligence_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_INTELLIGENCE_TESTS:",))
 
 
 # {
@@ -1445,17 +933,9 @@ def run_intelligence_checks(engine: Path, project: Path, timeout: float) -> int:
 #   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
 # }
 def run_tick_schedule_checks(engine: Path, project: Path, timeout: float) -> int:
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/match_tick_schedule_tests.gd",
-        ),
-        timeout,
-        ("KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_tick_schedule_tests.gd",
+    ), timeout, ("KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS:",))
 
 
 # 通し試合の検査は実測約300秒（2026-12-23、単独実行）かかる。遅い環境でも収まるよう、既定の--timeout(60秒)より長い下限を設ける。
@@ -1469,17 +949,9 @@ FULL_RUN_MIN_TIMEOUT = 600.0
 #   戻り値: [int: 一致0、拒否・終了条件の不成立やエンジン失敗は非0]
 # }
 def run_full_run_checks(engine: Path, project: Path, timeout: float) -> int:
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/match_full_run_tests.gd",
-        ),
-        max(timeout, FULL_RUN_MIN_TIMEOUT),
-        ("KADOCALCIO_MATCH_FULL_RUN_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_full_run_tests.gd",
+    ), max(timeout, FULL_RUN_MIN_TIMEOUT), ("KADOCALCIO_MATCH_FULL_RUN_TESTS:",))
 
 
 # 描画なしのリーグ1試合（通し1回を含む）の検査。1試合の計算は数分かかるため、既定の--timeoutより長い下限を設ける。
@@ -1496,20 +968,10 @@ def run_league_match_simulator_checks(engine: Path, project: Path, timeout: floa
     from scripts.tools.godot_league_match_fixture import write_fixture
 
     oracle = write_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/league_match_simulator_tests.gd",
-            "--",
-            "--oracle",
-            str(oracle),
-        ),
-        max(timeout, LEAGUE_MATCH_MIN_TIMEOUT),
-        ("KADOCALCIO_LEAGUE_MATCH_SIMULATOR_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_match_simulator_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_MATCH_SIMULATOR_TESTS:",))
 
 
 # {
@@ -1522,20 +984,10 @@ def run_league_start_checks(engine: Path, project: Path, timeout: float) -> int:
     output_root = USER_LOG_DIR / "godot"
     output_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="league-start-", dir=output_root) as temporary:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/league_start_screen_tests.gd",
-                "--",
-                "--data-root",
-                temporary,
-            ),
-            timeout,
-            ("KADOCALCIO_LEAGUE_START_SCREEN_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_start_screen_tests.gd",
+            "--", "--data-root", temporary,
+        ), timeout, ("KADOCALCIO_LEAGUE_START_SCREEN_TESTS:",))
 
 
 # {
@@ -1548,20 +1000,10 @@ def run_league_progress_checks(engine: Path, project: Path, timeout: float) -> i
     output_root = USER_LOG_DIR / "godot"
     output_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="league-progress-", dir=output_root) as temporary:
-        return run_checked(
-            engine_command(
-                engine,
-                project,
-                "--headless",
-                "--script",
-                "res://tests/league_progress_screen_tests.gd",
-                "--",
-                "--data-root",
-                temporary,
-            ),
-            timeout,
-            ("KADOCALCIO_LEAGUE_PROGRESS_SCREEN_TESTS:",),
-        )
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_progress_screen_tests.gd",
+            "--", "--data-root", temporary,
+        ), timeout, ("KADOCALCIO_LEAGUE_PROGRESS_SCREEN_TESTS:",))
 
 
 # {
@@ -1571,17 +1013,9 @@ def run_league_progress_checks(engine: Path, project: Path, timeout: float) -> i
 #   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
 # }
 def run_venue_role_checks(engine: Path, project: Path, timeout: float) -> int:
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/venue_role_tests.gd",
-        ),
-        timeout,
-        ("KADOCALCIO_VENUE_ROLE_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/venue_role_tests.gd",
+    ), timeout, ("KADOCALCIO_VENUE_ROLE_TESTS:",))
 
 
 # {
@@ -1594,20 +1028,9 @@ def run_manager_ai_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_manager_fixture import write_manager_fixture
 
     fixture, _ = write_manager_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/manager_ai_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_MANAGER_AI_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/manager_ai_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_MANAGER_AI_TESTS:",))
 
 
 # {
@@ -1620,20 +1043,9 @@ def run_prediction_checks(engine: Path, project: Path, timeout: float) -> int:
     from scripts.tools.godot_prediction_fixture import write_prediction_fixture
 
     fixture, _ = write_prediction_fixture()
-    return run_checked(
-        engine_command(
-            engine,
-            project,
-            "--headless",
-            "--script",
-            "res://tests/match_prediction_tests.gd",
-            "--",
-            "--fixture",
-            str(fixture),
-        ),
-        timeout,
-        ("KADOCALCIO_PREDICTION_TESTS:",),
-    )
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_prediction_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PREDICTION_TESTS:",))
 
 
 # {
@@ -1657,49 +1069,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (
-        run_team_checks,
-        run_match_checks,
-        run_kernel_checks,
-        run_ball_checks,
-        run_body_checks,
-        run_body_state_checks,
-        run_contact_checks,
-        run_kick_checks,
-        run_slide_checks,
-        run_keeper_contact_checks,
-        run_keeper_save_checks,
-        run_corner_phase_checks,
-        run_positioning_checks,
-        run_set_piece_checks,
-        run_set_piece_kick_checks,
-        run_throw_in_checks,
-        run_boundary_restart_checks,
-        run_aerial_checks,
-        run_ball_contact_checks,
-        run_loose_ball_checks,
-        run_goal_checks,
-        run_foul_checks,
-        run_release_checks,
-        run_pending_kick_checks,
-        run_pass_decision_checks,
-        run_skill_checks,
-        run_tackle_checks,
-        run_owner_decision_checks,
-        run_movement_checks,
-        run_intelligence_checks,
-        run_tick_schedule_checks,
-        run_full_run_checks,
-        run_league_match_simulator_checks,
-        run_league_start_checks,
-        run_league_progress_checks,
-        run_venue_role_checks,
-        run_manager_ai_checks,
-        run_prediction_checks,
-        run_match_view_checks,
-        run_match_pose_checks,
-        run_match_release_checks,
-    ):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
         status = check(engine, project, timeout)
         if status:
             return status

@@ -30,10 +30,7 @@ class GodotRunnerTests(unittest.TestCase):
                     runner.resolve_engine(str(engine) + ".missing")
 
     def test_engine_path_lookup_and_missing_engine(self):
-        with (
-            patch.dict("os.environ", {"GODOT_BIN": ""}),
-            patch.object(runner.shutil, "which", side_effect=[None, "/bin/godot"]),
-        ):
+        with patch.dict("os.environ", {"GODOT_BIN": ""}), patch.object(runner.shutil, "which", side_effect=[None, "/bin/godot"]):
             self.assertEqual(runner.resolve_engine(), Path("/bin/godot").resolve())
         with patch.dict("os.environ", {"GODOT_BIN": ""}), patch.object(runner.shutil, "which", return_value=None):
             with self.assertRaisesRegex(ValueError, "Set GODOT_BIN"):
@@ -50,10 +47,7 @@ class GodotRunnerTests(unittest.TestCase):
                 ("4.6.stable.official.hash", 0, False),
                 ("", 1, False),
             ):
-                with (
-                    self.subTest(version=version),
-                    patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, version, "")),
-                ):
+                with self.subTest(version=version), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, version, "")):
                     if valid:
                         self.assertEqual(runner.validate_engine(Path("engine"), project), version.strip())
                     else:
@@ -61,10 +55,7 @@ class GodotRunnerTests(unittest.TestCase):
                             runner.validate_engine(Path("engine"), project)
 
     def test_command_keeps_space_paths_separate(self):
-        self.assertEqual(
-            runner.engine_command(Path("some engine"), Path("some project"), "--headless"),
-            ["some engine", "--path", "some project", "--headless"],
-        )
+        self.assertEqual(runner.engine_command(Path("some engine"), Path("some project"), "--headless"), ["some engine", "--path", "some project", "--headless"])
 
     def test_checked_execution_fails_on_logged_errors_or_missing_marker(self):
         for code, stdout, stderr, markers, expected in (
@@ -75,10 +66,7 @@ class GodotRunnerTests(unittest.TestCase):
             (0, "", "ERROR: failed import", (), 1),
             (0, "", "", ("READY",), 1),
         ):
-            with (
-                self.subTest(code=code, stdout=stdout, stderr=stderr),
-                patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)),
-            ):
+            with self.subTest(code=code, stdout=stdout, stderr=stderr), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
                 self.assertEqual(runner.run_checked(["engine"], 5, markers), expected)
 
     def test_checks_every_script_but_not_generated_cache(self):
@@ -101,20 +89,11 @@ class GodotRunnerTests(unittest.TestCase):
 
     def test_negative_fixtures_require_parse_error_and_nonzero_exit(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (
-                patch.object(runner, "USER_LOG_DIR", Path(directory)),
-                patch.object(
-                    runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "SCRIPT ERROR: Parse Error")
-                ) as run,
-            ):
+            with patch.object(runner, "USER_LOG_DIR", Path(directory)), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "SCRIPT ERROR: Parse Error")) as run:
                 self.assertEqual(runner.check_error_detection(Path("engine"), runner.GODOT_PROJECT, 5), 0)
                 self.assertEqual(run.call_count, 2)
             for code, error in ((0, "Parse Error"), (1, "crash")):
-                with (
-                    self.subTest(code=code),
-                    patch.object(runner, "USER_LOG_DIR", Path(directory)),
-                    patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, "", error)),
-                ):
+                with self.subTest(code=code), patch.object(runner, "USER_LOG_DIR", Path(directory)), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, "", error)):
                     self.assertEqual(runner.check_error_detection(Path("engine"), runner.GODOT_PROJECT, 5), 1)
 
     def test_smoke_checks_both_lifecycle_markers(self):
@@ -141,11 +120,7 @@ class GodotRunnerTests(unittest.TestCase):
     # }
     def test_execute_dispatch_and_stops_on_failures(self):
         for mode, check_status in (("check", 0), ("test", 1), ("smoke", 1)):
-            with (
-                self.subTest(mode=mode),
-                patch.object(runner, "check_scripts", return_value=check_status),
-                patch.object(runner, "run_checked") as checked,
-            ):
+            with self.subTest(mode=mode), patch.object(runner, "check_scripts", return_value=check_status), patch.object(runner, "run_checked") as checked:
                 self.assertEqual(runner.execute(mode, Path("engine"), Path("project"), 5, True), check_status)
                 checked.assert_not_called()
         with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_smoke", return_value=8) as smoke:
@@ -199,9 +174,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_league_progress_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))
                 smoke = stack.enter_context(patch.object(runner, "run_smoke", return_value=0))
-                self.assertEqual(
-                    runner.execute("test", Path("engine"), Path("project"), 5, False), test_status or negative_status
-                )
+                self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, False), test_status or negative_status)
                 self.assertEqual(negative.called, not test_status)
                 self.assertEqual(smoke.called, not (test_status or negative_status))
 
@@ -212,47 +185,29 @@ class GodotRunnerTests(unittest.TestCase):
     #   戻り値: [void]
     # }
     def test_prediction_checks_run_the_script_with_a_fixture(self):
-        with (
-            patch("scripts.tools.godot_prediction_fixture.write_prediction_fixture", return_value=(Path("fixture.json"), {})),
-            patch.object(runner, "run_checked", return_value=0) as checked,
-        ):
+        with patch("scripts.tools.godot_prediction_fixture.write_prediction_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=0) as checked:
             self.assertEqual(runner.run_prediction_checks(Path("engine"), Path("project"), 5), 0)
         command = checked.call_args.args[0]
         self.assertIn("res://tests/match_prediction_tests.gd", command)
         self.assertIn("fixture.json", command)
 
     def test_execute_stops_after_failed_team_parity(self):
-        with (
-            patch.object(runner, "check_scripts", return_value=0),
-            patch.object(runner, "run_ui_checks", return_value=0),
-            patch.object(runner, "run_team_checks", return_value=1),
-            patch.object(runner, "check_error_detection") as negative,
-        ):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
     def test_ui_checks_choose_native_or_headless_and_fail_on_stale_contract(self):
         for headless in (False, True):
-            with (
-                self.subTest(headless=headless),
-                patch("scripts.tools.godot_ui_contract.check_contract", return_value=True),
-                patch.object(runner, "run_checked", return_value=0) as checked,
-            ):
+            with self.subTest(headless=headless), patch("scripts.tools.godot_ui_contract.check_contract", return_value=True), patch.object(runner, "run_checked", return_value=0) as checked:
                 self.assertEqual(runner.run_ui_checks(Path("engine"), Path("project"), 5, headless), 0)
                 command, _, markers = checked.call_args.args
                 self.assertIn("--headless" if headless else "--windowed", command)
                 self.assertEqual("--ui-window-test" in command, not headless)
                 self.assertEqual(markers, ("KADOCALCIO_TESTS:",))
-        with (
-            patch("scripts.tools.godot_ui_contract.check_contract", return_value=False),
-            patch.object(runner, "run_checked") as checked,
-        ):
+        with patch("scripts.tools.godot_ui_contract.check_contract", return_value=False), patch.object(runner, "run_checked") as checked:
             self.assertEqual(runner.run_ui_checks(Path("engine"), Path("project"), 5, True), 1)
             checked.assert_not_called()
-        with (
-            patch.object(runner, "check_scripts", return_value=0),
-            patch.object(runner, "run_ui_checks", return_value=7) as checked,
-        ):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=7) as checked:
             self.assertEqual(runner.execute("ui-test", Path("engine"), Path("project"), 5, False), 7)
             checked.assert_called_once_with(Path("engine"), Path("project"), 5, False)
 
@@ -274,33 +229,16 @@ class GodotRunnerTests(unittest.TestCase):
                 #   戻り値: [int: ケースで指定したstatus]
                 # }
                 def native_output(command, timeout, markers):
-                    Path(command[-1]).write_text("{}", encoding="utf-8")
+                    Path(command[-1]).write_text('{}', encoding="utf-8")
                     return status
-
-                with (
-                    self.subTest(status=status, same=same),
-                    patch("scripts.tools.godot_match_fixture.write_fixture", return_value=(fixture, {})),
-                    patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
-                    patch.object(runner, "run_checked", side_effect=native_output),
-                    patch("scripts.core.match_trace_comparison.compare_traces", return_value={"same_observations": same}),
-                ):
+                with self.subTest(status=status, same=same), patch("scripts.tools.godot_match_fixture.write_fixture", return_value=(fixture, {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=native_output), patch("scripts.core.match_trace_comparison.compare_traces", return_value={"same_observations": same}):
                     self.assertEqual(runner.run_match_checks(Path("engine"), Path("project"), 5), status or (0 if same else 1))
                     unchanged.assert_called_once_with({})
-            with (
-                patch("scripts.tools.godot_match_fixture.write_fixture", return_value=(fixture, {})),
-                patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
-                patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)),
-            ):
+            with patch("scripts.tools.godot_match_fixture.write_fixture", return_value=(fixture, {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     runner.run_match_checks(Path("engine"), Path("project"), 5)
                 unchanged.assert_called_once_with({})
-        with (
-            patch.object(runner, "check_scripts", return_value=0),
-            patch.object(runner, "run_ui_checks", return_value=0),
-            patch.object(runner, "run_team_checks", return_value=0),
-            patch.object(runner, "run_match_checks", return_value=1),
-            patch.object(runner, "check_error_detection") as negative,
-        ):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -351,8 +289,7 @@ class GodotRunnerTests(unittest.TestCase):
                 patch.object(Path, "read_text", return_value="{}"),
                 patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {"file": "hash"})),
                 patch(
-                    "scripts.tools.godot_team_editor_fixture.write_fixture",
-                    return_value=(Path("editor"), {"editor": "hash"}),
+                    "scripts.tools.godot_team_editor_fixture.write_fixture", return_value=(Path("editor"), {"editor": "hash"}),
                 ),
                 patch(
                     "scripts.tools.godot_team_file_fixture.write_fixture",
@@ -379,11 +316,7 @@ class GodotRunnerTests(unittest.TestCase):
                 self.assertEqual(unchanged.call_args_list, expected)
                 if status == 0:
                     self.assertIn("res://tests/run_league_editor_checks.gd", checked.call_args_list[-1].args[0])
-        with (
-            patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})),
-            patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged,
-            patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)),
-        ):
+        with patch("scripts.tools.godot_team_oracle.write_oracle", return_value=(Path("oracle"), {})), patch("scripts.tools.godot_team_oracle.assert_sources_unchanged") as unchanged, patch.object(runner, "run_checked", side_effect=subprocess.TimeoutExpired("engine", 5)):
             with self.assertRaises(subprocess.TimeoutExpired):
                 runner.run_team_checks(Path("engine"), Path("project"), 5)
             unchanged.assert_called_once()
@@ -420,45 +353,28 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn(b"FAIL: new: \\u67a0", raw.getvalue())
 
     def test_tackle_checks_run_the_tackle_script_with_the_fixture(self):
-        with (
-            patch("scripts.tools.godot_tackle_fixture.write_tackle_fixture", return_value=(Path("fixture.json"), {})),
-            patch.object(runner, "run_checked", return_value=3) as checked,
-        ):
+        with patch("scripts.tools.godot_tackle_fixture.write_tackle_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_tackle_checks(Path("engine"), Path("project"), 5), 3)
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/tackle_tests.gd", command)
         self.assertEqual(("KADOCALCIO_TACKLE_TESTS:",), markers)
 
     def test_pending_kick_checks_run_the_pending_kick_script_with_the_fixture(self):
-        with (
-            patch(
-                "scripts.tools.godot_pending_kick_fixture.write_pending_kick_fixture", return_value=(Path("fixture.json"), {})
-            ),
-            patch.object(runner, "run_checked", return_value=3) as checked,
-        ):
+        with patch("scripts.tools.godot_pending_kick_fixture.write_pending_kick_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_pending_kick_checks(Path("engine"), Path("project"), 5), 3)
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/pending_kick_apply_tests.gd", command)
         self.assertEqual(("KADOCALCIO_PENDING_KICK_TESTS:",), markers)
 
     def test_owner_decision_checks_run_the_owner_decision_script_with_the_fixture(self):
-        with (
-            patch(
-                "scripts.tools.godot_owner_decision_fixture.write_owner_decision_fixture",
-                return_value=(Path("fixture.json"), {}),
-            ),
-            patch.object(runner, "run_checked", return_value=3) as checked,
-        ):
+        with patch("scripts.tools.godot_owner_decision_fixture.write_owner_decision_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_owner_decision_checks(Path("engine"), Path("project"), 5), 3)
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/owner_decision_tests.gd", command)
         self.assertEqual(("KADOCALCIO_OWNER_DECISION_TESTS:",), markers)
 
     def test_movement_checks_run_the_movement_script_with_the_fixture(self):
-        with (
-            patch("scripts.tools.godot_movement_fixture.write_movement_fixture", return_value=(Path("fixture.json"), {})),
-            patch.object(runner, "run_checked", return_value=3) as checked,
-        ):
+        with patch("scripts.tools.godot_movement_fixture.write_movement_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_movement_checks(Path("engine"), Path("project"), 5), 3)
         command, _, markers = checked.call_args.args
         self.assertIn("res://tests/movement_tests.gd", command)
@@ -472,12 +388,7 @@ class GodotRunnerTests(unittest.TestCase):
     #   戻り値: [None: 不一致は試験失敗]
     # }
     def test_intelligence_checks_run_the_intelligence_script_with_the_fixture(self):
-        with (
-            patch(
-                "scripts.tools.godot_intelligence_fixture.write_intelligence_fixture", return_value=(Path("fixture.json"), {})
-            ),
-            patch.object(runner, "run_checked", return_value=3) as checked,
-        ):
+        with patch("scripts.tools.godot_intelligence_fixture.write_intelligence_fixture", return_value=(Path("fixture.json"), {})), patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_intelligence_checks(Path("engine"), Path("project"), 5), 3)
         command, _, markers = checked.call_args.args
         self.assertIn("res://tests/intelligence_tests.gd", command)
@@ -505,12 +416,6 @@ class GodotRunnerTests(unittest.TestCase):
     # {
     #   責務: [test_match_view_checks_run_the_script_with_an_isolated_data_root: 3D観戦の検査が隔離した場所で実行されることを確かめる]
     #   処理: [1: 実行を模擬して引数・時間・完了の印を確かめる]
-    #   引数: []
-    #   戻り値: [None: 登録の誤りは試験失敗]
-    # }
-    # {
-    #   責務: [test_match_pose_checks_run_the_pose_fixture_script: 姿勢の検査が参照値のfixtureを渡して実行されることを確かめる]
-    #   処理: [1: 参照値の生成と実行を模擬して引数・時間・完了の印を確かめる]
     #   引数: []
     #   戻り値: [None: 登録の誤りは試験失敗]
     # }
@@ -570,24 +475,19 @@ class GodotRunnerTests(unittest.TestCase):
 
         folder = runner.GODOT_PROJECT / "scripts" / "app" / "match_view"
         source = "".join(
-            (folder / name).read_text(encoding="utf-8") for name in ("match_pitch_space.gd", "match_camera_follow.gd")
+            (folder / name).read_text(encoding="utf-8")
+            for name in ("match_pitch_space.gd", "match_camera_follow.gd")
         )
 
         def constant(name):
             return re.search(rf"const {name}\b[^=]*= (.+)", source).group(1).strip()
 
         for name, expected in (
-            ("GOAL_DEPTH", settings.GOAL_DEPTH),
-            ("CENTER_CIRCLE_RADIUS", settings.CENTER_CIRCLE_RADIUS),
-            ("PENALTY_AREA_DEPTH", settings.PENALTY_AREA_DEPTH),
-            ("PENALTY_AREA_WIDTH", settings.PENALTY_AREA_WIDTH),
-            ("GOAL_AREA_DEPTH", settings.GOAL_AREA_DEPTH),
-            ("GOAL_AREA_WIDTH", settings.GOAL_AREA_WIDTH),
-            ("PENALTY_SPOT_DISTANCE", settings.PENALTY_SPOT_DISTANCE),
-            ("PLAYER_VISUAL_SCALE", settings.PLAYER_VISUAL_SCALE),
-            ("BACK", settings.CAMERA_BACK),
-            ("HEIGHT", settings.CAMERA_HEIGHT),
-            ("MAX_SPEED", settings.CAMERA_MAX_SPEED),
+            ("GOAL_DEPTH", settings.GOAL_DEPTH), ("CENTER_CIRCLE_RADIUS", settings.CENTER_CIRCLE_RADIUS),
+            ("PENALTY_AREA_DEPTH", settings.PENALTY_AREA_DEPTH), ("PENALTY_AREA_WIDTH", settings.PENALTY_AREA_WIDTH),
+            ("GOAL_AREA_DEPTH", settings.GOAL_AREA_DEPTH), ("GOAL_AREA_WIDTH", settings.GOAL_AREA_WIDTH),
+            ("PENALTY_SPOT_DISTANCE", settings.PENALTY_SPOT_DISTANCE), ("PLAYER_VISUAL_SCALE", settings.PLAYER_VISUAL_SCALE),
+            ("BACK", settings.CAMERA_BACK), ("HEIGHT", settings.CAMERA_HEIGHT), ("MAX_SPEED", settings.CAMERA_MAX_SPEED),
         ):
             with self.subTest(name=name):
                 self.assertEqual(float(constant(name)), float(expected))
@@ -608,20 +508,15 @@ class GodotRunnerTests(unittest.TestCase):
         settings_tree = ast.parse((python_root / "core" / "settings.py").read_text(encoding="utf-8"))
         settings = {
             target.id: ast.literal_eval(node.value)
-            for node in settings_tree.body
-            if isinstance(node, ast.Assign)
-            for target in node.targets
-            if isinstance(target, ast.Name) and target.id in ("INK", "CREAM", "GOLD", "HOME_RED")
+            for node in settings_tree.body if isinstance(node, ast.Assign)
+            for target in node.targets if isinstance(target, ast.Name) and target.id in ("INK", "CREAM", "GOLD", "HOME_RED")
         }
         height = re.search(r"const OWNER_LABEL_HEIGHT\b[^=]*= ([\d.]+) \* MatchPitchSpace\.PLAYER_VISUAL_SCALE", source)
         self.assertEqual(float(height.group(1)), 63.0)
         self.assertIn("63 * PLAYER_VISUAL_SCALE", python_rendering)
         godot_colors = {tuple(int(value) for value in match) for match in re.findall(r"Color8\((\d+), (\d+), (\d+)\)", source)}
         for name, rgb in (
-            ("INK", settings["INK"]),
-            ("CREAM", settings["CREAM"]),
-            ("GOLD", settings["GOLD"]),
-            ("HOME_RED", settings["HOME_RED"]),
+            ("INK", settings["INK"]), ("CREAM", settings["CREAM"]), ("GOLD", settings["GOLD"]), ("HOME_RED", settings["HOME_RED"]),
         ):
             with self.subTest(name=name):
                 self.assertIn(tuple(rgb), godot_colors)
@@ -635,11 +530,7 @@ class GodotRunnerTests(unittest.TestCase):
                 runner.positive_timeout(value)
 
     def test_cli_success_and_operational_failures(self):
-        with (
-            patch.object(runner, "resolve_engine", return_value=Path("engine")),
-            patch.object(runner, "validate_engine", return_value="version"),
-            patch.object(runner, "execute", return_value=0) as execute,
-        ):
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
             self.assertEqual(runner.main(["test", "--timeout", "5"]), 0)
             execute.assert_called_once_with("test", Path("engine"), runner.GODOT_PROJECT, 5, False)
         for error in (ValueError("missing"), OSError("denied"), subprocess.TimeoutExpired("engine", 5)):
