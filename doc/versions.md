@@ -22,6 +22,116 @@ ver num.num.num
 
 ---
 
+ver 0.7.144
+
+リーグの試合日を自動で進めるオート進行をGodot版に追加しました
+
+追加したファイル
+
+- godot/scripts/app/league_progress/league_auto_dialog.gd
+
+  オート進行の設定欄（観戦の方法・速さ・指定チーム）
+
+- godot/scripts/app/league_progress/league_auto_dialog.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_auto_progress.gd
+
+  オート進行の状態と、1段階ずつ進める処理、停止の条件
+
+- godot/scripts/app/league_progress/league_auto_progress.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_auto_config.gd
+
+  オート進行の設定値と正規化
+
+- godot/scripts/league/league_auto_config.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_auto_rules.gd
+
+  観戦する試合と指定できるチームの選択規則
+
+- godot/scripts/league/league_auto_rules.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_auto_tests.gd
+
+  オート進行の検査
+
+- godot/tests/league_auto_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_league_auto_fixture.py
+
+  Python版の選択規則から参照値を作るツール
+
+- tests/test_godot_league_auto.py
+
+  参照値を作るツールの試験
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  オート進行の設計、Python版との違い、検査の内容と件数を追加
+
+- doc/versions.md
+
+  この版の変更履歴を追加
+
+- doc/クラス一覧.md
+
+  オート進行のクラスを追加
+
+- godot/scripts/app/bootstrap.gd
+
+  オート中の観戦の後に進行画面へ戻る処理と、画面の移動・終了時の停止を追加
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  失敗の一覧と、中止されたかを返す関数を追加
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  オート用の試合日の開始と翌年への移動、オート中の手動操作の禁止を追加
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  オート進行のボタンと設定欄、オート中の表示とフォーカスを追加
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  オート中は観戦予約を変えられないように変更
+
+- godot/scripts/app/settings_overlay.gd
+
+  オート進行を止めるボタンを追加
+
+- godot/tests/league_progress_screen_tests.gd
+
+  確認する部品にオート進行のボタンを追加
+
+- scripts/tools/CONTEXT.md
+
+  参照値を作るツールを追加
+
+- scripts/tools/godot_runner.py
+
+  オート進行の検査を追加
+
+- tests/test_godot_runner.py
+
+  オート進行の検査を追加
+
+---
+
 ver 0.7.143
 
 リーグ定義を編集するコマンドを追加し、編集規則を画面と共有しました
