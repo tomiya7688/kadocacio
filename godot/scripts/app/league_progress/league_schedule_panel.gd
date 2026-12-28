@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotLeagueSchedulePanel: 次の試合日の日程と観戦予約の操作、直近の同日結果を表示します]
-#   フィールド: [next_label: 次の試合日の見出し; fixture_list: 次の試合日の日程; reserve_button: 選んだ試合の観戦予約と解除; result_label: 結果の見出し; result_list: 直近の結果; _fixture_ids: 一覧の行に対応する試合ID; _selected_id: 選んでいる試合ID（読み直しても保ちます）; _reserved_id: 予約中の試合ID; _busy: 裏の計算中か]
+#   フィールド: [next_label: 次の試合日の見出し; fixture_list: 次の試合日の日程; reserve_button: 選んだ試合の観戦予約と解除; result_label: 結果の見出し; result_list: 直近の結果; _fixture_ids: 一覧の行に対応する試合ID; _selected_id: 選んでいる試合ID（読み直しても保ちます）; _reserved_id: 予約中の試合ID; _busy: 裏の計算中かオート中か]
 # }
 class_name GodotLeagueSchedulePanel
 extends VBoxContainer
@@ -54,7 +54,7 @@ func show_session(session: LeagueProgressSession) -> void:
 	fixture_list.clear()
 	_fixture_ids = PackedStringArray()
 	_reserved_id = session.state.watch_fixture_id
-	_busy = session.is_busy()
+	_busy = session.is_busy() or session.auto_running
 	for fixture: Dictionary in fixtures:
 		var label: String = str(fixture.get("competition_label", ""))
 		if label.is_empty():
@@ -79,7 +79,7 @@ func show_session(session: LeagueProgressSession) -> void:
 
 # {
 #   責務: [_update_reserve_button: 予約ボタンの文言と有効無効を、選択に合わせます]
-#   処理: [1: 予約中の試合を選んでいれば解除の文言にします; 2: 未選択と計算中は無効にします]
+#   処理: [1: 予約中の試合を選んでいれば解除の文言にします; 2: 未選択・計算中・オート中は無効にします]
 #   引数: []
 #   戻り値: [void]
 # }

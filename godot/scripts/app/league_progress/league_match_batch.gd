@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueMatchBatch: 渡された試合を裏の1スレッドで1試合ずつ計算する順番と、進み具合・中止・失敗の集計を受け持ちます]
-#   フィールド: [play: 計算関数（空なら実際の試合計算）; step_limit: 実際の試合計算の刻み上限; total: 今回計算する試合数; completed: 処理し終えた試合数; cancelling: 中止の待ち中か; summary: 直近の計算の結果の文; _state: 進行中の状態（読むだけです）; _on_result: 完了した結果と今回の試合IDの集合を受けて記録する関数; _queue: 未着手の試合ID; _ids: 今回の試合IDの集合; _task: 計算中の試合; _label: 計算中の試合の表示名; _failures: 失敗の説明; _recorded: 今回記録した試合数]
+#   フィールド: [play: 計算関数（空なら実際の試合計算）; step_limit: 実際の試合計算の刻み上限; total: 今回計算する試合数; completed: 処理し終えた試合数; cancelling: 中止の待ち中か; summary: 直近の計算の結果の文; _state: 進行中の状態（読むだけです）; _on_result: 完了した結果と今回の試合IDの集合を受けて記録する関数; _queue: 未着手の試合ID; _ids: 今回の試合IDの集合; _task: 計算中の試合; _label: 計算中の試合の表示名; _failures: 失敗の説明; _recorded: 今回記録した試合数; _cancelled: 直近の計算が中止されたか]
 #   補足: [状態の書換えと保存は_on_resultの呼出し先が行います]
 # }
 class_name LeagueMatchBatch
@@ -22,6 +22,7 @@ var _task: LeagueMatchTask = null
 var _label: String = ""
 var _failures: PackedStringArray = []
 var _recorded: int = 0
+var _cancelled: bool = false
 
 
 # {
@@ -65,6 +66,7 @@ func start(fixtures: Array, keep_id: String = "") -> void:
 	_recorded = 0
 	_failures = PackedStringArray()
 	cancelling = false
+	_cancelled = false
 	_start_next()
 
 
@@ -122,6 +124,26 @@ func shutdown() -> void:
 		_keep(result)
 		completed += 1
 	_finish()
+
+
+# {
+#   責務: [failures: 直近の計算で失敗した試合の説明を返します]
+#   処理: [1: 失敗の一覧の複製を返します]
+#   引数: []
+#   戻り値: [PackedStringArray: 「対戦名: 理由」の一覧]
+# }
+func failures() -> PackedStringArray:
+	return _failures.duplicate()
+
+
+# {
+#   責務: [was_cancelled: 直近の計算が中止されたかを返します]
+#   処理: [1: 締めた時の中止の状態を返します]
+#   引数: []
+#   戻り値: [bool: 中止されたらtrue]
+# }
+func was_cancelled() -> bool:
+	return _cancelled
 
 
 # {
@@ -209,6 +231,7 @@ func _keep(result: Dictionary) -> void:
 #   戻り値: [void]
 # }
 func _finish() -> void:
+	_cancelled = cancelling
 	if cancelling:
 		summary = CANCELLED % _recorded
 	elif not _failures.is_empty():
