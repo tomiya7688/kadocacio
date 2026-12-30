@@ -47,6 +47,7 @@ func _initialize() -> void:
 func _run() -> void:
 	if not _full_match:
 		_test_determinism()
+		_test_view_determinism()
 		_test_pause()
 		_test_space()
 		_test_camera()
@@ -209,6 +210,46 @@ func _test_determinism() -> void:
 	limited.set_speed(100)
 	limited.time_budget_usec = 1
 	_expect(limited.advance(10.0) == 1, "time budget stops the frame")
+
+
+# {
+#   責務: [_test_view_determinism: 実際の表示更新を異なる頻度で行い、同じSTEPで試合状態が一致することを確かめます]
+#   処理: [1: 固定の種で直接STEPした状態を基準にします; 2: 表示画面を異なる間隔と速度で進め、同じSTEP数の状態を比較します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_view_determinism() -> void:
+	var reference: MatchViewSession = _session()
+	if reference.kernel == null:
+		_expect(false, "reference session starts")
+		return
+	for index: int in STEP_TARGET:
+		if not reference.kernel.apply({"kind": "STEP", "dt": MatchProtocol.values()["max_dt"]}):
+			_expect(false, "reference step accepted")
+			return
+	var expected: String = _signature(reference.kernel)
+	for plan: Array in [[1.0 / 60.0, 1], [1.0 / 23.0, 5], [0.5, 100]]:
+		var view: GodotMatchView = GodotMatchView.new()
+		view.session = _session()
+		root.add_child(view)
+		view.set_process(false)
+		view.playback.time_budget_usec = 0
+		view.playback.step_ceiling = STEP_TARGET
+		_expect(view.playback.set_speed(plan[1] as int), "view speed accepted")
+		for index: int in 2000:
+			view._process(plan[0] as float)
+			if view.playback.steps >= STEP_TARGET:
+				break
+		_expect(
+			(
+				view.playback.error.is_empty()
+				and view.frame.step == reference.kernel._state.step
+				and view.playback.steps == STEP_TARGET
+				and _signature(view.session.kernel) == expected
+			),
+			"view matches direct steps at speed %d" % (plan[1] as int)
+		)
+		view.queue_free()
 
 
 # {
