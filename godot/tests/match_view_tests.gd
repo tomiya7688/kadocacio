@@ -54,6 +54,7 @@ func _run() -> void:
 		_test_presentation()
 		_test_owner_label()
 		_test_pose()
+		_test_spectator_seats()
 	_app = (load("res://scenes/app/bootstrap.tscn") as PackedScene).instantiate() as KadocalcioBootstrap
 	root.add_child(_app)
 	await _settle()
@@ -64,6 +65,27 @@ func _run() -> void:
 	_app.queue_free()
 	await _settle()
 	_finish()
+
+
+# {
+#   責務: [_test_spectator_seats: Python版の座席範囲、順序、重複なしを確かめます]
+#   処理: [1: 参照幅954での全11列と座席数を照合します; 2: 狭い幅で右端の境界を確かめます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_spectator_seats() -> void:
+	var seats: Array[Vector2i] = MatchSpectatorSeats.slots(954)
+	_expect(seats.size() == 649, "reference stand has 649 seats")
+	if seats.size() == 649:
+		for row: int in 11:
+			var start_x: int = 8 if row % 2 == 0 else 16
+			for column: int in 59:
+				var expected: Vector2i = Vector2i(start_x + column * 16, 91 + row * 12)
+				_expect(seats[row * 59 + column] == expected, "reference stand seat %s" % expected)
+	_expect(MatchSpectatorSeats.slots(15).is_empty(), "right boundary excludes x=8")
+	_expect(MatchSpectatorSeats.slots(16).size() == 6, "only even rows fit at width 16")
+	_expect(MatchSpectatorSeats.slots(23).size() == 6, "right boundary excludes x=16")
+	_expect(MatchSpectatorSeats.slots(24).size() == 11, "odd rows fit at width 24")
 
 
 # {

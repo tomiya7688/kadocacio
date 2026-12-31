@@ -22,6 +22,34 @@ ver num.num.num
 
 ---
 
+ver 0.7.145
+
+Godotの観戦表示用にPython版と同じ観客席配置を追加しました
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_spectator_seats.gd
+
+  スタンド幅から列ごとの座席座標を求める処理
+
+- godot/scripts/app/match_view/match_spectator_seats.gd.uid
+
+  Godotのスクリプト識別子
+
+変更したファイル
+
+- godot/tests/match_view_tests.gd
+
+  参照幅での全座席と狭い幅での境界を照合する検査
+
+- doc/Godot試合表示.md
+
+  座席配置の計算と検証範囲を記載
+
+- AGENTS.md / godot/README.md / doc/クラス一覧.md
+
+  観客席の実装箇所、移行範囲、クラスの責務を記載
+
 ver 0.7.144
 
 リーグの試合日を自動で進めるオート進行をGodot版に追加しました
