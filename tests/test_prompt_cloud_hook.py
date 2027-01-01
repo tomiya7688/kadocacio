@@ -89,9 +89,7 @@ class PromptCloudHookTests(unittest.TestCase):
         self.assertNotIn(HANDOFF_MARK, context)
 
     def test_sidechain_line_is_ignored(self) -> None:
-        path = self.write_transcript(
-            [assistant_line(150_001), assistant_line(200_000, sidechain=True)]
-        )
+        path = self.write_transcript([assistant_line(150_001), assistant_line(200_000, sidechain=True)])
         context = run_hook({"prompt": "作業を続けて", "transcript_path": path})
         self.assertIn(HANDOFF_MARK, context)
         self.assertIn("約150kトークン", context)
@@ -102,9 +100,7 @@ class PromptCloudHookTests(unittest.TestCase):
         self.assertNotIn(HANDOFF_MARK, context)
 
     def test_broken_last_line_falls_back_to_previous(self) -> None:
-        path = self.write_transcript(
-            [assistant_line(160_000), '{"type": "assistant", "message": {"usa']
-        )
+        path = self.write_transcript([assistant_line(160_000), '{"type": "assistant", "message": {"usa'])
         context = run_hook({"prompt": "作業を続けて", "transcript_path": path})
         self.assertIn(HANDOFF_MARK, context)
         self.assertIn("約160kトークン", context)

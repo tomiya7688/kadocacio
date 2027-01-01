@@ -78,8 +78,16 @@ class AiEvaluatorFixtureTests(unittest.TestCase):
 
     def test_document_contains_every_section(self) -> None:
         """document が入力・計画・書き換え・集計の各節を含み、書き出せる値だけを持つことを確認する。"""
-        for key in ("values", "processes", "parameters", "parameter_aliases", "synthetic_teams", "plans",
-                    "variants", "aggregate"):
+        for key in (
+            "values",
+            "processes",
+            "parameters",
+            "parameter_aliases",
+            "synthetic_teams",
+            "plans",
+            "variants",
+            "aggregate",
+        ):
             with self.subTest(section=key):
                 self.assertIn(key, self.document)
         json.dumps(self.document, allow_nan=False)

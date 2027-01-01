@@ -23,8 +23,12 @@ FIXTURE_NAME = "match_repro_oracle.json"
 # }
 def _starter(index: int) -> dict:
     slot_name = "GK" if index == 1 else ("DF" if index <= 5 else ("MF" if index <= 8 else "FW"))
-    return {"name": f"選手{index}", "number": index, "raw": {"インテリジェンス": "2750"},
-            "slot": [slot_name, round(index / 12, 3), round(index / 12, 3)]}
+    return {
+        "name": f"選手{index}",
+        "number": index,
+        "raw": {"インテリジェンス": "2750"},
+        "slot": [slot_name, round(index / 12, 3), round(index / 12, 3)],
+    }
 
 
 # {
@@ -35,14 +39,26 @@ def _starter(index: int) -> dict:
 # }
 def _base_record() -> dict:
     def team(name: str, number: int) -> dict:
-        return {"id": f"synthetic:{name}", "name": name, "short": name[:2], "primary": [200, 30, 30],
-                "starters": [_starter(index) for index in range(1, 12)]}
+        return {
+            "id": f"synthetic:{name}",
+            "name": name,
+            "short": name[:2],
+            "primary": [200, 30, 30],
+            "starters": [_starter(index) for index in range(1, 12)],
+        }
 
     return {
-        "format": "kadocalcio.match-repro-input", "version": 1,
-        "settings": {"fixed_physics_dt": 0.05, "seed": 12345, "max_steps": 600, "venue_mode": "HOME",
-                     "ai_rethink_multiplier": 1.0},
-        "teams": {"home": team("合成ホーム", 1), "away": team("合成アウェイ", 2)}, "commands": [],
+        "format": "kadocalcio.match-repro-input",
+        "version": 1,
+        "settings": {
+            "fixed_physics_dt": 0.05,
+            "seed": 12345,
+            "max_steps": 600,
+            "venue_mode": "HOME",
+            "ai_rethink_multiplier": 1.0,
+        },
+        "teams": {"home": team("合成ホーム", 1), "away": team("合成アウェイ", 2)},
+        "commands": [],
     }
 
 
