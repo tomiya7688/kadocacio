@@ -49,12 +49,13 @@ var candidate_payload: Variant = null
 var candidate_expected: int = 0
 var candidate_done: int = 0
 var match_seconds: float = 5400.0
+var step_limit: int = LeagueMatchSimulator.DEFAULT_STEP_LIMIT
 
 
 # {
 #   責務: [_init: 相手・分野・設定から探索の状態を作り、後半の候補の種を主スレッドで決めます]
 #   処理: [1: 相手が1チーム以上か確かめる; 2: 最良案と開始時の平均を複製して保存する; 3: 相手ごとの重みを既定値（1.0）で置く; 4: 相手の試合の種を乱数から作る; 5: 時間上限と収束の条件を決める]
-#   引数: [payload: 開始時のチームデータ; opponents_in: 相手の選択データの配列; targets: 基準値（参考。開始時平均を使います）; categories_in: 分野の定義; options: 設定の辞書（time_limit・include_hidden・stagnant_limit・evaluation_mode・speed_evaluation_minutes・minimum_score_improvement・speed_max_trials・adaptive_opponent_limit・worker_match_time_limit・clock_acceleration・match_seconds）; rng_source: 乱数源; clock_source: 秒を返す時計（空なら実時計）]
+#   引数: [payload: 開始時のチームデータ; opponents_in: 相手の選択データの配列; targets: 基準値（参考。開始時平均を使います）; categories_in: 分野の定義; options: 設定の辞書（time_limit・include_hidden・stagnant_limit・evaluation_mode・speed_evaluation_minutes・minimum_score_improvement・speed_max_trials・adaptive_opponent_limit・worker_match_time_limit・clock_acceleration・match_seconds・step_limit）; rng_source: 乱数源; clock_source: 秒を返す時計（空なら実時計）]
 #   戻り値: [void]
 #   エラー: [相手が空の時はfinishedを真にして理由を入れます]
 # }
@@ -64,6 +65,7 @@ func _init(payload: Dictionary, opponents_in: Array, targets: Dictionary, catego
 	configured_targets = targets.duplicate()
 	clock = clock_source
 	match_seconds = TeamTunerField.number(options.get("match_seconds", 5400.0), 5400.0)
+	step_limit = maxi(1, TeamEditorNumber.as_int(options.get("step_limit", LeagueMatchSimulator.DEFAULT_STEP_LIMIT)))
 	include_hidden = TeamEditorNumber.truthy(options.get("include_hidden", true))
 	stagnant_limit = maxi(3, TeamEditorNumber.as_int(options.get("stagnant_limit", 6)))
 	clock_acceleration = clampf(TeamTunerField.number(options.get("clock_acceleration", 1.0)), 1.0, 30.0)
@@ -151,6 +153,8 @@ func begin_candidate() -> Array:
 				"wall_time_limit": worker_match_time_limit,
 				"target_game_time": target_time,
 				"clock_acceleration": clock_acceleration,
+				"match_seconds": match_seconds,
+				"step_limit": step_limit,
 				"index": fixture_index,
 			})
 	return jobs

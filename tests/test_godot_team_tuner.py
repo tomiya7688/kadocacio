@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -84,6 +85,46 @@ def test_run_team_tuner_checks_uses_the_written_oracle(tmp_path: Path) -> None:
         return 0
 
     with patch.object(runner, "run_checked", side_effect=fake_run), \
+            patch.object(runner, "run_team_tuner_runtime_checks", return_value=0) as runtime, \
             patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=tmp_path / "tuner.json"):
         assert runner.run_team_tuner_checks(Path("engine"), Path("project"), 5) == 0
     assert any("res://tests/run_team_tuner_checks.gd" in part for part in captured[0])
+    runtime.assert_called_once()
+
+
+def test_run_team_tuner_checks_stops_before_runtime_when_oracle_fails(tmp_path: Path) -> None:
+    with patch.object(runner, "run_checked", return_value=1), \
+            patch.object(runner, "run_team_tuner_runtime_checks") as runtime, \
+            patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=tmp_path / "tuner.json"):
+        assert runner.run_team_tuner_checks(Path("engine"), Path("project"), 5) == 1
+    runtime.assert_not_called()
+
+
+def test_runtime_checks_stop_when_the_gd_runtime_test_fails() -> None:
+    with patch.object(runner, "run_checked", return_value=3) as checked, \
+            patch.object(runner, "_run_team_tuner_cli_exit_checks") as cli:
+        assert runner.run_team_tuner_runtime_checks(Path("engine"), Path("project"), 5) == 3
+    assert "res://tests/run_team_tuner_runtime_checks.gd" in " ".join(checked.call_args.args[0])
+    cli.assert_not_called()
+
+
+def test_cli_exit_checks_report_each_mismatched_code(tmp_path: Path) -> None:
+    team = tmp_path / "team.json"
+    opponent = tmp_path / "opponent.json"
+
+    def fake_subprocess(command, **_kwargs):
+        args = list(command)
+        output = Path(args[args.index("--output") + 1])
+        if "--cancel" in args:
+            done_code = 9
+        elif "--input" in args and "missing.json" in Path(args[args.index("--input") + 1]).read_text(encoding="utf-8"):
+            done_code = 2
+        else:
+            done_code = 0
+        if done_code == 0:
+            output.write_text('{"best_payload": {}}', encoding="utf-8")
+        return SimpleNamespace(returncode=done_code)
+
+    with patch.object(runner.subprocess, "run", side_effect=fake_subprocess):
+        assert runner._run_team_tuner_cli_exit_checks(Path("engine"), Path("project"), 5, tmp_path, team, opponent) == 1
+
