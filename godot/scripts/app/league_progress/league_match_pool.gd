@@ -89,11 +89,15 @@ func start_synced(jobs: Array, workers: int, duty: float, step_limit: int, multi
 	for index: int in range(jobs.size()):
 		(buckets[index % count] as Array).append(jobs[index])
 	var started: int = 0
+	var failed_jobs: Array = []
 	for bucket_value: Variant in buckets:
 		if _spawn_child(bucket_value as Array):
 			started += 1
 		else:
-			_control.set_jobs(bucket_value as Array)
+			failed_jobs.append_array(bucket_value as Array)
+	# 起動に失敗した組の仕事は1回だけまとめて戻します（組ごとに戻すと後の失敗が前の仕事を消すため）。
+	if not failed_jobs.is_empty():
+		_control.set_jobs(failed_jobs)
 	if started == 0:
 		_start_fallback(Callable())
 	return maxi(started, 1 if _fallback != null else 0)
@@ -254,7 +258,7 @@ func _prepare_limits(job_count: int, workers: int) -> void:
 
 # {
 #   責務: [_spawn_child: 子プロセスを1つ起動し、開始の設定と最初の仕事を送ります]
-#   処理: [1: 起動回数の上限を確かめる; 2: 引数を作って子を起動する; 3: 開始の設定を送る; 4: 最初の仕事（同期の組）があれば送り、割り当て中として記録する]
+#   処理: [1: 起動回数の上限を確かめる; 2: 引数を作って子を起動する; 3: 開始の設定を送る; 4: 同期中で目標を送った後なら、その目標も新しい子へ送る（前と同じ目標は送り直さないため届かないことがあるため）; 5: 最初の仕事（同期の組）があれば送り、割り当て中として記録する]
 #   引数: [initial: 最初の仕事の配列（同期の組。全件計算なら空）]
 #   戻り値: [bool: 起動できた時はtrue]
 # }
@@ -269,6 +273,9 @@ func _spawn_child(initial: Array) -> bool:
 	var child: Dictionary = {"process": process, "jobs": {}, "ready": false, "started_msec": Time.get_ticks_msec(), "ending": false, "cancel_msec": -1}
 	_children.append(child)
 	process.send("start", _config)
+	# 同期の目標は変わった時だけ送るため、後から起こした子へは送り直します。
+	if _sync and _target_sent != null:
+		process.send("target", _target_sent)
 	if not initial.is_empty():
 		_assign(child, initial)
 	return true

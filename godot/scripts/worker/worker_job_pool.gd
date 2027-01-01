@@ -1,6 +1,6 @@
 # {
 #   責務: [WorkerJobPool: 仕事の配列を計算用の子プロセスへ1件ずつ配り、入力と同じ順番の結果を返す汎用の親です。子が落ちた仕事は1回だけやり直し、2回目は error の結果にして他の仕事は続けます。子を起動できない時は同じプロセス内の計算へ落とします]
-#   フィールド: [engine_path: 子を起動する実行ファイル（既定は今の実行ファイル。試験で差し替えます）; child_extra_args: 子へ渡す追加の引数（試験用の印など）; _kind: 仕事の種類（WorkerJobRegistry の値）; _workers: 子の本数の上限（1以上）; _duty: 1本の稼働割合（仕事の辞書の cpu_duty_cycle へ入れて渡す）; _local: 同じプロセス内で1件計算する関数（子を起動できない時の代替）; _jobs: 仕事の封筒の配列（番号順）; _results: 番号順の結果（未完了は null）; _queue: まだ割り当てていない番号の待ち行列（やり直しの番号も含む）; _attempts: 番号ごとの試行回数; _children: 起動中の子の管理（プロセス・割り当て中の仕事・準備完了の印）; _pids: 今回起動した子の番号; _spawns: 起動を試みた回数; _spawn_limit: 起動回数の上限; _local_mode: 同じプロセス内の計算へ落ちたか; _cancelled: 中止されたか; _notice: 代替へ落ちた時の説明]
+#   フィールド: [engine_path: 子を起動する実行ファイル（既定は今の実行ファイル。試験で差し替えます）; child_extra_args: 子へ渡す追加の引数（試験用の印など）; _kind: 仕事の種類（WorkerJobRegistry の値）; _workers: 子の本数の上限（1以上）; _duty: 1本の稼働割合（仕事の辞書の cpu_duty_cycle へ入れて渡す）; _local: 同じプロセス内で1件計算する関数（子を起動できない時の代替）; _jobs: 仕事の封筒の配列（番号順）; _results: 番号順の結果（未完了は null）; _queue: まだ割り当てていない番号の待ち行列（やり直しの番号も含む）; _attempts: 番号ごとの試行回数; _children: 起動中の子の管理（プロセス・割り当て中の仕事・準備完了の印・end 送信済みの印 ending）; _pids: 今回起動した子の番号; _spawns: 起動を試みた回数; _spawn_limit: 起動回数の上限; _local_mode: 同じプロセス内の計算へ落ちたか; _cancelled: 中止されたか; _notice: 代替へ落ちた時の説明]
 #   処理: [1: begin で仕事を封筒に入れ、本数まで子を起動する; 2: poll で子の行を読み、結果を番号順に入れ、求められた仕事を渡す; 3: 子が落ちたら割り当て中の仕事を1回だけやり直す; 4: 子を起動できなければ残りを同じプロセス内で1件ずつ計算する; 5: cancel と dispose で子を必ず終わらせる]
 #   補足: [主スレッドだけが触ります。子の行の読取りは WorkerProcess の別スレッドで行い、主スレッドは待ちません。子は仕事を1件ずつ求める（want）ので、仕事の時間が違っても負荷が均されます。begin は前の仕事を片付けてから始めるため、同じ箱を繰り返し使えます。終わった時と中止した時は、全ての子が残らないようにします]
 # }
@@ -214,7 +214,7 @@ func notice() -> String:
 
 # {
 #   責務: [_spawn_child: 子プロセスを1本起動し、割り当て中の一覧に加えます（仕事は子が求めた時に渡します）]
-#   処理: [1: 起動回数の上限を確かめる; 2: 引数を作って子を起動する; 3: 番号と管理の辞書を記録する]
+#   処理: [1: 起動回数の上限を確かめる; 2: 引数を作って子を起動する; 3: 番号と管理の辞書（end を送っていない印を含む）を記録する]
 #   引数: []
 #   戻り値: [bool: 起動できた時はtrue]
 # }
@@ -227,7 +227,7 @@ func _spawn_child() -> bool:
 	if process == null:
 		return false
 	_pids.append(process.pid)
-	_children.append({"process": process, "assigned": {}, "ready": false, "started_msec": Time.get_ticks_msec()})
+	_children.append({"process": process, "assigned": {}, "ready": false, "started_msec": Time.get_ticks_msec(), "ending": false})
 	return true
 
 
@@ -255,12 +255,13 @@ func _handle(child: Dictionary, message: Dictionary) -> void:
 
 # {
 #   責務: [_give_next: 子が仕事を求めた時に、待ち行列から1件渡します。無ければ（または中止なら）end を送ります]
-#   処理: [1: 中止か待ち行列が空なら end を送る; 2: 待ち行列の先頭の番号を取り出して割り当てる]
+#   処理: [1: 中止か待ち行列が空なら end を送り、end を送った印を立てる; 2: 待ち行列の先頭の番号を取り出して割り当てる]
 #   引数: [child: 子の管理]
 #   戻り値: [void]
 # }
 func _give_next(child: Dictionary) -> void:
 	if _cancelled or _queue.is_empty():
+		child["ending"] = true
 		(child["process"] as WorkerProcess).send("end", null)
 		return
 	_assign(child, _queue.pop_front() as int)
@@ -344,19 +345,38 @@ func _is_overdue(child: Dictionary) -> bool:
 
 # {
 #   責務: [_restart_if_needed: 仕事が残っているのに子が足りない時に、子を起こし直します。起こせなければ同じプロセス内の計算へ落とします]
-#   処理: [1: 中止・代替の時と仕事が無い時は何もしない; 2: 子が本数に足りていれば何もしない; 3: 起動できれば終わる; 4: 子が1本も無ければ代替へ落とす]
+#   処理: [1: 中止・代替の時と仕事が無い時は何もしない; 2: 子が本数に足りていれば何もしない; 3: これから仕事を求める子（仕事を割り当てられておらず end も送っていない子）が待ち行列の数以上いれば起こさない; 4: 起動できれば終わる; 5: 子が1本も無ければ代替へ落とす]
 #   引数: []
 #   戻り値: [void]
+#   補足: [最初の子が仕事を求めるまでの間に、毎回の poll で子を増やさないための判定です]
 # }
 func _restart_if_needed() -> void:
 	if _cancelled or _local_mode or _queue.is_empty():
 		return
 	if _children.size() >= _workers:
 		return
+	if _waiting_count() >= _queue.size():
+		return
 	if _spawn_child():
 		return
 	if _children.is_empty():
 		_start_local()
+
+
+# {
+#   責務: [_waiting_count: これから仕事を求める子の数を返します（仕事を割り当てられておらず、end も送っていない子）]
+#   処理: [1: 子ごとに割り当て中の仕事が無く、end の印が無いものを数える]
+#   引数: []
+#   戻り値: [int: 仕事を待つ子の数]
+# }
+func _waiting_count() -> int:
+	var count: int = 0
+	for child_value: Variant in _children:
+		var child: Dictionary = child_value as Dictionary
+		if not (child["assigned"] as Dictionary).is_empty() or (child["ending"] as bool):
+			continue
+		count += 1
+	return count
 
 
 # {
