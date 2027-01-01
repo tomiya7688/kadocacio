@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -37,14 +38,15 @@ def filler_line(size: int) -> str:
     return json.dumps({"type": "user", "message": "x" * size}, ensure_ascii=False)
 
 
-def run_hook(payload: object) -> str:
-    """フックを subprocess で起動し、標準出力の追加文脈を返す。"""
+def run_hook(payload: object, env: dict | None = None) -> str:
+    """フックを subprocess で起動し、標準出力の追加文脈を返す。env を渡すと子プロセスの環境変数にする。"""
     raw = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
     result = subprocess.run(
         [sys.executable, str(HOOK)],
         input=raw,
         capture_output=True,
         check=False,
+        env=env,
     )
     if result.returncode != 0:
         raise AssertionError(result.stderr.decode("utf-8", "replace"))
@@ -172,6 +174,15 @@ class PromptCloudHookTests(unittest.TestCase):
         context = run_hook({"prompt": "次", "transcript_path": path})
         self.assertIn(NEXT_MARK, context)
         self.assertNotIn(HANDOFF_MARK, context)
+
+    def test_cp1252_stdout_still_outputs_japanese_json(self) -> None:
+        """PYTHONIOENCODING=cp1252 で起動しても終了コード0で、JSONの追加文脈に日本語の案内が入ることを確かめる。"""
+        path = self.write_transcript([assistant_line(151_000)])
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+        context = run_hook({"prompt": "次", "transcript_path": path}, env=env)
+        self.assertIn(NEXT_MARK, context)
+        self.assertIn("次の指示を意味する", context)
+        self.assertIn(HANDOFF_MARK, context)
 
 
 if __name__ == "__main__":

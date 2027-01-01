@@ -53,7 +53,8 @@ def main():
             "additionalContext": context,
         }
     }
-    print(json.dumps(out, ensure_ascii=False))
+    # Windowsの標準出力がUTF-8でなくても書けるよう、ASCIIのJSONで出す
+    print(json.dumps(out, ensure_ascii=True))
 
 
 # {"責務":{"main":"会話記録(JSONL)の末尾から、サブエージェント以外の最後の assistant の usage で文脈の大きさを求める"},
