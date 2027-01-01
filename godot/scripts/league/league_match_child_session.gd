@@ -27,7 +27,7 @@ var _wanted: bool = false
 
 # {
 #   責務: [accept: 親からの1件を処理します]
-#   処理: [1: start なら刻み上限・倍率・稼働割合を設定する; 2: jobs なら各試合を始める; 3: target なら目標秒と最高速の印を更新する; 4: cancel なら中止の印を立てる]
+#   処理: [1: start なら刻み上限・倍率・稼働割合を設定する; 2: jobs なら各試合を始め、求めた印を戻す（開始を拒否された試合だけでも次の want を出すため）; 3: target なら目標秒と最高速の印を更新する; 4: cancel なら中止の印を立てる]
 #   引数: [message: {"type": 種類, "payload": 中身}]
 #   戻り値: [void]
 # }
@@ -38,6 +38,8 @@ func accept(message: Dictionary) -> void:
 			_configure(payload as Dictionary)
 		"jobs":
 			var jobs: Array = payload as Array
+			# 親から仕事を受けたので、次の want は改めて出せるようにします。
+			_wanted = false
 			for job_value: Variant in jobs:
 				_start_job(job_value as Dictionary)
 		"target":

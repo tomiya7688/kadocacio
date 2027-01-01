@@ -2,7 +2,7 @@
 #   責務: [WorkerChildMain: 計算用プロセスの本体です。標準入力から親の指示を読み、仕事の処理を進め、結果を標準出力へ1行ずつ書きます]
 #   フィールド: [_inbox: 読み取り済みの指示の待ち行列（読取りの別スレッドが書き、主スレッドが読む）; _input_closed: 入力の終わり（親の終了）を示す印]
 #   処理: [1: 読取りの別スレッドで標準入力を行単位に分け、仕事の行だけを受け取る; 2: 主スレッドで指示を処理し、仕事を1回分進める; 3: 送る行を標準出力へ書く; 4: 入力が終わった時か end の後で仕事が無くなったら終わる]
-#   補足: [標準出力にはGodotの起動表示も出るため、仕事の行は印（WorkerProtocol.MARKER）で区別します。親が終わると入力が閉じるので、子は自分で終わります。試験用の --crash-once-file と --crash-fixture=識別子 を付けた時だけ、その印の試合で異常終了します]
+#   補足: [標準出力にはGodotの起動表示も出るため、仕事の行は印（WorkerProtocol.MARKER）で区別します。親が終わると入力が閉じるので、子は自分で終わります。試験用の --crash-once-file と --crash-fixture=識別子 を付けた時だけ、その印の試合で異常終了します。試験用の --stderr-noise=行数 を付けると、準備の前に標準エラーへその行数を書きます]
 # }
 class_name WorkerChildMain
 extends RefCounted
@@ -29,6 +29,7 @@ func run(kind: String) -> int:
 		return 2
 	_reader = Thread.new()
 	_reader.start(_read_input)
+	_write_stderr_noise(WorkerLaunch.child_option("stderr-noise").to_int())
 	_write("ready", {"pid": OS.get_process_id(), "rss_kb": _rss_kb()})
 	var crash_file: String = WorkerLaunch.child_option("crash-once-file")
 	var crash_fixture: String = WorkerLaunch.child_option("crash-fixture")
@@ -120,6 +121,17 @@ func _is_input_closed() -> bool:
 # }
 func _write(message_type: String, payload: Variant) -> void:
 	print(WorkerProtocol.encode_line(message_type, payload).trim_suffix("\n"))
+
+
+# {
+#   責務: [_write_stderr_noise: 試験用に標準エラーへ行を大量に書きます（親が標準エラーを読み続けないと、子が書いた時に落ちることを確かめるため）]
+#   処理: [1: 要求の行数ぶん printerr で1行ずつ書く（0以下なら何もしない）]
+#   引数: [lines: 書く行数（--stderr-noise=の値）]
+#   戻り値: [void]
+# }
+func _write_stderr_noise(lines: int) -> void:
+	for index: int in range(lines):
+		printerr("標準エラーの試験行 %d: 親が読み捨てるかを確かめます" % index)
 
 
 # {

@@ -61,6 +61,10 @@ func _run() -> void:
 	_check_pid_liveness_methods()
 	_check_crash_recovery()
 	_check_launch_failure_falls_back()
+	_check_synced_launch_failure_keeps_every_job()
+	_check_child_stderr_is_drained()
+	_check_rejected_job_asks_again()
+	_check_one_job_starts_one_child()
 	_check_ai_pool()
 	print("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
 	quit(0 if _failures == 0 else 1)
@@ -105,6 +109,16 @@ func _jobs(count: int) -> Array:
 # }
 func _collect(pool: LeagueMatchPool, jobs: Array, workers: int, limit: int) -> Dictionary:
 	pool.start_full(jobs, workers, 1.0, Callable(), limit, 1.0)
+	return _drain_all(pool)
+
+
+# {
+#   責務: [_drain_all: 計算プールの結果を全員終わるまで集め、最後に閉じます（開始は呼び出し側が行います）]
+#   処理: [1: 実行中なら drain で結果を取る; 2: 終わるか上限時間を超えたら抜ける; 3: 待ち合わせて閉じる]
+#   引数: [pool: 開始済みの計算プール]
+#   戻り値: [Dictionary: 識別子から結果の辞書]
+# }
+func _drain_all(pool: LeagueMatchPool) -> Dictionary:
 	var collected: Dictionary = {}
 	var started: int = Time.get_ticks_msec()
 	while true:
@@ -329,6 +343,97 @@ func _check_launch_failure_falls_back() -> void:
 	for key: Variant in baseline.keys():
 		var same: bool = got.has(key) and _same(baseline[key] as Dictionary, got[key] as Dictionary)
 		_expect(same, "fallback equals processes: %s" % str(key))
+
+
+# {
+#   責務: [_check_synced_launch_failure_keeps_every_job: 観戦の組の起動が全部失敗しても、組ごとの仕事の戻しで1件も欠けず、全件が結果になることを確かめます]
+#   処理: [1: 全件計算の結果を基準にする; 2: 時計を最高速にし、起動できない（実行ファイルが空）設定で2組の観戦の計算を始める; 3: 代替で全件が完了し、基準と一致することを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_synced_launch_failure_keeps_every_job() -> void:
+	var jobs: Array = _jobs(4)
+	var baseline: Dictionary = _collect(_new_pool(), jobs, 1, STEP_LIMIT)
+	var clock: LeagueSyncClock = LeagueSyncClock.new()
+	clock.finish_fast()
+	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), clock)
+	# 空の実行ファイルは起動の戻りが null になるため、組ごとの起動の失敗として扱われます（存在しない実行ファイルは pid が返り、子が直ぐ落ちるため対象外です）。
+	pool.engine_path = ""
+	pool.start_synced(jobs, 2, 1.0, STEP_LIMIT, 1.0)
+	var got: Dictionary = _drain_all(pool)
+	_expect(got.size() == jobs.size(), "synced fallback returns every match after every launch failed (got %d)" % got.size())
+	for key: Variant in baseline.keys():
+		_expect(got.has(key) and _same(baseline[key] as Dictionary, got.get(key, {}) as Dictionary), "synced fallback equals processes: %s" % str(key))
+
+
+# {
+#   責務: [_check_child_stderr_is_drained: 子が標準エラーへ大量に書いても落ちず、最後の数行だけが残ることを確かめます]
+#   処理: [1: 標準エラーへ5000行書く子を起動する; 2: 準備の報告と標準エラーの末尾を待つ（上限付き）; 3: 末尾の行数と中身を見る; 4: 終わりの指示で子が終わり、出力の終わりが真になることを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_child_stderr_is_drained() -> void:
+	var args: PackedStringArray = WorkerLaunch.child_arguments(WorkerJobRegistry.KIND_LEAGUE_MATCH, PackedStringArray(["--stderr-noise=5000"]))
+	var process: WorkerProcess = WorkerProcess.spawn(OS.get_executable_path(), args)
+	_expect(process != null, "a child that writes to stderr starts")
+	if process == null:
+		return
+	var ready: bool = false
+	var limit: int = Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < limit and not process.is_output_ended():
+		for message_value: Variant in process.poll():
+			ready = ready or str((message_value as Dictionary)["type"]) == "ready"
+		var tail: PackedStringArray = process.error_tail()
+		if ready and tail.size() == WorkerProcess.TAIL_LINES and tail[tail.size() - 1].contains("4999"):
+			break
+		OS.delay_msec(5)
+	_expect(ready, "the child reports ready after writing 5000 stderr lines")
+	var tail: PackedStringArray = process.error_tail()
+	_expect(tail.size() == WorkerProcess.TAIL_LINES, "only the last %d stderr lines are kept (got %d)" % [WorkerProcess.TAIL_LINES, tail.size()])
+	_expect(tail.size() > 0 and tail[tail.size() - 1].contains("4999"), "the newest stderr line is kept")
+	process.send("end", null)
+	limit = Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < limit and not process.is_output_ended():
+		process.poll()
+		OS.delay_msec(5)
+	_expect(process.is_output_ended(), "the child ends and both output readers finish")
+	process.kill()
+	process.close()
+
+
+# {
+#   責務: [_check_rejected_job_asks_again: 開始を拒否された仕事の後でも、子がもう一度仕事を求めることを確かめます（拒否だけで待ち続けないため）]
+#   処理: [1: 最高速で開始し、最初の want を受け取る; 2: 開始できない仕事を渡す; 3: 拒否の結果と、次の want が出ることを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_rejected_job_asks_again() -> void:
+	var session: LeagueMatchChildSession = LeagueMatchChildSession.new()
+	session.accept({"type": "start", "payload": {"step_limit": STEP_LIMIT, "multiplier": 1.0, "duty": 1.0, "fast": true}})
+	session.work()
+	session.take_outbox()
+	var rejected: Dictionary = {"fixture_id": "R0", "label": "r", "fixture": {}, "home": {}, "away": {}}
+	session.accept({"type": "jobs", "payload": [rejected]})
+	session.work()
+	var types: Array = []
+	for item_value: Variant in session.take_outbox():
+		types.append(str((item_value as Dictionary)["type"]))
+	_expect(types == ["result", "want"], "a rejected job is reported and the child asks for work again (got %s)" % str(types))
+
+
+# {
+#   責務: [_check_one_job_starts_one_child: 仕事が1件しか無い時は、並列数が多くても子を1本しか起動しないことを確かめます（仕事を求める前の子を増やさないため）]
+#   処理: [1: 並列数4・仕事1件の汎用の親を作る; 2: 完了まで動かす; 3: 起動回数が1で、結果が1件であることを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_one_job_starts_one_child() -> void:
+	var pool: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_AI_EVALUATOR, 4, 1.0, Callable(AiEvaluatorJob, "run"))
+	pool.begin(_ai_jobs(1, AI_GAME_SECONDS))
+	_drive(pool)
+	_expect(pool.spawn_count() == 1, "one job starts one child even with 4 workers (spawned %d)" % pool.spawn_count())
+	_expect(pool.results().size() == 1 and not (pool.results()[0] as Dictionary).has("error"), "the single job finishes with a result")
+	pool.dispose()
 
 
 # {

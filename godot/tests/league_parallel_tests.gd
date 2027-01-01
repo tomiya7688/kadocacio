@@ -74,6 +74,7 @@ func _run() -> void:
 		_step("check_crash_isolation", Callable(self, "_check_crash_isolation"))
 		_step("check_spawn_limit_falls_back", Callable(self, "_check_spawn_limit_falls_back"))
 		_step("check_cancel_and_join", Callable(self, "_check_cancel_and_join"))
+		_step("check_killed_child_after_fast_gets_target", Callable(self, "_check_killed_child_after_fast_gets_target"))
 		if _measure:
 			_step("report_timing", Callable(self, "_report_timing"))
 	print("KADOCALCIO_LEAGUE_PARALLEL_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
@@ -493,6 +494,30 @@ func _check_spawn_limit_falls_back() -> void:
 	_expect(collected.size() == jobs.size(), "the fallback returns every match")
 	for key: String in sequential.keys():
 		_expect(collected.has(key) and _same_result(sequential[key] as Dictionary, collected[key] as Dictionary), "fallback equals sequential in every field: " + key)
+
+# {
+#   責務: [_check_killed_child_after_fast_gets_target: 最高速にした後に子が落ちて起こし直されても、新しい子に最高速の目標が届き、全試合が逐次と一致して終わることを確かめます]
+#   処理: [1: 4試合を観戦の組2本で始め、準備を待つ; 2: 時計を最高速にして目標を送らせる; 3: 最初の子を強制終了する; 4: 全試合の結果が届くまで待ち、逐次と全項目で比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_killed_child_after_fast_gets_target() -> void:
+	var jobs: Array = _fixtures().slice(0, 4)
+	var sequential: Dictionary = _sequential(jobs)
+	var clock: LeagueSyncClock = LeagueSyncClock.new()
+	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), clock)
+	pool.start_synced(jobs, 2, 1.0, STEP_LIMIT, 1.0)
+	var pids: Array = _wait_for_ready(pool, 2)
+	_expect(pids.size() == 2, "both watched children report ready before the kill")
+	clock.finish_fast()
+	pool.pump()
+	OS.kill(pids[0] as int)
+	var collected: Dictionary = _collect(pool)
+	pool.join_all()
+	_expect(collected.size() == jobs.size(), "every match ends after a fast child is killed (got %d)" % collected.size())
+	for job: Dictionary in jobs:
+		var key: String = str(job["fixture_id"])
+		_expect(collected.has(key) and _same_result(sequential[key] as Dictionary, collected[key] as Dictionary), "matches equal sequential after a fast child is killed: " + key)
 
 # {
 #   責務: [_wait_for_ready: 子が準備完了を返すまで pump しながら待ち、起動した子のプロセス番号を返します]
