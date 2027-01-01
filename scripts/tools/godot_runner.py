@@ -7,12 +7,16 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 from contextlib import ExitStack
-from typing import Sequence
+from typing import Callable, Sequence
 
 from scripts.core.paths import PROJECT_ROOT, USER_LOG_DIR
 
@@ -1305,13 +1309,173 @@ def run_prediction_checks(engine: Path, project: Path, timeout: float) -> int:
     ), timeout, ("KADOCALCIO_PREDICTION_TESTS:",))
 
 
+# 一つの検査の待ち時間の上限は --timeout の何倍か（複数のGodot実行を含む検査があるため）。
+CHECK_WALL_FACTOR = 4
+# 時間切れ・起動失敗の終了コードです（Godotの失敗と同じ2）。
+CHILD_FAILURE_STATUS = 2
+# 同じ時間を測る・同じ保存先（user:// や user_data/）へ書く検査は、他と同時に動かさずに最後に一つずつ動かします。
+SERIAL_CHECK_NAMES = frozenset({
+    "run_team_checks",
+    "run_full_run_checks",
+    "run_team_tuner_checks",
+    "run_team_tuner_screen_checks",
+    "run_league_match_simulator_checks",
+    "run_league_start_checks",
+    "run_league_progress_checks",
+    "run_league_auto_checks",
+    "run_legacy_adoption_checks",
+    "run_distribution_root_checks",
+    "run_match_release_checks",
+})
+
+
+@dataclass(frozen=True)
+class CheckRun:
+    """一つの検査の結果です。"""
+
+    name: str
+    status: int
+    seconds: float
+    output: str
+
+
+# {
+#   責務: [child_command: 一つの検査を別のPythonプロセスで動かす引数を作ります]
+#   処理: [1: 同じ道具を --one 付きで呼ぶ引数を並べる]
+#   引数: [name: 検査の関数名; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒]
+#   戻り値: [list[str]: 子プロセスへ渡す引数]
+# }
+def child_command(name: str, engine: Path, project: Path, timeout: float) -> list[str]:
+    return [sys.executable, "-m", "scripts.tools.godot_runner", "--engine", str(engine), "--timeout", str(timeout), "--one", name]
+
+
+# {
+#   責務: [_kill_tree: 子プロセスと、その下で動くGodotをまとめて止めます]
+#   処理: [1: Windowsは taskkill /T で木ごと止める; 2: それ以外はプロセスグループへSIGKILLを送る（既に終わっていれば何もしない）]
+#   引数: [process: 止める子プロセス; windows: Windowsの手順を使うか（既定は実行環境）]
+#   戻り値: [None: 子プロセスを止めます]
+#   副作用: [プロセスを終了させます]
+# }
+def _kill_tree(process: subprocess.Popen, windows: bool = os.name == "nt") -> None:
+    if windows:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+# {
+#   責務: [run_check_process: 一つの検査を別プロセスで動かし、時間と出力を集めます]
+#   処理: [1: 新しいプロセスグループで起動する; 2: 待ち時間の上限まで待つ; 3: 上限を超えたら木ごと止めて失敗にする; 4: 結果を返す]
+#   引数: [name: 検査の関数名; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒; wall_limit: 一検査の待ち時間の上限秒]
+#   戻り値: [CheckRun: 終了コード・所要秒・出力（時間切れは2）]
+#   副作用: [子プロセスとGodotを起動し、時間切れでは止めて回収します]
+# }
+def run_check_process(name: str, engine: Path, project: Path, timeout: float, wall_limit: float) -> CheckRun:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    started = time.monotonic()
+    process = subprocess.Popen(
+        child_command(name, engine, project, timeout), cwd=str(PROJECT_ROOT), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **options,
+    )
+    try:
+        output, _ = process.communicate(timeout=wall_limit)
+        status = process.returncode
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        output, _ = process.communicate()
+        status = CHILD_FAILURE_STATUS
+        output += f"\nFAIL: 時間切れ（{wall_limit:g}秒）\n"
+    return CheckRun(name, status, time.monotonic() - started, output)
+
+
+# {
+#   責務: [_print_run: 終わった一つの検査の結果を、まとめて表示します]
+#   処理: [1: 見出し（結果と所要秒）を出す; 2: 出力をそのまま出す]
+#   引数: [run: 表示する結果]
+#   戻り値: [None: 標準出力へ書きます]
+# }
+def _print_run(run: CheckRun) -> None:
+    label = "OK" if run.status == 0 else f"FAIL（終了コード {run.status}）"
+    _print_safely(f"== {run.name}: {label} {run.seconds:.1f}秒")
+    _print_safely(run.output, end="" if run.output.endswith("\n") else "\n")
+
+
+# {
+#   責務: [run_checks_parallel: 検査を最大 jobs 個まで同時に動かし、失敗を全て並べて終了コードを返します]
+#   処理: [1: 直列の組以外を jobs 個の並列で動かす; 2: 終わった検査ごとに表示する; 3: 直列の組を一つずつ動かす（失敗があっても全て動かす）; 4: 遅い順の一覧と失敗した検査の名前を出す; 5: 一覧の順で最初の失敗の終了コードを返す]
+#   引数: [checks: 依存順の検査関数の組; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒; jobs: 同時に動かす数; runner_fn: 一検査を動かす関数（試験で差し替える）]
+#   戻り値: [int: 全て成功なら0、最初の失敗の終了コード]
+#   副作用: [子プロセスを起動し、標準出力へ結果を書きます]
+# }
+def run_checks_parallel(
+    checks: Sequence[Callable[..., int]], engine: Path, project: Path, timeout: float, jobs: int,
+    runner_fn: Callable[..., CheckRun] = run_check_process,
+) -> int:
+    names = [check.__name__ for check in checks]
+    wall_limit = timeout * CHECK_WALL_FACTOR
+    runs: list[CheckRun] = []
+
+    def attempt(name: str) -> CheckRun:
+        return runner_fn(name, engine, project, timeout, wall_limit)
+
+    def collect(run: CheckRun) -> None:
+        runs.append(run)
+        _print_run(run)
+
+    started = time.monotonic()
+    parallel = [name for name in names if name not in SERIAL_CHECK_NAMES]
+    serial = [name for name in names if name in SERIAL_CHECK_NAMES]
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for future in as_completed([pool.submit(attempt, name) for name in parallel]):
+            collect(future.result())
+    for name in serial:
+        collect(attempt(name))
+    _print_safely(f"合計 {time.monotonic() - started:.1f}秒（同時 {jobs}）")
+    _print_safely("所要時間（遅い順）:")
+    for run in sorted(runs, key=lambda item: item.seconds, reverse=True):
+        _print_safely(f"  {run.seconds:8.1f}秒 {run.name}")
+    failed = [run for run in runs if run.status]
+    if not failed:
+        return 0
+    _print_safely("失敗した検査: " + ", ".join(run.name for run in sorted(failed, key=lambda run: names.index(run.name))))
+    return min(failed, key=lambda run: names.index(run.name)).status
+
+
+# {
+#   責務: [run_one_check: 名前で一つの検査だけを実行します（並列の子プロセス用）]
+#   処理: [1: 検査の一覧から同じ名前の関数を探す; 2: 見つかれば実行して終了コードを返す; 3: 無ければ例外にする]
+#   引数: [name: 検査の関数名; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒]
+#   戻り値: [int: 検査の終了コード]
+#   エラー: [ValueError: 一覧に無い名前の時]
+# }
+def run_one_check(name: str, engine: Path, project: Path, timeout: float) -> int:
+    for check in check_order():
+        if check.__name__ == name:
+            return check(engine, project, timeout)
+    raise ValueError(f"検査が見つかりません: {name}")
+
+
+# {
+#   責務: [check_order: 完全な検査の依存順の一覧を返します（呼び出し時に名前を解決するため、差し替えの試験も効きます）]
+#   処理: [1: 依存順に並べた検査関数を一つの組にして返す]
+#   引数: []
+#   戻り値: [tuple: 検査関数の組（順番が依存順）]
+# }
+def check_order() -> tuple[Callable[..., int], ...]:
+    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks)
+
+
 # {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
-#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
+#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定; jobs: 同時に動かす検査の数（1は従来どおり直列）]
 #   戻り値: [int: 実行した検査の終了コード]
 # }
-def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool) -> int:
+def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool, jobs: int = 1) -> int:
     if mode == "run":
         options = ["--headless"] if headless else []
         return subprocess.call(engine_command(engine, project, *options))
@@ -1325,11 +1489,17 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     status = run_ui_checks(engine, project, timeout, True)
     if status:
         return status
-    # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks):
-        status = check(engine, project, timeout)
+    checks = check_order()
+    if jobs > 1:
+        status = run_checks_parallel(checks, engine, project, timeout, jobs)
         if status:
             return status
+    else:
+        # 参照照合は依存順に並べ、最初の失敗で止めます。
+        for check in checks:
+            status = check(engine, project, timeout)
+            if status:
+                return status
     status = check_error_detection(engine, project, timeout)
     return status or run_smoke(engine, project, timeout, True)
 
@@ -1341,17 +1511,31 @@ def positive_timeout(value: str) -> float:
     return timeout
 
 
+def positive_jobs(value: str) -> int:
+    jobs = int(value)
+    if jobs < 1:
+        raise argparse.ArgumentTypeError("jobs must be at least 1")
+    return jobs
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", nargs="?", default="run", choices=("run", "check", "test", "smoke", "ui-test"))
     parser.add_argument("--engine", help="Pinned Godot executable (or set GODOT_BIN)")
     parser.add_argument("--headless", action="store_true", help="Run/smoke/ui-test without a window; test is always headless")
     parser.add_argument("--timeout", type=positive_timeout, default=60.0, help="Per-check timeout, not normal gameplay")
+    parser.add_argument("--jobs", type=positive_jobs, default=1, help="test: checks to run at once (1 = serial, as before)")
+    parser.add_argument("--one", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         engine = resolve_engine(args.engine)
+        if args.one:
+            # 並列の子プロセス用: 一つの検査だけを動かします（Godotの版は親が検査済み）。
+            return run_one_check(args.one, engine, GODOT_PROJECT, args.timeout)
         print(f"Godot: {validate_engine(engine, GODOT_PROJECT)} ({engine})", flush=True)
-        return execute(args.mode, engine, GODOT_PROJECT, args.timeout, args.headless)
+        # 既定（--jobs 1）の呼び出しは従来どおり、引数を増やしません。
+        options = {} if args.jobs == 1 else {"jobs": args.jobs}
+        return execute(args.mode, engine, GODOT_PROJECT, args.timeout, args.headless, **options)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"GODOT FAILED: {error}")
         return 2
