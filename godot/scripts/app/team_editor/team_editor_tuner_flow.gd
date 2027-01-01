@@ -173,7 +173,7 @@ static func apply_pending(tuner: TeamEditorTuner) -> void:
 
 # {
 #   責務: [undo: 直近の適用を取り消し、適用前の能力値へ戻します]
-#   処理: [1: 計算中や適用の記録が無ければ案内だけ出す; 2: 適用した項目の今の値が適用の後の値のままか確かめる; 3: 適用した項目だけを適用前の値へ戻す（他の編集は残す）]
+#   処理: [1: 計算中や適用の記録が無ければ案内だけ出す; 2: 適用した項目の今の値（有無を含む）が適用の後のままか確かめる; 3: 適用した項目だけを適用前の状態へ戻す。適用で新しく作った項目は項目ごと消す（他の編集は残す）]
 #   引数: [tuner: チューナーの状態]
 #   戻り値: [void: 状態を更新します]
 #   エラー: [適用した項目を編集していれば戻さず、案内を出します]
@@ -189,11 +189,11 @@ static func undo(tuner: TeamEditorTuner) -> void:
 	var players: Array = _players(tuner.draft.payload)
 	for change: Dictionary in _change_list(tuner.applied_changes):
 		var index: int = TeamEditorNumber.as_int(change["index"])
-		if index >= players.size() or (players[index] as Dictionary).get(change["key"]) != change["after"]:
+		if index >= players.size() or not _holds(players[index] as Dictionary, change, "after"):
 			tell(tuner, "適用のあとに編集があるため取り消せません。編集の内容を確かめてください", true)
 			return
 	for change: Dictionary in _change_list(tuner.applied_changes):
-		(players[TeamEditorNumber.as_int(change["index"])] as Dictionary)[change["key"]] = _copy(change["before"])
+		_set_item(players[TeamEditorNumber.as_int(change["index"])] as Dictionary, change, "before")
 	tuner.draft.dirty = true
 	tuner.has_apply = false
 	tuner.applied_changes = []
@@ -235,7 +235,7 @@ static func adjust_selected(tuner: TeamEditorTuner) -> void:
 
 # {
 #   責務: [_apply: 探索の開始時から変わった選手の能力の項目だけを下書きへ入れ、取消し用の記録を残します]
-#   処理: [1: 開始時と最良案の差分（選手ごとの項目）を求め、下書きへ適用できるか確かめる; 2: できなければ理由を返す; 3: 差分の項目だけ下書きへ書く（名前・陣形などは変えない）; 4: 未保存にして変更数と取消し用の記録を残す]
+#   処理: [1: 開始時と最良案の差分（選手ごとの項目。消えた項目を含む）を求め、下書きへ適用できるか確かめる; 2: できなければ理由を返す; 3: 差分の項目だけ下書きへ書く（無い項目は消す。名前・陣形などは変えない）; 4: 未保存にして変更数と取消し用の記録を残す]
 #   引数: [tuner: チューナーの状態; best: 最良案のチームデータ]
 #   戻り値: [String: 適用できたら空文字、できなければ理由]
 #   副作用: [下書きの選手の能力の項目を書き換えます]
@@ -247,7 +247,7 @@ static func _apply(tuner: TeamEditorTuner, best: Dictionary) -> String:
 	var players: Array = _players(tuner.draft.payload)
 	var changes: Array = plan["changes"] as Array
 	for change: Dictionary in _change_list(changes):
-		(players[TeamEditorNumber.as_int(change["index"])] as Dictionary)[change["key"]] = _copy(change["after"])
+		_set_item(players[TeamEditorNumber.as_int(change["index"])] as Dictionary, change, "after")
 	tuner.draft.dirty = true
 	tuner.applied_changes = changes
 	tuner.has_apply = true
@@ -258,7 +258,7 @@ static func _apply(tuner: TeamEditorTuner, best: Dictionary) -> String:
 
 # {
 #   責務: [_player_changes: 基準の選手と変更後の選手を比べ、選手ごとの項目の変更の一覧を作ります（チームの他の項目は比べません）]
-#   処理: [1: 選手の人数が基準と変更後で同じか確かめる; 2: 選手IDが同じ並びか確かめる（違えば理由を返す）; 3: 基準と違う項目を、今の値（before）と変更後の値（after）の組で集める]
+#   処理: [1: 選手の人数が基準と変更後で同じか確かめる; 2: 選手IDが同じ並びか確かめる（違えば理由を返す）; 3: 基準と違う項目（変更後に無くなった項目を含む）を、今の値と有無（before・before_has）と変更後の値と有無（after・after_has）の組で集める]
 #   引数: [current: 今の下書き（before の元）; base: 比べる基準（開始時の複製など）; tuned: 変更後のチームデータ]
 #   戻り値: [Dictionary: ok（適用できるか）・changes（{index・key・before・after}の配列）・reason（できない理由）]
 # }
@@ -275,10 +275,65 @@ static func _player_changes(current: Dictionary, base: Dictionary, tuned: Dictio
 		var tuned_player: Dictionary = tuned_players[index] as Dictionary
 		if str(now_player.get("選手ID", "")) != str(base_player.get("選手ID", "")):
 			return {"ok": false, "changes": [], "reason": "選手の並びが変わったため、最良案を適用できません"}
-		for key: Variant in tuned_player.keys():
-			if tuned_player[key] != base_player.get(key):
-				changes.append({"index": index, "key": key, "before": _copy(now_player.get(key)), "after": _copy(tuned_player[key])})
+		for key: Variant in _item_keys(base_player, tuned_player):
+			if _same_item(tuned_player, base_player, key):
+				continue
+			changes.append({"index": index, "key": key,
+				"before": _copy(now_player.get(key)), "before_has": now_player.has(key),
+				"after": _copy(tuned_player.get(key)), "after_has": tuned_player.has(key)})
 	return {"ok": true, "changes": changes, "reason": ""}
+
+
+# {
+#   責務: [_item_keys: 比べる項目の名前を、変更後の選手の順に、基準にしか無いものを後ろに足して返します]
+#   処理: [1: 変更後の選手の項目名を集める; 2: 基準の選手だけにある項目名を足す]
+#   引数: [base_player: 基準の選手; tuned_player: 変更後の選手]
+#   戻り値: [Array: 項目名の一覧]
+# }
+static func _item_keys(base_player: Dictionary, tuned_player: Dictionary) -> Array:
+	var keys: Array = tuned_player.keys()
+	for key: Variant in base_player.keys():
+		if not tuned_player.has(key):
+			keys.append(key)
+	return keys
+
+
+# {
+#   責務: [_same_item: 変更後と基準の選手で、一つの項目が同じ（有無も値も同じ）かを返します]
+#   処理: [1: 有無が違えば違う; 2: 両方に無ければ同じ; 3: 両方にあれば値を比べる]
+#   引数: [tuned_player: 変更後の選手; base_player: 基準の選手; key: 項目名]
+#   戻り値: [bool: 同じならtrue]
+# }
+static func _same_item(tuned_player: Dictionary, base_player: Dictionary, key: Variant) -> bool:
+	if tuned_player.has(key) != base_player.has(key):
+		return false
+	return not tuned_player.has(key) or tuned_player[key] == base_player[key]
+
+
+# {
+#   責務: [_holds: 選手の一つの項目が、記録の側（before または after）の有無と値のままかを返します]
+#   処理: [1: 有無を比べる; 2: 有るなら値を比べる]
+#   引数: [player: 今の選手; change: 取消し用の記録; side: "before" か "after"]
+#   戻り値: [bool: 記録と同じならtrue]
+# }
+static func _holds(player: Dictionary, change: Dictionary, side: String) -> bool:
+	var has: bool = change.get(side + "_has", true) as bool
+	if player.has(change["key"]) != has:
+		return false
+	return not has or player[change["key"]] == change[side]
+
+
+# {
+#   責務: [_set_item: 記録の側（before または after）の有無と値を、選手の項目へ入れます]
+#   処理: [1: 有るなら値を複製して入れる; 2: 無いなら項目ごと消す]
+#   引数: [player: 書き換える選手; change: 記録; side: "before" か "after"]
+#   戻り値: [void: 選手を書き換えます]
+# }
+static func _set_item(player: Dictionary, change: Dictionary, side: String) -> void:
+	if change.get(side + "_has", true) as bool:
+		player[change["key"]] = _copy(change[side])
+	else:
+		player.erase(change["key"])
 
 
 # {

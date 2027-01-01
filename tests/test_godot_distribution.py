@@ -385,7 +385,8 @@ def test_run_smoke_runs_spaced_default_and_environment_cases(tmp_path: Path, mon
         return []
 
     monkeypatch.setattr(dist, "run_smoke_case", fake_case)
-    assert dist.run_smoke(source, "Kadocacio.exe", tmp_path) == []
+    monkeypatch.setattr(dist, "run_unwritable_case", lambda folder, exe, where: [])
+    assert dist.run_smoke(source, "Kadocacio.exe", tmp_path, windows=False) == []
     assert cases[0][0] == "カドカルチョ 自己検査"
     assert cases[0][1] == {}
     assert "KADOCALCIO_DATA_ROOT" in cases[1][1]
@@ -394,7 +395,8 @@ def test_run_smoke_runs_spaced_default_and_environment_cases(tmp_path: Path, mon
 def test_run_smoke_collects_problems_from_both_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _fake_folder(tmp_path / "src")
     monkeypatch.setattr(dist, "run_smoke_case", lambda folder, exe, where, env: [f"problem {len(env)}"])
-    assert dist.run_smoke(source, "Kadocacio.exe") == ["problem 0", "problem 1"]
+    monkeypatch.setattr(dist, "run_unwritable_case", lambda folder, exe, where: ["problem 2"])
+    assert dist.run_smoke(source, "Kadocacio.exe", windows=False) == ["problem 0", "problem 1", "problem 2"]
 
 
 def test_build_main_dry_run_makes_no_changes(
@@ -426,13 +428,105 @@ def test_build_main_runs_each_target_and_stops_on_problems(
     assert "FAIL: 問題A" in capsys.readouterr().out
 
 
+def _unwritable_report(checks: dict[str, bool], ok: bool = True, fallback: bool = True) -> dict[str, object]:
+    report: dict[str, object] = {"ok": ok, "checks": [{"name": name, "ok": passed} for name, passed in checks.items()]}
+    report["paths"] = {"fallback": fallback}
+    return report
+
+
+_SAVE_OK = {"team_save": True, "league": True, "uniform_save": True}
+
+
+def _fake_unwritable_run(report: dict[str, object] | None, returncode: int = 0, touch: str = ""):
+    def run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        env = kwargs["env"]
+        cwd = Path(str(kwargs["cwd"]))
+        assert env["XDG_DATA_HOME"] and "--kadocalcio-smoke-unwritable" in command
+        if touch:
+            (cwd / touch).write_text("x", encoding="utf-8")
+        if report is not None:
+            path = Path(env["XDG_DATA_HOME"]) / "godot" / "app_userdata" / "Kadocacio" / dist.SMOKE_RESULT
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(report), encoding="utf-8")
+        return SimpleNamespace(returncode=returncode, stdout="", stderr="")
+
+    return run
+
+
+def test_unwritable_report_problems_checks_each_requirement() -> None:
+    assert dist.unwritable_report_problems(_unwritable_report(_SAVE_OK)) == []
+    failed = dist.unwritable_report_problems(_unwritable_report({**_SAVE_OK, "teams": False}, ok=False))
+    assert failed[0].startswith("書けない場所での自己検査で失敗: teams")
+    unnamed = dist.unwritable_report_problems(_unwritable_report(_SAVE_OK, ok=False))
+    assert unnamed == ["書けない場所での自己検査で失敗: 理由なし"]
+    missing = dist.unwritable_report_problems(_unwritable_report({"team_save": True, "league": False}))
+    assert "書けない場所で保存の検査が通っていません: league, uniform_save" in missing
+    assert dist.unwritable_report_problems(_unwritable_report(_SAVE_OK, fallback=False))[-1].endswith("退避していません")
+    no_paths = {"ok": True, "checks": [{"name": name, "ok": True} for name in _SAVE_OK]}
+    assert dist.unwritable_report_problems(no_paths)[-1].endswith("退避していません")
+
+
+def test_run_unwritable_case_accepts_a_passing_run_and_cleans_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _fake_folder(tmp_path / "src")
+    monkeypatch.setattr(dist.subprocess, "run", _fake_unwritable_run(_unwritable_report(_SAVE_OK)))
+    where = tmp_path / "where"
+    where.mkdir()
+    assert dist.run_unwritable_case(source, "Kadocacio.exe", where) == []
+    assert list(where.iterdir()) == []
+
+
+def test_run_unwritable_case_reports_exit_code_new_files_and_missing_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _fake_folder(tmp_path / "src")
+    where = tmp_path / "where"
+    where.mkdir()
+    monkeypatch.setattr(dist.subprocess, "run", _fake_unwritable_run(None, returncode=3))
+    assert "終了コードが 3" in dist.run_unwritable_case(source, "Kadocacio.exe", where)[0]
+    monkeypatch.setattr(dist.subprocess, "run", _fake_unwritable_run(_unwritable_report(_SAVE_OK), touch="stray.log"))
+    assert dist.run_unwritable_case(source, "Kadocacio.exe", where) == ["書けない場所で、EXEの隣に作られました: stray.log"]
+    monkeypatch.setattr(dist.subprocess, "run", _fake_unwritable_run(None))
+    assert "結果がありません" in dist.run_unwritable_case(source, "Kadocacio.exe", where)[0]
+    monkeypatch.setattr(dist.subprocess, "run", _fake_unwritable_run(_unwritable_report({"team_save": False}, ok=False)))
+    problems = dist.run_unwritable_case(source, "Kadocacio.exe", where)
+    assert problems[0].startswith("書けない場所での自己検査で失敗")
+    assert list(where.iterdir()) == []
+
+
+def test_run_smoke_skips_the_unwritable_case_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _fake_folder(tmp_path / "src")
+    calls: list[str] = []
+    monkeypatch.setattr(dist, "run_smoke_case", lambda folder, exe, where, env: [])
+    monkeypatch.setattr(dist, "run_unwritable_case", lambda folder, exe, where: calls.append(exe) or [])
+    assert dist.run_smoke(source, "Kadocacio.exe", tmp_path, windows=True) == []
+    assert calls == []
+    assert "SKIP:" in capsys.readouterr().out
+    assert dist.run_smoke(source, "Kadocacio.exe", tmp_path, windows=False) == []
+    assert calls == ["Kadocacio.exe"]
+
+
+def test_snapshot_and_user_report_lookup(tmp_path: Path) -> None:
+    folder = _fake_folder(tmp_path / "f")
+    assert "Kadocacio.exe" in snapshot_names(folder)
+    assert dist.find_user_report(tmp_path / "none") is None
+    report = _write(tmp_path / "u" / "user_data" / "logs" / "distribution_smoke.json", "{}")
+    _write(tmp_path / "u" / "other" / "distribution_smoke.json", "{}")
+    assert dist.find_user_report(tmp_path / "u") == report
+
+
+def snapshot_names(folder: Path) -> set[str]:
+    return dist.snapshot_files(folder)
+
+
 def test_smoke_main_dry_run_and_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     folder = _fake_folder(tmp_path)
     dry = dist._parser().parse_args(["smoke", str(folder), "--dry-run"])
     assert dist.smoke_main(dry) == 0
-    assert "2通り" in capsys.readouterr().out
+    assert "3通り" in capsys.readouterr().out
     run = dist._parser().parse_args(["smoke", str(folder)])
     monkeypatch.setattr(dist, "run_smoke", lambda folder, exe, work=None: [])
     assert dist.smoke_main(run) == 0
