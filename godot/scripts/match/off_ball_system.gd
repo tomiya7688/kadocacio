@@ -55,7 +55,7 @@ static func role(player: PlayerState) -> String:
 #   戻り値: [float: 距離]
 # }
 static func distance(a: PlayerState, b: PlayerState) -> float:
-	return PlaneMath.distance(PlaneMath.point_of(a.position), PlaneMath.point_of(b.position))
+	return sqrt((a.position.x - b.position.x) * (a.position.x - b.position.x) + (a.position.y - b.position.y) * (a.position.y - b.position.y))  # PlaneMath.distance の展開
 
 
 # {
@@ -66,7 +66,7 @@ static func distance(a: PlayerState, b: PlayerState) -> float:
 # }
 static func distance_squared(player: PlayerState, point: Array) -> float:
 	var delta: Array = PlaneMath.sub(PlaneMath.point_of(player.position), point)
-	return PlaneMath.dot(delta, delta)
+	return ((delta[0] as float) * (delta[0] as float) + (delta[1] as float) * (delta[1] as float))  # PlaneMath.dot の展開
 
 
 # {
@@ -146,7 +146,7 @@ static func goal_urgency_for_player(base: Array, at: Array, player: PlayerState)
 	var attacking: float = base[0] as float
 	var defending: float = base[1] as float
 	if player != null:
-		var reachable: float = _clamp(1.10 - PlaneMath.distance(PlaneMath.point_of(player.position), at) / 660.0, 0.12, 1.0)
+		var reachable: float = _clamp(1.10 - sqrt((player.position.x - (at[0] as float)) * (player.position.x - (at[0] as float)) + (player.position.y - (at[1] as float)) * (player.position.y - (at[1] as float))) / 660.0, 0.12, 1.0)  # PlaneMath.distance の展開
 		attacking *= reachable
 		defending *= reachable
 	return [_clamp(attacking + (base[2] as float), 0.0, 1.0), _clamp(defending + (base[3] as float), 0.0, 1.0)]
@@ -196,7 +196,7 @@ static func attacking_support_context(state: MatchState, player: PlayerState, ow
 			continue
 		var role_bonus: float = 18.0 if role(teammate) == "MF" else (8.0 if role(teammate) == "DF" else 0.0)
 		teammates.append(teammate)
-		keys.append(PlaneMath.distance(PlaneMath.point_of(teammate.position), owner_point) * 0.62
+		keys.append(sqrt((teammate.position.x - (owner_point[0] as float)) * (teammate.position.x - (owner_point[0] as float)) + (teammate.position.y - (owner_point[1] as float)) * (teammate.position.y - (owner_point[1] as float))) * 0.62  # PlaneMath.distance の展開
 			- TackleSystem.behavior_quality(teammate, "support", "PassingTechnique") * 92.0
 			- role_bonus + teammate.definition.position_x * 0.001)
 	var ranked: Array = stable_sort(teammates, keys)
@@ -205,7 +205,7 @@ static func attacking_support_context(state: MatchState, player: PlayerState, ow
 		rank = ranked.size()
 	var nearby: int = 0
 	for teammate: PlayerState in teammates:
-		if PlaneMath.distance(PlaneMath.point_of(teammate.position), owner_point) < 165.0:
+		if sqrt((teammate.position.x - (owner_point[0] as float)) * (teammate.position.x - (owner_point[0] as float)) + (teammate.position.y - (owner_point[1] as float)) * (teammate.position.y - (owner_point[1] as float))) < 165.0:  # PlaneMath.distance の展開
 			nearby += 1
 	var congestion: float = _clamp((nearby - 2) / 5.0, 0.0, 1.0)
 	if state.support_context_cache != null:
@@ -228,8 +228,8 @@ static func support_location_value(state: MatchState, player: PlayerState, owner
 	for teammate: PlayerState in PassDecisionSystem.team_of(state, player).players:
 		if teammate == player or teammate == owner or teammate.sent_off:
 			continue
-		var current_distance: float = PlaneMath.distance(PlaneMath.point_of(teammate.position), target)
-		var target_distance: float = PlaneMath.distance(PlaneMath.point_of(teammate.target), target)
+		var current_distance: float = sqrt((teammate.position.x - (target[0] as float)) * (teammate.position.x - (target[0] as float)) + (teammate.position.y - (target[1] as float)) * (teammate.position.y - (target[1] as float)))
+		var target_distance: float = sqrt((teammate.target.x - (target[0] as float)) * (teammate.target.x - (target[0] as float)) + (teammate.target.y - (target[1] as float)) * (teammate.target.y - (target[1] as float)))  # PlaneMath.distance の展開
 		nearest_friend = minf(nearest_friend, minf(current_distance, target_distance))
 		var current_claim: float = _clamp((100.0 - current_distance) / 70.0, 0.0, 1.0)
 		var moving_claim: float = _clamp((92.0 - target_distance) / 64.0, 0.0, 1.0)
@@ -242,7 +242,7 @@ static func support_location_value(state: MatchState, player: PlayerState, owner
 	var owner_point: Array = PlaneMath.point_of(owner.position)
 	for index: int in nearby.size():
 		var opponent: PlayerState = nearby[index] as PlayerState
-		var gap: float = PlaneMath.distance(PlaneMath.point_of(opponent.position), target)
+		var gap: float = sqrt((opponent.position.x - (target[0] as float)) * (opponent.position.x - (target[0] as float)) + (opponent.position.y - (target[1] as float)) * (opponent.position.y - (target[1] as float)))  # PlaneMath.distance の展開
 		var lane: float = PlaneMath.lane_distance(PlaneMath.point_of(opponent.position), owner_point, target)
 		opponent_clearance = gap if index == 0 else minf(opponent_clearance, gap)
 		lane_clearance = lane if index == 0 else minf(lane_clearance, lane)
@@ -349,7 +349,7 @@ static func most_alert_opponent(state: MatchState, player: PlayerState, fallback
 		var marked: int = 0
 		for teammate: PlayerState in team.players:
 			if teammate != player and teammate.body.action_command == "MARK" \
-					and PlaneMath.distance(PlaneMath.point_of(teammate.body.command_target), PlaneMath.point_of(opponent.position)) < 72.0:
+					and sqrt((teammate.body.command_target.x - opponent.position.x) * (teammate.body.command_target.x - opponent.position.x) + (teammate.body.command_target.y - opponent.position.y) * (teammate.body.command_target.y - opponent.position.y)) < 72.0:  # PlaneMath.distance の展開
 				marked += 1
 		var value: float = (player.alertness.get(opponent.identity, 0.50) as float) * 1.18 \
 			- _clamp(distance(player, opponent) / 900.0, 0.0, 0.72) - marked * (0.20 + intelligence * 0.20)
@@ -408,11 +408,11 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 		numerical_target = CarrySkillRules.open_space_target(state, player, shape, 82.0, rng)
 		var friends: int = 0
 		for teammate: PlayerState in team.players:
-			if teammate != player and not teammate.sent_off and PlaneMath.distance(PlaneMath.point_of(teammate.position), numerical_target) < 150.0:
+			if teammate != player and not teammate.sent_off and sqrt((teammate.position.x - (numerical_target[0] as float)) * (teammate.position.x - (numerical_target[0] as float)) + (teammate.position.y - (numerical_target[1] as float)) * (teammate.position.y - (numerical_target[1] as float))) < 150.0:  # PlaneMath.distance の展開
 				friends += 1
 		var foes: int = 0
 		for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
-			if PlaneMath.distance(PlaneMath.point_of(opponent.position), numerical_target) < 150.0:
+			if sqrt((opponent.position.x - (numerical_target[0] as float)) * (opponent.position.x - (numerical_target[0] as float)) + (opponent.position.y - (numerical_target[1] as float)) * (opponent.position.y - (numerical_target[1] as float))) < 150.0:  # PlaneMath.distance の展開
 				foes += 1
 		number_edge = friends - foes
 	if number_edge >= 1:

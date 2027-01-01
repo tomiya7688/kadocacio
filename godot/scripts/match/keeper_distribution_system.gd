@@ -30,13 +30,13 @@ static func choose_target(state: MatchState, keeper: PlayerState, prefer_long: b
 	var best_score: float = -INF
 	for candidate: PlayerState in candidates:
 		var candidate_point: Array = PlaneMath.point_of(candidate.position)
-		var distance: float = PlaneMath.distance(keeper_point, candidate_point)
+		var distance: float = sqrt(((keeper_point[0] as float) - (candidate_point[0] as float)) * ((keeper_point[0] as float) - (candidate_point[0] as float)) + ((keeper_point[1] as float) - (candidate_point[1] as float)) * ((keeper_point[1] as float) - (candidate_point[1] as float)))  # PlaneMath.distance の展開
 		var openness: float = 220.0
 		var lane_clearance: float = 180.0
 		var first: bool = true
 		for opponent: PlayerState in opponents:
 			var opponent_point: Array = PlaneMath.point_of(opponent.position)
-			var gap: float = PlaneMath.distance(candidate_point, opponent_point)
+			var gap: float = sqrt(((candidate_point[0] as float) - (opponent_point[0] as float)) * ((candidate_point[0] as float) - (opponent_point[0] as float)) + ((candidate_point[1] as float) - (opponent_point[1] as float)) * ((candidate_point[1] as float) - (opponent_point[1] as float)))  # PlaneMath.distance の展開
 			var lane_gap: float = PlaneMath.lane_distance(opponent_point, keeper_point, candidate_point)
 			if first:
 				openness = gap
@@ -81,12 +81,12 @@ static func distribute(state: MatchState, keeper: PlayerState, rng: Object, coun
 	var nearest_pressure: float = 999.0
 	var keeper_point: Array = PlaneMath.point_of(keeper.position)
 	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, keeper):
-		nearest_pressure = minf(nearest_pressure, PlaneMath.distance(keeper_point, PlaneMath.point_of(opponent.position)))
+		nearest_pressure = minf(nearest_pressure, sqrt(((keeper_point[0] as float) - opponent.position.x) * ((keeper_point[0] as float) - opponent.position.x) + ((keeper_point[1] as float) - opponent.position.y) * ((keeper_point[1] as float) - opponent.position.y)))  # PlaneMath.distance の展開
 	var passing: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassingTechnique)
 	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(keeper, keeper.ns_PassPower))
 	var held: bool = state.ball.last_keeper_response == "CATCH"
-	var short_distance: float = PlaneMath.distance(keeper_point, PlaneMath.point_of(short_target.position)) if short_target != null else 999.0
-	var long_distance: float = PlaneMath.distance(keeper_point, PlaneMath.point_of(long_target.position)) if long_target != null else 0.0
+	var short_distance: float = sqrt(((keeper_point[0] as float) - short_target.position.x) * ((keeper_point[0] as float) - short_target.position.x) + ((keeper_point[1] as float) - short_target.position.y) * ((keeper_point[1] as float) - short_target.position.y)) if short_target != null else 999.0
+	var long_distance: float = sqrt(((keeper_point[0] as float) - long_target.position.x) * ((keeper_point[0] as float) - long_target.position.x) + ((keeper_point[1] as float) - long_target.position.y) * ((keeper_point[1] as float) - long_target.position.y)) if long_target != null else 0.0  # PlaneMath.distance の展開
 	var utilities: Dictionary = {
 		"PASS": (0.56 + passing * 0.34 + clampf((nearest_pressure - 90.0) / 320.0, 0.0, 0.25) - clampf((short_distance - 250.0) / 320.0, 0.0, 0.22))
 			if short_target != null else -2.0,
@@ -124,7 +124,7 @@ static func release_throw(state: MatchState, keeper: PlayerState, target: Player
 	var direction_x: int = PassDecisionSystem.team_of(state, keeper).direction
 	var keeper_point: Array = PlaneMath.point_of(keeper.position)
 	var target_point: Array = PlaneMath.point_of(target.position)
-	var distance: float = PlaneMath.distance(keeper_point, target_point)
+	var distance: float = sqrt(((keeper_point[0] as float) - (target_point[0] as float)) * ((keeper_point[0] as float) - (target_point[0] as float)) + ((keeper_point[1] as float) - (target_point[1] as float)) * ((keeper_point[1] as float) - (target_point[1] as float)))  # PlaneMath.distance の展開
 	var passing: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassingTechnique)
 	var accuracy: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassAccuracy)
 	var destination: Array = PlaneMath.add(target_point, [direction_x * minf(42.0, distance * 0.12), 0.0])
@@ -167,7 +167,7 @@ static func release_throw(state: MatchState, keeper: PlayerState, target: Player
 static func release_punt(state: MatchState, keeper: PlayerState, target: PlayerState, rng: Object) -> void:
 	var route: Dictionary = PassDecisionSystem.evaluate_pass_route(state, keeper, target)
 	PassReleaseSystem.release(state, keeper, target, 0.0, null, route, rng)
-	var distance: float = PlaneMath.distance(PlaneMath.point_of(keeper.position), PlaneMath.point_of(target.position))
+	var distance: float = sqrt((keeper.position.x - target.position.x) * (keeper.position.x - target.position.x) + (keeper.position.y - target.position.y) * (keeper.position.y - target.position.y))  # PlaneMath.distance の展開
 	var ball: BallState = state.ball
 	var direction: Array = PlaneMath.safe_normalize([ball.velocity.x, ball.velocity.y])
 	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(keeper, keeper.ns_PassPower))

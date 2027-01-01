@@ -45,7 +45,7 @@ static func release(state: MatchState, owner: PlayerState, target_player: Player
 	var point: Array = destination(state, owner, target, rng)
 	var owner_point: Array = PlaneMath.point_of(owner.position)
 	var direction: Array = PlaneMath.safe_normalize(PlaneMath.sub(point, owner_point))
-	var distance: float = PlaneMath.distance(owner_point, point)
+	var distance: float = sqrt(((owner_point[0] as float) - (point[0] as float)) * ((owner_point[0] as float) - (point[0] as float)) + ((owner_point[1] as float) - (point[1] as float)) * ((owner_point[1] as float) - (point[1] as float)))  # PlaneMath.distance の展開
 	var ball: BallState = state.ball
 	ball.owner = null
 	ball.flight_serial += 1

@@ -91,7 +91,7 @@ static func prepare_keeper_read(state: MatchState, keeper: PlayerState, rng: Obj
 # }
 static func keeper_save(state: MatchState, rng: Object, corner: Dictionary = KeeperContactSystem.NO_CORNER) -> bool:
 	var ball: BallState = state.ball
-	var speed: float = PlaneMath.length(PlaneMath.point_of(ball.velocity))
+	var speed: float = sqrt(ball.velocity.x * ball.velocity.x + ball.velocity.y * ball.velocity.y)  # PlaneMath.length の展開
 	if ball.owner != null or speed < 170.0:
 		return false
 	var defending: TeamState = state.home if ball.velocity.x < 0.0 else state.away
@@ -99,7 +99,7 @@ static func keeper_save(state: MatchState, rng: Object, corner: Dictionary = Kee
 	if not KeeperContactSystem.keeper_can_use_hands(state, keeper):
 		return false
 	var scale: float = KeeperContactSystem.PLAYER_VISUAL_SCALE
-	var distance: float = PlaneMath.distance(PlaneMath.point_of(keeper.position), PlaneMath.point_of(ball.position))
+	var distance: float = sqrt((keeper.position.x - ball.position.x) * (keeper.position.x - ball.position.x) + (keeper.position.y - ball.position.y) * (keeper.position.y - ball.position.y))  # PlaneMath.distance の展開
 	var guardian: bool = false
 	var guardian_consider_range: float = 50.0 * scale
 	if distance < guardian_consider_range and keeper.body.skill_command == "IDLE":

@@ -53,7 +53,7 @@ static func open_space_target(state: MatchState, player: PlayerState, origin: Ar
 	var opponents: Array[PlayerState] = PassDecisionSystem.opponents_of(state, player)
 	for index: int in opponents.size():
 		var delta: Array = PlaneMath.sub(PlaneMath.point_of(opponents[index].position), origin)
-		indexed.append([PlaneMath.dot(delta, delta), index, opponents[index]])
+		indexed.append([((delta[0] as float) * (delta[0] as float) + (delta[1] as float) * (delta[1] as float)), index, opponents[index]])  # PlaneMath.dot の展開
 	# 距離の二乗の小さい順に並べ、同値は名簿順のままにします（Pythonの安定ソートと同じ）。
 	indexed.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as float) < (b[0] as float) or ((a[0] as float) == (b[0] as float) and (a[1] as int) < (b[1] as int)))
 	var close: Array[PlayerState] = []
@@ -74,20 +74,21 @@ static func open_space_target(state: MatchState, player: PlayerState, origin: Ar
 		var openness: float = 160.0
 		var first: bool = true
 		for opponent: PlayerState in close:
-			var gap: float = PlaneMath.distance(candidate, PlaneMath.point_of(opponent.position))
+			var gap: float = sqrt(((candidate[0] as float) - opponent.position.x) * ((candidate[0] as float) - opponent.position.x) + ((candidate[1] as float) - opponent.position.y) * ((candidate[1] as float) - opponent.position.y))  # PlaneMath.distance の展開
 			if first or gap < openness:
 				openness = gap
 				first = false
 		var friendly_clearance: float = 180.0
 		first = true
 		for teammate: PlayerState in teammates:
-			var gap: float = PlaneMath.distance(candidate, PlaneMath.point_of(teammate.position))
+			var gap: float = sqrt(((candidate[0] as float) - teammate.position.x) * ((candidate[0] as float) - teammate.position.x) + ((candidate[1] as float) - teammate.position.y) * ((candidate[1] as float) - teammate.position.y))  # PlaneMath.distance の展開
 			if first or gap < friendly_clearance:
 				friendly_clearance = gap
 				first = false
 		var target_claims: int = 0
 		for teammate: PlayerState in teammates:
-			if PlaneMath.distance(PlaneMath.point_of(teammate.target), candidate) < 96.0 \
+			# PlaneMath.distance の展開
+			if sqrt((teammate.target.x - (candidate[0] as float)) * (teammate.target.x - (candidate[0] as float)) + (teammate.target.y - (candidate[1] as float)) * (teammate.target.y - (candidate[1] as float))) < 96.0 \
 					and teammate.body.action_command in ["SUPPORT", "TRIANGLE_SUPPORT", "OVERLAP", "DIAGONAL_RUN", "RUN_INTO_SPACE"]:
 				target_claims += 1
 		var progress: float = PassDecisionSystem.team_progress(player.direction, candidate[0] as float)

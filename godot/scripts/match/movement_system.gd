@@ -205,7 +205,7 @@ static func _team_context(state: MatchState, team: TeamState, outfield: Array, o
 			var alert: float = 0.0
 			if owner != null and owner_team != team:
 				alert = (player.alertness.get(owner.identity, 0.50) as float) * 74.0
-			keys.append(PlaneMath.distance(PlaneMath.point_of(player.position), ball_point)
+			keys.append(sqrt((player.position.x - (ball_point[0] as float)) * (player.position.x - (ball_point[0] as float)) + (player.position.y - (ball_point[1] as float)) * (player.position.y - (ball_point[1] as float)))  # PlaneMath.distance の展開
 				/ maxf(0.55, 0.72 + PlayerBodySystem.effective_stat(player, player.ns_DashSpeed) * 0.58)
 				- PlayerBodySystem.behavior(player, "pressing") * 92.0 - alert)
 		pressure_order = OffBallSystem.stable_sort(outfield, keys)
@@ -284,7 +284,7 @@ static func _goal_urgency_for(state: MatchState, team: TeamState, player: Player
 #   戻り値: [float: 評価]
 # }
 static func _goal_rush_score(candidate: PlayerState, ball_point: Array, attacking_urgency: float, defending_urgency: float) -> float:
-	var arrival: float = PlaneMath.distance(PlaneMath.point_of(candidate.position), ball_point) / maxf(45.0,
+	var arrival: float = sqrt((candidate.position.x - (ball_point[0] as float)) * (candidate.position.x - (ball_point[0] as float)) + (candidate.position.y - (ball_point[1] as float)) * (candidate.position.y - (ball_point[1] as float))) / maxf(45.0,  # PlaneMath.distance の展開
 		movement_speed("DASH", PlayerBodySystem.effective_stat(candidate, candidate.ns_DashSpeed)))
 	var specialist: float
 	var role_bonus: float
@@ -323,7 +323,7 @@ static func _intercept_targets(state: MatchState, team: TeamState, outfield: Arr
 		var reading: float = IntelligenceRules.blended_judgment(interception * 0.62 + behavior * 0.38, intelligence, 0.70)
 		var reach: float = 42.0 + reading * 112.0
 		var future_ball: Array = [ball.position.x + (flight[0] as float) * reach, ball.position.y + (flight[1] as float) * reach]
-		var distance_to_lane: float = PlaneMath.distance(PlaneMath.point_of(candidate.position), future_ball)
+		var distance_to_lane: float = sqrt((candidate.position.x - (future_ball[0] as float)) * (candidate.position.x - (future_ball[0] as float)) + (candidate.position.y - (future_ball[1] as float)) * (candidate.position.y - (future_ball[1] as float)))  # PlaneMath.distance の展開
 		if distance_to_lane <= interception_reach(reading):
 			candidates.append([candidate, future_ball, reading])
 			keys.append(distance_to_lane - reading * 82.0)
@@ -412,7 +412,7 @@ static func _move_player(state: MatchState, team: TeamState, player: PlayerState
 	update_roaming(state, player, dt, owner_team == team, rng)
 	player.ai_rethink_timer = maxf(0.0, player.ai_rethink_timer - dt)
 	var ball_point: Array = [state.ball.position.x, state.ball.position.y]
-	var ball_distance: float = PlaneMath.distance(PlaneMath.point_of(player.position), ball_point)
+	var ball_distance: float = sqrt((player.position.x - (ball_point[0] as float)) * (player.position.x - (ball_point[0] as float)) + (player.position.y - (ball_point[1] as float)) * (player.position.y - (ball_point[1] as float)))  # PlaneMath.distance の展開
 	var urgency: Array = _goal_urgency_for(state, team, player, context)
 	var attack_urgency: float = urgency[0] as float
 	var defense_urgency: float = urgency[1] as float
@@ -555,7 +555,7 @@ static func _decide(state: MatchState, team: TeamState, player: PlayerState, own
 	if owner == null and ball.intended == player:
 		var reception: Array = PlaneMath.point_of(ball.intended_destination)
 		var remaining: Array = [(reception[0] as float) - ball.position.x, (reception[1] as float) - ball.position.y]
-		if PlaneMath.dot(remaining, remaining) < 18.0 * 18.0 or PlaneMath.dot(remaining, [ball.velocity.x, ball.velocity.y]) <= 0.0:
+		if ((remaining[0] as float) * (remaining[0] as float) + (remaining[1] as float) * (remaining[1] as float)) < 18.0 * 18.0 or PlaneMath.dot(remaining, [ball.velocity.x, ball.velocity.y]) <= 0.0:  # PlaneMath.dot の展開
 			reception = [ball.position.x, ball.position.y]
 		_set_target(player, reception)
 		return ["RECEIVE_PASS", "DASH"]

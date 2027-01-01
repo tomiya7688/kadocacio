@@ -80,7 +80,7 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 			if state.ball.owner != owner:
 				return
 			continue
-		var distance: float = PlaneMath.distance(PlaneMath.point_of(defender.position), PlaneMath.point_of(owner.position))
+		var distance: float = sqrt((defender.position.x - owner.position.x) * (defender.position.x - owner.position.x) + (defender.position.y - owner.position.y) * (defender.position.y - owner.position.y))  # PlaneMath.distance の展開
 		var ball_control: float
 		var vulnerable_bonus: float
 		if owner_body.action_command == "TRAP" or owner_body.technique_command == "TRAP":
@@ -113,7 +113,7 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 		if not PlayerBodySystem.slide_active(defender) and defender_index == 0 \
 				and SLIDE_START_MIN_DISTANCE < distance and distance < SLIDE_START_MAX_DISTANCE \
 				and PlayerBodySystem.can_use_intense_action(defender):
-			var closing_speed: float = PlaneMath.length(PlaneMath.sub(PlaneMath.point_of(defender.velocity), PlaneMath.point_of(owner.velocity)))
+			var closing_speed: float = sqrt((defender.velocity.x - owner.velocity.x) * (defender.velocity.x - owner.velocity.x) + (defender.velocity.y - owner.velocity.y) * (defender.velocity.y - owner.velocity.y))  # PlaneMath.length の展開
 			var steal_start: float = PlayerBodySystem.effective_stat(defender, defender.ns_StealTechnique)
 			var intelligence: float = PlayerBodySystem.effective_intelligence(defender)
 			var attacking_progress: float = clampf(PassDecisionSystem.team_progress(owner.direction, owner.position.x), 0.0, 1.0)
@@ -145,7 +145,7 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 		var tackle_command: String = "SLIDE_TACKLE" if use_slide else "TACKLE"
 		if use_slide and not body.slide_foul_checked:
 			body.slide_foul_checked = true
-			var foul_closing: float = PlaneMath.length(PlaneMath.sub(PlaneMath.point_of(defender.velocity), PlaneMath.point_of(owner.velocity)))
+			var foul_closing: float = sqrt((defender.velocity.x - owner.velocity.x) * (defender.velocity.x - owner.velocity.x) + (defender.velocity.y - owner.velocity.y) * (defender.velocity.y - owner.velocity.y))  # PlaneMath.length の展開
 			var dangerousness: float = clampf(0.55 + foul_closing / 440.0 + (0.16 if PlayerBodySystem.airborne(owner) else 0.0), 0.48, 1.30)
 			var foul_probability: float = PhysicalRules.foul_chance(
 				PlayerBodySystem.effective_stat(defender, defender.ns_SafePlay), dangerousness,
@@ -235,7 +235,7 @@ static func choose_slide_kick(state: MatchState, player: PlayerState, rng: Objec
 		PlayerBodySystem.effective_stat(player, player.ns_PassingTechnique), intelligence, 0.70)
 	var nearest: float = INF
 	for opponent: PlayerState in (state.away if team == state.home else state.home).players:
-		nearest = minf(nearest, PlaneMath.distance(PlaneMath.point_of(opponent.position), PlaneMath.point_of(player.position)))
+		nearest = minf(nearest, sqrt((opponent.position.x - player.position.x) * (opponent.position.x - player.position.x) + (opponent.position.y - player.position.y) * (opponent.position.y - player.position.y)))  # PlaneMath.distance の展開
 	var emergency_release: bool = nearest < 27.0
 	if target != null and emergency_release and (rng.call("random") as float) < 0.06 + passing_decision * 0.12:
 		if PassDecisionSystem.pass_ball(state, player, target, rng):

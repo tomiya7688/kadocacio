@@ -77,7 +77,7 @@ static func resolve_touch(state: MatchState, candidate: BallContactCandidate, rn
 			AerialSystem.header_ball(state, player, rng)
 			return true
 	var intended: PlayerState = ball.intended
-	var incoming_speed: float = PlaneMath.length(PlaneMath.point_of(ball.velocity))
+	var incoming_speed: float = sqrt(ball.velocity.x * ball.velocity.x + ball.velocity.y * ball.velocity.y)  # PlaneMath.length の展開
 	var last_touch: PlayerState = ball.last_touch
 	if keeper_hands_legal and KeeperSaveSystem.ball_is_shot(ball) and incoming_speed >= 170.0:
 		# keeper_saveがこの接触を一度解決済みです。

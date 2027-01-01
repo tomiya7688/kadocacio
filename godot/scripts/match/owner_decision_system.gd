@@ -74,7 +74,7 @@ static func _follow_ball(state: MatchState, owner: PlayerState, dt: float) -> vo
 static func _nearest_distance(point: Array, players: Array[PlayerState]) -> float:
 	var result: float = INF
 	for player: PlayerState in players:
-		result = minf(result, PlaneMath.distance(point, PlaneMath.point_of(player.position)))
+		result = minf(result, sqrt(((point[0] as float) - player.position.x) * ((point[0] as float) - player.position.x) + ((point[1] as float) - player.position.y) * ((point[1] as float) - player.position.y)))  # PlaneMath.distance の展開
 	return result
 
 

@@ -39,26 +39,26 @@ static func defensive_intercept_target(state: MatchState, player: PlayerState, o
 	for receiver: PlayerState in receivers:
 		var receiver_point: Array = PlaneMath.point_of(receiver.position)
 		var lane: Array = PlaneMath.sub(receiver_point, owner_point)
-		var lane_squared: float = PlaneMath.dot(lane, lane)
+		var lane_squared: float = ((lane[0] as float) * (lane[0] as float) + (lane[1] as float) * (lane[1] as float))  # PlaneMath.dot の展開
 		if lane_squared < 16.0:
 			continue
-		var fraction: float = OffBallSystem._clamp(PlaneMath.dot(PlaneMath.sub(player_point, owner_point), lane) / lane_squared, 0.20, 0.78)
+		var fraction: float = OffBallSystem._clamp((((player_point[0] as float) - (owner_point[0] as float)) * (lane[0] as float) + ((player_point[1] as float) - (owner_point[1] as float)) * (lane[1] as float)) / lane_squared, 0.20, 0.78)  # PlaneMath.dot の展開
 		var intercept_point: Array = PlaneMath.add(owner_point, PlaneMath.scale(lane, fraction))
-		var arrival_distance: float = PlaneMath.distance(player_point, intercept_point)
+		var arrival_distance: float = sqrt(((player_point[0] as float) - (intercept_point[0] as float)) * ((player_point[0] as float) - (intercept_point[0] as float)) + ((player_point[1] as float) - (intercept_point[1] as float)) * ((player_point[1] as float) - (intercept_point[1] as float)))  # PlaneMath.distance の展開
 		var receiver_progress: float = OffBallSystem._clamp((receiver.position.x - owner.position.x) * owner_team.direction / 280.0, -0.25, 1.0)
-		var goal_threat: float = OffBallSystem._clamp(1.0 - PlaneMath.distance(receiver_point, own_goal) / 760.0, 0.0, 1.0)
+		var goal_threat: float = OffBallSystem._clamp(1.0 - sqrt(((receiver_point[0] as float) - (own_goal[0] as float)) * ((receiver_point[0] as float) - (own_goal[0] as float)) + ((receiver_point[1] as float) - (own_goal[1] as float)) * ((receiver_point[1] as float) - (own_goal[1] as float))) / 760.0, 0.0, 1.0)  # PlaneMath.distance の展開
 		var receiver_space: float = 180.0
 		var first: bool = true
 		for defender: PlayerState in team.players:
 			if defender == player or defender.sent_off:
 				continue
-			var gap: float = PlaneMath.distance(receiver_point, PlaneMath.point_of(defender.position))
+			var gap: float = sqrt(((receiver_point[0] as float) - defender.position.x) * ((receiver_point[0] as float) - defender.position.x) + ((receiver_point[1] as float) - defender.position.y) * ((receiver_point[1] as float) - defender.position.y))  # PlaneMath.distance の展開
 			receiver_space = gap if first else minf(receiver_space, gap)
 			first = false
 		var claimed: int = 0
 		for teammate: PlayerState in team.players:
 			if teammate != player and teammate.body.action_command == "INTERCEPT_PASS" \
-					and PlaneMath.distance(PlaneMath.point_of(teammate.body.command_target), intercept_point) < 82.0:
+					and sqrt((teammate.body.command_target.x - (intercept_point[0] as float)) * (teammate.body.command_target.x - (intercept_point[0] as float)) + (teammate.body.command_target.y - (intercept_point[1] as float)) * (teammate.body.command_target.y - (intercept_point[1] as float))) < 82.0:  # PlaneMath.distance の展開
 				claimed += 1
 		var score: float = receiver_progress * 72.0 + goal_threat * 94.0
 		score += OffBallSystem._clamp(receiver_space / 180.0, 0.0, 1.0) * 34.0
@@ -104,8 +104,8 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 			if teammate == player or PassDecisionSystem.is_keeper(teammate) or teammate.sent_off:
 				continue
 			var teammate_shape: Array = MovementSystem.shape_position(state, teammate, false)
-			var displacement: float = PlaneMath.distance(PlaneMath.point_of(teammate.position), teammate_shape)
-			var cover_distance: float = PlaneMath.distance(PlaneMath.point_of(player.position), teammate_shape)
+			var displacement: float = sqrt((teammate.position.x - (teammate_shape[0] as float)) * (teammate.position.x - (teammate_shape[0] as float)) + (teammate.position.y - (teammate_shape[1] as float)) * (teammate.position.y - (teammate_shape[1] as float)))
+			var cover_distance: float = sqrt((player.position.x - (teammate_shape[0] as float)) * (player.position.x - (teammate_shape[0] as float)) + (player.position.y - (teammate_shape[1] as float)) * (player.position.y - (teammate_shape[1] as float)))  # PlaneMath.distance の展開
 			if displacement > 180.0 and cover_distance < 220.0:
 				var value: float = displacement - cover_distance * 0.35
 				if best.is_empty() or value > (best[0] as float):

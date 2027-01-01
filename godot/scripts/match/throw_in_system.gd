@@ -144,7 +144,7 @@ static func update_throw_in(state: MatchState, dt: float, rng: ObservedMatchRand
 	var destination: Array = [receiver.position.x + float(thrower_team.direction) * 12.0, receiver.position.y]
 	var offset: Array = PlaneMath.sub(destination, [spot.x, spot.y])
 	var direction: Array = PlaneMath.safe_normalize(offset)
-	var distance: float = PlaneMath.length(offset)
+	var distance: float = sqrt((offset[0] as float) * (offset[0] as float) + (offset[1] as float) * (offset[1] as float))  # PlaneMath.length の展開
 	var pass_power: float = PlayerBodySystem.effective_stat(thrower, thrower.ns_PassPower)
 	var speed: float = clampf(165.0 + distance * 0.31 + throw_skill * 108.0 + pass_power * 28.0, 180.0, 430.0 if long_throw else 345.0)
 	var gravity: float = (MatchProtocol.values()["ball_rules"] as Dictionary)["gravity"] as float

@@ -35,7 +35,7 @@ static func update_possession_stagnation(state: MatchState, dt: float, _rng: Obj
 		state.possession_anchor.set_values(owner.position.x, owner.position.y)
 		state.possession_stagnation = 0.0
 		return
-	var anchor_distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(state.possession_anchor))
+	var anchor_distance: float = sqrt((owner.position.x - state.possession_anchor.x) * (owner.position.x - state.possession_anchor.x) + (owner.position.y - state.possession_anchor.y) * (owner.position.y - state.possession_anchor.y))  # PlaneMath.distance の展開
 	if anchor_distance <= 92.0:
 		state.possession_stagnation = minf(12.0, state.possession_stagnation + dt)
 	else:
@@ -161,7 +161,7 @@ static func _update_alertness(state: MatchState, player: PlayerState, opponent_t
 			+ PassDecisionSystem.team_progress(opponent_team.direction, opponent.position.x) * 0.13
 		if state.ball.owner == opponent:
 			threat += 0.24
-		threat += _clamp(1.0 - PlaneMath.distance(PlaneMath.point_of(player.position), PlaneMath.point_of(opponent.position)) / 620.0, 0.0, 1.0) * 0.12
+		threat += _clamp(1.0 - sqrt((player.position.x - opponent.position.x) * (player.position.x - opponent.position.x) + (player.position.y - opponent.position.y) * (player.position.y - opponent.position.y)) / 620.0, 0.0, 1.0) * 0.12  # PlaneMath.distance の展開
 		var perception_noise: float = (rng.call("uniform", -0.20, 0.20) as float) * (1.0 - intelligence)
 		var target_alertness: float = _clamp(threat + perception_noise, 0.02, 1.0)
 		var current: float = player.alertness.get(opponent.identity, 0.50) as float

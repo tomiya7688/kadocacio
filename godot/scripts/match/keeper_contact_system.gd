@@ -75,7 +75,7 @@ static func try_keeper_claim_from_dribbler(state: MatchState, keeper: PlayerStat
 			or not point_in_own_penalty_area(keeper.direction, ball.position.x, ball.position.y) \
 			or ball.position.z > 24.0 * PLAYER_VISUAL_SCALE:
 		return false
-	var distance: float = PlaneMath.distance(PlaneMath.point_of(keeper.position), PlaneMath.point_of(owner.position))
+	var distance: float = sqrt((keeper.position.x - owner.position.x) * (keeper.position.x - owner.position.x) + (keeper.position.y - owner.position.y) * (keeper.position.y - owner.position.y))  # PlaneMath.distance の展開
 	var claim_range: float = KEEPER_BALL_REACH * 0.92
 	if distance > claim_range:
 		return false
@@ -91,7 +91,7 @@ static func try_keeper_claim_from_dribbler(state: MatchState, keeper: PlayerStat
 	PlayerBodySystem.use_technique(keeper, "SAVE", 0.18)
 	if (rng.call("random") as float) >= dt * contact_rate:
 		return false
-	var incoming_speed: float = maxf(35.0, PlaneMath.length(PlaneMath.point_of(owner.velocity)))
+	var incoming_speed: float = maxf(35.0, sqrt(owner.velocity.x * owner.velocity.x + owner.velocity.y * owner.velocity.y))  # PlaneMath.length の展開
 	if resolve_keeper_contact(state, keeper, incoming_speed, false, rng, corner):
 		state.events.append("%sが足元へ飛び込みボールを確保" % keeper.definition.name, state.clock)
 		return true
