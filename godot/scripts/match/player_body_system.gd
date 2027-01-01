@@ -74,7 +74,19 @@ static func stamina_ratio(player: PlayerState) -> float:
 #   戻り値: [float: 性能倍率]
 # }
 static func fatigue_factor(player: PlayerState) -> float:
-	return StaminaRules.fatigue_multiplier((player.stamina / player.stamina_max if player.stamina_max > 0.0 else 0.0), (player.definition.normalized_stats["FatigueResistance"] as float))  # 展開: stamina_ratio
+	# 入力（スタミナ・最大値・耐性）が前回と同じなら前の結果を返す。式は StaminaRules.fatigue_multiplier の展開と同じ。
+	var ratio_in: float = player.stamina
+	var max_in: float = player.stamina_max
+	var res: float = player.definition.normalized_stats["FatigueResistance"] as float
+	if player._fatigue_key_valid and ratio_in == player._fatigue_key_stamina and max_in == player._fatigue_key_max and res == player._fatigue_key_res:
+		return player._fatigue_value
+	var value: float = StaminaRules.fatigue_multiplier((ratio_in / max_in if max_in > 0.0 else 0.0), res)
+	player._fatigue_key_valid = true
+	player._fatigue_key_stamina = ratio_in
+	player._fatigue_key_max = max_in
+	player._fatigue_key_res = res
+	player._fatigue_value = value
+	return value
 
 
 # {
@@ -94,9 +106,20 @@ static func fatigue_error_factor(player: PlayerState) -> float:
 #   戻り値: [float: 会場倍率]
 # }
 static func venue_factor(player: PlayerState) -> float:
-	if player.body.steel_heart_timer > 0.0 and player.body.venue_role == "AWAY":
-		return 1.0
-	return PhysicalRules.venue_ability_factor(player.body.venue_role, (player.definition.normalized_stats["Mental"] as float))
+	# 入力（会場の役割・精神値・不屈の状態）が前回と同じなら前の結果を返す。判定と式は元の関数と同じ。
+	var body: PlayerBodyState = player.body
+	var role: String = body.venue_role
+	var mental: float = player.definition.normalized_stats["Mental"] as float
+	var steel: bool = body.steel_heart_timer > 0.0
+	if player._venue_key_valid and role == player._venue_key_role and mental == player._venue_key_mental and steel == player._venue_key_steel:
+		return player._venue_value
+	var value: float = 1.0 if (steel and role == "AWAY") else PhysicalRules.venue_ability_factor(role, mental)
+	player._venue_key_valid = true
+	player._venue_key_role = role
+	player._venue_key_mental = mental
+	player._venue_key_steel = steel
+	player._venue_value = value
+	return value
 
 
 # {

@@ -61,6 +61,21 @@ var ai_cached_locomotion: String = "WALK"
 var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
 var contact_jump_accuracy: float
+# {
+#   責務: [係数キャッシュ: 疲労係数と会場係数の入力の値と結果を控えます]
+#   補足: [入力（スタミナ・最大値・耐性・会場の役割・精神値・不屈の状態）が今と同じ時だけ結果を返す。試験などが能力値を直接書き換えても値の比較で正しく更新される]
+# }
+var _fatigue_key_valid: bool = false
+var _fatigue_key_stamina: float = 0.0
+var _fatigue_key_max: float = 0.0
+var _fatigue_key_res: float = 0.0
+var _fatigue_value: float = 0.0
+var _venue_key_valid: bool = false
+var _venue_key_role: String = ""
+var _venue_key_mental: float = 0.0
+var _venue_key_steel: bool = false
+var _venue_value: float = 0.0
+
 # 身体状態（スタミナ以外の移動・ジャンプ・転倒）は別クラスへ分離する。
 var body: PlayerBodyState = PlayerBodyState.new()
 
