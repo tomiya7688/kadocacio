@@ -86,6 +86,7 @@ func _run() -> void:
 	_check_nothing_to_adopt(root)
 	_check_valid_legacy(root)
 	_check_existing_autosave(root)
+	_check_no_revival(root)
 	_check_broken_legacy(root)
 	_remove_tree(_run_root)
 	print("KADOCALCIO_LEGACY_ADOPTION_TESTS: %d assertions, %d failures; nothing to adopt, valid copy keeps the original, an existing autosave is never overwritten, and a broken legacy save still opens with a notice" % [_assertions, _failures])
@@ -166,3 +167,38 @@ func _check_broken_legacy(root: String) -> void:
 			listed = not (info["errors"] as Array).is_empty()
 	_expect(listed, "the list opens and shows the adopted copy as broken")
 	_expect(FileAccess.get_file_as_string(saves.path_join("league_state.json")) == "{ broken", "the broken legacy file is unchanged")
+
+
+# {
+#   責務: [_check_no_revival: 引き継ぎ済みの旧セーブは、利用者が自動セーブを消しても画面を開くたびに複製されないことを確かめます。旧ファイルの中身が変わった時だけ、もう一度引き継ぐことも確かめます]
+#   処理: [1: 旧セーブを作って引き継ぐ; 2: 自動セーブを消して開き直し、複製されず一覧にも増えないことを確かめる; 3: 旧ファイルの中身を変えて開き、自動セーブが無いので引き継がれることを確かめる; 4: 開き直しても二度目は引き継がないことを確かめる]
+#   引数: [root: 一時フォルダのOS絶対パス]
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_no_revival(root: String) -> void:
+	var base: String = root.path_join("revive")
+	var saves: String = base.path_join("user_data/saves")
+	var autosave: String = saves.path_join("自動セーブ.json")
+	var legacy: String = saves.path_join("league_state.json")
+	DirAccess.make_dir_recursive_absolute(base)
+	var first: LeagueStartSession = _session(base)
+	_expect(first.create("旧").get("ok", false) as bool, "a save is created for the revival check")
+	var created: String = saves.path_join(first.current_file)
+	DirAccess.rename_absolute(created, legacy)
+	var adopted: LeagueStartSession = _session(base)
+	_expect(adopted.adoption_notice.contains("引き継ぎました"), "the legacy save is adopted once")
+	_expect(adopted.list_saves().size() == 2, "the adoption marker is not listed (only the legacy file and the autosave are)")
+	DirAccess.remove_absolute(autosave)
+	var reopened: LeagueStartSession = _session(base)
+	_expect(reopened.adoption_notice.is_empty(), "a deleted autosave is not revived from the unchanged legacy file")
+	_expect(not FileAccess.file_exists(autosave), "reopening does not recreate the deleted autosave")
+	_expect(FileAccess.file_exists(legacy), "the legacy file is kept after reopening")
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(legacy)
+	var changed: FileAccess = FileAccess.open(legacy, FileAccess.WRITE)
+	changed.store_buffer(bytes + PackedByteArray([10]))
+	changed.close()
+	var newer: LeagueStartSession = _session(base)
+	_expect(not newer.adoption_notice.is_empty() and FileAccess.file_exists(autosave), "a changed legacy file is adopted again when no autosave exists")
+	_expect(FileAccess.get_file_as_bytes(legacy) == bytes + PackedByteArray([10]), "the changed legacy file is unchanged by adoption")
+	var again: LeagueStartSession = _session(base)
+	_expect(again.adoption_notice.is_empty(), "the second open does not adopt again")
