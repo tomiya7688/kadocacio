@@ -39,6 +39,7 @@ var history_button: Button
 var standings: GodotLeagueStandingsPanel
 var team_history: GodotLeagueTeamHistoryPanel
 var schedule: GodotLeagueSchedulePanel
+var edit_tab: GodotLeagueProgressEditTab
 var _return_focus: Control = null
 var _leave_confirm: bool = false
 var _show_history: bool = false
@@ -118,6 +119,10 @@ func _ready() -> void:
 	schedule = GodotLeagueSchedulePanel.new()
 	schedule.name = "日程と結果"
 	tabs.add_child(schedule)
+	# 進行中のセーブのリーグ戦編集（テンプレートは書きません）。
+	edit_tab = GodotLeagueProgressEditTab.new()
+	tabs.add_child(edit_tab)
+	edit_tab.edited.connect(refresh)
 	var actions: HBoxContainer = HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	main.add_child(actions)
@@ -229,6 +234,7 @@ func refresh() -> void:
 	if _team_history_visible():
 		team_history.show_session(session, standings.selected_league())
 	schedule.show_session(session)
+	edit_tab.show_session(session)
 
 
 # {

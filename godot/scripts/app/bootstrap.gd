@@ -113,6 +113,13 @@ func _close_window() -> void:
 	# 閉じる操作の後に次の試合日へ進まないように、先にオートを止めます。
 	var stopping: LeagueProgressSession = (page as GodotLeagueProgressView).session if page is GodotLeagueProgressView else null
 	auto_progress.stop(stopping, LeagueAutoProgress.STOPPED)
+	if page is GodotLeagueEditorView and not (page as GodotLeagueEditorView).request_close():
+		# 設定を閉じてから案内を出し、設定の裏に隠れないようにします（チームエディタと同じ扱いです）。
+		if settings.visible:
+			close_settings()
+		if settings.visible:
+			settings.status.text = LeagueEditorSession.UNSAVED_CLOSE
+		return
 	if page is GodotTeamEditorView and not (page as GodotTeamEditorView).request_close():
 		if settings.visible:
 			close_settings()
@@ -200,6 +207,9 @@ func show_route(route: String) -> void:
 	elif page is GodotMatchView:
 		(page as GodotMatchView).session = _pending_session
 		_pending_session = null
+	elif page is GodotLeagueEditorView:
+		var league_editor: GodotLeagueEditorView = page as GodotLeagueEditorView
+		league_editor.session = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root()), LeagueStartSession.base_choices(catalog))
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
@@ -239,6 +249,10 @@ func show_route(route: String) -> void:
 		else:
 			watching.back_requested.connect(show_route.bind("match_test"))
 		watching.focus_start()
+	elif page is GodotLeagueEditorView:
+		var league_view: GodotLeagueEditorView = page as GodotLeagueEditorView
+		league_view.back_requested.connect(show_route.bind("menu"))
+		league_view.focus_start()
 	elif page is GodotTeamEditorView:
 		var editor_view: GodotTeamEditorView = page as GodotTeamEditorView
 		editor_view.back_requested.connect(_leave_team_editor)
