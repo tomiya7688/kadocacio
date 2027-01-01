@@ -128,7 +128,7 @@ func _draw_card(font: Font, status: Dictionary, rect: Rect2) -> void:
 	draw_rect(rect, CARD)
 	var name_width: float = rect.size.x / 2.0 - 50.0
 	draw_string(font, rect.position + Vector2(10, 18), str(status.get("league", "")), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 84, 11, MUTED)
-	draw_string(font, rect.position + Vector2(rect.size.x - 10, 18), LeagueLiveRows.clock_text(status), HORIZONTAL_ALIGNMENT_RIGHT, 70, 11, ACCENT)
+	draw_string(font, rect.position + Vector2(rect.size.x - 80, 18), LeagueLiveRows.clock_text(status), HORIZONTAL_ALIGNMENT_RIGHT, 70, 11, ACCENT)
 	draw_string(font, rect.position + Vector2(10, 42), str(status.get("home_name", "")), HORIZONTAL_ALIGNMENT_LEFT, name_width, 12, TEXT)
 	draw_string(font, rect.position + Vector2(rect.size.x / 2.0 + 40, 42), str(status.get("away_name", "")), HORIZONTAL_ALIGNMENT_LEFT, name_width, 12, TEXT)
 	draw_string(font, rect.position + Vector2(rect.size.x / 2.0 - 30, 52), "%s : %s" % [str(status.get("home_score", 0)), str(status.get("away_score", 0))], HORIZONTAL_ALIGNMENT_CENTER, 60, 15, ACCENT)

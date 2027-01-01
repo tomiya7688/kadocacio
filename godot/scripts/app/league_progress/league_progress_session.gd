@@ -240,7 +240,7 @@ func start_next_season() -> bool:
 
 # {
 #   責務: [begin_watch: 観戦を始めた時に、同じ日の他会場を観戦の演算秒に合わせて裏で並列に進め始めます]
-#   処理: [1: 観戦できる予約の試合でなければ何もしない; 2: 同じ日の選択中の未消化の試合から観戦中の試合を外す; 3: チームが揃う試合だけ観戦に合わせる計算として始める]
+#   処理: [1: 観戦できる予約の試合でなければ何もしない; 2: 同じ日の選択中の未消化の試合から観戦中の試合を外す; 3: オート中はチームが揃う試合だけ、手動では欠けたチームの試合も含めて観戦に合わせる計算として始める（欠けた試合は0-0を記録する）]
 #   引数: [fixture_id: 観戦する試合ID]
 #   戻り値: [bool: 観戦に合わせる計算を始めたらtrue（他会場が無い時は計算を始めずfalse）]
 #   副作用: [裏の計算の組を作ります（終わりはfinish_watchかshutdownで待ち合わせます）]
@@ -251,7 +251,8 @@ func begin_watch(fixture_id: String) -> bool:
 	var fixture: Dictionary = state.fixture_by_id(fixture_id)
 	var others: Array = []
 	for other: Dictionary in LeagueSeasonProgress.fixtures_on_day(state, int(JsonValue.number(fixture.get("day", 0), 0.0)), true, true):
-		if str(other.get("id", "")) != fixture_id and has_teams(other):
+		# 手動では欠けたチームの試合も渡し、batchが不戦の0-0を記録します（オート中は記録せず未消化で残します）。
+		if str(other.get("id", "")) != fixture_id and (not auto_running or has_teams(other)):
 			others.append(other)
 	if others.is_empty():
 		return false
@@ -286,8 +287,8 @@ func configure_simulation(cpu_limit: Variant, mode: Variant) -> void:
 
 
 # {
-#   責務: [finish_watch: 観戦した試合が最後まで進んでいれば、結果を記録して他会場を最高速で完走させます。途中で抜けた時は他会場の計算を中止します]
-#   処理: [1: 計算中（観戦に合わせる以外）・試合核なし・対象が無いか消化済みなら何もしない; 2: 観戦の状態がFULLTIMEでなければ他会場を中止して偽を返す; 3: 得点を記録して保存し、compute_restなら最高速にし、偽なら中止する]
+#   責務: [finish_watch: 観戦した試合が最後まで進んでいれば、結果を記録して同じ日の残りを計算します。途中で抜けた時は他会場の計算を中止します]
+#   処理: [1: 計算中（観戦に合わせる以外）・試合核なし・対象が無いか消化済みなら何もしない; 2: 観戦の状態がFULLTIMEでなければ他会場を中止して偽を返す; 3: 得点を記録して保存し、compute_restなら観戦に合わせる計算は最高速にし、それ以外は残りを_resume_restで計算する、偽なら中止する]
 #   引数: [fixture_id: 観戦した試合ID; kernel: 観戦に使った試合核（開始できなければnull）; compute_rest: 残りの計算を最後まで行うか（終了処理ではfalse）]
 #   戻り値: [bool: 記録したらtrue]
 #   補足: [他会場の結果は観戦中に計算済みのものを記録します。中止時は完了分だけ反映し、残りは未消化です]
@@ -311,10 +312,28 @@ func finish_watch(fixture_id: String, kernel: MatchKernel, compute_rest: bool = 
 	_confirm = ""
 	message = WATCH_RECORDED
 	if compute_rest:
-		batch.finish_fast()
+		if batch.is_synced():
+			batch.finish_fast()
+		else:
+			_resume_rest(fixture_id)
 	else:
 		_stop_watch()
 	return true
+
+
+# {
+#   責務: [_resume_rest: 観戦の後に、同じ日の未消化の試合を計算し直します（観戦に合わせた計算が無いため、失敗した他会場もここでもう一度計算します）]
+#   処理: [1: 同じ日の試合を消化済みも含めて集める; 2: 未消化が無ければ（オート中はチームが揃うものだけで判断する）何もしない; 3: 観戦した試合IDを直近の結果に残して計算を始める]
+#   引数: [fixture_id: 観戦した試合ID（直近の結果に残すID）]
+#   戻り値: [void]
+#   補足: [消化済みの試合も渡すのは、同じ日の他会場の直近の結果を消さないためです。batch._beginは消化済みを数えて飛ばします]
+# }
+func _resume_rest(fixture_id: String) -> void:
+	var day_fixtures: Array = LeagueSeasonProgress.fixtures_on_day(state, state.day, true, false)
+	var unplayed: Array = day_fixtures.filter(func(fixture: Dictionary) -> bool: return fixture.get("played", false) != true and (not auto_running or has_teams(fixture)))
+	if unplayed.is_empty():
+		return
+	_start_batch(day_fixtures, fixture_id)
 
 
 # {
@@ -425,14 +444,14 @@ func _advance(kind: String) -> void:
 
 # {
 #   責務: [_start_batch: 渡された試合の計算を始め、その場で終わった時は結果の文を控えます]
-#   処理: [1: オート中はチームが欠けた試合を除き、空なら何もしません; 2: batch.startを呼び、全てすぐ終わった場合は結果の文を控えます]
+#   処理: [1: オート中はチームが欠けた未消化の試合を除き、空なら何もしません（消化済みは残します）; 2: batch.startを呼び、全てすぐ終わった場合は結果の文を控えます]
 #   引数: [fixtures: 試合辞書の配列; keep_id: 直近の結果に残す観戦済みの試合ID（無ければ空）]
 #   戻り値: [void]
 # }
 func _start_batch(fixtures: Array, keep_id: String = "") -> void:
 	if auto_running:
-		# オート中はPython版の一括計算と同じく、チームが欠けた試合を記録せず未消化で残します。
-		fixtures = fixtures.filter(func(fixture: Dictionary) -> bool: return has_teams(fixture))
+		# オート中はPython版の一括計算と同じく、チームが欠けた試合を記録せず未消化で残します。消化済みは直近の結果を保つため残します。
+		fixtures = fixtures.filter(func(fixture: Dictionary) -> bool: return fixture.get("played", false) == true or has_teams(fixture))
 	if fixtures.is_empty():
 		return
 	batch.start(fixtures, keep_id)

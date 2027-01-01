@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueMatchBatch: 渡された試合を裏の複数スレッドで計算し、完了した順に記録・中止・失敗の集計を主スレッドで受け持ちます]
-#   フィールド: [play: 計算関数（空なら実際の試合計算）; step_limit: 実際の試合計算の刻み上限; total: 今回の試合数; completed: 処理し終えた試合数; cancelling: 中止の待ち中か; summary: 直近の計算の結果の文; cpu_limit_percent: CPU上限の割合; simulation_mode: 裏試合のモード; worker_count: 直近に起動した並列数; duty_cycle: 1スレッドの稼働割合; watching: 観戦に合わせて進めているか; _state: 進行中の状態（主スレッドだけが読み書きします）; _on_result: 完了した結果と今回の試合IDの集合を受けて記録する関数; _ids: 今回の試合IDの集合; _pool: 計算スレッドの組（計算中だけ持ちます）; _clock: 観戦の目標の時計; _board: 速報の箱; _failures: 失敗の説明; _recorded: 今回記録した試合数; _cancelled: 直近の計算が中止されたか]
+#   フィールド: [play: 計算関数（空なら実際の試合計算）; step_limit: 実際の試合計算の刻み上限; total: 今回の試合数; completed: 処理し終えた試合数; cancelling: 中止の待ち中か; summary: 直近の計算の結果の文; cpu_limit_percent: CPU上限の割合; simulation_mode: 裏試合のモード; worker_count: 直近に起動した並列数; duty_cycle: 1スレッドの稼働割合; watching: 観戦に合わせて進めているか; _state: 進行中の状態（主スレッドだけが読み書きします）; _on_result: 完了した結果と今回の試合IDの集合を受けて記録する関数; _ids: 今回の試合IDの集合; _pool: 計算スレッドの組（計算中だけ持ちます）; _clock: 観戦の目標の時計; _board: 速報の箱; _failures: 失敗の説明; _recorded: 今回記録した試合数; _cancelled: 直近の計算が中止されたか; _last_statuses: 計算が終わった時の速報の複製（計算中は持ちません）; _wanted_cpu: 計算中に受けたCPU上限の希望（次の計算の最初に適用）; _wanted_mode: 計算中に受けたモードの希望; _has_wanted: 希望が残っているか]
 #   補足: [状態の書換えと保存は_on_resultの呼出し先が行います。計算スレッドは状態へ触れません]
 # }
 class_name LeagueMatchBatch
@@ -31,6 +31,10 @@ var _failures: PackedStringArray = []
 var _recorded: int = 0
 var _notice: String = ""
 var _cancelled: bool = false
+var _last_statuses: Array = []
+var _wanted_cpu: int = 100
+var _wanted_mode: String = LeagueSimulationMode.DEFAULT_MODE
+var _has_wanted: bool = false
 
 
 # {
@@ -55,16 +59,23 @@ func rebind(season: LeagueSeasonState, on_result: Callable) -> void:
 
 
 # {
-#   責務: [configure: CPU上限とモードを設定します（計算中は変えません）]
-#   処理: [1: 計算中なら何もしない; 2: 割合とモードを正規化して保持する]
+#   責務: [configure: CPU上限とモードを設定します（計算中は変えず、次の計算の最初に適用する希望として控えます）]
+#   処理: [1: 割合とモードを正規化する; 2: 計算中なら希望として控えて戻る; 3: 計算していなければ今の値へ入れ、希望は消す]
 #   引数: [cpu_limit: CPU上限の割合; mode: 裏試合のモード名]
 #   戻り値: [void]
+#   補足: [計算中の値は変えません。希望は次の_beginの最初に適用します]
 # }
 func configure(cpu_limit: Variant, mode: Variant) -> void:
+	var limit: int = LeagueWorkerBudget.normalize_cpu_limit(cpu_limit)
+	var normalized_mode: String = LeagueSimulationMode.normalize(mode)
 	if is_busy():
+		_wanted_cpu = limit
+		_wanted_mode = normalized_mode
+		_has_wanted = true
 		return
-	cpu_limit_percent = LeagueWorkerBudget.normalize_cpu_limit(cpu_limit)
-	simulation_mode = LeagueSimulationMode.normalize(mode)
+	cpu_limit_percent = limit
+	simulation_mode = normalized_mode
+	_has_wanted = false
 
 
 # {
@@ -109,13 +120,18 @@ func start_watch(fixtures: Array, keep_id: String) -> void:
 
 # {
 #   責務: [_begin: 試合を整理して、記録すべき即時の結果を記録し、残りを計算スレッドへ渡します]
-#   処理: [1: 計算中なら何もしない; 2: 消化済みは数えて飛ばし、チームが欠けた試合は0-0を記録する; 3: 残りの入力を複製して速報を登録する; 4: 並列数をLeagueWorkerBudget.planで決めて計算スレッドを起動する; 5: 残りが無ければ締める]
+#   処理: [1: 計算中なら何もしない; 2: 直近の速報を空にし、控えた希望のCPU上限とモードを適用する; 3: 消化済みは数えて飛ばし、チームが欠けた試合は0-0を記録する; 4: 残りの入力を複製して速報を登録する; 5: 並列数をLeagueWorkerBudget.planで決めて計算スレッドを起動する; 6: 残りが無ければ締める]
 #   引数: [fixtures: 試合辞書の配列; keep_id: 直近の結果に残す試合ID（無ければ空）; synced: 観戦に合わせて進めるか]
 #   戻り値: [void]
 # }
 func _begin(fixtures: Array, keep_id: String, synced: bool) -> void:
 	if is_busy():
 		return
+	_last_statuses = []
+	if _has_wanted:
+		cpu_limit_percent = _wanted_cpu
+		simulation_mode = _wanted_mode
+		_has_wanted = false
 	_ids = {}
 	if not keep_id.is_empty():
 		_ids[keep_id] = true
@@ -199,7 +215,7 @@ func finish_fast() -> void:
 
 # {
 #   責務: [poll: 計算の終わった試合を記録し、全て終わったら締めます（主スレッドから呼びます）]
-#   処理: [1: 計算中・計算なしなら何もしません; 2: 終わった結果を取り出して1件ずつ記録する（失敗は理由を控える）; 3: 全スレッドが終わっていれば待ち合わせて締める]
+#   処理: [1: 計算中・計算なしなら何もしません; 2: 終わった結果を取り出して1件ずつ記録する（失敗は理由を控える）; 3: 全スレッドが終わっていれば待ち合わせ、速報の複製を残して締める]
 #   引数: []
 #   戻り値: [bool: 状態や進み具合が変わればtrue]
 # }
@@ -215,6 +231,7 @@ func poll() -> bool:
 	if not running:
 		_pool.join_all()
 		_notice = _pool.notice()
+		_last_statuses = _pool.board().statuses()
 		_pool = null
 		_clock = null
 		_finish()
@@ -224,7 +241,7 @@ func poll() -> bool:
 
 # {
 #   責務: [shutdown: 計算を中止してスレッドを必ず待ち合わせます（画面を閉じる・終える時に呼びます）]
-#   処理: [1: 計算中でなければ何もしない; 2: 中止を要求する; 3: 全スレッドを待ち、その時までに終わった結果を記録する; 4: 締める]
+#   処理: [1: 計算中でなければ何もしない; 2: 中止を要求する; 3: 全スレッドを待ち、その時までに終わった結果を記録する; 4: 速報の複製を残して締める]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -236,6 +253,7 @@ func shutdown() -> void:
 	for envelope_value: Variant in _pool.drain():
 		_apply(envelope_value as Dictionary)
 	_notice = _pool.notice()
+	_last_statuses = _pool.board().statuses()
 	_pool = null
 	_clock = null
 	_finish()
@@ -281,13 +299,15 @@ func was_cancelled() -> bool:
 
 
 # {
-#   責務: [live_statuses: 観戦中・計算中の他会場の速報の複製を返します]
-#   処理: [1: 速報の箱があれば追加順に複製を返す; 2: 無ければ空]
+#   責務: [live_statuses: 観戦中・計算中の他会場の速報の複製を返します（計算が終わった後は終わった時の速報を返します）]
+#   処理: [1: 計算中なら速報の箱から追加順に複製を返す; 2: 計算が終わっていれば残した速報の複製を返す; 3: 次の計算が始まるまで残す]
 #   引数: []
 #   戻り値: [Array: 速報の辞書の配列]
 # }
 func live_statuses() -> Array:
-	return _pool.board().statuses() if _pool != null else []
+	if _pool != null:
+		return _pool.board().statuses()
+	return _last_statuses.duplicate(true)
 
 
 # {
