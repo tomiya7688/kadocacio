@@ -392,6 +392,25 @@ func playable_reason(entry: Dictionary) -> String:
 
 
 # {
+#   責務: [tuner_choices: チューナーの対戦相手の候補を、書込先の試合に読めるチームから作ります]
+#   処理: [1: 書込先の全件を読む; 2: 編集中のチームと読めないチームを外す; 3: IDと名前と出所（相対パス）を持つ辞書にする]
+#   引数: [exclude: 編集中のチームの相対パス（空なら外さない）]
+#   戻り値: [Array: 候補の辞書の配列（id・name・source）]
+#   補足: [保存庫を読むため、画面を開いた時に一度だけ呼びます]
+# }
+func tuner_choices(exclude: String) -> Array:
+	var choices: Array = []
+	for entry: Dictionary in _store().scan_all()["entries"] as Array:
+		var relative: String = str(entry["path"])
+		if relative == exclude or not _is_playable(entry):
+			continue
+		var info: Variant = (entry["payload"] as Dictionary).get("チーム情報", {})
+		var team_name: String = str((info as Dictionary).get("チーム名", relative)) if info is Dictionary else relative
+		choices.append({"id": relative, "name": team_name, "source": relative})
+	return choices
+
+
+# {
 #   責務: [select_target: 選ばれている対象が、削除の確認中の対象と違う時に確認を取り消します]
 #   処理: [1: 確認中が無いか、同じ対象なら何もしません; 2: 違えば確認を解除します。通知は呼び出し側が行います]
 #   引数: [relative: 今選ばれているチームの相対パス（フォルダや選択なしは空）]

@@ -299,6 +299,23 @@ def run_team_tuner_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_team_tuner_screen_checks: チューナー画面の状態・操作・離脱・適用と取消し・配置を、一時フォルダだけを使って検査します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: team_tuner_screen_tests.gd を --data-root 付きで実行します; 3: 検査の終了コードを返します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗は終了コード]
+# }
+def run_team_tuner_screen_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    # 試合の評価は画面の検査の中で決まった結果に置き換え、保存先は一時フォルダだけに限ります。
+    with tempfile.TemporaryDirectory(prefix="team-tuner-", dir=output_root) as temporary:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_tuner_screen_tests.gd",
+            "--", "--data-root", temporary,
+        ), timeout, ("KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:",))
+
+
+# {
 #   責務: [_run_formation_uniform_check: 陣形とユニフォームの編集・入出力をPython参照のfixtureで照合する]
 #   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_formation_uniform_tests.gd を実行します]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -399,7 +416,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         return status
     stages = (
         _run_team_editor_check, _run_team_rank_check, _run_team_file_check, _run_team_repair_check,
-        _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
+        _run_formation_uniform_check, _run_team_screen_check, run_team_tuner_screen_checks, run_uniform_preview_checks,
     )
     for stage in stages:
         status = stage(engine, project, timeout)

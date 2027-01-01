@@ -1,0 +1,267 @@
+# {
+#   責務: [TeamEditorTunerFlow: チューナーの開始・中止・毎フレームの進行・結果の適用と取消し・基準値への自動調整を、Python版の手順と同じ順に行います]
+#   フィールド: []
+#   補足: [静的な関数だけを持ちます。状態はTeamEditorTunerが持ち、下書きへの書き込みは未保存の印を付けるだけで、保存はしません]
+# }
+class_name TeamEditorTunerFlow
+extends RefCounted
+
+
+# {
+#   責務: [start: 選ばれた相手と設定で探索を始めます（Python版のチューナー開始と同じ手順です）]
+#   処理: [1: 計算中・評価関数の未接続・下書きの問題・相手の未選択を順に確かめる; 2: 時間上限を範囲へ直し、精度重視の最小時間を当てる; 3: 基準値を能力の範囲へ直す; 4: 探索の設定を作って探索を作る; 5: 探索の開始時点を覚えて評価を始める]
+#   引数: [tuner: チューナーの状態]
+#   戻り値: [bool: 始めたらtrue]
+#   エラー: [評価関数の未接続・下書きの問題・相手の未選択は案内を出して偽を返す]
+#   副作用: [下書きの時間上限・基準値を整えます（未保存の印は付けません）。探索の状態を作ります]
+# }
+static func start(tuner: TeamEditorTuner) -> bool:
+	if tuner.draft == null or tuner.is_busy():
+		return false
+	if not tuner.evaluator.is_valid():
+		tell(tuner, "試合の評価が未接続のため、チューニングを始められません", true)
+		return false
+	if not tuner.draft.issues().is_empty():
+		tell(tuner, "先にエラータブの問題を修正してください。試合可能なチームだけチューニングできます", true)
+		return false
+	var opponents: Array = tuner.selected_choices()
+	if opponents.is_empty():
+		tell(tuner, "対戦相手を1チーム以上選択してください", true)
+		return false
+	var options: Dictionary = tuner.options
+	var config: Dictionary = tuner.settings()
+	var minimum: int = _option_int(options, "minimum_time_limit_seconds", 1)
+	var maximum: int = _option_int(options, "maximum_time_limit_seconds", 3600)
+	var limit: int = _text_int(str(config.get("時間上限秒", "")), _option_int(options, "default_time_limit_seconds", 600))
+	limit = clampi(limit, minimum, maximum)
+	var convergence_only: bool = str(config.get("終了条件", "")) == "収束まで"
+	var accuracy: bool = str(config.get("評価モード", "精度重視")) != "速度重視"
+	# 精度重視で時間上限を使う時は、評価に足りる最小の時間を下回らないようにします。
+	if accuracy and not convergence_only:
+		var accuracy_minimum: int = _option_int(options, "accuracy_minimum_time_limit_seconds", 600)
+		if limit < accuracy_minimum:
+			limit = mini(maximum, accuracy_minimum)
+	config["時間上限秒"] = str(limit)
+	var targets: Dictionary = TeamAdjustService.tuner_targets(tuner.draft.payload, options)
+	var session_options: Dictionary = {
+		"time_limit": null if convergence_only else float(limit),
+		"include_hidden": TeamEditorNumber.truthy(config.get("裏パラメータ自動調整", true)),
+		"stagnant_limit": _option_int(options, "convergence_stagnant_trials", 6),
+		"clock_acceleration": _option_float(options, "headless_clock_acceleration", 1.0),
+		"worker_match_time_limit": _option_float(options, "worker_match_time_limit_seconds", 8.0),
+		"adaptive_opponent_limit": _option_int(options, "adaptive_opponent_limit", 5),
+		"evaluation_mode": "accuracy" if accuracy else "speed",
+		"speed_evaluation_minutes": _option_float(options, "speed_evaluation_minutes", 10.0),
+		"minimum_score_improvement": _option_float(options, "minimum_score_improvement", 0.10),
+		"speed_max_trials": _option_int(options, "speed_max_trials", 16),
+	}
+	var search: TeamTunerSession = TeamTunerSession.new(tuner.draft.payload, opponents, targets, tuner.categories, session_options, tuner.session.rng)
+	tuner.start_payload = tuner.draft.payload.duplicate(true)
+	tuner.pending_best = {}
+	tuner.changed_items = -1
+	tuner.handled = false
+	tuner.run.start(search, tuner.evaluator)
+	var end_text: String = "収束するまで" if convergence_only else "最大%d秒" % limit
+	tell(tuner, "%sで%dチームを相手に%s、試合の評価を始めました" % [
+		"精度重視" if accuracy else "速度重視", opponents.size(), end_text,
+	])
+	return true
+
+
+# {
+#   責務: [cancel: 計算を止めるよう依頼します（待ち合わせは呼び出し側が update で行います）]
+#   処理: [1: 計算中なら探索の中止を依頼する]
+#   引数: [tuner: チューナーの状態]
+#   戻り値: [void: 探索を中止します]
+#   副作用: [探索の終了フラグを立てます。結果は適用しません]
+# }
+static func cancel(tuner: TeamEditorTuner) -> void:
+	if tuner.is_busy():
+		tuner.run.cancel()
+
+
+# {
+#   責務: [update: 計算を予算の時間の内で進め、終わったら結果の処理を一度だけ行います]
+#   処理: [1: 計算中なら予算の内で進める; 2: まだ計算中なら真を返す; 3: 終わっていて未処理なら結果を処理する]
+#   引数: [tuner: チューナーの状態; budget_ms: 1フレームの予算（ミリ秒）]
+#   戻り値: [bool: まだ計算中ならtrue]
+#   副作用: [終了時は下書きへ最良案を適用することがあります]
+# }
+static func update(tuner: TeamEditorTuner, budget_ms: float) -> bool:
+	if tuner.is_busy():
+		tuner.run.poll(budget_ms)
+	if tuner.is_busy():
+		return true
+	if not tuner.handled and tuner.run.tuner != null:
+		_finish(tuner)
+	return false
+
+
+# {
+#   責務: [_finish: 探索の終了を案内し、編集が無ければ最良案を下書きへ適用します]
+#   処理: [1: 処理済みの印を付ける; 2: 中止なら案内だけ出す; 3: 開始時から編集が無ければ最良案を適用する; 4: 編集があれば自動では適用せず、適用の操作を案内する]
+#   引数: [tuner: チューナーの状態]
+#   戻り値: [void: 状態を更新します]
+#   副作用: [下書きへ最良案を書き込むことがあります（保存はしません）]
+# }
+static func _finish(tuner: TeamEditorTuner) -> void:
+	tuner.handled = true
+	var search: TeamTunerSession = tuner.run.tuner
+	if search.cancelled:
+		tell(tuner, "チューニングを中止しました。計算中の変更は適用していません", true)
+		return
+	var label: String = "評価区間" if search.evaluation_mode == "speed" else "完走試合"
+	var text: String = "チューニング完了：%s（%s%d回・採用%d回）" % [
+		search.finish_reason, label, search.completed_matches, search.accepted_trials,
+	]
+	if tuner.draft.payload == tuner.start_payload:
+		_apply(tuner, search.best_payload)
+		tell(tuner, text + "。下書きへ反映しました（保存はしていません）")
+	else:
+		tuner.pending_best = search.best_payload.duplicate(true)
+		tell(tuner, text + "。調整中に他の項目を編集したため自動では反映していません。「最良案を適用」で反映できます", true)
+
+
+# {
+#   責務: [apply_pending: 編集があって反映しなかった最良案を、利用者の操作で下書きへ反映します]
+#   処理: [1: 計算中や最良案が無ければ案内だけ出す; 2: 最良案を適用する; 3: 案内を出す]
+#   引数: [tuner: チューナーの状態]
+#   戻り値: [void: 状態を更新します]
+#   副作用: [下書きへ最良案を書き込みます（保存はしません）]
+# }
+static func apply_pending(tuner: TeamEditorTuner) -> void:
+	if tuner.is_busy() or tuner.pending_best.is_empty():
+		tell(tuner, "反映できる最良案はありません", true)
+		return
+	_apply(tuner, tuner.pending_best)
+	tell(tuner, "最良案を下書きへ反映しました（保存はしていません）")
+
+
+# {
+#   責務: [undo: 直近の適用を取り消し、適用前の能力値へ戻します]
+#   処理: [1: 計算中や適用の記録が無ければ案内だけ出す; 2: 適用の後に編集が無いか確かめる; 3: 適用前の内容へ戻す]
+#   引数: [tuner: チューナーの状態]
+#   戻り値: [void: 状態を更新します]
+#   エラー: [適用の後に編集があれば戻さず、案内を出します]
+#   副作用: [下書きのチームデータを適用前へ戻します（保存はしません）]
+# }
+static func undo(tuner: TeamEditorTuner) -> void:
+	if tuner.is_busy():
+		tell(tuner, "シミュレーション中は取り消せません。中止してから操作してください", true)
+		return
+	if not tuner.has_apply or tuner.draft == null:
+		tell(tuner, "取り消せる適用はありません", true)
+		return
+	if tuner.draft.payload != tuner.after_apply:
+		tell(tuner, "適用のあとに編集があるため取り消せません。編集の内容を確かめてください", true)
+		return
+	tuner.draft.payload = tuner.before_apply.duplicate(true)
+	tuner.draft.dirty = true
+	tuner.has_apply = false
+	tuner.changed_items = -1
+	tell(tuner, "適用を取り消し、適用前の能力値へ戻しました")
+
+
+# {
+#   責務: [adjust_selected: 今の対象（選手単体かチーム全体）を基準値へ自動調整します]
+#   処理: [1: 計算中や下書きが無ければ拒否する; 2: 調整の前の複製を取る; 3: 既存の自動調整サービスを呼ぶ; 4: 失敗なら案内、成功なら取消し用の記録と変更数を残す]
+#   引数: [tuner: チューナーの状態]
+#   戻り値: [void: 状態を更新します]
+#   エラー: [サービスが失敗を返したら下書きの案内に理由を出します]
+#   副作用: [下書きの能力値と設定を書き換えます（保存はしません）]
+# }
+static func adjust_selected(tuner: TeamEditorTuner) -> void:
+	if tuner.is_busy():
+		tell(tuner, "シミュレーション中は基準値を変更できません", true)
+		return
+	if tuner.draft == null:
+		return
+	var request: TeamAdjustRequest = TeamAdjustRequest.new()
+	var player_scope: bool = tuner.scope_is_player()
+	request.scope = "player" if player_scope else "team"
+	request.player_index = tuner.selected_player_index()
+	var before: Dictionary = tuner.draft.payload.duplicate(true)
+	var result: Dictionary = TeamAdjustService.adjust_team_payload(tuner.draft.payload, request, tuner.options, tuner.session.rng)
+	if str(result["error"]) != "":
+		tell(tuner, "自動調整できません: " + str(result["error"]), true)
+		return
+	var outcome: TeamAdjustOutcome = result["outcome"] as TeamAdjustOutcome
+	tuner.draft.dirty = true
+	tuner.before_apply = before
+	tuner.after_apply = tuner.draft.payload.duplicate(true)
+	tuner.has_apply = true
+	tuner.pending_best = {}
+	tuner.changed_items = outcome.changes
+	tell(tuner, "%sをタイプ・ポジションに合わせて自動調整しました（%d項目）" % [tuner.scope_label(), outcome.changes])
+
+
+# {
+#   責務: [_apply: 最良案を下書きへ反映し、取消し用の前後の複製を残します]
+#   処理: [1: 反映の前の複製を取る; 2: 下書きのチームデータを最良案の複製へ置き換える; 3: 未保存にして変更数を数える]
+#   引数: [tuner: チューナーの状態; best: 最良案のチームデータ]
+#   戻り値: [void: 状態を更新します]
+#   副作用: [下書きのチームデータを書き換えます]
+# }
+static func _apply(tuner: TeamEditorTuner, best: Dictionary) -> void:
+	var before: Dictionary = tuner.draft.payload.duplicate(true)
+	tuner.draft.payload = best.duplicate(true)
+	tuner.draft.dirty = true
+	tuner.before_apply = before
+	tuner.after_apply = tuner.draft.payload.duplicate(true)
+	tuner.has_apply = true
+	tuner.pending_best = {}
+	tuner.changed_items = TeamAdjustService.count_changed_items(_players(before), _players(tuner.draft.payload))
+
+
+# {
+#   責務: [_players: チームデータから選手一覧を配列として返します]
+#   処理: [1: 選手一覧が配列なら返す; 2: 無ければ空の配列を返す]
+#   引数: [payload: チームデータ]
+#   戻り値: [Array: 選手一覧]
+# }
+static func _players(payload: Dictionary) -> Array:
+	var value: Variant = payload.get("選手一覧", [])
+	return value as Array if value is Array else []
+
+
+# {
+#   責務: [tell: 画面の案内を置き、画面へ知らせます]
+#   処理: [1: 案内と誤りの有無を置く; 2: 画面へ通知する]
+#   引数: [tuner: チューナーの状態; text: 案内文; error: 誤りならtrue]
+#   戻り値: [void: 案内を更新します]
+# }
+static func tell(tuner: TeamEditorTuner, text: String, error: bool = false) -> void:
+	tuner.message = text
+	tuner.is_error = error
+	if tuner.session != null:
+		tuner.session.edited(false)
+
+
+# {
+#   責務: [_option_int: チューナーの既定設定から整数を読みます]
+#   処理: [1: 値を整数として読む; 2: 読めなければ既定値を返す]
+#   引数: [options: チューナーの既定設定; key: 項目名; fallback: 既定値]
+#   戻り値: [int: 整数]
+# }
+static func _option_int(options: Dictionary, key: String, fallback: int) -> int:
+	return TeamEditorNumber.as_int(options.get(key, fallback))
+
+
+# {
+#   責務: [_option_float: チューナーの既定設定から実数を読みます]
+#   処理: [1: 値を実数として読む; 2: 読めなければ既定値を返す]
+#   引数: [options: チューナーの既定設定; key: 項目名; fallback: 既定値]
+#   戻り値: [float: 実数]
+# }
+static func _option_float(options: Dictionary, key: String, fallback: float) -> float:
+	return TeamEditorNumber.as_float(options.get(key, fallback))
+
+
+# {
+#   責務: [_text_int: 設定の文字を整数にし、読めなければ既定値を返します]
+#   処理: [1: 整数の表記なら変換する; 2: それ以外は既定値]
+#   引数: [text: 設定の文字; fallback: 既定値]
+#   戻り値: [int: 整数]
+# }
+static func _text_int(text: String, fallback: int) -> int:
+	return int(text) if TeamTunerField.is_integer_text(text) else fallback

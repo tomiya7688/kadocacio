@@ -133,6 +133,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_ui_checks", return_value=test_status))
                 stack.enter_context(patch.object(runner, "run_team_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_team_tuner_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_team_tuner_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_kernel_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ball_checks", return_value=0))
@@ -469,6 +470,21 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root: チューナー画面の検査が一時フォルダを渡し、専用の表示で成否を判定することを確かめる]
+    #   処理: [1: run_checked を差し替えて呼ぶ; 2: 実行のスクリプト・--data-root・終了の表示を確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root(self):
+        with patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 3)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/team_tuner_screen_tests.gd", command)
+        self.assertEqual("--data-root", command[-2])
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:",), markers)
 
     # {
     #   責務: [test_match_view_dimensions_follow_python_settings: Godotの3D寸法とカメラの定数がPythonの正本と一致することを確かめる]
