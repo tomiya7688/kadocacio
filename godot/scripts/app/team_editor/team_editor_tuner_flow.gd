@@ -124,7 +124,7 @@ static func update(tuner: TeamEditorTuner, budget_ms: float) -> bool:
 
 # {
 #   責務: [_finish: 探索の終了を案内し、編集が無ければ最良案を下書きへ適用します]
-#   処理: [1: 処理済みの印を付ける; 2: 中止なら案内だけ出す; 3: 開始時から編集が無ければ最良案を適用する; 4: 編集があれば自動では適用せず、適用の操作を案内する]
+#   処理: [1: 処理済みの印を付ける; 2: 中止なら案内だけ出す; 3: 完走試合が0なら失敗として案内し、下書きは変えない; 4: 開始時から編集が無ければ最良案の能力の項目だけを適用する; 5: 編集があれば自動では適用せず、適用の操作を案内する]
 #   引数: [tuner: チューナーの状態]
 #   戻り値: [void: 状態を更新します]
 #   副作用: [下書きへ最良案を書き込むことがあります（保存はしません）]
@@ -135,13 +135,19 @@ static func _finish(tuner: TeamEditorTuner) -> void:
 	if search.cancelled:
 		tell(tuner, "チューニングを中止しました。計算中の変更は適用していません", true)
 		return
+	if search.completed_matches == 0:
+		tell(tuner, "チューニング失敗：%s。下書きは変更していません" % search.finish_reason, true)
+		return
 	var label: String = "評価区間" if search.evaluation_mode == "speed" else "完走試合"
 	var text: String = "チューニング完了：%s（%s%d回・採用%d回）" % [
 		search.finish_reason, label, search.completed_matches, search.accepted_trials,
 	]
 	if tuner.draft.payload == tuner.start_payload:
-		_apply(tuner, search.best_payload)
-		tell(tuner, text + "。下書きへ反映しました（保存はしていません）")
+		var reason: String = _apply(tuner, search.best_payload)
+		if reason.is_empty():
+			tell(tuner, text + "。下書きへ反映しました（保存はしていません）")
+		else:
+			tell(tuner, text + "。" + reason, true)
 	else:
 		tuner.pending_best = search.best_payload.duplicate(true)
 		tell(tuner, text + "。調整中に他の項目を編集したため自動では反映していません。「最良案を適用」で反映できます", true)
@@ -149,7 +155,7 @@ static func _finish(tuner: TeamEditorTuner) -> void:
 
 # {
 #   責務: [apply_pending: 編集があって反映しなかった最良案を、利用者の操作で下書きへ反映します]
-#   処理: [1: 計算中や最良案が無ければ案内だけ出す; 2: 最良案を適用する; 3: 案内を出す]
+#   処理: [1: 計算中や最良案が無ければ案内だけ出す; 2: 最良案の能力の項目だけを適用する（選手の増減・並べ替えがあれば適用せず理由を出す）; 3: 案内を出す]
 #   引数: [tuner: チューナーの状態]
 #   戻り値: [void: 状態を更新します]
 #   副作用: [下書きへ最良案を書き込みます（保存はしません）]
@@ -158,17 +164,20 @@ static func apply_pending(tuner: TeamEditorTuner) -> void:
 	if tuner.is_busy() or tuner.pending_best.is_empty():
 		tell(tuner, "反映できる最良案はありません", true)
 		return
-	_apply(tuner, tuner.pending_best)
-	tell(tuner, "最良案を下書きへ反映しました（保存はしていません）")
+	var reason: String = _apply(tuner, tuner.pending_best)
+	if reason.is_empty():
+		tell(tuner, "最良案を下書きへ反映しました（保存はしていません）")
+	else:
+		tell(tuner, reason, true)
 
 
 # {
 #   責務: [undo: 直近の適用を取り消し、適用前の能力値へ戻します]
-#   処理: [1: 計算中や適用の記録が無ければ案内だけ出す; 2: 適用の後に編集が無いか確かめる; 3: 適用前の内容へ戻す]
+#   処理: [1: 計算中や適用の記録が無ければ案内だけ出す; 2: 適用した項目の今の値が適用の後の値のままか確かめる; 3: 適用した項目だけを適用前の値へ戻す（他の編集は残す）]
 #   引数: [tuner: チューナーの状態]
 #   戻り値: [void: 状態を更新します]
-#   エラー: [適用の後に編集があれば戻さず、案内を出します]
-#   副作用: [下書きのチームデータを適用前へ戻します（保存はしません）]
+#   エラー: [適用した項目を編集していれば戻さず、案内を出します]
+#   副作用: [下書きの能力の項目を適用前へ戻します（保存はしません）]
 # }
 static func undo(tuner: TeamEditorTuner) -> void:
 	if tuner.is_busy():
@@ -177,12 +186,17 @@ static func undo(tuner: TeamEditorTuner) -> void:
 	if not tuner.has_apply or tuner.draft == null:
 		tell(tuner, "取り消せる適用はありません", true)
 		return
-	if tuner.draft.payload != tuner.after_apply:
-		tell(tuner, "適用のあとに編集があるため取り消せません。編集の内容を確かめてください", true)
-		return
-	tuner.draft.payload = tuner.before_apply.duplicate(true)
+	var players: Array = _players(tuner.draft.payload)
+	for change: Dictionary in _change_list(tuner.applied_changes):
+		var index: int = TeamEditorNumber.as_int(change["index"])
+		if index >= players.size() or (players[index] as Dictionary).get(change["key"]) != change["after"]:
+			tell(tuner, "適用のあとに編集があるため取り消せません。編集の内容を確かめてください", true)
+			return
+	for change: Dictionary in _change_list(tuner.applied_changes):
+		(players[TeamEditorNumber.as_int(change["index"])] as Dictionary)[change["key"]] = _copy(change["before"])
 	tuner.draft.dirty = true
 	tuner.has_apply = false
+	tuner.applied_changes = []
 	tuner.changed_items = -1
 	tell(tuner, "適用を取り消し、適用前の能力値へ戻しました")
 
@@ -212,8 +226,7 @@ static func adjust_selected(tuner: TeamEditorTuner) -> void:
 		return
 	var outcome: TeamAdjustOutcome = result["outcome"] as TeamAdjustOutcome
 	tuner.draft.dirty = true
-	tuner.before_apply = before
-	tuner.after_apply = tuner.draft.payload.duplicate(true)
+	tuner.applied_changes = _player_changes(before, before, tuner.draft.payload)["changes"]
 	tuner.has_apply = true
 	tuner.pending_best = {}
 	tuner.changed_items = outcome.changes
@@ -221,21 +234,79 @@ static func adjust_selected(tuner: TeamEditorTuner) -> void:
 
 
 # {
-#   責務: [_apply: 最良案を下書きへ反映し、取消し用の前後の複製を残します]
-#   処理: [1: 反映の前の複製を取る; 2: 下書きのチームデータを最良案の複製へ置き換える; 3: 未保存にして変更数を数える]
+#   責務: [_apply: 探索の開始時から変わった選手の能力の項目だけを下書きへ入れ、取消し用の記録を残します]
+#   処理: [1: 開始時と最良案の差分（選手ごとの項目）を求め、下書きへ適用できるか確かめる; 2: できなければ理由を返す; 3: 差分の項目だけ下書きへ書く（名前・陣形などは変えない）; 4: 未保存にして変更数と取消し用の記録を残す]
 #   引数: [tuner: チューナーの状態; best: 最良案のチームデータ]
-#   戻り値: [void: 状態を更新します]
-#   副作用: [下書きのチームデータを書き換えます]
+#   戻り値: [String: 適用できたら空文字、できなければ理由]
+#   副作用: [下書きの選手の能力の項目を書き換えます]
 # }
-static func _apply(tuner: TeamEditorTuner, best: Dictionary) -> void:
-	var before: Dictionary = tuner.draft.payload.duplicate(true)
-	tuner.draft.payload = best.duplicate(true)
+static func _apply(tuner: TeamEditorTuner, best: Dictionary) -> String:
+	var plan: Dictionary = _player_changes(tuner.draft.payload, tuner.start_payload, best)
+	if not plan["ok"]:
+		return str(plan["reason"])
+	var players: Array = _players(tuner.draft.payload)
+	var changes: Array = plan["changes"] as Array
+	for change: Dictionary in _change_list(changes):
+		(players[TeamEditorNumber.as_int(change["index"])] as Dictionary)[change["key"]] = _copy(change["after"])
 	tuner.draft.dirty = true
-	tuner.before_apply = before
-	tuner.after_apply = tuner.draft.payload.duplicate(true)
+	tuner.applied_changes = changes
 	tuner.has_apply = true
 	tuner.pending_best = {}
-	tuner.changed_items = TeamAdjustService.count_changed_items(_players(before), _players(tuner.draft.payload))
+	tuner.changed_items = changes.size()
+	return ""
+
+
+# {
+#   責務: [_player_changes: 基準の選手と変更後の選手を比べ、選手ごとの項目の変更の一覧を作ります（チームの他の項目は比べません）]
+#   処理: [1: 選手の人数が基準と変更後で同じか確かめる; 2: 選手IDが同じ並びか確かめる（違えば理由を返す）; 3: 基準と違う項目を、今の値（before）と変更後の値（after）の組で集める]
+#   引数: [current: 今の下書き（before の元）; base: 比べる基準（開始時の複製など）; tuned: 変更後のチームデータ]
+#   戻り値: [Dictionary: ok（適用できるか）・changes（{index・key・before・after}の配列）・reason（できない理由）]
+# }
+static func _player_changes(current: Dictionary, base: Dictionary, tuned: Dictionary) -> Dictionary:
+	var now_players: Array = _players(current)
+	var base_players: Array = _players(base)
+	var tuned_players: Array = _players(tuned)
+	if now_players.size() != base_players.size() or tuned_players.size() != base_players.size():
+		return {"ok": false, "changes": [], "reason": "選手の増減があるため、最良案を適用できません"}
+	var changes: Array = []
+	for index: int in base_players.size():
+		var base_player: Dictionary = base_players[index] as Dictionary
+		var now_player: Dictionary = now_players[index] as Dictionary
+		var tuned_player: Dictionary = tuned_players[index] as Dictionary
+		if str(now_player.get("選手ID", "")) != str(base_player.get("選手ID", "")):
+			return {"ok": false, "changes": [], "reason": "選手の並びが変わったため、最良案を適用できません"}
+		for key: Variant in tuned_player.keys():
+			if tuned_player[key] != base_player.get(key):
+				changes.append({"index": index, "key": key, "before": _copy(now_player.get(key)), "after": _copy(tuned_player[key])})
+	return {"ok": true, "changes": changes, "reason": ""}
+
+
+# {
+#   責務: [_change_list: 取消し用の記録を配列として返します（無い時は空）]
+#   処理: [1: 配列なら各要素を辞書として返す; 2: 違えば空の配列を返す]
+#   引数: [changes: 記録の配列]
+#   戻り値: [Array: 辞書の配列]
+# }
+static func _change_list(changes: Array) -> Array:
+	var result: Array = []
+	for change: Variant in changes:
+		if change is Dictionary:
+			result.append(change)
+	return result
+
+
+# {
+#   責務: [_copy: 値を複製します（配列と辞書は中身まで複製し、他の値はそのまま返します）]
+#   処理: [1: 配列か辞書なら深い複製を返す; 2: それ以外はそのまま返す]
+#   引数: [value: 複製する値]
+#   戻り値: [Variant: 複製した値]
+# }
+static func _copy(value: Variant) -> Variant:
+	if value is Array:
+		return (value as Array).duplicate(true)
+	if value is Dictionary:
+		return (value as Dictionary).duplicate(true)
+	return value
 
 
 # {
