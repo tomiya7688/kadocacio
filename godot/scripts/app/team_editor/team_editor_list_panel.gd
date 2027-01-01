@@ -44,7 +44,9 @@ func _init(target_session: TeamEditorSession = null) -> void:
 	root_select.custom_minimum_size.x = 340
 	var roots: PackedStringArray = session.locations.roots()
 	for index: int in roots.size():
-		var name: String = roots[index].trim_prefix(session.locations.data_root + "/")
+		# 保存先（先頭）は利用者データの親、読み取り専用は同梱データの基準からの相対で表示します。
+		var base: String = session.locations.user_base if index == 0 else session.locations.data_root
+		var name: String = roots[index].trim_prefix(base + "/")
 		TeamEditorWidgets.add_value(root_select, str(index), name + ("（保存先）" if index == 0 else "（読み取り専用）"))
 	root_select.item_selected.connect(session.select_root)
 	top.add_child(root_select)

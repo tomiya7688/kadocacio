@@ -47,6 +47,8 @@ func _initialize() -> void:
 	_test_description_single_cr()
 	_test_list_playable_reason()
 	_test_delete_target_change()
+	_test_uniform_user_root()
+	_test_uniform_same_root()
 	print("KADOCALCIO_TEAM_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -777,3 +779,45 @@ func _test_delete_target_change() -> void:
 	_expect(not session.delete("甲.json") and FileAccess.file_exists(teams.path_join("甲.json")), "target: after reselecting, one press does not delete")
 	_expect(session.delete("甲.json") and not FileAccess.file_exists(teams.path_join("甲.json")), "target: the second press deletes")
 	panel.free()
+
+
+# {
+#   責務: [_test_uniform_user_root: 配布版でユニフォームを利用者データ側へ書き出し、同梱と利用者の両方を一覧・読込できることを確かめます]
+#   処理: [1: 同梱と利用者の別フォルダで状態を作る; 2: 書出しが利用者側の uniforms に入ることを確かめる; 3: 一覧に両方が出て、同梱を読めることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_uniform_user_root() -> void:
+	var base: String = _root.path_join("uniform_split")
+	var bundle: String = base.path_join("bundle")
+	var user: String = base.path_join("user")
+	DirAccess.make_dir_recursive_absolute(bundle.path_join("uniforms"))
+	var bundled: Dictionary = TeamUniformFile.write(bundle.path_join("uniforms"), "同梱", UniformDecoder.normalize({}), false)
+	_expect(bundled["ok"] as bool, "a bundled uniform fixture is written")
+	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(bundle, true, user))
+	session.create("initial", "", "中", "balanced")
+	var result: Dictionary = session.export_uniform()
+	_expect(result["ok"] as bool, "export succeeds in a distributed layout")
+	var written: String = user.path_join("uniforms").path_join(TeamUniformFile.safe_filename(session.draft.info().get("チーム名", "")))
+	_expect(FileAccess.file_exists(written), "the export goes to the user side")
+	_expect(DirAccess.get_files_at(bundle.path_join("uniforms")).size() == 1, "the bundled folder gets no export")
+	var files: PackedStringArray = session.uniform_files()
+	_expect(files.has(written), "the list includes the user uniform")
+	_expect(files.has(bundled["path"] as String), "the list includes the bundled uniform")
+	_expect(files.size() == 2, "the list has no duplicates across the two folders")
+	_expect(session.import_uniform(bundled["path"] as String), "a bundled uniform can be imported")
+
+
+# {
+#   責務: [_test_uniform_same_root: 利用者と同梱が同じフォルダの時、一覧に同じファイルを重複させないことを確かめます]
+#   処理: [1: 開発版の場所（同じフォルダ）で一件書く; 2: 一覧が一件だけになることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_uniform_same_root() -> void:
+	var base: String = _root.path_join("uniform_same")
+	DirAccess.make_dir_recursive_absolute(base.path_join("uniforms"))
+	TeamUniformFile.write(base.path_join("uniforms"), "同一", UniformDecoder.normalize({}), false)
+	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(base, false))
+	_expect(session.uniform_files().size() == 1, "the same folder is listed once")
+
