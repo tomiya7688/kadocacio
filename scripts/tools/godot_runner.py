@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from contextlib import ExitStack
 from typing import Sequence
 
 from scripts.core.paths import PROJECT_ROOT, USER_LOG_DIR
@@ -561,6 +562,30 @@ def run_match_view_checks(engine: Path, project: Path, timeout: float) -> int:
             engine, project, "--headless", "--script", "res://tests/match_view_tests.gd",
             "--", "--data-root", temporary,
         ), max(timeout, 180.0), ("KADOCALCIO_MATCH_VIEW_TESTS:",))
+
+
+# {
+#   責務: [run_match_operation_checks: 試合中の操作（スキップと通常再生の一致、中断の確認、キー、選択の保持、再戦、描画の重なり）を、検査ごとに別の一時フォルダで実Godotに検査させます]
+#   処理: [1: ExitStackで検査ごとの一時フォルダを作る; 2: 操作の検査と描画の検査を順に実行する; 3: 最初の失敗の終了コードを返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は最初の非0終了コード]
+# }
+def run_match_operation_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    statuses: list[int] = []
+    for script, marker in (
+        ("res://tests/match_operation_tests.gd", "KADOCALCIO_MATCH_OPERATION_TESTS:"),
+        ("res://tests/match_operation_layout_tests.gd", "KADOCALCIO_MATCH_OPERATION_LAYOUT_TESTS:"),
+    ):
+        with ExitStack() as stack:
+            temporary = stack.enter_context(tempfile.TemporaryDirectory(prefix="match-operation-", dir=output_root))
+            statuses.append(run_checked(engine_command(
+                engine, project, "--headless", "--script", script, "--", "--data-root", temporary,
+            ), max(timeout, 240.0), (marker,)))
+        if statuses[-1]:
+            return statuses[-1]
+    return 0
 
 
 # {
@@ -1277,7 +1302,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks):
+    for check in (run_team_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks):
         status = check(engine, project, timeout)
         if status:
             return status
