@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotTeamEditorView: チームエディタの画面。一覧と編集の切り替えと案内の表示を行い、操作は状態クラスへ中継します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; heading: 見出し; message: 案内; list_panel: 一覧; editor: 編集の外枠; back_button: 一覧へ戻る; save_button: 保存; tab_buttons: 切替; info_panel: チーム情報; player_panel: 選手; issue_panel: 問題; _editing: 直前に編集中だったか]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; tuner_evaluator: チューナーの試合評価（add_childの前に設定します。空なら裏のプールで実試合を評価します）; cpu_limit_percent: チューナーのCPU上限（%。設定の値を入れます）; heading: 見出し; message: 案内; list_panel: 一覧; editor: 編集の外枠; back_button: 一覧へ戻る; save_button: 保存; tab_buttons: 切替; info_panel: チーム情報; player_panel: 選手; issue_panel: 問題; uniform_panel: ユニフォーム; tuner: チューナーの状態; tuner_panel: チューナーの画面; _editing: 直前に編集中だったか; _leave_pending: 計算を止めてから一覧へ戻るか]
 # }
 class_name GodotTeamEditorView
 extends Control
@@ -23,7 +23,13 @@ var info_panel: TeamEditorInfoPanel
 var player_panel: TeamEditorPlayerPanel
 var issue_panel: TeamEditorIssuePanel
 var uniform_panel: TeamEditorUniformPanel
+var tuner: TeamEditorTuner
+var tuner_panel: TeamEditorTunerPanel
+var tuner_evaluator: Callable = Callable()
+# チューナーの同時実行数の上限に使うCPU上限（%）。既定は100です。
+var cpu_limit_percent: int = 100
 var _editing: bool = false
+var _leave_pending: bool = false
 
 
 # {
@@ -86,7 +92,7 @@ func focus_start() -> void:
 #   戻り値: [void: 表示を切り替えます]
 # }
 func show_tab(index: int) -> void:
-	var panels: Array[Control] = [info_panel, player_panel, issue_panel, uniform_panel]
+	var panels: Array[Control] = [info_panel, player_panel, issue_panel, uniform_panel, tuner_panel]
 	for number: int in panels.size():
 		panels[number].visible = number == index
 		tab_buttons[number].set_pressed_no_signal(number == index)
@@ -110,11 +116,16 @@ func refresh() -> void:
 	heading.text = _title()
 	heading.accessibility_name = heading.text
 	if not editing:
+		# 一覧へ戻った後は、前のチームの選択や案内を持ち越しません。
+		tuner.detach()
 		list_panel.refresh()
 		if switched:
 			focus_start()
 		return
 	var issues: PackedStringArray = session.draft.issues()
+	if tuner.draft != session.draft:
+		tuner.run.cpu_limit_percent = cpu_limit_percent
+		tuner.attach(session.draft, session.tuner_choices(session.draft.source_relative))
 	back_button.text = "破棄して戻る" if session.confirm_back else "一覧へ戻る"
 	back_button.accessibility_name = back_button.text
 	save_button.text = "新規JSON保存" if session.draft.source_relative.is_empty() else "JSONへ上書き"
@@ -124,6 +135,7 @@ func refresh() -> void:
 	info_panel.refresh()
 	player_panel.refresh()
 	uniform_panel.refresh()
+	tuner_panel.refresh()
 	issue_panel.refresh(issues)
 	if switched:
 		show_tab(0)
@@ -139,6 +151,13 @@ func refresh() -> void:
 # }
 func request_close() -> bool:
 	info_panel.commit_input()
+	# 計算中は止めてから閉じます。止まり切らなければ、次の操作で閉じてもらいます。
+	if tuner.is_busy():
+		TeamEditorTunerFlow.cancel(tuner)
+		TeamEditorTunerFlow.update(tuner, 0.0)
+		if tuner.is_busy():
+			TeamEditorTunerFlow.tell(tuner, "計算を止めています。止まったら、もう一度閉じてください", true)
+			return false
 	return session.request_close()
 
 
@@ -150,7 +169,31 @@ func request_close() -> bool:
 # }
 func _back() -> void:
 	info_panel.commit_input()
+	# 計算中は止めてから戻ります。止まった時に、_processで一覧へ戻します。
+	if tuner.is_busy():
+		TeamEditorTunerFlow.cancel(tuner)
+		_leave_pending = true
+		TeamEditorTunerFlow.tell(tuner, "計算を止めてから一覧へ戻ります")
+		return
 	session.back()
+
+
+# {
+#   責務: [_process: 計算を画面の毎フレームの予算の内で進め、止める操作の後に一覧へ戻します]
+#   処理: [1: 編集中でなければ何もしない; 2: 計算を予算の内で進める; 3: 表示中なら進み具合を書き直す; 4: 止める操作の待ちが終わったら一覧へ戻す]
+#   引数: [_delta: 前フレームからの経過秒（使いません）]
+#   戻り値: [void: 表示と状態を更新します]
+#   副作用: [計算が終わった時は、結果を下書きへ反映することがあります（保存はしません）]
+# }
+func _process(_delta: float) -> void:
+	if tuner == null or session == null or session.draft == null:
+		return
+	var busy: bool = TeamEditorTunerFlow.update(tuner, TeamEditorTuner.DEFAULT_BUDGET_MS)
+	if busy:
+		tuner_panel.refresh_progress()
+	elif _leave_pending:
+		_leave_pending = false
+		_back()
 
 
 # {
@@ -175,7 +218,7 @@ func _build_editor() -> void:
 	editor.add_child(bar)
 	back_button = TeamEditorWidgets.button("一覧へ戻る", _back)
 	bar.add_child(back_button)
-	for title: String in ["チーム情報", "選手", "問題", "ユニフォーム"]:
+	for title: String in ["チーム情報", "選手", "問題", "ユニフォーム", "チューナー"]:
 		var tab: Button = TeamEditorWidgets.button(title, show_tab.bind(tab_buttons.size()))
 		tab.toggle_mode = true
 		bar.add_child(tab)
@@ -186,7 +229,10 @@ func _build_editor() -> void:
 	player_panel = TeamEditorPlayerPanel.new(session)
 	issue_panel = TeamEditorIssuePanel.new(session)
 	uniform_panel = TeamEditorUniformPanel.new(session)
-	for panel: Control in [info_panel, player_panel, issue_panel, uniform_panel]:
+	tuner = TeamEditorTuner.new(session, TeamEditorContract.values()["tuner"] as Dictionary)
+	tuner.evaluator = tuner_evaluator
+	tuner_panel = TeamEditorTunerPanel.new(tuner)
+	for panel: Control in [info_panel, player_panel, issue_panel, uniform_panel, tuner_panel]:
 		editor.add_child(panel)
 	show_tab(0)
 

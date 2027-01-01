@@ -9,6 +9,8 @@ extends Control
 signal close_requested
 signal display_changed
 signal auto_stop_requested
+signal skip_requested
+signal abort_requested
 
 var preferences: UiPreferences
 var cpu: SpinBox
@@ -18,6 +20,8 @@ var fullscreen: CheckButton
 var gpu: CheckButton
 var close_button: Button
 var auto_stop_button: Button
+var skip_button: Button
+var abort_button: Button
 var status: Label
 
 
@@ -80,6 +84,15 @@ func _ready() -> void:
 	form.add_child(UiLayout.label("CPU上限・計算モードは試合核の移行後に適用します。現在は希望値の保存のみです。\nGodotの画面描画はGPUを使用します。この項目によるCPU描画への切替・GPU試合演算は未実装です。", 16))
 	status = UiLayout.label("Godot専用設定へ保存します。Python版の設定・チーム・セーブは変更しません。", 16)
 	column.add_child(status)
+	# 試合の観戦中だけ見せます（スキップと中断は、確認の欄へ進む前にここから行えます）。
+	skip_button = UiLayout.button("試合をスキップ（結果まで早送り）")
+	skip_button.visible = false
+	skip_button.pressed.connect(skip_requested.emit)
+	column.add_child(skip_button)
+	abort_button = UiLayout.button("試合を中断（結果は記録しません）")
+	abort_button.visible = false
+	abort_button.pressed.connect(abort_requested.emit)
+	column.add_child(abort_button)
 	# リーグのオート進行中だけ見せます（観戦中もここから止められます）。
 	auto_stop_button = UiLayout.button("オート進行を停止")
 	auto_stop_button.visible = false

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from contextlib import ExitStack
 from typing import Sequence
 
 from scripts.core.paths import PROJECT_ROOT, USER_LOG_DIR
@@ -282,6 +283,110 @@ def _run_team_repair_check(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_team_tuner_checks: チューナーの純粋計算・採点・調整サービス・探索の流れを、Python参照fixtureで照合します]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: run_team_tuner_checks.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def run_team_tuner_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_tuner_fixture import write_fixture as write_tuner_fixture
+
+    # 入力は合成データと公開の既定設定だけで、チーム原本は開かないため指紋の照合は行いません。
+    oracle = write_tuner_fixture()
+    code = run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_team_tuner_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_TUNER_TESTS:",))
+    if code != 0:
+        return code
+    return run_team_tuner_runtime_checks(engine, project, timeout)
+
+
+# {
+#   責務: [run_team_tuner_runtime_checks: 実試合の評価・裏の実行・中止の試験を行い、続けて CLI を実プロセスで起動して4種の終了コードを確かめます]
+#   処理: [1: 読み取り専用のチームファイルを選び、隔離フォルダへ入力を書く; 2: run_team_tuner_runtime_checks.gd を実行する; 3: CLIを0・2・3・4の入力で起動し、終了コードを照合する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は失敗した検査の終了コード（CLIの不一致は1）]
+#   副作用: [隔離フォルダ（一時）へ入力JSONを書きます。チームファイルは読むだけです]
+# }
+def run_team_tuner_runtime_checks(engine: Path, project: Path, timeout: float) -> int:
+    team = PROJECT_ROOT / "teams" / "kadoka_original_B" / "熊本ファイアーズ.json"
+    opponent = PROJECT_ROOT / "teams" / "kadoka_original_B" / "多摩グリーンズ.json"
+    with tempfile.TemporaryDirectory(prefix="team-tuner-runtime-") as folder:
+        root = Path(folder)
+        code = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_team_tuner_runtime_checks.gd",
+            "--", "--team", str(team), "--opponent", str(opponent),
+        ), timeout, ("KADOCALCIO_TEAM_TUNER_RUNTIME:",))
+        if code != 0:
+            return code
+        return _run_team_tuner_cli_exit_checks(engine, project, timeout, root, team, opponent)
+
+
+# {
+#   責務: [_run_team_tuner_cli_exit_checks: CLIを実プロセスで起動し、終了コード0・2・3・4を確かめます]
+#   処理: [1: 短い試合の入力（成功）・存在しないチームの入力（入力誤り）・合図ファイルのある入力（中止）・刻み上限1の入力（完走0）を書く; 2: それぞれ起動して終了コードを照合する; 3: 成功の時は出力JSONの最良案があることを確かめる]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 上限秒; root: 隔離フォルダ; team: 候補のチーム; opponent: 相手のチーム]
+#   戻り値: [int: 全て一致すれば0、一つでも違えば1]
+# }
+def _run_team_tuner_cli_exit_checks(engine: Path, project: Path, timeout: float, root: Path, team: Path, opponent: Path) -> int:
+    base = {"team": str(team), "opponents": [str(opponent)], "scope": "team", "trials": 2, "workers": 2,
+            "seed": "7", "mode": "accuracy", "step_limit": 4000, "match_seconds": 120, "stagnant_limit": 3}
+    cancel = root / "cancel.flag"
+    cancel.write_text("中止", encoding="utf-8")
+    cases = (
+        ("成功", dict(base), None, 0),
+        ("入力誤り", {"team": str(root / "missing.json"), "opponents": []}, None, 2),
+        ("途中中止", dict(base), cancel, 3),
+        ("完走0", dict(base, step_limit=1), None, 4),
+    )
+    failures = 0
+    for name, source, cancel_path, expected in cases:
+        input_path = root / f"{name}.json"
+        output_path = root / f"{name}.out.json"
+        input_path.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+        args = ["--input", str(input_path), "--output", str(output_path)]
+        if cancel_path is not None:
+            args += ["--cancel", str(cancel_path)]
+        completed = subprocess.run(engine_command(
+            engine, project, "--headless", "--script", "res://scripts/tuner/team_tuner_cli.gd", "--", *args,
+        ), capture_output=True, text=True, timeout=timeout, check=False)
+        if completed.returncode != expected:
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 終了コード {completed.returncode}（期待 {expected}）")
+        elif expected == 0 and "best_payload" not in json.loads(output_path.read_text(encoding="utf-8")):
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 出力に最良案がありません")
+    print(f"KADOCALCIO_TEAM_TUNER_CLI: 4件の終了コード照合、失敗{failures}件")
+    return 1 if failures else 0
+
+
+# {
+#   責務: [run_team_tuner_screen_checks: チューナー画面の状態・操作・離脱・適用と取消し・配置を、一時フォルダだけを使って検査します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: team_tuner_screen_tests.gd を --data-root 付きで実行します; 3: 検査の終了コードを返します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗は終了コード]
+# }
+def run_team_tuner_screen_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    # 試合の評価は画面の検査の中で決まった結果に置き換え、保存先は一時フォルダだけに限ります。
+    with tempfile.TemporaryDirectory(prefix="team-tuner-", dir=output_root) as temporary:
+        # 決まった結果の画面の検査の次に、刻み上限を小さくした実試合の検査を行います。最初の失敗で止めます。
+        for script, marker in (
+            ("team_tuner_screen_tests.gd", "KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:"),
+            ("team_tuner_parallel_screen_tests.gd", "KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS:"),
+        ):
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", f"res://tests/{script}",
+                "--", "--data-root", temporary,
+            ), timeout, (marker,))
+            if status:
+                return status
+    return 0
+
+
+# {
 #   責務: [_run_formation_uniform_check: 陣形とユニフォームの編集・入出力をPython参照のfixtureで照合する]
 #   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_formation_uniform_tests.gd を実行します]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -382,7 +487,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         return status
     stages = (
         _run_team_editor_check, _run_team_rank_check, _run_team_file_check, _run_team_repair_check,
-        _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
+        _run_formation_uniform_check, _run_team_screen_check, run_team_tuner_screen_checks, run_uniform_preview_checks,
     )
     for stage in stages:
         status = stage(engine, project, timeout)
@@ -457,6 +562,30 @@ def run_match_view_checks(engine: Path, project: Path, timeout: float) -> int:
             engine, project, "--headless", "--script", "res://tests/match_view_tests.gd",
             "--", "--data-root", temporary,
         ), max(timeout, 180.0), ("KADOCALCIO_MATCH_VIEW_TESTS:",))
+
+
+# {
+#   責務: [run_match_operation_checks: 試合中の操作（スキップと通常再生の一致、中断の確認、キー、選択の保持、再戦、描画の重なり）を、検査ごとに別の一時フォルダで実Godotに検査させます]
+#   処理: [1: ExitStackで検査ごとの一時フォルダを作る; 2: 操作の検査と描画の検査を順に実行する; 3: 最初の失敗の終了コードを返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は最初の非0終了コード]
+# }
+def run_match_operation_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    statuses: list[int] = []
+    for script, marker in (
+        ("res://tests/match_operation_tests.gd", "KADOCALCIO_MATCH_OPERATION_TESTS:"),
+        ("res://tests/match_operation_layout_tests.gd", "KADOCALCIO_MATCH_OPERATION_LAYOUT_TESTS:"),
+    ):
+        with ExitStack() as stack:
+            temporary = stack.enter_context(tempfile.TemporaryDirectory(prefix="match-operation-", dir=output_root))
+            statuses.append(run_checked(engine_command(
+                engine, project, "--headless", "--script", script, "--", "--data-root", temporary,
+            ), max(timeout, 240.0), (marker,)))
+        if statuses[-1]:
+            return statuses[-1]
+    return 0
 
 
 # {
@@ -639,6 +768,34 @@ def run_match_pose_checks(engine: Path, project: Path, timeout: float) -> int:
         ),
         timeout,
         ("KADOCALCIO_MATCH_POSE_TESTS:",),
+    )
+
+
+# {
+#   責務: [run_match_stand_checks: 観客席の配置・レア観客の除外・照明の設定を実Godotで検査する]
+#   処理: [1: 実エンジンでmatch_stand_tests.gdを実行する; 2: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、失敗やエンジン失敗は非0]
+# }
+def run_match_stand_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(
+        engine_command(engine, project, "--headless", "--script", "res://tests/match_stand_tests.gd"),
+        timeout,
+        ("KADOCALCIO_MATCH_STAND_TESTS:",),
+    )
+
+
+# {
+#   責務: [run_match_visual_checks: 審判・胸の模様・レア観客の画像・スタンドの部品数、描画が試合の状態を変えないことを実Godotで検査する]
+#   処理: [1: 実エンジンでmatch_visual_tests.gdを実行する; 2: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、失敗やエンジン失敗は非0]
+# }
+def run_match_visual_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(
+        engine_command(engine, project, "--headless", "--script", "res://tests/match_visual_tests.gd"),
+        timeout,
+        ("KADOCALCIO_MATCH_VISUAL_TESTS:",),
     )
 
 
@@ -1145,7 +1302,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_editor_screen_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
+    for check in (run_team_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks):
         status = check(engine, project, timeout)
         if status:
             return status

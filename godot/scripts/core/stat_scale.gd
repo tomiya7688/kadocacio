@@ -119,3 +119,81 @@ static func grade(value: float) -> String:
 			return row["rank"] as String
 	# 最低しきい値未満やNaNのように一致しない値も、表示結果を返します。
 	return "E-"
+
+
+# {
+#   責務: [legacy_to_current: 旧スケール（50..1250）の能力値を、比率を保って現行スケールの実数へ換算します]
+#   処理: [1: 非有限の入力を旧範囲の最小値へ置き換える; 2: 旧範囲で制限して比率を求める; 3: 現行範囲へ丸めなしで写す]
+#   引数: [value: 旧スケールの実数]
+#   戻り値: [float: 現行スケールの実数（丸めなし）。Python参照のlegacy_player_statと同じ式]
+# }
+static func legacy_to_current(value: float) -> float:
+	var legacy_low: float = _legacy_low()
+	var legacy_high: float = _legacy_high()
+	var finite_value: float = value if is_finite(value) else legacy_low
+	var span: float = maxf(1.0, legacy_high - legacy_low)
+	var unit: float = (clampf(finite_value, legacy_low, legacy_high) - legacy_low) / span
+	var current: Array[float] = current_bounds()
+	return current[0] + clampf(unit, 0.0, 1.0) * (current[1] - current[0])
+
+
+# {
+#   責務: [legacy_delta: 旧スケールでの差分を、現行スケールの差分へ同じ比率で換算します]
+#   処理: [1: 現行範囲幅を旧範囲幅で割って係数を求める; 2: 差分へ係数を掛ける]
+#   引数: [value: 旧スケールの差分]
+#   戻り値: [float: 現行スケールの差分（丸めなし）]
+# }
+static func legacy_delta(value: float) -> float:
+	var current: Array[float] = current_bounds()
+	return value * (current[1] - current[0]) / (_legacy_high() - _legacy_low())
+
+
+# {
+#   責務: [current_to_legacy: 現行スケールの能力値を、旧スケールの実数へ戻します]
+#   処理: [1: 現行範囲で正規化する（変換失敗は現行の最小値）; 2: 旧範囲へ写す]
+#   引数: [value: 現行スケールの能力値（文字列や数値も可）]
+#   戻り値: [float: 旧スケールの実数（丸めなし）]
+# }
+static func current_to_legacy(value: Variant) -> float:
+	var current: Array[float] = current_bounds()
+	return _legacy_low() + normalize(value, current[0]) * (_legacy_high() - _legacy_low())
+
+
+# {
+#   責務: [mean_tolerance: チーム平均の許容差（旧スケール±10相当）を現行スケールで返します]
+#   処理: [1: 旧スケールの10をlegacy_deltaで換算する]
+#   引数: []
+#   戻り値: [float: 現行スケールでの平均の許容差]
+# }
+static func mean_tolerance() -> float:
+	return legacy_delta(10.0)
+
+
+# {
+#   責務: [legacy_bounds: 旧スケール（50..1250）の最小値と最大値を契約から読みます]
+#   処理: [1: 契約のlegacy_min・legacy_maxを順に取り出す]
+#   引数: []
+#   戻り値: [Array[float]: 旧スケールの最小値・最大値の順の新しい配列]
+# }
+static func legacy_bounds() -> Array[float]:
+	return [_legacy_low(), _legacy_high()]
+
+
+# {
+#   責務: [_legacy_low: 旧スケールの最小値を契約から読みます]
+#   処理: [1: 契約のscaleからlegacy_minを取り出す]
+#   引数: []
+#   戻り値: [float: 旧スケールの最小値]
+# }
+static func _legacy_low() -> float:
+	return (TeamContract.values()["scale"] as Dictionary)["legacy_min"] as float
+
+
+# {
+#   責務: [_legacy_high: 旧スケールの最大値を契約から読みます]
+#   処理: [1: 契約のscaleからlegacy_maxを取り出す]
+#   引数: []
+#   戻り値: [float: 旧スケールの最大値]
+# }
+static func _legacy_high() -> float:
+	return (TeamContract.values()["scale"] as Dictionary)["legacy_max"] as float

@@ -46,6 +46,8 @@ var league_play: Callable = Callable()
 # 閉じる操作で終了する処理です。検査では記録用へ差し替えます。
 var quit_action: Callable = _request_exit
 var _repository: UiPreferencesRepository = UiPreferencesRepository.new()
+# 試合テストで選んだチームと会場です。アプリの実行中だけ保ち、画面を作り直しても戻します。
+var _match_setup: Dictionary = {}
 
 
 # {
@@ -71,6 +73,8 @@ func _ready() -> void:
 	settings.close_requested.connect(close_settings)
 	settings.display_changed.connect(_apply_display)
 	settings.auto_stop_requested.connect(_stop_auto_from_settings)
+	settings.skip_requested.connect(_skip_from_settings)
+	settings.abort_requested.connect(_abort_from_settings)
 	if not _repository.diagnostic.is_empty():
 		settings.status.text = _repository.diagnostic
 	_apply_display()
@@ -198,6 +202,8 @@ func show_route(route: String) -> void:
 		auto_progress.stop(null, LeagueAutoProgress.STOPPED)
 	if route == "menu":
 		_league_session = null
+	if page is GodotMatchTestView:
+		_match_setup = (page as GodotMatchTestView).selection()
 	if page != null:
 		_content.remove_child(page)
 		page.queue_free()
@@ -224,6 +230,8 @@ func show_route(route: String) -> void:
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
+		# チューナーの同時実行数は、設定のCPU上限の値を使います。
+		(page as GodotTeamEditorView).cpu_limit_percent = preferences.cpu_limit
 	elif page is GodotLeagueStartView:
 		if _league_session == null:
 			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog, _editor_template_id)
@@ -249,9 +257,14 @@ func show_route(route: String) -> void:
 		var match_view: GodotMatchTestView = page as GodotMatchTestView
 		match_view.back_requested.connect(show_route.bind("menu"))
 		match_view.start_requested.connect(start_match)
+		match_view.restore_selection(_match_setup)
 		match_view.home.search.grab_focus()
 	elif page is GodotMatchView:
 		var watching: GodotMatchView = page as GodotMatchView
+		watching.league_watch = _league_match != null
+		watching.abort_requested.connect(_abort_match)
+		watching.skip_completed.connect(_on_skip_completed)
+		watching.rematch_requested.connect(_rematch)
 		if _league_match != null:
 			# 観戦画面は共通なので、戻る先の文言だけをリーグ向けに差し替えます。
 			watching.back_requested.connect(_return_from_league_match)
@@ -362,6 +375,81 @@ func _return_from_league_match() -> void:
 
 
 # {
+#   責務: [_abort_match: 途中でやめた試合を結果に記録せずに戻ります]
+#   処理: [1: 設定画面の表示中は何もしない; 2: 試合テストからの試合なら試合テストへ戻る; 3: リーグの観戦なら控えた試合を捨てて進行画面へ戻り、オートを止めて理由を出す（記録はしません）]
+#   引数: []
+#   戻り値: [void: 画面を切り替えます]
+# }
+func _abort_match() -> void:
+	if settings.visible:
+		return
+	if _league_match == null:
+		show_route("match_test")
+		return
+	_league_match = null
+	_league_match_id = ""
+	show_route("league_progress")
+	var progress: GodotLeagueProgressView = page as GodotLeagueProgressView
+	if auto_progress.running:
+		# 中断の後に同じ試合を自動で観戦し直さないように止め、理由を残します。
+		auto_progress.stop(progress.session, LeagueAutoProgress.UNRECORDED)
+	else:
+		progress.session.message = MatchAbortDialog.LEAGUE_NOTICE
+	progress.refresh()
+	progress.focus_start()
+
+
+# {
+#   責務: [_on_skip_completed: スキップが試合終了まで進んだ時、リーグの観戦なら通常の終了と同じく結果の記録へ進みます]
+#   処理: [1: リーグの観戦でなければ何もしない（結果欄を見せます）; 2: リーグの観戦なら記録して戻る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _on_skip_completed() -> void:
+	if _league_match != null:
+		_return_from_league_match()
+
+
+# {
+#   責務: [_rematch: 結果欄からの再戦として、同じ2チーム・同じ会場で新しい試合を始めます]
+#   処理: [1: リーグの観戦・設定画面の表示中は何もしない; 2: 直前の試合から新しい試合を作り、観戦画面へ渡す]
+#   引数: []
+#   戻り値: [void]
+# }
+func _rematch() -> void:
+	var watching: GodotMatchView = page as GodotMatchView
+	if watching == null or _league_match != null or settings.visible:
+		return
+	start_match(MatchViewSession.rematch(watching.session))
+
+
+# {
+#   責務: [_skip_from_settings: 設定画面からスキップを始めます（設定を閉じられた時だけ始めます）]
+#   処理: [1: 設定を閉じる; 2: 閉じられたら観戦画面でスキップを始める]
+#   引数: []
+#   戻り値: [void]
+# }
+func _skip_from_settings() -> void:
+	close_settings()
+	var watching: GodotMatchView = page as GodotMatchView
+	if watching != null and not settings.visible:
+		watching.start_skip(preferences.cpu_limit)
+
+
+# {
+#   責務: [_abort_from_settings: 設定画面から途中でやめる操作を始めます（確認欄へ進みます）]
+#   処理: [1: 設定を閉じる; 2: 閉じられたら観戦画面の確認欄を出す]
+#   引数: []
+#   戻り値: [void]
+# }
+func _abort_from_settings() -> void:
+	close_settings()
+	var watching: GodotMatchView = page as GodotMatchView
+	if watching != null and not settings.visible:
+		watching.request_leave()
+
+
+# {
 #   責務: [_leave_team_editor: チームエディタからメニューへ戻り、書き換えがあれば試合テスト用の一覧を読み直します]
 #   処理: [1: ファイルを書き換えた時だけ再探索します; 2: メニューを表示します]
 #   引数: []
@@ -383,6 +471,9 @@ func open_settings() -> void:
 	if settings.visible:
 		return
 	settings.auto_stop_button.visible = auto_progress.running
+	var watching: GodotMatchView = page as GodotMatchView
+	settings.skip_button.visible = watching != null and watching.can_skip()
+	settings.abort_button.visible = watching != null and watching.can_leave()
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	_previous_focus = weakref(focused) if focused != null else null
 	_content.hide()
@@ -436,6 +527,11 @@ func _input(event: InputEvent) -> void:
 	if focused is OptionButton and (focused as OptionButton).get_popup().visible:
 		return
 	var key: InputEventKey = event as InputEventKey
+	if key.keycode == KEY_ESCAPE and page is GodotMatchView and (page as GodotMatchView).is_leave_open():
+		# 途中でやめる確認の表示中のEscは「続ける」として扱います（設定は開きません）。
+		(page as GodotMatchView).cancel_leave()
+		get_viewport().set_input_as_handled()
+		return
 	if key.keycode == KEY_ESCAPE:
 		# 今の画面が閉じるもの（開いた詳細など）を持つなら、それだけを閉じて設定は開きません
 		var closed: bool = false

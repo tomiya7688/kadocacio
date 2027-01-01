@@ -21,6 +21,7 @@ from scripts.core.stat_scale import (
     legacy_player_stat_delta,
 )
 from scripts.team import team_rating
+from scripts.team.team_editor_config import load_tuner_options
 from scripts.match.player_style_system import PLAYER_TYPES
 from scripts.match.skill_system import ALL_SKILLS
 from scripts.team.team_editor import TeamEditor
@@ -65,6 +66,41 @@ def _numeric_bounds() -> dict:
     screen = SimpleNamespace(stat_groups=STAT_GROUPS, tuner_categories=(), tuner_options={})
     keys = dict.fromkeys((*STAT_FIELDS, *_NUMERIC_TEAM_AND_PLAYER_KEYS))
     return {key: list(TeamEditor._numeric_bounds(screen, key, "number")) for key in keys}
+
+
+# {
+#   責務: [_tuner_section: チューナーの分類・既定値・探索の条件を、Python正本（tuner_defaults.json）から導出します]
+#   処理: [1: チューナー設定を読みます; 2: 分類は隠し能力の印を含めて写します; 3: 探索に使う数値だけを既定値として写します]
+#   引数: []
+#   戻り値: [dict: categories と探索の既定値を持つ新しい辞書]
+# }
+def _tuner_section() -> dict:
+    # 設定の写しだけを作り、探索の計算式は契約へ含めません（計算はGodot側の正本を使います）。
+    options = load_tuner_options()
+    categories = []
+    for category in options.get("categories", ()):
+        if not isinstance(category, dict):
+            continue
+        categories.append(
+            {
+                "id": str(category.get("id")),
+                "label": str(category.get("label", "")),
+                "short": str(category.get("short", category.get("label", "?"))),
+                "hidden": bool(category.get("hidden", False)),
+                "fields": [str(field) for field in category.get("fields", ())],
+            }
+        )
+    scalar_keys = (
+        "default_target", "default_time_limit_seconds", "minimum_time_limit_seconds",
+        "maximum_time_limit_seconds", "accuracy_minimum_time_limit_seconds", "headless_clock_acceleration",
+        "worker_match_time_limit_seconds", "adaptive_opponent_limit", "default_evaluation_mode",
+        "speed_evaluation_minutes", "hidden_parameters_default", "convergence_stagnant_trials",
+        "minimum_score_improvement", "speed_max_trials", "multicore_max_workers",
+    )
+    section: dict = {key: options[key] for key in scalar_keys if key in options}
+    section["categories"] = categories
+    section["rank_thresholds"] = [dict(entry) for entry in options.get("rank_thresholds", ())]
+    return section
 
 
 # {
@@ -165,6 +201,7 @@ def build() -> dict:
         "stat_groups": {group: list(fields) for group, fields in STAT_GROUPS.items()},
         "numeric_bounds": _numeric_bounds(),
         "rank": _rank_section(),
+        "tuner": _tuner_section(),
         "player_types": list(PLAYER_TYPES),
         "tactic_names": list(TACTIC_NAMES),
         "stat": {
