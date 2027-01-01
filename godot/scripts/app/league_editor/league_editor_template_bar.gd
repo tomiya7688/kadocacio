@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueEditorTemplateBar: テンプレートの一覧・切替・保存・読込・複製・改名・削除を操作する帯の表示です。操作は状態クラスへ中継します]
-#   フィールド: [selector: テンプレートの一覧; name_edit: 改名と複製の名前の入力; _session: 画面の状態; _ids: 一覧の番号に対応するテンプレートID; _shown_id: 名前欄に写したテンプレートID]
+#   フィールド: [selector: テンプレートの一覧; name_edit: 改名と複製の名前の入力; count_label: 何件中の何番目か; delete_button: 削除（二度押しの確認中は『削除する』）; _session: 画面の状態; _compact: 保存と読込を出さない（リーグ戦を開始の画面で使う）; _edit_buttons: 編集できない時に無効にする操作; _ids: 一覧の番号に対応するテンプレートID; _shown_id: 名前欄に写したテンプレートID]
 #   補足: [未保存の確認は状態クラスが行います。この帯は結果を表示へ写すだけです。メニューへ戻るは画面の1行目に置きます]
 # }
 class_name LeagueEditorTemplateBar
@@ -8,7 +8,11 @@ extends VBoxContainer
 
 var selector: OptionButton
 var name_edit: LineEdit
+var count_label: Label
+var delete_button: Button
 var _session: LeagueEditorSession
+var _compact: bool = false
+var _edit_buttons: Array = []
 var _ids: Array = []
 var _shown_id: String = ""
 
@@ -16,11 +20,12 @@ var _shown_id: String = ""
 # {
 #   責務: [_init: 操作する状態を受け取ります]
 #   処理: [1: 状態を覚えます]
-#   引数: [session: 画面の状態]
+#   引数: [session: 画面の状態; compact: 保存と読込を出さないか（リーグ戦を開始の画面）]
 #   戻り値: [void: 部品はまだ作りません]
 # }
-func _init(session: LeagueEditorSession) -> void:
+func _init(session: LeagueEditorSession, compact: bool = false) -> void:
 	_session = session
+	_compact = compact
 
 
 # {
@@ -33,22 +38,32 @@ func _ready() -> void:
 	var row: HFlowContainer = HFlowContainer.new()
 	add_child(row)
 	row.add_child(TeamEditorWidgets.caption("テンプレート"))
+	row.add_child(TeamEditorWidgets.button("◀", _cycle.bind(-1)))
 	selector = OptionButton.new()
 	selector.accessibility_name = "テンプレート一覧"
 	selector.custom_minimum_size = Vector2(260, 36)
 	selector.item_selected.connect(_on_selected)
 	row.add_child(selector)
-	row.add_child(TeamEditorWidgets.button("保存", _on_save))
-	row.add_child(TeamEditorWidgets.button("読込（保存済みへ戻す）", _on_reload))
+	row.add_child(TeamEditorWidgets.button("▶", _cycle.bind(1)))
+	count_label = UiLayout.label("", 12)
+	count_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	count_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(count_label)
+	if not _compact:
+		_edit_buttons.append(TeamEditorWidgets.button("保存", _on_save))
+		_edit_buttons.append(TeamEditorWidgets.button("読込（保存済みへ戻す）", _on_reload))
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "テンプレート名・新しい名前"
 	name_edit.accessibility_name = "テンプレート名"
 	name_edit.custom_minimum_size = Vector2(240, 36)
 	name_edit.max_length = LeagueTemplateFiles.MAX_NAME_LENGTH
 	row.add_child(name_edit)
-	row.add_child(TeamEditorWidgets.button("名前変更", _on_rename))
-	row.add_child(TeamEditorWidgets.button("複製して新規作成", _on_duplicate))
-	row.add_child(TeamEditorWidgets.button("削除", _on_delete))
+	_edit_buttons.append(TeamEditorWidgets.button("名前変更", _on_rename))
+	_edit_buttons.append(TeamEditorWidgets.button("複製して新規作成", _on_duplicate))
+	for button: Button in _edit_buttons:
+		row.add_child(button)
+	delete_button = TeamEditorWidgets.button("削除", _on_delete)
+	row.add_child(delete_button)
 	_session.changed.connect(refresh)
 	refresh()
 
@@ -70,9 +85,29 @@ func refresh() -> void:
 	var index: int = _ids.find(_session.template_id)
 	if index >= 0:
 		selector.select(index)
+	count_label.text = "%d / %d" % [index + 1, _ids.size()] if index >= 0 else ""
 	if _session.template_id != _shown_id:
 		_shown_id = _session.template_id
 		name_edit.text = _session.state.template_name if _session.state != null else ""
+	# 開けない時は編集の操作を止めます（削除と切替は使えます）
+	for button: Button in _edit_buttons:
+		button.disabled = not _session.can_edit()
+	delete_button.text = "削除する" if _session.is_pending("delete_template") else "削除"
+
+
+# {
+#   責務: [_cycle: 一覧の前後のテンプレートへ切り替えます（端では反対側へ回ります）]
+#   処理: [1: 今の番号から前後の番号を求めます; 2: そのテンプレートを開くよう依頼します]
+#   引数: [amount: 進む数（-1か1）]
+#   戻り値: [void: 表示を更新します]
+# }
+func _cycle(amount: int) -> void:
+	if _ids.is_empty():
+		return
+	var index: int = _ids.find(_session.template_id)
+	var next: int = posmod(maxi(index, 0) + amount, _ids.size())
+	if not _session.select_template(str(_ids[next])):
+		refresh()
 
 
 # {

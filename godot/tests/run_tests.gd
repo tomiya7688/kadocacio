@@ -56,6 +56,15 @@ func _run() -> void:
 	_app._close_window()
 	_expect(not _app.settings.visible and _app.page == league_view, "closing with settings open closes the settings and keeps the dirty editor")
 	_expect(league_view.session.is_dirty() and league_view.heading.text.ends_with("●未保存"), "the unsaved mark remains after the refused close")
+	# Escは、開いた詳細があれば詳細だけを閉じ、無ければ設定を開きます（実際の入力で確かめます）。
+	if league_view.session.state != null and league_view.session.state.team_choices.size() > 0:
+		league_view.session.open_detail(str((league_view.session.state.team_choices[0] as Dictionary)["id"]))
+	await _key(KEY_ESCAPE)
+	_expect(league_view.session.detail_team_id.is_empty() and not _app.settings.visible, "Esc closes only the open team detail")
+	await _key(KEY_ESCAPE)
+	_expect(_app.settings.visible, "Esc opens the settings when the editor has nothing open")
+	await _key(KEY_ESCAPE)
+	_expect(not _app.settings.visible, "Esc closes the settings again")
 	_app.show_route("menu")
 	await _settle()
 	_expect(_app.current_route == "menu", "menu returns from the league editor")

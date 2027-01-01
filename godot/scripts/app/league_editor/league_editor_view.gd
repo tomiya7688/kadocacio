@@ -122,6 +122,19 @@ func _on_back() -> void:
 
 
 # {
+#   責務: [close_on_escape: Escで閉じるもの（開いているチームの詳細）があれば閉じます。bootstrapのEsc処理から呼ばれます]
+#   処理: [1: 詳細を開いていなければfalseを返します; 2: 開いていれば閉じてtrueを返します]
+#   引数: []
+#   戻り値: [bool: 閉じたらtrue（設定は開きません）]
+# }
+func close_on_escape() -> bool:
+	if session.detail_team_id.is_empty():
+		return false
+	session.open_detail("")
+	return true
+
+
+# {
 #   責務: [_unhandled_input: Escで詳細を閉じるか、戻る操作をします]
 #   処理: [1: ui_cancelでなければ何もしません; 2: 詳細を開いていれば閉じます; 3: それ以外は戻る操作と同じにします]
 #   引数: [event: 入力の出来事]

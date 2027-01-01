@@ -95,6 +95,9 @@ func _ready() -> void:
 	rank_row = HBoxContainer.new()
 	settings.add_child(rank_row)
 	rank_label = UiLayout.label("", 14)
+	# 1行で出します（折り返すと行の高さが崩れるため）
+	rank_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rank_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	rank_row.add_child(rank_label)
 	for amount: int in [-1, 1]:
 		var rank_button: Button = TeamEditorWidgets.button("−" if amount < 0 else "＋", _actions.shift_rank.bind(amount))
@@ -168,6 +171,7 @@ func refresh() -> void:
 #   戻り値: [void: 格子の子を作り直します]
 # }
 func _refresh_sources() -> void:
+	var focus_key: String = LeagueEditorFocus.remember(sources_grid)
 	for child: Node in sources_grid.get_children():
 		sources_grid.remove_child(child)
 		child.queue_free()
@@ -181,8 +185,10 @@ func _refresh_sources() -> void:
 		button.button_pressed = selected
 		button.tooltip_text = league_name
 		button.disabled = _session.view_tournament.is_empty()
+		LeagueEditorFocus.mark(button, "source:" + league_name)
 		sources_grid.add_child(button)
 		_source_buttons[league_name] = button
+	LeagueEditorFocus.restore(sources_grid, focus_key)
 
 
 # {

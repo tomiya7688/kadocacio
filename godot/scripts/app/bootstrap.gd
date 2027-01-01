@@ -28,6 +28,8 @@ var _previous_focus: WeakRef
 var _pending_session: MatchViewSession
 # 進行画面から戻った時に、読み込んだセーブを保つための状態です。
 var _league_session: LeagueStartSession
+# リーグ編集で最後に開いたテンプレートID（開始画面の既定の選択に使います）
+var _editor_template_id: String = ""
 # リーグの進行画面から観戦している間の試合です。進行画面は作り直すので、ここで持ちます。
 var _league_match: MatchViewSession
 var _league_match_id: String = ""
@@ -209,13 +211,17 @@ func show_route(route: String) -> void:
 		_pending_session = null
 	elif page is GodotLeagueEditorView:
 		var league_editor: GodotLeagueEditorView = page as GodotLeagueEditorView
-		league_editor.session = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root()), LeagueStartSession.base_choices(catalog))
+		var editor_session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root()), LeagueStartSession.base_choices(catalog))
+		league_editor.session = editor_session
+		_editor_template_id = editor_session.template_id
+		editor_session.changed.connect(func() -> void: _editor_template_id = editor_session.template_id)
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
 	elif page is GodotLeagueStartView:
 		if _league_session == null:
-			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog)
+			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog, _editor_template_id)
+		_league_session.refresh_templates()
 		(page as GodotLeagueStartView).session = _league_session
 	elif page is GodotLeagueProgressView:
 		var progress_session: LeagueProgressSession = _league_session.open_progress()
@@ -406,8 +412,8 @@ func close_settings() -> void:
 
 
 # {
-#   責務: [_input: Escで設定画面を開閉します]
-#   処理: [1: 変換中の入力欄では何もしません; 2: 設定を開閉します]
+#   責務: [_input: Escで設定画面を開閉します。今の画面が閉じるもの（開いた詳細など）を持つならそれを先に閉じます]
+#   処理: [1: 変換中の入力欄では何もしません; 2: 設定を開いていれば閉じます; 3: 今の画面がclose_on_escapeで閉じたら設定は開きません; 4: それ以外は設定を開きます]
 #   引数: [event: 入力イベント]
 #   戻り値: [void: 扱った入力は消費します]
 # }
@@ -423,9 +429,13 @@ func _input(event: InputEvent) -> void:
 		return
 	var key: InputEventKey = event as InputEventKey
 	if key.keycode == KEY_ESCAPE:
+		# 今の画面が閉じるもの（開いた詳細など）を持つなら、それだけを閉じて設定は開きません
+		var closed: bool = false
+		if not settings.visible and page != null and page.has_method("close_on_escape"):
+			closed = page.call("close_on_escape") == true
 		if settings.visible:
 			close_settings()
-		else:
+		elif not closed:
 			open_settings()
 		get_viewport().set_input_as_handled()
 	elif key.keycode == KEY_F11:

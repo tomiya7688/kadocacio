@@ -9,6 +9,7 @@ extends VBoxContainer
 var folder_selector: OptionButton
 var filter_edit: LineEdit
 var count_label: Label
+var priority_note: Label
 var detail_box: PanelContainer
 var detail_title: Label
 var detail_info: Label
@@ -45,6 +46,9 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var bar: HFlowContainer = HFlowContainer.new()
 	add_child(bar)
+	priority_note = UiLayout.label(LeagueEditorSession.PRIORITY_TEMPLATE_NOTE, 12)
+	priority_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(priority_note)
 	bar.add_child(TeamEditorWidgets.caption("フォルダ"))
 	folder_selector = OptionButton.new()
 	folder_selector.accessibility_name = "フォルダで絞込"
@@ -98,6 +102,7 @@ func _ready() -> void:
 func refresh() -> void:
 	if folder_selector == null or _session.state == null:
 		return
+	priority_note.visible = not _session.season_mode
 	_sync_folders()
 	_rows = _session.team_rows()
 	_count_placed()
@@ -157,11 +162,13 @@ func _render(force: bool) -> void:
 		return
 	_first = range.x
 	_last = range.y
+	var focus_key: String = LeagueEditorFocus.remember(content)
 	for child: Node in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
 	for index: int in range(range.x, range.y):
 		content.add_child(_build_row(_rows[index] as Dictionary, index))
+	LeagueEditorFocus.restore(content, focus_key)
 
 
 # {
@@ -228,15 +235,15 @@ func _build_cell(team: Dictionary) -> Control:
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.tooltip_text = status_text
 	texts.add_child(status)
-	var assign: Button = TeamEditorWidgets.button("外す" if selected else "追加", _actions.assign_team.bind(team_id))
+	var assign: Button = LeagueEditorFocus.mark(TeamEditorWidgets.button("外す" if selected else "追加", _actions.assign_team.bind(team_id)), "team:%s:assign" % team_id) as Button
 	assign.custom_minimum_size.x = 64
 	assign.disabled = league.is_empty()
 	cell.add_child(assign)
-	if selected and priority != league:
-		var rank: Button = TeamEditorWidgets.button("優先", _actions.priority_team.bind(team_id))
+	if selected and priority != league and _session.season_mode:
+		var rank: Button = LeagueEditorFocus.mark(TeamEditorWidgets.button("優先", _actions.priority_team.bind(team_id)), "team:%s:rank" % team_id) as Button
 		rank.custom_minimum_size.x = 60
 		cell.add_child(rank)
-	var detail: Button = TeamEditorWidgets.button("詳細", _session.open_detail.bind(team_id))
+	var detail: Button = LeagueEditorFocus.mark(TeamEditorWidgets.button("詳細", _session.open_detail.bind(team_id)), "team:%s:detail" % team_id) as Button
 	detail.custom_minimum_size.x = 60
 	cell.add_child(detail)
 	return cell

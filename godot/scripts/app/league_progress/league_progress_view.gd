@@ -122,7 +122,7 @@ func _ready() -> void:
 	# 進行中のセーブのリーグ戦編集（テンプレートは書きません）。
 	edit_tab = GodotLeagueProgressEditTab.new()
 	tabs.add_child(edit_tab)
-	edit_tab.edited.connect(refresh)
+	edit_tab.edited.connect(_on_edit_changed)
 	var actions: HBoxContainer = HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	main.add_child(actions)
@@ -490,6 +490,17 @@ func _on_back_pressed() -> void:
 		return
 	_leave_confirm = true
 	session.message = LEAVE_CONFIRM
+	refresh()
+
+
+# {
+#   責務: [_on_edit_changed: リーグ戦編集が行われた時に、離脱の確認を解いて表示を更新します]
+#   処理: [1: 離脱の確認を解きます（保存に失敗した後の編集で、もう一度押すと保存せず戻る状態を消します）; 2: 表示を更新します]
+#   引数: []
+#   戻り値: [void: 表示を更新します]
+# }
+func _on_edit_changed() -> void:
+	_leave_confirm = false
 	refresh()
 
 

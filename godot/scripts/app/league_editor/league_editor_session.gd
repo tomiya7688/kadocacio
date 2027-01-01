@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueEditorSession: リーグ編集画面の状態です。テンプレートの一覧・読込・保存・複製・改名・削除と、未保存の変更の確認、表示の選択を画面に依存せず扱います]
-#   フィールド: [locations: 保存先; base_choices: チーム選択肢; state: 編集中の状態（セーブの状態とは別）; editing: 定義の編集（LeagueEditing）; template_id: 開いているテンプレートID; entries: テンプレート一覧; message: 案内; message_is_error: 案内が失敗か; view_league: 表示中のリーグ名; view_tournament: 表示中のトーナメント名; kind: リーグかトーナメントの編集; mode: チーム配置か日程; team_folder: チームの絞込フォルダ; team_filter: チーム名の絞込; schedule_page: 日程の頁; detail_team_id: 詳細を開いているチーム（無ければ空）; _saved_key: 最後に保存した内容の照合用の文字列; _pending: 確認待ちの操作]
+#   フィールド: [locations: 保存先（読込はread_path、保存はsave_path）; unavailable: 開けないテンプレートの理由（開けている時は空）; base_choices: チーム選択肢; state: 編集中の状態（セーブの状態とは別）; editing: 定義の編集（LeagueEditing）; template_id: 開いているテンプレートID; entries: テンプレート一覧; message: 案内; message_is_error: 案内が失敗か; view_league: 表示中のリーグ名; view_tournament: 表示中のトーナメント名; kind: リーグかトーナメントの編集; mode: チーム配置か日程; team_folder: チームの絞込フォルダ; team_filter: チーム名の絞込; schedule_page: 日程の頁; detail_team_id: 詳細を開いているチーム（無ければ空）; _saved_key: 最後に保存した内容の照合用の文字列; _pending: 確認待ちの操作]
 #   補足: [テンプレートの編集はセーブを書きません（LeagueEditingの保存先はnull）。未保存は保存の失敗などで定義が保存と違う時だけ起きます。進行中の編集（season_mode）はテンプレートを書かず、編集の後に season_saver で進行中のセーブへ書きます]
 # }
 class_name LeagueEditorSession
@@ -13,6 +13,7 @@ const UNSAVED_CLOSE: String = "未保存の変更があります。もう一度�
 const DELETE_TEMPLATE_CONFIRM: String = "もう一度『削除』を押すと、このテンプレートを削除します"
 const DELETE_LEAGUE_CONFIRM: String = "もう一度『削除』を押すと、このリーグを削除します"
 const DELETE_TOURNAMENT_CONFIRM: String = "もう一度『削除』を押すと、このトーナメントを削除します"
+const PRIORITY_TEMPLATE_NOTE: String = "優先リーグはテンプレートには保存されません。進行中のリーグの『リーグ戦編集』で変更できます"
 const DEFAULT_RANK_LIMIT: int = 4
 const DEFAULT_PREFERRED_DAY: int = 40
 const SCHEDULE_PER_PAGE: int = 8
@@ -41,6 +42,10 @@ var season_mode: bool = false
 var season_saver: Callable = Callable()
 var _saved_key: String = ""
 var _pending: String = ""
+# 進行中の編集が保存できず残っているか（季節編集は照合の文字で判定できないため、この印で表します）
+var _unsaved: bool = false
+# 開けないテンプレートの理由（開けている時は空。開けない時は編集を止めます）
+var unavailable: String = ""
 
 
 # {
@@ -55,9 +60,10 @@ func _init(location: LeagueEditorLocations, choices: Array) -> void:
 	# 保存先が無い時（進行中の編集）は、テンプレートを読まずに attach_season を待ちます。
 	if location == null:
 		return
+	# 開けない時の案内は open_template の中（_enter_unavailable）で出します
 	var failure: String = open_template(LeagueTemplateFiles.DEFAULT_ID)
 	if not failure.is_empty():
-		say(failure, true)
+		return
 
 
 # {
@@ -72,6 +78,7 @@ func attach_season(season: LeagueSeasonState, saver: Callable) -> void:
 	season_saver = saver
 	editing = LeagueEditing.new(season, "", "", null, false)
 	_saved_key = _snapshot()
+	_unsaved = false
 	_pending = ""
 	detail_team_id = ""
 	schedule_page = 0
@@ -88,18 +95,21 @@ func attach_season(season: LeagueSeasonState, saver: Callable) -> void:
 # }
 func open_template(id: String) -> String:
 	var resolved: String = id if not id.is_empty() else LeagueTemplateFiles.DEFAULT_ID
-	var checked: Dictionary = LeagueTemplateFiles.load_template(resolved, locations.default_path, locations.template_dir)
-	var missing_default: bool = resolved == LeagueTemplateFiles.DEFAULT_ID and not FileAccess.file_exists(locations.default_path)
+	var checked: Dictionary = LeagueTemplateFiles.load_template(resolved, locations.read_path(), locations.template_dir)
+	var missing_default: bool = resolved == LeagueTemplateFiles.DEFAULT_ID and not FileAccess.file_exists(locations.read_path())
 	if not checked["ok"] and not missing_default:
-		return str(checked["error"])
-	var template: Dictionary = LeagueTemplateFiles.load_competition(resolved, locations.default_path, locations.template_dir)
+		var reason: String = str(checked["error"])
+		_enter_unavailable(resolved, reason)
+		return reason
+	unavailable = ""
+	var template: Dictionary = LeagueTemplateFiles.load_competition(resolved, locations.read_path(), locations.template_dir)
 	var fresh: LeagueSeasonState = LeagueSeasonState.new()
 	LeagueSaveCodec.apply_template(fresh, template)
 	LeagueTeamRefresh.new_season(fresh, base_choices)
 	state = fresh
-	editing = LeagueEditing.new(fresh, locations.default_path, locations.template_dir, null)
+	editing = LeagueEditing.new(fresh, locations.save_path, locations.template_dir, null)
 	template_id = resolved
-	entries = LeagueTemplateFiles.list_templates(locations.default_path, locations.template_dir)
+	entries = LeagueTemplateFiles.list_templates(locations.read_path(), locations.template_dir)
 	_saved_key = _snapshot()
 	_pending = ""
 	detail_team_id = ""
@@ -111,12 +121,46 @@ func open_template(id: String) -> String:
 
 
 # {
+#   責務: [_enter_unavailable: 開けないテンプレートを選んだ状態にします。編集は止め、ファイルは書きません]
+#   処理: [1: 状態と編集を空にします; 2: テンプレートIDと理由を覚えます; 3: 一覧を読み直して画面へ知らせます]
+#   引数: [id: 選んだテンプレートID; reason: 開けない理由]
+#   戻り値: [void: 状態だけを変えます]
+# }
+func _enter_unavailable(id: String, reason: String) -> void:
+	state = null
+	editing = null
+	template_id = id
+	unavailable = reason
+	entries = LeagueTemplateFiles.list_templates(locations.read_path(), locations.template_dir)
+	_saved_key = ""
+	_unsaved = false
+	_pending = ""
+	detail_team_id = ""
+	schedule_page = 0
+	view_league = ""
+	view_tournament = ""
+	say(unavailable_text(), true)
+
+
+# {
+#   責務: [can_edit: 今のテンプレートを編集できるかを返します]
+#   処理: [1: 状態と編集の両方があるかを返します]
+#   引数: []
+#   戻り値: [bool: 編集できればtrue]
+# }
+func can_edit() -> bool:
+	return state != null and editing != null
+
+
+# {
 #   責務: [is_dirty: 編集中の定義が保存済みと違うかを返します（保存の失敗で残った変更を表します）]
 #   処理: [1: 今の内容の照合用の文字と保存済みの文字を比べます]
 #   引数: []
 #   戻り値: [bool: 未保存の変更があればtrue]
 # }
 func is_dirty() -> bool:
+	if season_mode:
+		return _unsaved
 	return state != null and _snapshot() != _saved_key
 
 
@@ -140,7 +184,7 @@ func tournament_names() -> Array:
 	var names: Array = []
 	if state == null:
 		return names
-	for entry: Variant in state.tournaments:
+	for entry: Variant in (state.tournaments if state != null else []):
 		if entry is Dictionary and not str((entry as Dictionary).get("トーナメント名", "")).is_empty():
 			names.append(str((entry as Dictionary)["トーナメント名"]))
 	return names
@@ -155,7 +199,7 @@ func tournament_names() -> Array:
 func tournament_definition(name: String) -> Dictionary:
 	if state == null:
 		return {}
-	for entry: Variant in state.tournaments:
+	for entry: Variant in (state.tournaments if state != null else []):
 		if entry is Dictionary and str((entry as Dictionary).get("トーナメント名", "")) == name:
 			return entry as Dictionary
 	return {}
@@ -181,7 +225,7 @@ func schedule_fixtures() -> Array:
 	var result: Array = []
 	if state == null:
 		return result
-	for fixture: Variant in state.fixtures:
+	for fixture: Variant in (state.fixtures if state != null else []):
 		if fixture is Dictionary and str((fixture as Dictionary).get("league", "")) == view_league and str((fixture as Dictionary).get("fixture_type", "REGULAR")) == "REGULAR":
 			result.append(fixture)
 	result.sort_custom(_fixture_before)
@@ -198,7 +242,7 @@ func suggest_copy_name() -> String:
 	var existing: Dictionary = {}
 	for entry: Dictionary in entries:
 		existing[str(entry["name"])] = true
-	var base: String = "%s のコピー" % state.template_name
+	var base: String = "%s のコピー" % (state.template_name if state != null else "テンプレート")
 	var candidate: String = base
 	var number: int = 2
 	while existing.has(candidate):
@@ -220,8 +264,8 @@ func select_template(id: String) -> bool:
 		return false
 	var failure: String = open_template(id)
 	if not failure.is_empty():
-		say(failure, true)
-		return false
+		# 開けないテンプレートへも切り替えます（編集は止まり、案内は open_template が出します）
+		return true
 	say("テンプレート『%s』を開きました" % state.template_name, false)
 	return true
 
@@ -237,7 +281,6 @@ func reload_template() -> bool:
 		return false
 	var failure: String = open_template(template_id)
 	if not failure.is_empty():
-		say(failure, true)
 		return false
 	say("保存済みの内容を読み込みました", false)
 	return true
@@ -250,13 +293,16 @@ func reload_template() -> bool:
 #   戻り値: [bool: 保存できたらtrue]
 # }
 func save_template() -> bool:
-	var saved: Dictionary = LeagueTemplateFiles.save_template(template_id, state.template_name, state.definitions, state.tournaments, locations.default_path, locations.template_dir)
+	if not can_edit():
+		say(unavailable_text(), true)
+		return false
+	var saved: Dictionary = LeagueTemplateFiles.save_template(template_id, state.template_name, state.definitions, state.tournaments, locations.save_path, locations.template_dir)
 	if not saved["ok"]:
 		say(str(saved["error"]), true)
 		return false
 	_saved_key = _snapshot()
 	_pending = ""
-	entries = LeagueTemplateFiles.list_templates(locations.default_path, locations.template_dir)
+	entries = LeagueTemplateFiles.list_templates(locations.read_path(), locations.template_dir)
 	say("テンプレートを保存しました", false)
 	return true
 
@@ -268,12 +314,16 @@ func save_template() -> bool:
 #   戻り値: [bool: 複製して開けたらtrue]
 # }
 func duplicate_template(name: String) -> bool:
+	if not can_edit():
+		say(unavailable_text(), true)
+		return false
 	var wanted: String = LeagueTemplateFiles.py_strip(name)
-	if wanted.is_empty():
+	# 空か今の名前と同じなら提案名にします（Pythonと同じ）
+	if wanted.is_empty() or wanted == state.template_name:
 		wanted = suggest_copy_name()
 	if not discard_gate("duplicate"):
 		return false
-	var created: Dictionary = LeagueTemplateFiles.create_template(wanted, {"リーグ一覧": state.definitions, "トーナメント一覧": state.tournaments}, locations.default_path, locations.template_dir)
+	var created: Dictionary = LeagueTemplateFiles.create_template(wanted, {"リーグ一覧": state.definitions, "トーナメント一覧": state.tournaments}, locations.save_path, locations.template_dir)
 	if not created["ok"]:
 		say(str(created["error"]), true)
 		return false
@@ -294,7 +344,7 @@ func duplicate_template(name: String) -> bool:
 func rename_template(name: String) -> bool:
 	if not discard_gate("rename"):
 		return false
-	var failure: String = LeagueTemplateFiles.rename_template(template_id, name, locations.default_path, locations.template_dir)
+	var failure: String = LeagueTemplateFiles.rename_template(template_id, name, locations.save_path, locations.template_dir)
 	if not failure.is_empty():
 		say(failure, true)
 		return false
@@ -387,17 +437,19 @@ func is_pending(key: String) -> bool:
 #   戻り値: [bool: 成功ならtrue]
 # }
 func finish_edit(failure: String, success: String) -> bool:
+	_pending = ""
 	if not failure.is_empty():
 		say(failure, true)
 		return false
-	_saved_key = _snapshot()
-	_pending = ""
-	# 進行中の編集は成功の後にセーブへ書きます。書けなければ反映済みの内容と理由を両方出します。
+	# 進行中の編集は成功の後にセーブへ書きます。書けなければ保存済みの照合を更新せず、未保存の印を残します。
 	if season_saver.is_valid():
 		var error: String = str(season_saver.call())
 		if not error.is_empty():
+			_unsaved = true
 			say("%s。ただし保存できませんでした：%s" % [success, error], true)
 			return true
+		_unsaved = false
+	_saved_key = _snapshot()
 	say(success, false)
 	return true
 
@@ -421,6 +473,7 @@ func say(text: String, is_error: bool) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func set_kind(value: String) -> void:
+	_pending = ""
 	kind = value
 	schedule_page = 0
 	detail_team_id = ""
@@ -434,6 +487,7 @@ func set_kind(value: String) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func set_mode(value: String) -> void:
+	_pending = ""
 	mode = value
 	schedule_page = 0
 	detail_team_id = ""
@@ -447,6 +501,7 @@ func set_mode(value: String) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func select_league(name: String) -> void:
+	_pending = ""
 	if league_names().has(name):
 		view_league = name
 		schedule_page = 0
@@ -460,6 +515,7 @@ func select_league(name: String) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func cycle_league(amount: int) -> void:
+	_pending = ""
 	var names: Array = league_names()
 	if names.is_empty():
 		return
@@ -474,6 +530,7 @@ func cycle_league(amount: int) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func select_tournament(name: String) -> void:
+	_pending = ""
 	if tournament_names().has(name):
 		view_tournament = name
 		changed.emit()
@@ -486,6 +543,7 @@ func select_tournament(name: String) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func cycle_tournament(amount: int) -> void:
+	_pending = ""
 	var names: Array = tournament_names()
 	if names.is_empty():
 		return
@@ -500,6 +558,7 @@ func cycle_tournament(amount: int) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func set_team_filter(folder: String, text: String) -> void:
+	_pending = ""
 	team_folder = folder
 	team_filter = text
 	changed.emit()
@@ -512,6 +571,7 @@ func set_team_filter(folder: String, text: String) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func open_detail(team_id: String) -> void:
+	_pending = ""
 	detail_team_id = team_id
 	changed.emit()
 
@@ -523,6 +583,7 @@ func open_detail(team_id: String) -> void:
 #   戻り値: [void: 表示だけを変えます]
 # }
 func set_schedule_page(page: int) -> void:
+	_pending = ""
 	schedule_page = maxi(0, page)
 	changed.emit()
 
@@ -534,6 +595,8 @@ func set_schedule_page(page: int) -> void:
 #   戻り値: [String: 照合用の文字（状態が無ければ空）]
 # }
 func _snapshot() -> String:
+	if state == null:
+		return ""
 	if state == null:
 		return ""
 	return JSON.stringify({"name": state.template_name, "leagues": state.definitions, "tournaments": state.tournaments})
@@ -565,3 +628,15 @@ static func _fixture_before(left: Variant, right: Variant) -> bool:
 	if JsonValue.integer(a.get("round", 0)) != JsonValue.integer(b.get("round", 0)):
 		return JsonValue.integer(a.get("round", 0)) < JsonValue.integer(b.get("round", 0))
 	return str(a.get("home_name", "")) < str(b.get("home_name", ""))
+
+
+# {
+#   責務: [_unavailable_text: 編集できない理由の文を返します]
+#   処理: [1: 開けない理由があればそれを返します; 2: 無ければ一般の文を返します]
+#   引数: []
+#   戻り値: [String: 理由の文]
+# }
+func unavailable_text() -> String:
+	if unavailable.is_empty():
+		return "テンプレートを開けないため編集できません"
+	return "テンプレートを開けないため編集できません：%s" % unavailable

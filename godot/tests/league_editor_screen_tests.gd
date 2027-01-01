@@ -34,6 +34,11 @@ func _initialize() -> void:
 	await _test_no_tournament()
 	await _test_template_note()
 	await _test_progress_edit_tab()
+	await _test_progress_leave_after_edit()
+	await _test_focus_restored()
+	await _test_broken_template_screen()
+	await _test_priority_note()
+	await _test_single_line_labels()
 	print("KADOCALCIO_LEAGUE_EDITOR_SCREEN_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -296,7 +301,7 @@ func _test_progress_edit_tab() -> void:
 	for index: int in 4:
 		actions.assign_team(str(ids[index]))
 	session.save_template()
-	var template_path: String = session.locations.default_path
+	var template_path: String = session.locations.save_path
 	var template_before: String = FileAccess.get_file_as_string(template_path)
 	var template: Dictionary = LeagueTemplateFiles.load_competition(LeagueTemplateFiles.DEFAULT_ID, template_path, session.locations.template_dir)
 	var store: LeagueSaveStore = LeagueSaveStore.new(session.locations.data_root.path_join("user_data/saves"), template, session.base_choices)
@@ -376,3 +381,164 @@ func _test_layout(size: Vector2) -> void:
 			overflow += 1
 	_expect(overflow == 0, "buttons stay inside the width at %dx%d" % [int(size.x), int(size.y)])
 	_expect(view.heading.size.x <= size.x + 1.0, "the heading is kept inside the width at %dx%d" % [int(size.x), int(size.y)])
+
+
+# {
+#   責務: [_test_progress_leave_after_edit: 保存に失敗した後の編集で、もう一度の戻る操作が保存せず戻る確認に戻ることを確かめます]
+#   処理: [1: 進行中のセーブを作って画面を開きます; 2: 保存を失敗させて戻るを押し、確認を出します; 3: 編集すると確認が消え、次の戻るは再び確認になることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_progress_leave_after_edit() -> void:
+	var session: LeagueEditorSession = _session("progress_leave", 6)
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	actions.add_league("A")
+	session.save_template()
+	var template: Dictionary = LeagueTemplateFiles.load_competition(LeagueTemplateFiles.DEFAULT_ID, session.locations.save_path, session.locations.template_dir)
+	var store: LeagueSaveStore = LeagueSaveStore.new(session.locations.data_root.path_join("user_data/saves"), template, session.base_choices)
+	var created: Dictionary = store.create_new_save("離脱テスト", template)
+	var progress: LeagueProgressSession = LeagueProgressSession.new(store, created["state"] as LeagueSeasonState)
+	var progress_view: GodotLeagueProgressView = GodotLeagueProgressView.new()
+	progress_view.session = progress
+	_holder.add_child(progress_view)
+	await _settle()
+	var leaves: Array[int] = [0]
+	progress_view.back_requested.connect(func() -> void: leaves[0] = leaves[0] + 1)
+	progress.store.failed_save_path = progress.store.save_path
+	progress_view._on_back_pressed()
+	_expect(leaves[0] == 0 and progress_view._leave_confirm, "a back press after a failed save asks for confirmation")
+	var edit_actions: LeagueEditorActions = LeagueEditorActions.new(progress_view.edit_tab.edit)
+	_expect(edit_actions.add_league("画面離脱"), "an edit in the progress tab is applied in memory")
+	_expect(not progress_view._leave_confirm, "an edit clears the leave confirmation")
+	progress_view._on_back_pressed()
+	_expect(leaves[0] == 0 and progress_view._leave_confirm, "the back press after an edit asks again instead of leaving")
+	progress.store.failed_save_path = ""
+	_holder.remove_child(progress_view)
+	progress_view.queue_free()
+
+
+# {
+#   責務: [_test_focus_restored: 行を作り直した後も、キーボードのフォーカスが同じ操作の部品へ戻ることを確かめます]
+#   処理: [1: チームの追加ボタンにフォーカスを置きます; 2: 押して行が作り直された後のフォーカスを見ます; 3: 同じ操作の部品に戻っていることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_focus_restored() -> void:
+	var session: LeagueEditorSession = _session("focus", 12)
+	LeagueEditorActions.new(session).add_league("A")
+	var view: GodotLeagueEditorView = await _mount(session)
+	var buttons: Array = []
+	_buttons(view, buttons)
+	var target: Button = null
+	for item: Variant in buttons:
+		if str((item as Node).get_meta(LeagueEditorFocus.META_KEY, "")) == "team:team000:assign":
+			target = item as Button
+	_expect(target != null, "the first team row has a marked add button")
+	if target == null:
+		return
+	target.grab_focus()
+	await _settle()
+	target.pressed.emit()
+	await _settle()
+	var owner: Control = view.get_viewport().gui_get_focus_owner()
+	_expect(owner != null and str(owner.get_meta(LeagueEditorFocus.META_KEY, "")) == "team:team000:assign", "focus returns to the same team button after the rows are rebuilt")
+
+
+# {
+#   責務: [_test_broken_template_screen: 開けない標準テンプレートの画面が、一覧を出し、編集の操作を無効にし、落ちないことを確かめます]
+#   処理: [1: 壊れた標準テンプレートを置いて画面を開きます; 2: 一覧に項目があり、保存と名前変更が無効なことを確かめます; 3: 理由が案内に出ることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_broken_template_screen() -> void:
+	var folder: String = _root.path_join("broken_screen")
+	var config: String = folder.path_join("user_data/config")
+	DirAccess.make_dir_recursive_absolute(config)
+	var writer: FileAccess = FileAccess.open(config.path_join("leagues.json"), FileAccess.WRITE)
+	writer.store_string("{ 壊れ")
+	writer.close()
+	var session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(folder), [])
+	var view: GodotLeagueEditorView = await _mount(session)
+	_expect(view.template_bar.selector.item_count >= 1, "the unavailable template is still listed")
+	var buttons: Array = []
+	_buttons(view.template_bar, buttons)
+	var save_disabled: bool = false
+	for item: Variant in buttons:
+		if (item as Button).text == "保存":
+			save_disabled = (item as Button).disabled
+	_expect(save_disabled, "the save button is disabled while the template is unavailable")
+	_expect(session.message_is_error and session.message.find("開けない") >= 0, "the reason for the unavailable template is shown")
+
+
+# {
+#   責務: [_test_priority_note: テンプレートでは優先ボタンを出さず、注記を出すことを確かめます]
+#   処理: [1: チームを入れたリーグを開きます; 2: 注記が出て、優先ボタンが無いことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_priority_note() -> void:
+	var session: LeagueEditorSession = _session("priority_note", 12)
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	actions.add_league("A")
+	actions.add_league("B")
+	session.select_league("A")
+	actions.assign_team("team000")
+	session.select_league("B")
+	actions.assign_team("team000")
+	var view: GodotLeagueEditorView = await _mount(session)
+	_expect(view.body.team_panel.priority_note.visible, "the template shows that priority is not saved")
+	var buttons: Array = []
+	_buttons(view.body.team_panel, buttons)
+	var priority_buttons: int = 0
+	for item: Variant in buttons:
+		if (item as Button).text == "優先":
+			priority_buttons += 1
+	_expect(priority_buttons == 0, "no priority button is shown in the template")
+
+
+# {
+#   責務: [_test_single_line_labels: 「第N節」と前年順位の文字が縦に折り返さないことを確かめます]
+#   処理: [1: 日程の行と前年順位の行を作って画面を開きます; 2: それぞれの文字が1行に収まることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_single_line_labels() -> void:
+	var session: LeagueEditorSession = _session("single_line", 12)
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	actions.add_league("A")
+	for index: int in 4:
+		session.select_league("A")
+		actions.assign_team("team%03d" % index)
+	var view: GodotLeagueEditorView = await _mount(session)
+	session.set_mode(LeagueEditorSession.MODE_SCHEDULE)
+	await _settle()
+	var round_lines_ok: bool = true
+	var labels: Array = []
+	_labels(view.body.schedule_panel, labels)
+	var round_count: int = 0
+	for item: Variant in labels:
+		var text: String = (item as Label).text
+		if text.begins_with("第") and text.ends_with("節"):
+			round_count += 1
+			round_lines_ok = round_lines_ok and (item as Label).get_line_count() == 1
+	_expect(round_count > 0 and round_lines_ok, "the round label stays on one line")
+	session.set_mode(LeagueEditorSession.MODE_TEAMS)
+	session.set_kind(LeagueEditorSession.KIND_TOURNAMENT)
+	actions.add_tournament("T")
+	actions.toggle_mode()
+	await _settle()
+	var rank_lines: int = view.body.tournament_panel.rank_label.get_line_count()
+	_expect(rank_lines == 1, "the previous-year rank text stays on one line")
+
+
+# {
+#   責務: [_labels: 根の下のLabelを集めます]
+#   処理: [1: 子を順にたどり、Labelを出力に入れます]
+#   引数: [node: 探す根; out: 集める配列]
+#   戻り値: [void: 配列に追加します]
+# }
+func _labels(node: Node, out: Array) -> void:
+	for child: Node in node.get_children():
+		if child is Label:
+			out.append(child)
+		_labels(child, out)

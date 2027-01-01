@@ -13,6 +13,7 @@ const EMPTY_TEXT: String = "セーブデータはまだありません"
 
 var session: LeagueStartSession
 var name_field: LineEdit
+var template_bar: LeagueEditorTemplateBar
 var create_button: Button
 var save_list: ItemList
 var resume_button: Button
@@ -33,6 +34,9 @@ func _ready() -> void:
 	if session == null:
 		session = LeagueStartSession.new(MigrationPaths.data_root(), null)
 	var column: VBoxContainer = UiLayout.page(self, HEADING)
+	# 新規作成に使うテンプレートを選びます（編集画面と同じ帯。保存と読込は出しません）
+	template_bar = LeagueEditorTemplateBar.new(session.templates, true)
+	column.add_child(template_bar)
 	var entry: HBoxContainer = HBoxContainer.new()
 	entry.add_theme_constant_override("separation", 12)
 	column.add_child(entry)
@@ -159,6 +163,8 @@ func _update_buttons() -> void:
 	var has_selection: bool = not info.is_empty()
 	var loadable: bool = has_selection and (info["errors"] as Array).is_empty()
 	resume_button.disabled = not loadable
+	# 開けないテンプレートからは新規作成しません
+	create_button.disabled = session.templates.state == null
 	delete_button.disabled = not has_selection
 	progress_button.disabled = session.current_state == null
 	var confirming: bool = has_selection and session.pending_delete == str(info["file_name"])

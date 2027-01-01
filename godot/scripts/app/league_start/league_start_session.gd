@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueStartSession: リーグ戦を開始する画面の状態です。セーブの一覧・新規作成・再開・削除の確認を、画面に依存せず扱います]
-#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
+#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
 #   補足: [一覧を開いただけではファイルを書きません。旧単独セーブの移行は行いません]
 # }
 class_name LeagueStartSession
@@ -11,6 +11,8 @@ const DELETE_CONFIRM: String = "もう一度『削除する』を押すと削除
 const DELETED: String = "セーブデータを削除しました"
 
 var store: LeagueSaveStore
+# テンプレートの選択・複製・改名・削除に使う状態（開けない時は理由を持ちます）
+var templates: LeagueEditorSession
 var current_state: LeagueSeasonState = null
 var current_file: String = ""
 var pending_delete: String = ""
@@ -19,16 +21,42 @@ var pending_delete: String = ""
 # {
 #   責務: [_init: データ基準からセーブ置き場・テンプレート・選択肢を組み立てます]
 #   処理: [1: 標準テンプレートの保存先を決めます（user_data/config/leagues.json があればそれ、無ければ leagues.json）; 2: テンプレートを読みます; 3: 選択肢を作り、セーブ置き場を作ります]
-#   引数: [data_root: データ基準のOS絶対パス; catalog: 読込済みのチーム一覧（nullなら選択肢は空）]
+#   引数: [data_root: データ基準のOS絶対パス; catalog: 読込済みのチーム一覧（nullなら選択肢は空）; preferred_template: 最初に選ぶテンプレートID（一覧に無ければ標準）]
 #   戻り値: [void: ファイルは作りません]
 # }
-func _init(data_root: String, catalog: TeamCatalog) -> void:
+func _init(data_root: String, catalog: TeamCatalog, preferred_template: String = "") -> void:
 	var config: String = data_root.path_join("user_data/config")
 	var default_path: String = config.path_join("leagues.json")
 	if not FileAccess.file_exists(default_path):
 		default_path = data_root.path_join("leagues.json")
 	var template: Dictionary = LeagueTemplateFiles.load_competition("", default_path, config.path_join("league_templates"))
 	store = LeagueSaveStore.new(data_root.path_join("user_data/saves"), template, base_choices(catalog))
+	templates = LeagueEditorSession.new(LeagueEditorLocations.new(data_root), base_choices(catalog))
+	if not preferred_template.is_empty() and _has_template(preferred_template):
+		templates.open_template(preferred_template)
+
+
+# {
+#   責務: [refresh_templates: テンプレートの一覧を読み直します（編集画面で変わった内容を反映します）]
+#   処理: [1: 今選んでいるテンプレートを開き直します（消えていれば理由が残ります）]
+#   引数: []
+#   戻り値: [void: 状態だけを変えます]
+# }
+func refresh_templates() -> void:
+	templates.open_template(templates.template_id)
+
+
+# {
+#   責務: [_has_template: 指定のテンプレートIDが一覧にあるかを返します]
+#   処理: [1: 一覧の項目のIDを順に比べます]
+#   引数: [id: テンプレートID]
+#   戻り値: [bool: あればtrue]
+# }
+func _has_template(id: String) -> bool:
+	for entry: Dictionary in templates.entries:
+		if str(entry["id"]) == id:
+			return true
+	return false
 
 
 # {
@@ -67,7 +95,11 @@ func list_saves() -> Array:
 #   戻り値: [Dictionary: ok・message]
 # }
 func create(name: String) -> Dictionary:
-	var result: Dictionary = store.create_new_save(name)
+	if templates.state == null:
+		return {"ok": false, "message": templates.unavailable_text()}
+	# 選んだテンプレートを保存済みの内容から読み、新しいセーブの元にします
+	var template: Dictionary = LeagueTemplateFiles.load_competition(templates.template_id, templates.locations.read_path(), templates.locations.template_dir)
+	var result: Dictionary = store.create_new_save(name, template)
 	if not result["ok"]:
 		var reason: String = str(result["error"])
 		return {"ok": false, "message": reason if not reason.is_empty() else "新しいセーブを作成できません"}

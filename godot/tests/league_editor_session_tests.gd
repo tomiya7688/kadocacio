@@ -30,6 +30,11 @@ func _initialize() -> void:
 	_test_start_uses_edited_template()
 	_test_large_team_list()
 	_test_season_edits()
+	_test_bundled_file_is_not_overwritten()
+	_test_pending_confirm_resets()
+	_test_duplicate_same_name()
+	_test_broken_standard_template()
+	_test_start_uses_selected_template()
 	print("KADOCALCIO_LEAGUE_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -97,7 +102,7 @@ func _test_open_and_locations() -> void:
 	_expect(not session.is_dirty(), "freshly opened template is clean")
 	var first_is_default: bool = session.entries[0]["is_default"]
 	_expect(session.entries.size() >= 1 and first_is_default, "standard entry listed first")
-	_expect(session.locations.default_path.begins_with(_root), "standard save path stays in the temp root")
+	_expect(session.locations.save_path.begins_with(_root), "standard save path stays in the temp root")
 	_expect(session.locations.template_dir.begins_with(_root), "template folder stays in the temp root")
 	_expect(session.league_names().size() == 5, "default template has five leagues")
 
@@ -135,8 +140,9 @@ func _test_league_operations() -> void:
 	_expect(not actions.priority_team("team002") and session.message_is_error, "priority on a non-member is refused")
 	session.select_league("Cリーグ")
 	_expect(actions.assign_team("team001"), "team joins a second league")
-	_expect(actions.priority_team("team001"), "priority is changed to the shown league")
-	_expect(str(session.state.league_memberships["team001"]) == "Cリーグ", "priority league is stored")
+	# テンプレートには優先の欄が無いため、テンプレートの編集では優先を変えず、理由を出します（保存すると失われるため）
+	_expect(not actions.priority_team("team001") and session.message == LeagueEditorSession.PRIORITY_TEMPLATE_NOTE, "priority is refused in the template with the reason")
+	_expect(str(session.state.league_memberships.get("team001", "")) != "Cリーグ", "priority is not changed in the template")
 	session.select_league("Eリーグ")
 	_expect(not actions.delete_league() and session.is_pending("delete_league:Eリーグ"), "first delete press asks for confirmation")
 	_expect(session.message == LeagueEditorSession.DELETE_LEAGUE_CONFIRM, "confirmation text is shown")
@@ -318,10 +324,10 @@ func _test_season_edits() -> void:
 	for index: int in 4:
 		actions.assign_team(str(ids[index]))
 	session.save_template()
-	var template_path: String = session.locations.default_path
+	var template_path: String = session.locations.save_path
 	var template_before: String = FileAccess.get_file_as_string(template_path)
 	# 進行中のセーブは、保存したテンプレートから新規作成の経路（LeagueSaveStore）で作ります。
-	var template: Dictionary = LeagueTemplateFiles.load_competition(LeagueTemplateFiles.DEFAULT_ID, session.locations.default_path, session.locations.template_dir)
+	var template: Dictionary = LeagueTemplateFiles.load_competition(LeagueTemplateFiles.DEFAULT_ID, session.locations.save_path, session.locations.template_dir)
 	var store: LeagueSaveStore = LeagueSaveStore.new(session.locations.data_root.path_join("user_data/saves"), template, session.base_choices)
 	var created: Dictionary = store.create_new_save("進行中テスト", template)
 	var created_ok: bool = created["ok"]
@@ -351,6 +357,10 @@ func _test_season_edits() -> void:
 	progress.store.failed_save_path = progress.store.save_path
 	_expect(season_actions.shift_fixture(fixture_id, 1), "the edit is applied in memory when the save fails")
 	_expect(season.message_is_error and season.message.find("保存できませんでした") >= 0, "the save failure reason is shown")
+	_expect(season.is_dirty(), "the unsaved mark stays after a failed save")
+	_expect(not season.request_close(), "closing asks for confirmation while the edit is unsaved")
+	_expect(season_actions.add_league("D"), "a later edit is applied in memory while the save still fails")
+	_expect(season.is_dirty(), "a later edit that also fails to save keeps the unsaved mark")
 	progress.store.failed_save_path = ""
 	# 開幕後は一部の編集を拒否し、理由を出します（試合を1つ消化したことにして確かめます）。
 	var played: Dictionary = _first_open_fixture(progress.state, "A")
@@ -414,3 +424,171 @@ func _count_teams(rows: Array) -> int:
 		if row["kind"] == "teams":
 			count += (row["teams"] as Array).size()
 	return count
+
+
+# {
+#   責務: [_test_bundled_file_is_not_overwritten: 同梱のleagues.jsonが無い利用者の設定では、編集の保存先を利用者の設定にし、同梱の中身を変えないことを確かめます]
+#   処理: [1: 利用者の設定を作り、その内容を同梱の代わりに置きます; 2: 利用者の設定を消して同梱だけにします; 3: 追加して保存し、同梱の中身が同じで利用者の設定ができたことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_bundled_file_is_not_overwritten() -> void:
+	var source: LeagueEditorSession = _fresh_session("bundled_source", 6)
+	source.save_template()
+	var text: String = FileAccess.get_file_as_string(_root.path_join("bundled_source/user_data/config/leagues.json"))
+	var folder: String = _root.path_join("bundled_user")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var bundled: String = folder.path_join("leagues.json")
+	var writer: FileAccess = FileAccess.open(bundled, FileAccess.WRITE)
+	writer.store_string(text)
+	writer.close()
+	var choices: Array = []
+	for index: int in 6:
+		choices.append(_team(index, "teams/group%d" % (index % 3)))
+	var session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(folder), choices)
+	_expect(session.state != null, "the bundled template opens when the user config is missing")
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	_expect(actions.add_league("同梱テスト"), "a league can be added to the bundled template copy")
+	_expect(session.save_template(), "saving the edited template succeeds")
+	_expect(FileAccess.get_file_as_string(bundled) == text, "the bundled leagues.json bytes are unchanged after editing")
+	_expect(FileAccess.file_exists(folder.path_join("user_data/config/leagues.json")), "the edit is saved to the user config path")
+
+
+# {
+#   責務: [_test_pending_confirm_resets: 二度押しの確認が、別の操作や成否の結果で消えることを確かめます]
+#   処理: [1: 閉じるを一度押して確認にします; 2: 表示の切替で確認が消えることを確かめます; 3: 成功した編集と失敗した編集でも確認が消えることを確かめます; 4: 削除の確認が同じ規則で消えることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_pending_confirm_resets() -> void:
+	var session: LeagueEditorSession = _fresh_session("pending", 6)
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	# 保存先に同じ名前のフォルダを置いて書けない状態にし、失敗した編集で未保存の変更を作ります。
+	var blocked: String = session.locations.save_path
+	DirAccess.make_dir_recursive_absolute(blocked)
+	_expect(not actions.add_league("確認A"), "a league cannot be saved while the save path is blocked")
+	_expect(session.is_dirty(), "the failed edit leaves an unsaved change")
+	_expect(not session.request_close(), "closing asks for confirmation first")
+	_expect(session.is_pending("close"), "the close confirmation is pending")
+	session.set_kind("tournament")
+	_expect(not session.is_pending("close"), "a view change clears the pending close")
+	_expect(not session.request_close(), "closing asks again after the view change")
+	_expect(not actions.add_league("確認B"), "the edit still fails while blocked")
+	_expect(not session.is_pending("close"), "a failed edit clears the pending close")
+	_expect(not session.request_close(), "closing is armed again before the save succeeds")
+	DirAccess.remove_absolute(blocked)
+	_expect(actions.add_league("確認C"), "the edit succeeds once the save path is free")
+	_expect(not session.is_dirty(), "a successful save clears the unsaved mark")
+	_expect(not session.is_pending("close"), "a successful edit clears the pending close")
+	var names: Array = session.league_names()
+	var target: String = str(names[0])
+	session.select_league(target)
+	_expect(not actions.delete_league(), "the first press on delete asks for confirmation")
+	_expect(session.is_pending("delete_league:" + target), "the delete confirmation is pending")
+	session.select_league(str(names[1]))
+	_expect(not session.is_pending("delete_league:" + target), "selecting another league clears the delete confirmation")
+	session.select_league(target)
+	_expect(not actions.delete_league(), "delete asks again after the selection changed")
+	session.select_league(target)
+	_expect(not actions.rename_league(""), "a failed edit is refused")
+	_expect(not session.is_pending("delete_league:" + target), "a failed edit clears the delete confirmation")
+
+
+# {
+#   責務: [_individual_copy: 個別テンプレートを1つ作り、指定のフォルダへ同じ内容で置きます]
+#   処理: [1: 別の一時フォルダで複製して個別テンプレートを作ります; 2: その内容を指定のフォルダへ同じファイル名で書きます]
+#   引数: [target_dir: 個別テンプレートを置くフォルダ]
+#   戻り値: [Dictionary: id（テンプレートID）と name（名前）]
+# }
+func _individual_copy(target_dir: String) -> Dictionary:
+	var source: LeagueEditorSession = _fresh_session("individual_source", 6)
+	source.duplicate_template("個別テンプレート")
+	var id: String = source.template_id
+	var text: String = FileAccess.get_file_as_string(source.locations.template_dir.path_join(id + ".json"))
+	DirAccess.make_dir_recursive_absolute(target_dir)
+	_write(target_dir.path_join(id + ".json"), text)
+	return {"id": id, "name": source.state.template_name}
+
+
+# {
+#   責務: [_write: 文字をファイルへ書きます]
+#   処理: [1: ファイルを開いて書き、閉じます]
+#   引数: [path: 書くファイル; text: 中身]
+#   戻り値: [void: ファイルを書きます]
+# }
+func _write(path: String, text: String) -> void:
+	var writer: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	writer.store_string(text)
+	writer.close()
+
+
+# {
+#   責務: [_test_duplicate_same_name: 複製の名前が今の名前と同じでも、提案名で複製できることを確かめます]
+#   処理: [1: 今の名前をそのまま複製に使います; 2: 複製できて、提案名が使われ、複製が開かれていることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_duplicate_same_name() -> void:
+	var session: LeagueEditorSession = _fresh_session("dup_same", 6)
+	var original: String = session.state.template_name
+	_expect(session.duplicate_template(original), "a copy is made when the name equals the current name")
+	_expect(session.state.template_name != original and session.state.template_name.begins_with(original), "the suggested copy name is used")
+	_expect(session.template_id != LeagueTemplateFiles.DEFAULT_ID, "the copy is opened")
+
+
+# {
+#   責務: [_test_broken_standard_template: 壊れた標準テンプレートでも一覧と切替は使え、編集と上書きは止まることを確かめます]
+#   処理: [1: 壊れた標準と個別のテンプレートを置きます; 2: 開けない理由と編集の停止を確かめます; 3: 壊れたファイルが変わらないことと、個別へ切り替えられることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_broken_standard_template() -> void:
+	var folder: String = _root.path_join("broken")
+	var config: String = folder.path_join("user_data/config")
+	var templates: String = config.path_join("league_templates")
+	DirAccess.make_dir_recursive_absolute(templates)
+	var broken_text: String = "{ 壊れたJSON"
+	_write(config.path_join("leagues.json"), broken_text)
+	var individual: Dictionary = _individual_copy(templates)
+	var id: String = str(individual["id"])
+	var choices: Array = []
+	for index: int in 6:
+		choices.append(_team(index, "teams/group%d" % (index % 3)))
+	var session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(folder), choices)
+	_expect(session.state == null and not session.unavailable.is_empty(), "a broken standard template opens as unavailable with a reason")
+	_expect(session.entries.size() >= 2, "the broken standard and the individual templates are still listed")
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	_expect(not actions.add_league("壊れ中"), "editing is refused while the template is unavailable")
+	_expect(session.message_is_error and session.message.find("開けない") >= 0, "the refusal reason is shown")
+	_expect(not session.save_template(), "saving is refused while the template is unavailable")
+	_expect(FileAccess.get_file_as_string(config.path_join("leagues.json")) == broken_text, "the broken standard file is not overwritten")
+	_expect(session.select_template(id), "switching to an individual template is allowed")
+	_expect(session.state != null and session.template_id == id and session.can_edit(), "the individual template opens for editing")
+	_expect(session.select_template(LeagueTemplateFiles.DEFAULT_ID) and session.state == null, "switching back to the broken standard is allowed")
+
+
+# {
+#   責務: [_test_start_uses_selected_template: リーグ戦を開始が、選んだテンプレートから新規セーブを作り、開けない時は止まることを確かめます]
+#   処理: [1: 個別テンプレートを選んだ開始の状態を作ります; 2: 新規作成の元が選んだテンプレートの名前であることを確かめます; 3: 壊れた標準では新規作成を止めることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_start_uses_selected_template() -> void:
+	var folder: String = _root.path_join("start_template")
+	var templates: String = folder.path_join("user_data/config/league_templates")
+	DirAccess.make_dir_recursive_absolute(templates)
+	var individual: Dictionary = _individual_copy(templates)
+	var start: LeagueStartSession = LeagueStartSession.new(folder, null, str(individual["id"]))
+	_expect(start.templates.template_id == str(individual["id"]), "the start screen selects the last template the editor opened")
+	var created: Dictionary = start.create("開始テスト")
+	var created_ok: bool = created["ok"]
+	_expect(created_ok, "a save is created from the selected template")
+	_expect(start.current_state != null and start.current_state.template_name == str(individual["name"]), "the new save uses the selected template")
+	var broken: String = _root.path_join("start_broken")
+	var config: String = broken.path_join("user_data/config")
+	DirAccess.make_dir_recursive_absolute(config)
+	_write(config.path_join("leagues.json"), "{ 壊れ")
+	var broken_start: LeagueStartSession = LeagueStartSession.new(broken, null, "")
+	var refused: Dictionary = broken_start.create("止まる")
+	var refused_ok: bool = refused["ok"]
+	_expect(not refused_ok and str(refused["message"]).find("開けない") >= 0, "a save is not created from a broken standard template")

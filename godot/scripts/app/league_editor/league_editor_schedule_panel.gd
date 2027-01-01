@@ -70,6 +70,7 @@ func refresh() -> void:
 	var last_page: int = maxi(0, ceili(float(fixtures.size()) / per_page) - 1)
 	if _session.schedule_page > last_page:
 		_session.schedule_page = last_page
+	var focus_key: String = LeagueEditorFocus.remember(list_box)
 	for child: Node in list_box.get_children():
 		list_box.remove_child(child)
 		child.queue_free()
@@ -78,6 +79,7 @@ func refresh() -> void:
 	var start: int = _session.schedule_page * per_page
 	for fixture: Variant in fixtures.slice(start, start + per_page):
 		list_box.add_child(_build_row(fixture as Dictionary))
+	LeagueEditorFocus.restore(list_box, focus_key)
 	page_label.text = "%d/%d" % [_session.schedule_page + 1, last_page + 1]
 	prev_button.disabled = _session.schedule_page <= 0
 	next_button.disabled = _session.schedule_page >= last_page
@@ -107,6 +109,9 @@ func _build_row(fixture: Dictionary) -> Control:
 	row.add_theme_constant_override("separation", 6)
 	var round_label: Label = UiLayout.label("第%d節" % JsonValue.integer(fixture.get("round", 0)), 13)
 	round_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	# 1行で出します（「第N節」が縦に折り返さないように、幅も確保します）
+	round_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	round_label.custom_minimum_size = Vector2(72, 0)
 	row.add_child(round_label)
 	# 対戦名は空きいっぱいまで出し、入りきらない時だけ省略記号にします（全文はツールチップで見せます）。
 	var full_match: String = "%s vs %s" % [str(fixture.get("home_name", "")), str(fixture.get("away_name", ""))]
@@ -123,11 +128,11 @@ func _build_row(fixture: Dictionary) -> Control:
 	day_box.add_theme_constant_override("separation", 4)
 	row.add_child(day_box)
 	for amount: int in [-7, -1]:
-		day_box.add_child(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)))
+		day_box.add_child(LeagueEditorFocus.mark(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)), "fixture:%s:%d" % [fixture_id, amount]))
 	var day_label: Label = UiLayout.label("%d日目" % JsonValue.integer(fixture.get("day", 0)), 14)
 	day_label.custom_minimum_size = Vector2(80, 0)
 	day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	day_box.add_child(day_label)
 	for amount: int in [1, 7]:
-		day_box.add_child(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)))
+		day_box.add_child(LeagueEditorFocus.mark(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)), "fixture:%s:%d" % [fixture_id, amount]))
 	return row

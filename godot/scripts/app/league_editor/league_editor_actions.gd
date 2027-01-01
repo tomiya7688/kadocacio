@@ -26,6 +26,8 @@ func _init(session: LeagueEditorSession) -> void:
 #   戻り値: [bool: 追加できたらtrue]
 # }
 func add_league(name: String) -> bool:
+	if _blocked():
+		return false
 	var failure: String = _session.editing.add_league(name)
 	if not _session.finish_edit(failure, "リーグを追加しました"):
 		return false
@@ -42,6 +44,8 @@ func add_league(name: String) -> bool:
 #   戻り値: [bool: 改名できたらtrue]
 # }
 func rename_league(name: String) -> bool:
+	if _blocked():
+		return false
 	var old_name: String = _session.view_league
 	var failure: String = _session.editing.rename_league(old_name, name)
 	if not _session.finish_edit(failure, "リーグ名を変更しました"):
@@ -58,6 +62,8 @@ func rename_league(name: String) -> bool:
 #   戻り値: [bool: 削除できたらtrue]
 # }
 func delete_league() -> bool:
+	if _blocked():
+		return false
 	var target: String = _session.view_league
 	if not _session.arm("delete_league:" + target, LeagueEditorSession.DELETE_LEAGUE_CONFIRM):
 		return false
@@ -78,6 +84,8 @@ func delete_league() -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func cycle_upper(amount: int) -> bool:
+	if _blocked():
+		return false
 	var failure: String = _session.editing.cycle_upper_league(_session.view_league, amount)
 	return _session.finish_edit(failure, "リーグの上下関係を保存しました")
 
@@ -89,6 +97,8 @@ func cycle_upper(amount: int) -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func assign_team(team_id: String) -> bool:
+	if _blocked():
+		return false
 	var league: String = _session.view_league
 	var was_selected: bool = _session.state.team_in_league(team_id, league)
 	var failure: String = _session.editing.assign_team_to_league(team_id, league)
@@ -103,6 +113,12 @@ func assign_team(team_id: String) -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func priority_team(team_id: String) -> bool:
+	if _blocked():
+		return false
+	# テンプレートには優先の欄が無いため、ここでは変えません（保存すると失われます）
+	if not _session.season_mode:
+		_session.say(LeagueEditorSession.PRIORITY_TEMPLATE_NOTE, true)
+		return false
 	var league: String = _session.view_league
 	var failure: String = _session.editing.set_priority_league(team_id, league)
 	return _session.finish_edit(failure, "%sを優先リーグにしました" % league)
@@ -115,6 +131,8 @@ func priority_team(team_id: String) -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func shift_fixture(fixture_id: String, amount: int) -> bool:
+	if _blocked():
+		return false
 	var fixture: Dictionary = _session.state.fixture_by_id(fixture_id)
 	if fixture.is_empty():
 		return _session.finish_edit("試合が見つかりません", "")
@@ -129,6 +147,8 @@ func shift_fixture(fixture_id: String, amount: int) -> bool:
 #   戻り値: [bool: 追加できたらtrue]
 # }
 func add_tournament(name: String) -> bool:
+	if _blocked():
+		return false
 	var failure: String = _session.editing.add_tournament(name)
 	if not _session.finish_edit(failure, "トーナメントを追加しました"):
 		return false
@@ -144,6 +164,8 @@ func add_tournament(name: String) -> bool:
 #   戻り値: [bool: 改名できたらtrue]
 # }
 func rename_tournament(name: String) -> bool:
+	if _blocked():
+		return false
 	var failure: String = _session.editing.rename_tournament(_session.view_tournament, name)
 	if not _session.finish_edit(failure, "トーナメント名を変更しました"):
 		return false
@@ -159,6 +181,8 @@ func rename_tournament(name: String) -> bool:
 #   戻り値: [bool: 削除できたらtrue]
 # }
 func delete_tournament() -> bool:
+	if _blocked():
+		return false
 	var target: String = _session.view_tournament
 	if not _session.arm("delete_tournament:" + target, LeagueEditorSession.DELETE_TOURNAMENT_CONFIRM):
 		return false
@@ -178,6 +202,8 @@ func delete_tournament() -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func toggle_source(league_name: String) -> bool:
+	if _blocked():
+		return false
 	var failure: String = _session.editing.toggle_tournament_source(_session.view_tournament, league_name)
 	return _session.finish_edit(failure, "参加元リーグを変更しました")
 
@@ -189,6 +215,8 @@ func toggle_source(league_name: String) -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func toggle_mode() -> bool:
+	if _blocked():
+		return false
 	var definition: Dictionary = _session.tournament_definition(_session.view_tournament)
 	var next_mode: String = "前年順位" if definition.get("参加方式") == "リーグ全体" else "リーグ全体"
 	var failure: String = _session.editing.configure_tournament(_session.view_tournament, null, null, next_mode)
@@ -202,6 +230,8 @@ func toggle_mode() -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func shift_rank(amount: int) -> bool:
+	if _blocked():
+		return false
 	var definition: Dictionary = _session.tournament_definition(_session.view_tournament)
 	var value: int = JsonValue.integer(definition.get("前年順位上限", LeagueEditorSession.DEFAULT_RANK_LIMIT)) + amount
 	var failure: String = _session.editing.configure_tournament(_session.view_tournament, null, null, null, value)
@@ -215,6 +245,8 @@ func shift_rank(amount: int) -> bool:
 #   戻り値: [bool: 変えられたらtrue]
 # }
 func shift_day(amount: int) -> bool:
+	if _blocked():
+		return false
 	var definition: Dictionary = _session.tournament_definition(_session.view_tournament)
 	var value: int = JsonValue.integer(definition.get("開始希望日", LeagueEditorSession.DEFAULT_PREFERRED_DAY)) + amount
 	var failure: String = _session.editing.configure_tournament(_session.view_tournament, null, null, null, null, value)
@@ -229,3 +261,16 @@ func shift_day(amount: int) -> bool:
 # }
 func _clean(name: String, limit: int) -> String:
 	return LeagueTemplateFiles.py_strip(name).substr(0, limit)
+
+
+# {
+#   責務: [_blocked: 開けないテンプレートを編集しようとした時に、理由を案内して止めます]
+#   処理: [1: 編集できればfalseを返します; 2: 編集できない理由を案内に出してtrueを返します]
+#   引数: []
+#   戻り値: [bool: 止めたらtrue]
+# }
+func _blocked() -> bool:
+	if _session.can_edit():
+		return false
+	_session.say(_session.unavailable_text(), true)
+	return true
