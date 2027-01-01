@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import json
 import re
@@ -259,9 +260,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 全17回の実行（元・検証・復号・保存庫・編集・ランク・チームファイル・修復・画面の状態・画面・試合表示プレビュー・日程・リーグ進行・セーブ・
+        # 全18回の実行（元・検証・復号・保存庫・編集・ランク・チームファイル・修復・画面の状態・試合表示プレビュー・日程・リーグ進行・セーブ・
         # リーグ編集の段を含む）のどれか1つが失敗した時、その終了コードを返し、後の実行を行わないことを確かめます。
-        stage_count = 17
+        stage_count = 18
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
@@ -647,6 +648,30 @@ class GodotParallelChecksTests(unittest.TestCase):
         self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_checks"))
         self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_screen_checks"))
         self.assertTrue(runner.SERIAL_CHECK_NAMES <= set(names))
+
+    # {
+    #   責務: [test_every_check_is_registered_or_called: モジュールの run_*_checks が check_order に登録されるか、他の関数から呼ばれていることを確かめる]
+    #   処理: [1: godot_runner.py を構文木にして run_*_checks の定義を集める; 2: check_order の登録名を得る; 3: 登録も呼び出しもない定義を失敗として列挙する]
+    #   引数: []
+    #   戻り値: [None: 登録漏れや呼び出されない検査があれば試験失敗]
+    # }
+    def test_every_check_is_registered_or_called(self):
+        tree = ast.parse(Path(runner.__file__).read_text(encoding="utf-8"))
+        functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+        registered = {check.__name__ for check in runner.check_order()}
+        checks = sorted(name for name in functions if re.fullmatch(r"run_\w*_checks", name))
+        self.assertGreater(len(checks), 40)
+        unused = []
+        for name in checks:
+            if name in registered:
+                continue
+            called = any(
+                name in {node.id for node in ast.walk(other) if isinstance(node, ast.Name)}
+                for other_name, other in functions.items() if other_name != name
+            )
+            if not called:
+                unused.append(name)
+        self.assertEqual(unused, [], "check_order にも他の関数からの呼び出しにもない検査があります")
 
     def test_positive_jobs_rejects_less_than_one(self):
         self.assertEqual(runner.positive_jobs("3"), 3)
