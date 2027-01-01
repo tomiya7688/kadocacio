@@ -50,7 +50,7 @@ func build(crowd: Array[Dictionary], rare: Array[Dictionary], colors: Array[Colo
 	var shader: Shader = Shader.new()
 	shader.code = SHADER_CODE
 	_material.shader = shader
-	var ordinary: Array[Dictionary] = MatchStandLayout.without_guests(crowd, rare)
+	var ordinary: Array[Dictionary] = MatchStandLayout.without_front_of_pictures(MatchStandLayout.without_guests(crowd, rare), _pictured(rare))
 	_body = _multimesh(root, "Body", BODY_SIZE, ordinary, colors, 0.0)
 	_head = _multimesh(root, "Head", HEAD_SIZE, ordinary, colors, BODY_SIZE.y)
 	_rare = Node3D.new()
@@ -131,6 +131,25 @@ func _multimesh(parent: Node3D, part: String, size: Vector3, spectators: Array[D
 #   引数: [seat: Python版の座席座標]
 #   戻り値: [Vector3: 足元の3D座標]
 # }
+# {
+#   責務: [_pictured: 画像のあるレア観客を、画像の半幅（メートル）つきの辞書の配列にします]
+#   処理: [1: 種類ごとの画像があるレア観客だけを選ぶ; 2: 画像の縦横比と大きさから半幅（メートル）を求める]
+#   引数: [rare: レア観客（position・kind・size を持つ辞書の配列）]
+#   戻り値: [Array[Dictionary]: 席（position）と半幅（half_width、メートル）の辞書の配列]
+# }
+func _pictured(rare: Array[Dictionary]) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for spectator: Dictionary in rare:
+		var texture: Texture2D = _sprites.get(spectator["kind"]) as Texture2D
+		if texture == null or texture.get_height() <= 0:
+			continue
+		var aspect: float = float(texture.get_width()) / float(texture.get_height())
+		var size_value: int = spectator["size"]
+		var half_width: float = float(size_value) * MatchRareSprites.METERS_PER_SIZE * aspect * 0.5
+		result.append({"position": spectator["position"], "half_width": half_width})
+	return result
+
+
 func _seat_floor(seat: Vector2i) -> Vector3:
 	var world: Vector3 = MatchStandLayout.seat_world(seat)
 	return world + Vector3(0.0, 0.0, MatchStandLayout.ROW_DEPTH * MatchPitchSpace.UNIT * -0.5)

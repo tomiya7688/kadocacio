@@ -103,3 +103,53 @@ static func without_guests(crowd: Array[Dictionary], rare: Array[Dictionary]) ->
 		if not guests.has(spectator["position"]):
 			result.append(spectator)
 	return result
+
+
+# {
+#   責務: [without_front_of_pictures: 画像のレア観客の行と手前の行で、画像の幅に重なる一般観客を外します（描画だけの扱いで、抽選の乱数は使いません）]
+#   処理: [1: 画像のレア観客ごとに、同じ行と手前の行を求める（行は席の高さから決まり、同じ行の席は同じ場所に立つ）; 2: 画像の半幅（メートル）を席の間隔で席数に直す; 3: その行で半幅の中に入る一般観客を外す]
+#   引数: [crowd: 一般観客（position を持つ辞書の配列）; pictured: 画像のあるレア観客（position と half_width（メートル）を持つ辞書の配列）]
+#   戻り値: [Array[Dictionary]: 残った一般観客]
+#   補足: [同じ席の一般観客は without_guests で先に外しておきます。同じ行の席は3Dで同じ場所に重なるため、画像の人物を隠さないよう空けます]
+# }
+static func without_front_of_pictures(crowd: Array[Dictionary], pictured: Array[Dictionary]) -> Array[Dictionary]:
+	if pictured.is_empty():
+		return crowd
+	var result: Array[Dictionary] = []
+	for spectator: Dictionary in crowd:
+		var seat: Vector2i = spectator["position"]
+		if not _covered_by_picture(seat, pictured):
+			result.append(spectator)
+	return result
+
+
+# {
+#   責務: [_covered_by_picture: 席が、画像のレア観客と同じ行か手前の行で、画像の幅に入るかを返します]
+#   処理: [1: 席の行が同じ行か手前の行かを調べる; 2: 席の横の位置が画像の半幅（席数）に入るかを調べる]
+#   引数: [seat: 一般観客の席; pictured: 画像のあるレア観客の辞書の配列]
+#   戻り値: [bool: 重なる席ならtrue]
+# }
+static func _covered_by_picture(seat: Vector2i, pictured: Array[Dictionary]) -> bool:
+	for rare: Dictionary in pictured:
+		var rare_seat: Vector2i = rare["position"]
+		var seat_row: int = row_of(seat.y)
+		var rare_row: int = row_of(rare_seat.y)
+		if seat_row != rare_row and seat_row != rare_row - 1:
+			continue
+		var half_width: float = rare["half_width"]
+		if absi(seat.x - rare_seat.x) <= _seats_for_metres(half_width):
+			return true
+	return false
+
+
+# {
+#   責務: [_seats_for_metres: メートルの距離を、座席の横の間隔の席数に直します（切り上げ）]
+#   処理: [1: 1席の横の間隔（メートル）を求める（スタンドの長さを座席の格子の幅で割る）; 2: 距離をその間隔で割って切り上げる]
+#   引数: [metres: 距離（メートル）]
+#   戻り値: [int: 席数]
+# }
+static func _seats_for_metres(metres: float) -> int:
+	var area: Rect2 = MatchPitchSpace.field()
+	var length_metres: float = (area.size.x + STAND_EDGE * 2.0) * MatchPitchSpace.UNIT
+	var metres_per_seat: float = length_metres / float(SEAT_BASE_WIDTH)
+	return ceili(metres / metres_per_seat)

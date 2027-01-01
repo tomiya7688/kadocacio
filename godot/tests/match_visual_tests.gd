@@ -47,7 +47,11 @@ func _run() -> void:
 	_test_referee_walk()
 	_test_pattern_pixels()
 	_test_pattern_sharing()
+	_test_limb_patterns()
+	_test_limb_uv_and_winding()
+	_test_referee_matches_player_body()
 	_test_rare_pictures()
+	_test_front_seats_of_pictures()
 	_test_stand_batch()
 	_test_drawing_keeps_state()
 	print("KADOCALCIO_MATCH_VISUAL_TESTS: %d assertions, %d failures" % [_assertions, _failures])
@@ -191,6 +195,8 @@ func _test_pattern_sharing() -> void:
 	_expect(first.pattern_front.material_override == second.pattern_front.material_override, "players of one team share one pattern material")
 	_expect(first.pattern_front.material_override == first.pattern_back.material_override, "the front and back plates share the material")
 	_expect(stage.players[2].pattern_front == null, "a team without a pattern keeps the plain colour")
+	_expect(first.arms[0].material_override == second.arms[0].material_override and first.legs[1].material_override == second.legs[1].material_override, "players of one team share the limb materials too")
+	_expect(first.arms[0].mesh == second.arms[0].mesh, "players share the limb mesh")
 	stage.free()
 
 
@@ -295,3 +301,150 @@ func _test_drawing_keeps_state() -> void:
 		MatchFrameReader.read_player_rows(session.kernel)
 	_expect(JSON.stringify(session.kernel.observe()) == before, "drawing leaves the match observation unchanged")
 	stage.free()
+
+
+# {
+#   責務: [_part_uniform: 指定の部位だけを持つユニフォームの辞書を作ります]
+#   処理: [1: 部位の幅と高さの行を作り、文字を順に並べる; 2: パーツの辞書に入れる]
+#   引数: [part: 部位の名前; width: 幅; height: 高さ; cells: 画素の文字の配列（行ごとに並べた1次元配列）]
+#   戻り値: [Dictionary: ユニフォームの辞書]
+# }
+func _part_uniform(part: String, width: int, height: int, cells: Array) -> Dictionary:
+	var rows: Array = []
+	for y: int in height:
+		var row: Array = []
+		for x: int in width:
+			row.append(cells[(y * width + x) % cells.size()])
+		rows.append(row)
+	return {"バージョン": 1, "パーツ": {part: rows}}
+
+
+# {
+#   責務: [_test_limb_patterns: 腕と脚の模様が、データの文字を試合の色へ解いた画素と一致し、データが無い部位は材質を作らないことを確かめます]
+#   処理: [1: 左腕の3×5の画素を、文字から解いた色と比べる; 2: 全部同じ文字の脚は単色の材質にする; 3: データの無い部位は材質を作らない]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_limb_patterns() -> void:
+	var primary: Color = Color8(200, 20, 30)
+	var secondary: Color = Color8(10, 20, 200)
+	var arm_cells: Array = ["P", "S", "#112233", "#ABCDEF", "P", "S", "S", "P", "#112233", "P", "#ABCDEF", "S", "P", "S", "P"]
+	var uniform: Dictionary = _part_uniform("左腕", 3, 5, arm_cells)
+	var material: StandardMaterial3D = MatchUniformPattern.part_material(uniform, "左腕", primary, secondary)
+	_expect(material != null and material.texture_filter == BaseMaterial3D.TEXTURE_FILTER_NEAREST, "the arm pattern uses the nearest filter")
+	var image: Image = material.albedo_texture.get_image() if material != null and material.albedo_texture != null else null
+	_expect(image != null and image.get_width() == 3 and image.get_height() == 5, "the arm pattern is a 3 by 5 image")
+	var matches: bool = image != null
+	for y: int in 5:
+		for x: int in 3:
+			var token: String = str(arm_cells[y * 3 + x])
+			matches = matches and image != null and image.get_pixel(x, y).is_equal_approx(MatchUniformPattern.resolve_color(token, primary, secondary))
+	_expect(matches, "every arm pixel matches its cell colour")
+	var solid_uniform: Dictionary = _part_uniform("右脚", 3, 5, ["S"])
+	var solid: StandardMaterial3D = MatchUniformPattern.part_material(solid_uniform, "右脚", primary, secondary)
+	_expect(solid != null and solid.texture_filter != BaseMaterial3D.TEXTURE_FILTER_NEAREST and solid.albedo_texture == null, "a leg of one colour is a plain material")
+	_expect(solid != null and solid.albedo_color.is_equal_approx(secondary), "a plain leg takes the secondary colour for S")
+	_expect(MatchUniformPattern.part_material(uniform, "右腕", primary, secondary) == null, "a part without data makes no material")
+	_expect(MatchUniformPattern.part_materials({}, primary, secondary).is_empty(), "a team without uniform data makes no part materials")
+	var parts: Dictionary = MatchUniformPattern.part_materials(uniform, primary, secondary)
+	_expect(parts.has("左腕") and not parts.has("右腕") and not parts.has("胸"), "part_materials lists only the parts with data")
+
+
+# {
+#   責務: [_test_limb_uv_and_winding: 腕・脚の箱の模様の向きと、面の巻きが正しいことを確かめます]
+#   処理: [1: 長さ方向の端（付け根と先）が縦の0と1に当たることを確かめる; 2: 各側面で、見る人から左が横の0側になることを確かめる; 3: 全三角形が外から見て表になる巻きか確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_limb_uv_and_winding() -> void:
+	var root_uv: Vector2 = MatchLimbMesh.uv_for(Vector3(0.0, 0.5, -0.5), Vector3.UP)
+	var tip_uv: Vector2 = MatchLimbMesh.uv_for(Vector3(0.0, 0.5, 0.5), Vector3.UP)
+	_expect(absf(root_uv.y) < 0.0001 and absf(tip_uv.y - 1.0) < 0.0001, "the root of a limb is the top row and the tip the bottom")
+	var sides: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN]
+	for normal: Vector3 in sides:
+		var corners: Array[Vector3] = []
+		var tangent: Vector3 = Vector3.UP if absf(normal.y) < 0.5 else Vector3.RIGHT
+		for across: float in [-0.5, 0.5]:
+			for along: float in [-0.5, 0.5]:
+				corners.append(normal * 0.5 + tangent * across + Vector3.BACK * along)
+		var low: Vector3 = corners[0]
+		var high: Vector3 = corners[0]
+		for corner: Vector3 in corners:
+			if MatchLimbMesh.uv_for(corner, normal).x < MatchLimbMesh.uv_for(low, normal).x:
+				low = corner
+			if MatchLimbMesh.uv_for(corner, normal).x > MatchLimbMesh.uv_for(high, normal).x:
+				high = corner
+		# 見る人の左は、外向きの面から見て（Z×面の向き）の方向です。その側が横の0になります。
+		var left: Vector3 = Vector3.BACK.cross(normal)
+		_expect((low - high).dot(left) > 0.0, "the side of a limb reads from the viewer's left at column 0")
+	var mesh: ArrayMesh = MatchLimbMesh.unit()
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	_expect(vertices.size() == 36, "the limb box is six faces of two triangles")
+	var facing: bool = true
+	for index: int in range(0, vertices.size(), 3):
+		var cross: Vector3 = (vertices[index + 1] - vertices[index]).cross(vertices[index + 2] - vertices[index])
+		facing = facing and cross.dot(normals[index]) < 0.0
+	_expect(facing, "every triangle of the limb faces outward (front side)")
+	_expect(MatchLimbMesh.unit() == mesh, "the limb mesh is made once and shared")
+
+
+# {
+#   責務: [_test_referee_matches_player_body: 審判の胴・腰・頭・脚の寸法が選手と同じで、選手より大きく見えないことを確かめます]
+#   処理: [1: 審判と立っている選手を同じ場面で作る; 2: 胴の幅・高さ・奥行き、頭の高さ、脚の太さを比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_referee_matches_player_body() -> void:
+	var referee: MatchRefereeNode = MatchRefereeNode.new()
+	get_root().add_child(referee)
+	referee.setup()
+	referee.show_state(_frame(Vector2.ZERO, false, "", false, 0.0))
+	var player: MatchPlayerNode = MatchPlayerNode.new()
+	get_root().add_child(player)
+	player.setup(Color8(200, 20, 30), Color8(10, 20, 200), Color.WHITE)
+	var item: MatchFramePlayer = MatchFramePlayer.new()
+	item.side = "HOME"
+	item.number = 9
+	player.show_state(item, 0.0)
+	var referee_torso: Vector3 = referee.torso.transform.basis.get_scale()
+	var player_torso: Vector3 = player.torso.transform.basis.get_scale()
+	_expect(referee_torso.is_equal_approx(player_torso), "the referee torso has the player's width, height and depth")
+	_expect(absf(referee.head.position.y - player.head.position.y) < 0.0001, "the referee head sits at the player's head height")
+	_expect(absf(referee.legs[0].transform.basis.x.length() - player.legs[0].transform.basis.x.length()) < 0.0001, "the referee legs are as thick as the player's")
+	_expect(absf(referee.arms[0].transform.basis.x.length() - player.arms[0].transform.basis.x.length()) < 0.0001, "the referee arms are as thick as the player's")
+	referee.free()
+	player.free()
+
+
+# {
+#   責務: [_test_front_seats_of_pictures: 画像のレア観客の手前の列で、画像の幅に入る一般観客だけを外し、それ以外と入力の観客の数は変えないことを確かめます]
+#   処理: [1: 手前の同じ席・幅の中の席を外す; 2: 幅の外・奥の列・同じ列の席は残す; 3: 画像が無い時は何も外さない; 4: 入力の配列の件数は変わらない]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_front_seats_of_pictures() -> void:
+	var span: int = MatchStandLayout._seats_for_metres(0.2)
+	var crowd: Array[Dictionary] = [
+		{"position": Vector2i(400, 188)},
+		{"position": Vector2i(400 + span, 188)},
+		{"position": Vector2i(400 + span + 1, 188)},
+		{"position": Vector2i(400, 212)},
+		{"position": Vector2i(400, 200)},
+		{"position": Vector2i(400 + span + 1, 200)},
+	]
+	var pictured: Array[Dictionary] = [{"position": Vector2i(400, 200), "half_width": 0.2}]
+	var kept: Array[Dictionary] = MatchStandLayout.without_front_of_pictures(crowd, pictured)
+	var kept_seats: Array = []
+	for spectator: Dictionary in kept:
+		kept_seats.append(spectator["position"])
+	_expect(not kept_seats.has(Vector2i(400, 188)), "the seat in front of a picture is left empty")
+	_expect(not kept_seats.has(Vector2i(400 + span, 188)), "a seat at the edge of the picture in front is left empty")
+	_expect(kept_seats.has(Vector2i(400 + span + 1, 188)), "a seat just outside the picture is kept")
+	_expect(not kept_seats.has(Vector2i(400, 200)), "a seat in the picture's own row is left empty, since it stands in the same place")
+	_expect(kept_seats.has(Vector2i(400, 212)), "a seat behind the picture is kept")
+	_expect(kept_seats.has(Vector2i(400 + span + 1, 200)), "a seat in the same row just outside the picture is kept")
+	_expect(MatchStandLayout.without_front_of_pictures(crowd, []).size() == crowd.size(), "no picture removes no seat")
+	_expect(crowd.size() == 6, "the input list keeps its length")
+

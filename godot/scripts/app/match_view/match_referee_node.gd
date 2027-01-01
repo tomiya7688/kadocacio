@@ -1,7 +1,7 @@
 # {
 #   責務: [MatchRefereeNode: 審判1人（黄色の胴・黒い短パン・脚・腕・頭・地面の影）と頭上のカードの3D部品を持ち、読み取り値の位置・歩き・カードを反映します]
 #   フィールド: [shadow: 地面の影; torso: 胴; legs・arms: 左右の脚と腕; head: 頭（位置だけ動かす）; card: 頭上のカード（提示中だけ見せる）]
-#   補足: [Pythonのdraw_refereeの寸法（腰19・肩39・頭49・カード70）を試合座標の単位で使います。部品は起動時に作り、位置・向き・色だけを毎フレーム変えます。試合の状態と乱数には触れません]
+#   補足: [体格は選手（MatchPlayerNode・Pythonのdraw_player）と同じ寸法にします。胴の幅・高さ・奥行き、腰と肩と頭の高さ、脚と腕の太さを選手に合わせ、カードの高さだけPythonのdraw_refereeの70を使います。部品は起動時に作り、位置・向き・色だけを毎フレーム変えます。試合の状態と乱数には触れません]
 # }
 class_name MatchRefereeNode
 extends Node3D
@@ -13,19 +13,25 @@ const HAIR: Color = Color8(91, 58, 42)
 const SHADOW: Color = Color8(31, 57, 39)
 const CARD_RED: Color = Color8(222, 68, 66)
 const CARD_YELLOW: Color = Color8(246, 190, 49)
-# 寸法（試合座標。Pythonのdraw_refereeの値を、選手と同じ縮尺の考えで使います）。
-const SHADOW_RADIUS: float = 11.0
-const HIP_HEIGHT: float = 19.0
-const SHOULDER_HEIGHT: float = 39.0
-const HEAD_HEIGHT: float = 49.0
+# 寸法（試合座標。選手のdraw_playerの値と同じです）。胴は選手の上下の幅18と22の平均を使い、頭と腕と脚の位置も選手に合わせます。
+const SHADOW_RADIUS: float = 10.5
+const HIP_HEIGHT: float = 16.0
+const SHOULDER_HEIGHT: float = 36.0
+const HEAD_HEIGHT: float = 45.0
 const CARD_HEIGHT: float = 70.0
 const BODY_WIDTH: float = 20.0
 const BODY_DEPTH: float = 9.0
 const HEAD_SIZE: float = 10.0
 const CARD_SIZE: Vector2 = Vector2(8.0, 14.0)
 const LIMB_WIDTH: float = 5.0 * MatchPitchSpace.PLAYER_VISUAL_SCALE
+# 脚の付け根と足元、腕の付け根（肩）と手の高さ、左右の位置（選手のdraw_playerの値）。
 const HIP_X: float = 5.0
-const SHOULDER_X: float = 12.0
+const HIP_ROW: float = 17.0
+const FOOT_ROW: float = 1.0
+const SHOULDER_X: float = 11.0
+const SHOULDER_ROW: float = 32.0
+const HAND_X: float = 17.0
+const HAND_ROW: float = 23.0
 # 歩きの動き。歩幅は片脚の前後の量、腕は脚と逆に振ります（試合座標）。位相は試合の経過秒で進みます。
 const STRIDE: float = 7.0
 const ARM_SWING: float = 4.0
@@ -48,7 +54,7 @@ var _card_surface: StandardMaterial3D
 # }
 func setup() -> void:
 	var disc: CylinderMesh = CylinderMesh.new()
-	disc.top_radius = SHADOW_RADIUS * MatchPitchSpace.UNIT
+	disc.top_radius = SHADOW_RADIUS * MatchPitchSpace.PLAYER_VISUAL_SCALE * MatchPitchSpace.UNIT
 	disc.bottom_radius = disc.top_radius
 	disc.height = 0.4 * MatchPitchSpace.UNIT
 	shadow = MeshInstance3D.new()
@@ -111,17 +117,37 @@ func show_state(frame: MatchFrame) -> void:
 	for index: int in 2:
 		var side: float = -1.0 if index == 0 else 1.0
 		var foot_z: float = stride * -side
-		var hip: Vector3 = Vector3(side * HIP_X, HIP_HEIGHT, 0.0) * MatchPitchSpace.UNIT
-		var foot: Vector3 = Vector3(side * HIP_X, LIMB_WIDTH * 0.5, foot_z) * MatchPitchSpace.UNIT
+		var hip: Vector3 = _body_point(Vector3(side * HIP_X, HIP_ROW, 0.0))
+		var foot: Vector3 = _body_point(Vector3(side * HIP_X, FOOT_ROW, foot_z))
 		legs[index].transform = MatchMeshes.segment_transform(hip, foot, LIMB_WIDTH * MatchPitchSpace.UNIT, fallback)
-		var shoulder: Vector3 = Vector3(side * SHOULDER_X, SHOULDER_HEIGHT - 2.0, 0.0) * MatchPitchSpace.UNIT
-		var hand: Vector3 = Vector3(side * SHOULDER_X, HIP_HEIGHT + 1.0, swing * side) * MatchPitchSpace.UNIT
+		var shoulder: Vector3 = _body_point(Vector3(side * SHOULDER_X, SHOULDER_ROW, 0.0))
+		var hand: Vector3 = _body_point(Vector3(side * HAND_X, HAND_ROW, swing * side))
 		arms[index].transform = MatchMeshes.segment_transform(shoulder, hand, LIMB_WIDTH * MatchPitchSpace.UNIT, fallback)
-	var body_center: Vector3 = Vector3(0.0, (HIP_HEIGHT + SHOULDER_HEIGHT) * 0.5, 0.0) * MatchPitchSpace.UNIT
-	var body_size: Vector3 = Vector3(BODY_WIDTH, SHOULDER_HEIGHT - HIP_HEIGHT, BODY_DEPTH) * MatchPitchSpace.UNIT
+	var body_center: Vector3 = _body_point(Vector3(0.0, (HIP_HEIGHT + SHOULDER_HEIGHT) * 0.5, 0.0))
+	var body_size: Vector3 = Vector3(BODY_WIDTH * _scale(), (SHOULDER_HEIGHT - HIP_HEIGHT) * _scale(), BODY_DEPTH) * MatchPitchSpace.UNIT
 	torso.transform = Transform3D(Basis.from_scale(body_size), body_center)
-	head.position = Vector3(0.0, HEAD_HEIGHT, 0.0) * MatchPitchSpace.UNIT
+	head.position = _body_point(Vector3(0.0, HEAD_HEIGHT, 0.0))
 	_show_card(frame)
+
+
+# {
+#   責務: [_body_point: 選手と同じ縮尺で、審判の寸法（試合座標の高さ・左右）を3D単位の点にします]
+#   処理: [1: 寸法に選手の縮尺を掛ける; 2: 試合座標の単位を掛ける]
+#   引数: [point: 寸法（x＝左右、y＝高さ、z＝前後）]
+#   戻り値: [Vector3: 3Dの点]
+# }
+func _body_point(point: Vector3) -> Vector3:
+	return point * _scale() * MatchPitchSpace.UNIT
+
+
+# {
+#   責務: [_scale: 選手と同じ縮尺（PLAYER_VISUAL_SCALE）を返します]
+#   処理: [1: 定数を返す]
+#   引数: []
+#   戻り値: [float: 縮尺]
+# }
+func _scale() -> float:
+	return MatchPitchSpace.PLAYER_VISUAL_SCALE
 
 
 # {

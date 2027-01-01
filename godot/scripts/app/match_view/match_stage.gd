@@ -1,6 +1,6 @@
 # {
 #   責務: [MatchStage: 3Dの試合場（空・光・ピッチ・選手・ボール・カメラ）を持ち、読み取り値とカメラ追従を反映します]
-#   フィールド: [camera: 観戦カメラ; crowd: 観客の表示（歓声の時間を毎フレーム合わせます）; follow: 追従の計算; players: HOME・AWAY順の選手ノード; referee: 審判; ball: ボール; ball_shadow: ボールの影; _colors: チーム色; _patterns: 側ごとの胸の模様の材質（同じチームの選手で共有し、模様が無い側はnull）]
+#   フィールド: [camera: 観戦カメラ; crowd: 観客の表示（歓声の時間を毎フレーム合わせます）; follow: 追従の計算; players: HOME・AWAY順の選手ノード; referee: 審判; ball: ボール; ball_shadow: ボールの影; _colors: チーム色; _patterns: 側ごとの部位の模様の材質（胸・左腕・右腕・左脚・右脚。同じチームの選手で共有し、模様が無い部位は辞書に無い）]
 # }
 class_name MatchStage
 extends Node3D
@@ -61,13 +61,33 @@ func setup(colors: MatchTeamColors) -> void:
 	add_child(referee)
 	referee.setup()
 	for side: String in ["HOME", "AWAY"]:
-		_patterns[side] = MatchUniformPattern.chest_material(_colors.uniform[side] as Dictionary, _colors.primary[side] as Color, _colors.secondary[side] as Color)
+		_patterns[side] = _team_materials(side)
 	camera = Camera3D.new()
 	camera.far = 200.0
 	add_child(camera)
 	follow.reset()
 	follow.apply(camera)
 	camera.current = true
+
+
+# {
+#   責務: [_team_materials: 側の部位の材質を作ります。模様の無い部位は、同じ側の選手で共有する単色の材質にします]
+#   処理: [1: 模様の材質を部位ごとに作る; 2: 胴と模様の無い腕・脚に、側の主色・副色の単色の材質を1つずつ入れる]
+#   引数: [side: 側（HOMEまたはAWAY）]
+#   戻り値: [Dictionary: 部位名から材質への辞書（胴は「胴」、残りは模様の部位名）]
+# }
+func _team_materials(side: String) -> Dictionary:
+	var primary: Color = _colors.primary[side] as Color
+	var secondary: Color = _colors.secondary[side] as Color
+	var parts: Dictionary = MatchUniformPattern.part_materials(_colors.uniform[side] as Dictionary, primary, secondary)
+	parts[MatchPlayerNode.TORSO_PART] = MatchMeshes.material(primary)
+	for part: String in MatchPlayerNode.ARM_PARTS:
+		if not parts.has(part):
+			parts[part] = MatchMeshes.material(primary)
+	for part: String in MatchPlayerNode.LEG_PARTS:
+		if not parts.has(part):
+			parts[part] = MatchMeshes.material(secondary)
+	return parts
 
 
 # {
@@ -83,7 +103,7 @@ func show_frame(frame: MatchFrame, dt: float) -> void:
 		if index >= players.size():
 			var node: MatchPlayerNode = MatchPlayerNode.new()
 			add_child(node)
-			node.setup(_colors.primary[item.side] as Color, _colors.secondary[item.side] as Color, _colors.number[item.side] as Color, _patterns.get(item.side) as Material)
+			node.setup(_colors.primary[item.side] as Color, _colors.secondary[item.side] as Color, _colors.number[item.side] as Color, _patterns[item.side] as Dictionary)
 			players.append(node)
 		players[index].show_state(item, frame.simulation_elapsed)
 	ball.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, maxf(frame.ball.z, MatchPitchSpace.BALL_RADIUS))
