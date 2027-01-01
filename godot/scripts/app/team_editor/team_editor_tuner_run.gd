@@ -12,6 +12,7 @@ var cpu_limit_percent: int = 100
 var _pool: TeamTunerWorkerPool = null
 var _counted: int = 0
 var _batch_total: int = 0
+var _pending_jobs: Array = []
 var _batch_started_ms: int = 0
 var _jobs: Array = []
 var _results: Array = []
@@ -53,6 +54,7 @@ func start_pool(session: TeamTunerSession, pool: TeamTunerWorkerPool) -> bool:
 	_jobs = []
 	_results = []
 	_batch_open = false
+	_pending_jobs = []
 	_counted = 0
 	return true
 
@@ -117,14 +119,17 @@ func poll(budget_ms: float) -> void:
 # }
 func _poll_pool() -> void:
 	if not _batch_open:
-		var jobs: Array = tuner.begin_candidate()
-		if jobs.is_empty():
+		# 重い処理（候補の作成・試合の仕事の登録）は、1フレームに1つだけ行います。
+		if _pending_jobs.is_empty():
+			_pending_jobs = tuner.begin_candidate()
 			return
-		_pool.begin(jobs)
+		_pool.begin(_pending_jobs)
 		_batch_open = true
 		_counted = 0
-		_batch_total = jobs.size()
+		_batch_total = _pending_jobs.size()
 		_batch_started_ms = Time.get_ticks_msec()
+		_pending_jobs = []
+		return
 	var all_done: bool = _pool.poll()
 	var values: Array = _pool.results()
 	var finished: int = _finished_count(values)
@@ -178,6 +183,7 @@ func dispose() -> void:
 		_pool.dispose()
 		_pool = null
 	_batch_open = false
+	_pending_jobs = []
 
 
 # {
@@ -206,6 +212,7 @@ func cancel() -> void:
 	tuner.cancel()
 	_jobs = []
 	_results = []
+	_pending_jobs = []
 	dispose()
 
 
