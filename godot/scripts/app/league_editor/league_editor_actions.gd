@@ -1,0 +1,276 @@
+# {
+#   責務: [LeagueEditorActions: リーグ・トーナメント・チーム配置・試合日の操作を、LeagueEditingへ中継して結果を案内に出します。画面には依存しません]
+#   フィールド: [_session: 操作対象の編集状態]
+#   補足: [1回の操作で変える値は1つだけにします（configure_tournamentは途中で失敗しても前の値が残るため、全ての値を確かめてから渡します）]
+# }
+class_name LeagueEditorActions
+extends RefCounted
+
+var _session: LeagueEditorSession
+
+
+# {
+#   責務: [_init: 操作の対象になる編集状態を受け取ります]
+#   処理: [1: 状態を覚えます]
+#   引数: [session: 編集状態]
+#   戻り値: [void: 状態は変えません]
+# }
+func _init(session: LeagueEditorSession) -> void:
+	_session = session
+
+
+# {
+#   責務: [add_league: 新しいリーグを末尾に追加し、それを表示します]
+#   処理: [1: 名前を整えて追加します; 2: 成功なら表示中のリーグを新しい名前にします]
+#   引数: [name: 入力された名前]
+#   戻り値: [bool: 追加できたらtrue]
+# }
+func add_league(name: String) -> bool:
+	if _blocked():
+		return false
+	var failure: String = _session.editing.add_league(name)
+	if not _session.finish_edit(failure, "リーグを追加しました"):
+		return false
+	_session.view_league = _clean(name, LeagueEditing.LEAGUE_NAME_LIMIT)
+	_session.schedule_page = 0
+	_session.changed.emit()
+	return true
+
+
+# {
+#   責務: [rename_league: 表示中のリーグの名前を変えます]
+#   処理: [1: 改名を試します; 2: 成功なら表示名を新しい名前にします]
+#   引数: [name: 新しい名前]
+#   戻り値: [bool: 改名できたらtrue]
+# }
+func rename_league(name: String) -> bool:
+	if _blocked():
+		return false
+	var old_name: String = _session.view_league
+	var failure: String = _session.editing.rename_league(old_name, name)
+	if not _session.finish_edit(failure, "リーグ名を変更しました"):
+		return false
+	_session.view_league = _clean(name, LeagueEditing.LEAGUE_NAME_LIMIT)
+	_session.changed.emit()
+	return true
+
+
+# {
+#   責務: [delete_league: 表示中のリーグを削除します（二度押しで確認します）]
+#   処理: [1: 確認を求めます; 2: 削除します; 3: 表示を残りの先頭へ移します]
+#   引数: []
+#   戻り値: [bool: 削除できたらtrue]
+# }
+func delete_league() -> bool:
+	if _blocked():
+		return false
+	var target: String = _session.view_league
+	if not _session.arm("delete_league:" + target, LeagueEditorSession.DELETE_LEAGUE_CONFIRM):
+		return false
+	var failure: String = _session.editing.delete_league(target)
+	if not _session.finish_edit(failure, "リーグを削除しました"):
+		return false
+	var names: Array = _session.league_names()
+	_session.view_league = str(names[0]) if not names.is_empty() else ""
+	_session.schedule_page = 0
+	_session.changed.emit()
+	return true
+
+
+# {
+#   責務: [cycle_upper: 表示中のリーグの上位リーグを前後へ回します]
+#   処理: [1: 編集のcycle_upper_leagueへ渡します; 2: 結果を案内に出します]
+#   引数: [amount: 回す数（負で前）]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func cycle_upper(amount: int) -> bool:
+	if _blocked():
+		return false
+	var failure: String = _session.editing.cycle_upper_league(_session.view_league, amount)
+	return _session.finish_edit(failure, "リーグの上下関係を保存しました")
+
+
+# {
+#   責務: [assign_team: 表示中のリーグへチームを追加するか、外します]
+#   処理: [1: 今の所属を覚えます; 2: 入れ替えを行います; 3: 追加か解除かの案内を出します]
+#   引数: [team_id: チームID]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func assign_team(team_id: String) -> bool:
+	if _blocked():
+		return false
+	var league: String = _session.view_league
+	var was_selected: bool = _session.state.team_in_league(team_id, league)
+	var failure: String = _session.editing.assign_team_to_league(team_id, league)
+	var success: String = "%sから外しました" % league if was_selected else "%sへ追加しました" % league
+	return _session.finish_edit(failure, success)
+
+
+# {
+#   責務: [priority_team: チームの優先リーグを表示中のリーグにします]
+#   処理: [1: 優先の変更を試します; 2: 案内を出します]
+#   引数: [team_id: チームID]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func priority_team(team_id: String) -> bool:
+	if _blocked():
+		return false
+	# テンプレートには優先の欄が無いため、ここでは変えません（保存すると失われます）
+	if not _session.season_mode:
+		_session.say(LeagueEditorSession.PRIORITY_TEMPLATE_NOTE, true)
+		return false
+	var league: String = _session.view_league
+	var failure: String = _session.editing.set_priority_league(team_id, league)
+	return _session.finish_edit(failure, "%sを優先リーグにしました" % league)
+
+
+# {
+#   責務: [shift_fixture: 試合の日を前後へずらします]
+#   処理: [1: 試合を探します; 2: 今の日に足した日を編集へ渡します; 3: 案内を出します]
+#   引数: [fixture_id: 試合ID; amount: ずらす日数]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func shift_fixture(fixture_id: String, amount: int) -> bool:
+	if _blocked():
+		return false
+	var fixture: Dictionary = _session.state.fixture_by_id(fixture_id)
+	if fixture.is_empty():
+		return _session.finish_edit("試合が見つかりません", "")
+	var failure: String = _session.editing.set_fixture_day(fixture_id, JsonValue.integer(fixture.get("day", 1)) + amount)
+	return _session.finish_edit(failure, "試合日を変更しました")
+
+
+# {
+#   責務: [add_tournament: 新しいトーナメントを追加し、それを表示します]
+#   処理: [1: 追加を試します; 2: 成功なら表示中のトーナメントを新しい名前にします]
+#   引数: [name: 入力された名前]
+#   戻り値: [bool: 追加できたらtrue]
+# }
+func add_tournament(name: String) -> bool:
+	if _blocked():
+		return false
+	var failure: String = _session.editing.add_tournament(name)
+	if not _session.finish_edit(failure, "トーナメントを追加しました"):
+		return false
+	_session.view_tournament = _clean(name, LeagueEditing.TOURNAMENT_NAME_LIMIT)
+	_session.changed.emit()
+	return true
+
+
+# {
+#   責務: [rename_tournament: 表示中のトーナメントの名前を変えます]
+#   処理: [1: 改名を試します; 2: 成功なら表示名を新しい名前にします]
+#   引数: [name: 新しい名前]
+#   戻り値: [bool: 改名できたらtrue]
+# }
+func rename_tournament(name: String) -> bool:
+	if _blocked():
+		return false
+	var failure: String = _session.editing.rename_tournament(_session.view_tournament, name)
+	if not _session.finish_edit(failure, "トーナメント名を変更しました"):
+		return false
+	_session.view_tournament = _clean(name, LeagueEditing.TOURNAMENT_NAME_LIMIT)
+	_session.changed.emit()
+	return true
+
+
+# {
+#   責務: [delete_tournament: 表示中のトーナメントを削除します（二度押しで確認します）]
+#   処理: [1: 確認を求めます; 2: 削除します; 3: 表示を残りの先頭へ移します]
+#   引数: []
+#   戻り値: [bool: 削除できたらtrue]
+# }
+func delete_tournament() -> bool:
+	if _blocked():
+		return false
+	var target: String = _session.view_tournament
+	if not _session.arm("delete_tournament:" + target, LeagueEditorSession.DELETE_TOURNAMENT_CONFIRM):
+		return false
+	var failure: String = _session.editing.delete_tournament(target)
+	if not _session.finish_edit(failure, "トーナメントを削除しました"):
+		return false
+	var names: Array = _session.tournament_names()
+	_session.view_tournament = str(names[0]) if not names.is_empty() else ""
+	_session.changed.emit()
+	return true
+
+
+# {
+#   責務: [toggle_source: 表示中のトーナメントの参加元に、リーグを入れたり外したりします]
+#   処理: [1: 編集のtoggle_tournament_sourceへ渡します; 2: 結果を案内に出します]
+#   引数: [league_name: 切り替えるリーグ名]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func toggle_source(league_name: String) -> bool:
+	if _blocked():
+		return false
+	var failure: String = _session.editing.toggle_tournament_source(_session.view_tournament, league_name)
+	return _session.finish_edit(failure, "参加元リーグを変更しました")
+
+
+# {
+#   責務: [toggle_mode: 参加方式を、リーグ全体と前年順位の間で切り替えます]
+#   処理: [1: 今の方式を見て反対の方式にします; 2: 参加方式だけを渡して保存します]
+#   引数: []
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func toggle_mode() -> bool:
+	if _blocked():
+		return false
+	var definition: Dictionary = _session.tournament_definition(_session.view_tournament)
+	var next_mode: String = "前年順位" if definition.get("参加方式") == "リーグ全体" else "リーグ全体"
+	var failure: String = _session.editing.configure_tournament(_session.view_tournament, null, null, next_mode)
+	return _session.finish_edit(failure, "参加方式を変更しました")
+
+
+# {
+#   責務: [shift_rank: 前年順位の上限を前後へ変えます]
+#   処理: [1: 今の上限に足した値だけを渡します（範囲は編集側で1から999に収めます）; 2: 案内を出します]
+#   引数: [amount: 変える数]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func shift_rank(amount: int) -> bool:
+	if _blocked():
+		return false
+	var definition: Dictionary = _session.tournament_definition(_session.view_tournament)
+	var value: int = JsonValue.integer(definition.get("前年順位上限", LeagueEditorSession.DEFAULT_RANK_LIMIT)) + amount
+	var failure: String = _session.editing.configure_tournament(_session.view_tournament, null, null, null, value)
+	return _session.finish_edit(failure, "前年順位の範囲を変更しました")
+
+
+# {
+#   責務: [shift_day: 開始希望日を前後へ変えます]
+#   処理: [1: 今の希望日に足した値だけを渡します（範囲は編集側で収めます）; 2: 案内を出します]
+#   引数: [amount: 変える日数]
+#   戻り値: [bool: 変えられたらtrue]
+# }
+func shift_day(amount: int) -> bool:
+	if _blocked():
+		return false
+	var definition: Dictionary = _session.tournament_definition(_session.view_tournament)
+	var value: int = JsonValue.integer(definition.get("開始希望日", LeagueEditorSession.DEFAULT_PREFERRED_DAY)) + amount
+	var failure: String = _session.editing.configure_tournament(_session.view_tournament, null, null, null, null, value)
+	return _session.finish_edit(failure, "開始希望日を変更しました")
+
+
+# {
+#   責務: [_clean: 編集の名前の整え方（前後の空白を除き、字数で切る）を返します]
+#   処理: [1: py_stripで空白を除きます; 2: 上限の字数で切ります]
+#   引数: [name: 入力された名前; limit: 字数の上限]
+#   戻り値: [String: 保存された名前]
+# }
+func _clean(name: String, limit: int) -> String:
+	return LeagueTemplateFiles.py_strip(name).substr(0, limit)
+
+
+# {
+#   責務: [_blocked: 開けないテンプレートを編集しようとした時に、理由を案内して止めます]
+#   処理: [1: 編集できればfalseを返します; 2: 編集できない理由を案内に出してtrueを返します]
+#   引数: []
+#   戻り値: [bool: 止めたらtrue]
+# }
+func _blocked() -> bool:
+	if _session.can_edit():
+		return false
+	_session.say(_session.unavailable_text(), true)
+	return true

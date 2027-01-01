@@ -22,6 +22,114 @@ ver num.num.num
 
 ---
 
+ver 0.7.147
+
+Godotでリーグ・トーナメント・試合日・テンプレートを編集できるようにしました
+
+追加したファイル
+
+- doc/Godotリーグエディタ.md
+
+  リーグエディタの設計書
+
+- godot/scripts/app/league_editor/league_editor_actions.gd
+
+  リーグ・トーナメント・配置・試合日の操作
+
+- godot/scripts/app/league_editor/league_editor_body.gd
+
+  テンプレート画面と進行画面で共用する編集の本体
+
+- godot/scripts/app/league_editor/league_editor_league_panel.gd
+
+  リーグと上位リーグの欄
+
+- godot/scripts/app/league_editor/league_editor_locations.gd
+
+  標準と個別のテンプレートの保存先
+
+- godot/scripts/app/league_editor/league_editor_rows.gd
+
+  チーム一覧のフォルダ分けと絞込み
+
+- godot/scripts/app/league_editor/league_editor_schedule_panel.gd
+
+  試合日の一覧と変更
+
+- godot/scripts/app/league_editor/league_editor_session.gd
+
+  テンプレート編集と進行中の編集の状態、未保存の確認
+
+- godot/scripts/app/league_editor/league_editor_team_panel.gd
+
+  チーム配置の一覧（見える範囲だけ行を作る）
+
+- godot/scripts/app/league_editor/league_editor_template_bar.gd
+
+  テンプレートの選択・保存・改名・複製・削除の欄
+
+- godot/scripts/app/league_editor/league_editor_tournament_panel.gd
+
+  トーナメントの欄
+
+- godot/scripts/app/league_editor/league_editor_view.gd
+
+  リーグエディタの画面
+
+- godot/scripts/app/league_progress/league_progress_edit_tab.gd
+
+  進行中のセーブを編集する「リーグ戦編集」タブ
+
+- godot/tests/league_editor_screen_tests.gd
+
+  画面の切替・999件・重なり・進行中の編集の検査
+
+- godot/tests/league_editor_session_tests.gd
+
+  編集の操作・未保存の確認・新規セーブへの反映の検査
+
+- 上記の新しい .gd に対応する .gd.uid
+
+  Godotのスクリプト識別子
+
+変更したファイル
+
+- godot/scenes/app/league_editor.tscn
+
+  未実装の案内から編集画面へ差し替え
+
+- godot/scripts/app/bootstrap.gd
+
+  リーグエディタの接続と、閉じる時の未保存の確認
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  「リーグ戦編集」タブの追加
+
+- godot/scripts/app/main_menu_view.gd
+
+  リーグエディタの説明文
+
+- godot/scripts/league/league_editing.gd
+
+  進行中の編集でテンプレートを書かない指定
+
+- godot/tests/run_tests.gd
+
+  リーグエディタの表示と閉じる時の確認の検査
+
+- scripts/tools/godot_runner.py
+
+  リーグエディタの検査を登録
+
+- tests/test_godot_runner.py
+
+  登録と実行順の検査
+
+- doc/Godot移行.md / doc/Godotリーグ進行.md / doc/クラス一覧.md / godot/README.md / AGENTS.md
+
+  移行範囲、クラスの責務、実装箇所を記載
+
 ver 0.7.146
 
 Godotの観戦表示用にPython版と同じ観客とレア観客の抽選を追加しました
