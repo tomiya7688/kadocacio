@@ -99,12 +99,24 @@ static func lerp_point(a: Array, b: Array, t: float) -> Array:
 
 # {
 #   責務: [goal_event_urgency: 点の周り（省略時はボール）の攻撃側と守備側のゴールの切迫度を返します]
-#   処理: [1: 中央からの横ずれで中央度を求め; 2: 相手ゴールと自ゴールへの近さに中央度を掛け; 3: 保持者がいなくボールが動いていれば向きに応じて加点; 4: 選手を指定したら到達しやすさを掛け; 5: 加点を足して0..1へ丸める]
+#   処理: [1: goal_urgency_baseで選手に依らない共通部分を求める; 2: goal_urgency_for_playerで選手を指定したら到達しやすさを掛けて加点を足し、0..1へ丸める]
 #   引数: [state: 試合状態; team: チーム; point: 点[x,y]（nullならボール）; player: 選手（nullなら到達しやすさを掛けない）]
 #   戻り値: [Array: [攻撃の切迫度, 守備の切迫度]]
 #   補足: [スタミナに依存しません。乱数は使いません]
 # }
 static func goal_event_urgency(state: MatchState, team: TeamState, point: Variant = null, player: PlayerState = null) -> Array:
+	var at: Array = [state.ball.position.x, state.ball.position.y] if point == null else point as Array
+	return goal_urgency_for_player(goal_urgency_base(state, team, point), at, player)
+
+
+# {
+#   責務: [goal_urgency_base: 点の周り（省略時はボール）のゴールの切迫度のうち、選手の到達しやすさを掛ける前の共通部分を求めます]
+#   処理: [1: 中央からの横ずれで中央度を求め; 2: 相手ゴールと自ゴールへの近さに中央度を掛け; 3: 保持者がいなくボールが動いていれば向きに応じた加点を求める]
+#   引数: [state: 試合状態; team: チーム; point: 点[x,y]（nullならボール）]
+#   戻り値: [Array: [攻撃の近さ, 守備の近さ, 攻撃の加点, 守備の加点]]
+#   補足: [同じ試合の同じボール状態なら何度求めても同じ値です。乱数は使いません]
+# }
+static func goal_urgency_base(state: MatchState, team: TeamState, point: Variant = null) -> Array:
 	var f: Array = field()
 	var at: Array = [state.ball.position.x, state.ball.position.y] if point == null else point as Array
 	var own_goal_x: float = (f[0] as float) if team.direction == 1 else (f[2] as float)
@@ -120,11 +132,24 @@ static func goal_event_urgency(state: MatchState, team: TeamState, point: Varian
 	if state.ball.owner == null and vx * vx + vy * vy > 1.0:
 		attack_bonus = 0.10 if vx * team.direction > 0 else 0.0
 		defense_bonus = 0.14 if vx * team.direction < 0 else 0.0
+	return [attacking, defending, attack_bonus, defense_bonus]
+
+
+# {
+#   責務: [goal_urgency_for_player: goal_urgency_baseの結果に選手の到達しやすさを掛け、加点を足して0..1へ丸めます]
+#   処理: [1: 選手を指定したら、選手の位置と点の距離から到達しやすさを求めて攻撃・守備の近さに掛ける; 2: 加点を足して0..1へ丸める]
+#   引数: [base: goal_urgency_baseの戻り値; at: 点[x,y]（到達しやすさの基準）; player: 選手（nullなら到達しやすさを掛けない）]
+#   戻り値: [Array: [攻撃の切迫度, 守備の切迫度]]
+#   補足: [goal_event_urgencyと同じ式と演算順で、結果のビットが一致します]
+# }
+static func goal_urgency_for_player(base: Array, at: Array, player: PlayerState) -> Array:
+	var attacking: float = base[0] as float
+	var defending: float = base[1] as float
 	if player != null:
 		var reachable: float = _clamp(1.10 - PlaneMath.distance(PlaneMath.point_of(player.position), at) / 660.0, 0.12, 1.0)
 		attacking *= reachable
 		defending *= reachable
-	return [_clamp(attacking + attack_bonus, 0.0, 1.0), _clamp(defending + defense_bonus, 0.0, 1.0)]
+	return [_clamp(attacking + (base[2] as float), 0.0, 1.0), _clamp(defending + (base[3] as float), 0.0, 1.0)]
 
 
 # {

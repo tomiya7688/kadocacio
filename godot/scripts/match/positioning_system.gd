@@ -82,7 +82,8 @@ static func shape_position(state: MatchState, player: PlayerState, has_possessio
 	var base_x: float = progress_to_world_x(team.direction, target_progress)
 	var base_y: float = top + (slot[2] as float) * height
 	var width_scale: float = settings["width"] as float
-	var role_lateral: float = {"DF": 1.0, "MF": 0.85, "FW": 0.70}.get(slot[0], 0.8) as float
+	# 役割の横幅係数は毎回辞書を作らず、条件分岐で同じ値を返します（未知の役割は0.8）。
+	var role_lateral: float = 1.0 if slot[0] == "DF" else (0.85 if slot[0] == "MF" else (0.70 if slot[0] == "FW" else 0.8))
 	var ball_lateral_shift: float = (state.ball.position.y - center_y) * (settings["lateral"] as float) * role_lateral * (0.35 + player.zone_awareness * 0.65)
 	var y: float = center_y + (base_y - center_y) * width_scale + ball_lateral_shift + player.roam.y * roam_scale
 	if catenaccio_quality > 0.0:

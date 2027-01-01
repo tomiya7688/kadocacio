@@ -169,8 +169,9 @@ static func update_roaming(state: MatchState, player: PlayerState, dt: float, ha
 	freedom *= 0.68 + player.aggressiveness * 0.74
 	freedom *= 1.18 - player.tactical_loyalty * 0.28
 	var player_role: String = OffBallSystem.role(player)
-	var lateral_base: float = ({"DF": 62.0, "MF": 88.0, "FW": 104.0} as Dictionary).get(player_role, 70.0) as float
-	var forward_base: float = ({"DF": 34.0, "MF": 52.0, "FW": 68.0} as Dictionary).get(player_role, 42.0) as float
+	# 役割ごとの基準幅は毎回辞書を作らず、条件分岐で同じ値を返します（未知の役割は既定値）。
+	var lateral_base: float = 62.0 if player_role == "DF" else (88.0 if player_role == "MF" else (104.0 if player_role == "FW" else 70.0))
+	var forward_base: float = 34.0 if player_role == "DF" else (52.0 if player_role == "MF" else (68.0 if player_role == "FW" else 42.0))
 	player.roam_timer -= dt
 	if player.roam_timer <= 0.0:
 		var lateral_limit: float = lateral_base * freedom
@@ -230,7 +231,8 @@ static func _team_context(state: MatchState, team: TeamState, outfield: Array, o
 	var press_limit: float = OffBallSystem._clamp(maxf(0.78, (settings["press_trigger"] as float) + 0.18), 0.0, 0.96)
 	var tackle_recovery: bool = owner == null and ball.recovery_timer > 0.0 and ball.recovery_team == team
 	var recovery: Array = pressure_order.slice(0, 2) if tackle_recovery else []
-	var urgency: Array = OffBallSystem.goal_event_urgency(state, team)
+	var goal_base: Array = OffBallSystem.goal_urgency_base(state, team)
+	var urgency: Array = OffBallSystem.goal_urgency_for_player(goal_base, ball_point, null)
 	var attacking_urgency: float = urgency[0] as float
 	var defending_urgency: float = urgency[1] as float
 	var loose_urgency: float = maxf(attacking_urgency, defending_urgency) if owner == null else 0.0
@@ -244,7 +246,35 @@ static func _team_context(state: MatchState, team: TeamState, outfield: Array, o
 	if owner_team != null and owner_team != team and (state.catenaccio_timer[team.side] as float) <= 0.0 and (state.catenaccio_cooldown[team.side] as float) <= 0.0:
 		_try_fortress(state, team, outfield, ball_progress, rng)
 	return {"nearest": nearest, "rank": distance_rank, "pressing": pressing, "press_allowed": ball_progress <= press_limit, "recovery": recovery,
-		"goal_runners": goal_runners, "intercepts": intercepts, "settings": settings, "ball_progress": ball_progress}
+		"goal_runners": goal_runners, "intercepts": intercepts, "settings": settings, "ball_progress": ball_progress,
+		"goal_base": goal_base, "goal_key": _ball_key(state)}
+
+
+# {
+#   責務: [_ball_key: ボールの位置・速さ・保持者を、共通の切迫度を作り直すかの照合用に並べます]
+#   処理: [1: ボールの位置x・y、速さx・y、保持者を順に並べる]
+#   引数: [state: 試合状態]
+#   戻り値: [Array: [位置x, 位置y, 速さx, 速さy, 保持者]]
+# }
+static func _ball_key(state: MatchState) -> Array:
+	var ball: BallState = state.ball
+	return [ball.position.x, ball.position.y, ball.velocity.x, ball.velocity.y, ball.owner]
+
+
+# {
+#   責務: [_goal_urgency_for: 選手から見たゴールの切迫度を、チームの文脈に保存した共通部分から求めます]
+#   処理: [1: ボールの照合用の並びが保存時と同じならその共通部分を使い、違えば共通部分を求め直して文脈へ保存する; 2: 選手を指定したら到達しやすさを掛けて切迫度を返す]
+#   引数: [state: 試合状態; team: チーム; player: 選手（nullなら到達しやすさを掛けない）; context: チームの文脈]
+#   戻り値: [Array: [攻撃の切迫度, 守備の切迫度]]
+#   副作用: [context の goal_base と goal_key を、共通部分を求め直した時だけ更新します]
+# }
+static func _goal_urgency_for(state: MatchState, team: TeamState, player: PlayerState, context: Dictionary) -> Array:
+	var key: Array = _ball_key(state)
+	if context["goal_key"] != key:
+		context["goal_base"] = OffBallSystem.goal_urgency_base(state, team)
+		context["goal_key"] = key
+	var at: Array = [key[0], key[1]]
+	return OffBallSystem.goal_urgency_for_player(context["goal_base"] as Array, at, player)
 
 
 # {
@@ -383,7 +413,7 @@ static func _move_player(state: MatchState, team: TeamState, player: PlayerState
 	player.ai_rethink_timer = maxf(0.0, player.ai_rethink_timer - dt)
 	var ball_point: Array = [state.ball.position.x, state.ball.position.y]
 	var ball_distance: float = PlaneMath.distance(PlaneMath.point_of(player.position), ball_point)
-	var urgency: Array = OffBallSystem.goal_event_urgency(state, team, null, player)
+	var urgency: Array = _goal_urgency_for(state, team, player, context)
 	var attack_urgency: float = urgency[0] as float
 	var defense_urgency: float = urgency[1] as float
 	var goal_urgency: float = maxf(attack_urgency, defense_urgency)

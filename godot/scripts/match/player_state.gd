@@ -32,6 +32,15 @@ var roam: SimulationCoordinate = SimulationCoordinate.new()
 var _tactical_cache_key: Variant = null
 var _tactical_cache_raw_key: Variant = null
 var _tactical_cache_value: Variant = null
+# 生の入力（戦術・個人戦術・規律・忠誠）の照合値。配列を作らず比べるため4つの値に分けて持ちます。
+var _tactical_raw_set: bool = false
+var _tactical_raw_tactic: String = ""
+var _tactical_raw_personal: String = ""
+var _tactical_raw_discipline: float = 0.0
+var _tactical_raw_loyalty: float = 0.0
+# 行動傾向の選手別キャッシュ（傾向名→値）。定義が変わった時は_behavior_cache_definitionと比べて作り直します。
+var _behavior_cache: Dictionary = {}
+var _behavior_cache_definition: Object = null
 # {
 #   フィールド: [alertness: 相手選手のidentityから警戒度（float）への辞書。初期値は空でPythonのplayer.py 105行と同じ; ai_rethink_timer: 判断を見直すまでの残り秒。初期値は0.0でPythonのplayer.py 193行と同じ]
 #   補足: [交代でalertnessは相手側へ引き継がれ、戦術変更でai_rethink_timerは0.0へ戻ります]
@@ -92,14 +101,15 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 
 # {
 #   責務: [reset_tactical_cache: 戦術係数の選手別キャッシュを無効にします（Pythonの監督による戦術変更時の初期化と同じ）]
-#   処理: [1: _tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueをnullへ戻す]
+#   処理: [1: _tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueをnullへ戻し、生の入力の照合値も無効にする]
 #   引数: []
 #   戻り値: [void]
-#   副作用: [3つのキャッシュ項目を消す。監督AIによる呼び出しは#131で配線する]
+#   副作用: [キャッシュ項目と生の入力の照合値を消す。監督AIによる呼び出しは#131で配線する]
 # }
 func reset_tactical_cache() -> void:
 	_tactical_cache_key = null
 	_tactical_cache_raw_key = null
+	_tactical_raw_set = false
 	_tactical_cache_value = null
 
 

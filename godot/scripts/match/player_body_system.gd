@@ -37,15 +37,24 @@ static func stat(player: PlayerState, key: String) -> float:
 
 # {
 #   責務: [behavior: 行動傾向（サポート・ラン等）の合成値を返します]
-#   処理: [1: 明示能力を0..1へ丸め; 2: 選手タイプの傾向を加重して混ぜる（能力0.62・タイプ0.38）]
+#   処理: [1: 選手の定義が前回と違えば傾向のキャッシュを捨てる; 2: キャッシュにあればその値を返す; 3: 明示能力を0..1へ丸め、選手タイプの傾向を加重して混ぜ（能力0.62・タイプ0.38）、キャッシュへ保存する]
 #   引数: [player: 選手状態; behavior_name: 傾向名（support・run_into_spaceなど契約のstyle_fields）]
 #   戻り値: [float: 0..1の傾向。Pythonのcombined_preferenceと同じ]
+#   副作用: [選手のbehavior_cacheを更新します]
+#   補足: [能力と選手タイプは試合中に変わらないため、定義が同じ間は同じ値です]
 # }
 static func behavior(player: PlayerState, behavior_name: String) -> float:
+	if player._behavior_cache_definition != player.definition:
+		player._behavior_cache.clear()
+		player._behavior_cache_definition = player.definition
+	if player._behavior_cache.has(behavior_name):
+		return player._behavior_cache[behavior_name] as float
 	var contract: Dictionary = TeamContract.values()
 	var key: String = (contract["style_fields"] as Dictionary)[behavior_name] as String
 	var preference: float = (((contract["type_preferences"] as Dictionary)[player.definition.player_type] as Dictionary)[behavior_name]) as float
-	return clampf(clampf(stat(player, key), 0.0, 1.0) * 0.62 + preference * 0.38, 0.0, 1.0)
+	var value: float = clampf(clampf(stat(player, key), 0.0, 1.0) * 0.62 + preference * 0.38, 0.0, 1.0)
+	player._behavior_cache[behavior_name] = value
+	return value
 
 
 # {
