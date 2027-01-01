@@ -184,6 +184,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_league_match_simulator_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_parallel_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_evaluator_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_league_stress_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_worker_process_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_start_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_progress_checks", return_value=0))

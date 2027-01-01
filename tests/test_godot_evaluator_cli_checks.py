@@ -172,5 +172,30 @@ class RunnerWrapperTests(unittest.TestCase):
         cli.assert_called_once()
 
 
+class LeagueStressCliTests(unittest.TestCase):
+    """負荷試験CLIの起動検査が、dry-run・数字でない引数・既存の出力の各分岐を通ることを検査する。"""
+
+    def test_stress_cli_checks_pass_when_the_cli_behaves(self) -> None:
+        """負荷試験CLIの三つの起動が期待どおりの終了コードと中身を返すとき、失敗0件になることを確認する。"""
+        answers = [
+            (0, json.dumps({"summary": {"dry_run": True, "matches": 90}}), ""),
+            (2, json.dumps({"errors": [{"rule": "invalid-value"}]}), ""),
+            (2, "", ""),
+        ]
+
+        def fake_run(engine, project, timeout, script, args):
+            """用意した応答を順に返し、呼び出しの対象が負荷試験CLIであることを確かめる。"""
+            self.assertEqual(module.STRESS_SCRIPT, script)
+            return answers.pop(0)
+
+        with mock.patch.object(module, "_run", side_effect=fake_run):
+            self.assertEqual(0, module.run_league_stress_cli_checks(ENGINE, PROJECT, 5.0))
+
+    def test_stress_cli_checks_count_a_wrong_dry_run(self) -> None:
+        """dry-run が計画を返さなければ、失敗として1を返すことを確認する。"""
+        with mock.patch.object(module, "_run", return_value=(1, "", "")):
+            self.assertEqual(1, module.run_league_stress_cli_checks(ENGINE, PROJECT, 5.0))
+
+
 if __name__ == "__main__":
     unittest.main()
