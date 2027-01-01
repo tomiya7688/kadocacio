@@ -167,6 +167,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_stand_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_visual_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
@@ -445,6 +446,14 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("res://tests/match_stand_tests.gd", command)
         self.assertEqual(5.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_STAND_TESTS:",), markers)
+
+    def test_match_visual_checks_run_the_visual_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_visual_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_visual_tests.gd", command)
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_VISUAL_TESTS:",), markers)
 
     def test_match_view_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:

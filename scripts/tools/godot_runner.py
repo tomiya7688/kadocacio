@@ -657,6 +657,20 @@ def run_match_stand_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_match_visual_checks: 審判・胸の模様・レア観客の画像・スタンドの部品数、描画が試合の状態を変えないことを実Godotで検査する]
+#   処理: [1: 実エンジンでmatch_visual_tests.gdを実行する; 2: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、失敗やエンジン失敗は非0]
+# }
+def run_match_visual_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(
+        engine_command(engine, project, "--headless", "--script", "res://tests/match_visual_tests.gd"),
+        timeout,
+        ("KADOCALCIO_MATCH_VISUAL_TESTS:",),
+    )
+
+
+# {
 #   責務: [run_keeper_contact_checks: GKの足元への飛び込みとボール接触の解決の参照値を生成し実Godotの演算と照合する]
 #   処理: [1: Pythonのキーパー接触を多数の条件で動かしfixtureを生成; 2: 実エンジンでkeeper_contact_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -1137,7 +1151,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_stand_checks, run_match_release_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_stand_checks, run_match_visual_checks, run_match_release_checks):
         status = check(engine, project, timeout)
         if status:
             return status

@@ -1,6 +1,6 @@
 # {
 #   責務: [MatchCrowdView: 観客席の観客とレア観客を3Dの部品として作り、歓声の揺れを時間だけで動かします]
-#   フィールド: [_body・_head: 一般観客の胴と頭のMultiMeshの親; _material: 揺れを持つ共有の材質; _rare: レア観客の親]
+#   フィールド: [_body・_head: 一般観客の胴と頭のMultiMeshの親; _material: 揺れを持つ共有の材質; _rare: レア観客の親; _sprites: レア観客の画像（種類から Texture2D。空なら箱の人形）]
 #   補足: [一般観客は MultiMeshInstance3D の2つだけで描き、毎フレーム全員の位置は更新しません。揺れは頂点シェーダーが試合の経過秒で計算します。表示専用で、試合の乱数と状態には触れません]
 # }
 class_name MatchCrowdView
@@ -33,15 +33,17 @@ var _material: ShaderMaterial
 var _body: MultiMeshInstance3D
 var _head: MultiMeshInstance3D
 var _rare: Node3D
+var _sprites: Dictionary = {}
 
 
 # {
 #   責務: [build: 一般観客とレア観客の部品を作り、親ノードを返します]
-#   処理: [1: 一般観客を胴と頭の2つのMultiMeshへ入れます; 2: レア観客を席ごとに作ります]
-#   引数: [crowd: 一般観客（position と color_index を持つ辞書）; rare: レア観客（kind・position・size を持つ辞書）; colors: 一般観客の色の候補]
+#   処理: [1: 一般観客を胴と頭の2つのMultiMeshへ入れます; 2: レア観客を席ごとに作ります（画像があれば板、無ければ箱の人形）]
+#   引数: [crowd: 一般観客（position と color_index を持つ辞書）; rare: レア観客（kind・position・size を持つ辞書）; colors: 一般観客の色の候補; sprites: レア観客の画像（種類から Texture2D の辞書。空なら箱の人形）]
 #   戻り値: [Node3D: 観客の親ノード]
 # }
-func build(crowd: Array[Dictionary], rare: Array[Dictionary], colors: Array[Color]) -> Node3D:
+func build(crowd: Array[Dictionary], rare: Array[Dictionary], colors: Array[Color], sprites: Dictionary = {}) -> Node3D:
+	_sprites = sprites
 	var root: Node3D = Node3D.new()
 	root.name = "Crowd"
 	_material = ShaderMaterial.new()
@@ -145,19 +147,24 @@ func _cheers(seat: Vector2i) -> bool:
 
 
 # {
-#   責務: [_add_rare: レア観客を1人、白い体と赤い鉢巻きと黒い目で作って席へ置きます]
-#   処理: [1: 大きさを席の表示の大きさから求めます; 2: 体・鉢巻き・目を親へ追加します]
+#   責務: [_add_rare: レア観客を1人、席へ置きます。画像があれば板、無ければ白い体・赤い鉢巻き・黒い目の箱で作ります]
+#   処理: [1: 席の足元に親を置く; 2: 画像があれば板を入れる; 3: 無ければ大きさを席の表示の大きさから求め、体・鉢巻き・目を入れる]
 #   引数: [spectator: kind・position・size を持つ辞書]
 #   戻り値: [void]
 # }
 func _add_rare(spectator: Dictionary) -> void:
 	var seat: Vector2i = spectator["position"]
+	var size_value: int = spectator["size"]
 	var figure: Node3D = Node3D.new()
 	figure.name = "Rare_%s" % spectator["kind"]
-	var size_value: int = spectator["size"]
+	figure.position = _seat_floor(seat)
+	var texture: Texture2D = _sprites.get(spectator["kind"]) as Texture2D
+	if texture != null:
+		figure.add_child(MatchRareSprites.figure(texture, size_value))
+		_rare.add_child(figure)
+		return
 	var scale_value: float = float(size_value) / 12.5
 	figure.scale = Vector3.ONE * scale_value
-	figure.position = _seat_floor(seat)
 	_rare.add_child(figure)
 	var body: MeshInstance3D = MatchStandBuilder.block(figure, BODY_SIZE + Vector3(0.0, 0.08, 0.0), Vector3(0.0, 0.1 + 0.04, 0.0),
 		MatchMeshes.material(RARE_COLOR))
