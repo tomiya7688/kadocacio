@@ -64,6 +64,7 @@ func _run() -> void:
 		_teams = _load_teams()
 		_expect(_teams.size() == MATCH_FILES.size(), "public teams load")
 		_step("check_budget", Callable(self, "_check_budget"))
+		_step("check_memory_info", Callable(self, "_check_memory_info"))
 		_step("check_modes_and_cpu", Callable(self, "_check_modes_and_cpu"))
 		_step("check_live_rows", Callable(self, "_check_live_rows"))
 		_step("check_sync_clock_and_limiter", Callable(self, "_check_sync_clock_and_limiter"))
@@ -156,6 +157,20 @@ func _check_budget() -> void:
 		_expect((plan["full_budget"] as int) == (case["full_budget"] as int), label + " full budget")
 		_expect((plan["workers"] as int) == (case["workers"] as int), label + " workers")
 		_expect(absf((plan["duty_cycle"] as float) - (case["duty_cycle"] as float)) < 0.000001, label + " duty cycle")
+
+
+# {
+#   責務: [_check_memory_info: 空きメモリの辞書からの選び方（available・free・両方なし）を、OSに触れずに確かめます]
+#   処理: [1: availableが正ならそれを選ぶ; 2: availableが無い・0ならfreeを選ぶ; 3: 両方無ければ既定の4GBを選ぶ]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_memory_info() -> void:
+	_expect(LeagueWorkerBudget.available_memory_from_info({"available": 3000, "free": 2000}) == 3000, "memory prefers available")
+	_expect(LeagueWorkerBudget.available_memory_from_info({"available": 0, "free": 2000}) == 2000, "memory uses free when available is 0")
+	_expect(LeagueWorkerBudget.available_memory_from_info({"free": 2000}) == 2000, "memory uses free when available is missing")
+	_expect(LeagueWorkerBudget.available_memory_from_info({"physical": 9000}) == LeagueWorkerBudget.FALLBACK_MEMORY_BYTES, "memory falls back to 4GB")
+	_expect(LeagueWorkerBudget.FALLBACK_MEMORY_BYTES == 4 * 1024 * 1024 * 1024, "fallback memory is 4GB")
 
 
 # {

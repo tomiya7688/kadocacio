@@ -64,8 +64,7 @@ func _run() -> void:
 	await _check_watch_children(app)
 	await _check_watch_close_save(app, data_root.path_join("user_data/saves"))
 	await _check_close_recovery(app, data_root.path_join("user_data/saves"))
-	app.queue_free()
-	await _settle()
+	await _check_free_stops_children(app)
 	_finish()
 
 
@@ -478,6 +477,29 @@ func _check_shutdown(app: KadocalcioBootstrap) -> void:
 		if way == "close":
 			app.show_route("league_start")
 		await _settle()
+
+
+# {
+#   責務: [_check_free_stops_children: 計算中に閉じる操作を経ずに画面を解放しても、計算の組が止まり子が残らないことを確かめます]
+#   処理: [1: 進行画面を開き（無ければ）計算を始める; 2: 画面を解放して待ち、計算が止まっていることを確かめる]
+#   引数: [app: 起動した画面（この検査の後は使いません）]
+#   戻り値: [void]
+# }
+func _check_free_stops_children(app: KadocalcioBootstrap) -> void:
+	# 直前の閉じる検査の後は画面が無いことがあるため、進行画面を開き直します。
+	if not app.page is GodotLeagueProgressView:
+		app.show_route("league_progress")
+		await _settle()
+	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
+	var session: LeagueProgressSession = view.session
+	session.batch.play = _fake_play
+	_set_mode("gate")
+	await _click(view.matchday_button if session.pending_fixtures().is_empty() else view.pending_button)
+	_expect(session.is_busy(), "busy before the app is freed")
+	var batch: LeagueMatchBatch = session.batch
+	app.queue_free()
+	await _settle()
+	_expect(not batch.is_busy(), "freeing the app stops the batch without a close request")
 
 
 # {

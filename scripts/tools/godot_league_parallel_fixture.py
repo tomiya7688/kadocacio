@@ -35,13 +35,13 @@ MIB = 1024**2
 
 # {
 #   責務: [budget_case: 並列数の1場合を、Pythonの式で期待値にします]
-#   処理: [1: os.cpu_countを論理コア数に差し替えてrecommended_worker_countを求める; 2: limited_worker_countと稼働割合を求める]
+#   処理: [1: os.cpu_countを論理コア数に差し替え、CPU上限なし（100）でrecommended_worker_countを求める（Pythonのsessionと同じ）; 2: CPU上限をlimited_worker_countで1回だけ掛けて並列数を求める; 3: 稼働割合を求める]
 #   引数: [tasks: 試合数; logical: 論理コア数; available: 空きメモリのバイト数; cpu_limit: CPU上限の割合; reserve: 画面用の1コアを残すか]
 #   戻り値: [dict: 入力と、full_budget・workers・duty_cycleの期待値]
 # }
 def budget_case(tasks: int, logical: int, available: int, cpu_limit: int, reserve: bool) -> dict:
     with patch("os.cpu_count", return_value=logical):
-        full = recommended_worker_count(tasks, reserve_for_ui=reserve, cpu_limit_percent=cpu_limit, available_memory=available)
+        full = recommended_worker_count(tasks, reserve_for_ui=reserve, available_memory=available)
     workers = limited_worker_count(full, cpu_limit)
     return {
         "tasks": tasks,
@@ -78,7 +78,21 @@ def build_budget_cases() -> list[dict]:
         (12, 1, 8 * GIB, 10, False),
         (12, 2, 8 * GIB, 100, True),
         (10, 12, 6 * GIB, 10, True),
+        (12, 16, 32 * GIB, 50, False),
     ]
+    # 論理16・試合12（観戦中の画面用1コアを残すと物理7本まで）で、空きメモリだけを段階的に減らします。
+    # 余力1.5GB＋320MB×k は k本、境界の1バイト手前は k-1本、余力未満と0は最低の1本になります。
+    reserve = 1536 * MIB
+    per_match = 320 * MIB
+    memory_steps = [
+        reserve + per_match * 1,
+        reserve + per_match * 2,
+        reserve + per_match * 3,
+        reserve + per_match * 3 - 1,
+        reserve - 1,
+        0,
+    ]
+    combos.extend((12, 16, available, 100, True) for available in memory_steps)
     return [budget_case(*combo) for combo in combos]
 
 

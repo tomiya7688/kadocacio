@@ -18,16 +18,50 @@ def test_budget_cases_match_python_formulas_with_patched_cpu_count():
     assert len(cases) >= 10
     for case in cases:
         with patch("os.cpu_count", return_value=case["logical_cores"]):
+            # Pythonのsessionと同じく、基準は上限なし（既定100）で求め、上限は後で1回だけ掛けます。
             full = recommended_worker_count(
                 case["tasks"],
                 reserve_for_ui=case["reserve_for_ui"],
-                cpu_limit_percent=case["cpu_limit"],
                 available_memory=case["available_memory"],
             )
         workers = limited_worker_count(full, case["cpu_limit"])
         assert case["full_budget"] == full
         assert case["workers"] == workers
         assert case["duty_cycle"] == worker_duty_cycle(full, case["cpu_limit"], workers)
+
+
+def test_cpu_limit_is_applied_once_as_in_the_session():
+    # 上限50%では基準（full_budget）は上限なしの値のままで、並列数だけが半分になることを確かめます（二重に掛けると基準も半分になります）。
+    case = fixture.budget_case(12, 16, 32 * fixture.GIB, 50, False)
+    assert case["full_budget"] == 8
+    assert case["workers"] == 4
+    assert case["duty_cycle"] == 1.0
+
+
+def test_session_budget_matches_the_fixture_rule_for_cpu_limit():
+    # Pythonのsessionと同じ手順（上限なしの基準→上限を1回）の値と、fixtureの値が一致することを確かめます。
+    with patch("os.cpu_count", return_value=16):
+        full = recommended_worker_count(12, reserve_for_ui=False, available_memory=32 * fixture.GIB)
+    assert full == 8
+    assert limited_worker_count(full, 50) == 4
+
+
+def test_memory_steps_reduce_workers_one_by_one_with_the_boundary():
+    # 論理16・試合12で、余力＋320MB×k は k本、境界の1バイト手前は k-1本、余力未満と0は1本になることを確かめます。
+    reserve = 1536 * fixture.MIB
+    per_match = 320 * fixture.MIB
+    cases = [
+        case
+        for case in fixture.build_budget_cases()
+        if case["logical_cores"] == 16 and case["cpu_limit"] == 100 and case["reserve_for_ui"]
+    ]
+    by_memory = {case["available_memory"]: case["workers"] for case in cases}
+    assert by_memory[reserve + per_match * 1] == 1
+    assert by_memory[reserve + per_match * 2] == 2
+    assert by_memory[reserve + per_match * 3] == 3
+    assert by_memory[reserve + per_match * 3 - 1] == 2
+    assert by_memory[reserve - 1] == 1
+    assert by_memory[0] == 1
 
 
 def test_mode_cases_use_the_performance_definitions():
