@@ -61,6 +61,7 @@ func setup() -> void:
 	shadow.mesh = disc
 	shadow.material_override = MatchMeshes.material(SHADOW, true)
 	shadow.position.y = 1.2 * MatchPitchSpace.UNIT
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shadow)
 	var shirt: Material = MatchMeshes.material(SHIRT)
 	var shorts: Material = MatchMeshes.material(SHORTS)

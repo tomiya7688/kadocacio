@@ -64,11 +64,11 @@ func triangle_count() -> int:
 
 # {
 #   責務: [build: 追加した箱を1つのメッシュにし、親の下に置く部品を作ります]
-#   処理: [1: 頂点・法線・色の配列から面を1つ作る; 2: 頂点色を色として使う陰影ありの材質を付ける]
-#   引数: [part_name: 部品の名前]
+#   処理: [1: 頂点・法線・色の配列から面を1つ作る; 2: 頂点色を色として使う材質を付ける（陰影の有無と粗さは引数で選ぶ）]
+#   引数: [part_name: 部品の名前; unshaded: 線など陰影を付けない時 true（既定は陰影あり）; roughness: 陰影ありの時の粗さ（既定はスタンドの0.9）]
 #   戻り値: [MeshInstance3D: 1回で描く部品（箱が無い時は空の面）]
 # }
-func build(part_name: String) -> MeshInstance3D:
+func build(part_name: String, unshaded: bool = false, roughness: float = 0.9) -> MeshInstance3D:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	if not _vertices.is_empty():
 		var arrays: Array = []
@@ -79,7 +79,9 @@ func build(part_name: String) -> MeshInstance3D:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var surface: StandardMaterial3D = StandardMaterial3D.new()
 	surface.vertex_color_use_as_albedo = true
-	surface.roughness = 0.9
+	surface.roughness = roughness
+	if unshaded:
+		surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var instance: MeshInstance3D = MeshInstance3D.new()
 	instance.name = part_name
 	instance.mesh = mesh
