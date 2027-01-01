@@ -233,10 +233,11 @@ static func _plan_result(output_dir: String, config: Dictionary, checkpoint_path
 
 # {
 #   責務: [_run_result: 評価を実行し、終了状態を契約の終了コードと結果へ対応付けます]
-#   処理: [1: 競技の内容を読み、runnerを作って準備する（失敗は入力データの不正）; 2: 開始の表示を出す; 3: 実行して集計を得る; 4: 集計・保存先・状態を要約にする; 5: error と interrupted は一部を書いた後の失敗（4）にする]
+#   処理: [1: 競技の内容を読み、runnerを作って準備する（失敗は入力データの不正）; 2: 開始の表示を出す; 3: 実行して集計を得る; 4: 書けたファイルだけを変更の対象にし、集計・保存先・状態を要約にする; 5: 書込みに失敗したら出力の失敗（書けた分があれば4、無ければ3）にする; 6: error と interrupted は一部を書いた後の失敗（4）にする]
 #   引数: [output_dir: 保存先; config: 設定; checkpoint: 再開の内容（新規は空）; json_mode: JSON指定か; locations: 既定の場所]
 #   戻り値: [Dictionary: 実行結果の CliResult]
 #   副作用: [保存先フォルダに記録・チェックポイント・集計を書く]
+#   エラー: [書込みの失敗は分類 output-write-failed・対象のパス・理由を一件のエラーにします]
 # }
 static func _run_result(output_dir: String, config: Dictionary, checkpoint: Dictionary, json_mode: bool, locations: LeagueEditorLocations) -> Dictionary:
 	var runner: LeagueEvalRunner = LeagueEvalRunner.new(config, output_dir, checkpoint, json_mode)
@@ -245,10 +246,11 @@ static func _run_result(output_dir: String, config: Dictionary, checkpoint: Dict
 		return _failure(str(prepared["rule"]), CliExitCode.VALIDATION, str(prepared["message"]))
 	_announce(output_dir, config, json_mode)
 	var summary: Dictionary = runner.run()
-	var artifacts: Array = [
-		{"path": runner.summary_path, "action": "modified"},
-		{"path": runner.checkpoint_path, "action": "modified"},
-	]
+	var artifacts: Array = []
+	if runner.written_paths.has(runner.summary_path):
+		artifacts.append({"path": runner.summary_path, "action": "modified"})
+	if runner.written_paths.has(runner.checkpoint_path):
+		artifacts.append({"path": runner.checkpoint_path, "action": "modified"})
 	var result: Dictionary = CliResult.make(COMMAND, CliExitCode.SUCCESS, {
 		"message": "評価が終わりました", "dry_run": false, "changed": artifacts.size(),
 		"status": summary["status"], "completed_matches": summary["completed_matches"],
@@ -256,7 +258,11 @@ static func _run_result(output_dir: String, config: Dictionary, checkpoint: Dict
 		"output_directory": output_dir, "summary_path": runner.summary_path, "checkpoint_path": runner.checkpoint_path,
 	}, [], [], artifacts)
 	var status: String = str(summary["status"])
-	if status == "error":
+	if runner.write_error != OK:
+		var code: int = CliExitCode.PARTIAL if not artifacts.is_empty() else CliExitCode.EXECUTION
+		_set_result(result, code, "評価の書き込みに失敗しました（書けた分だけ残しています）")
+		_append_error(result, "file", runner.write_error_path, "output-write-failed", runner.last_error)
+	elif status == "error":
 		_set_result(result, CliExitCode.PARTIAL, "評価がエラーで止まりました（途中まで保存しています）")
 		_append_error(result, "file", runner.errors_path, "run-failed", "評価中にエラーが起きました。errors.jsonlを確認してください")
 	elif status == "interrupted":

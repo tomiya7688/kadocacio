@@ -112,12 +112,14 @@ static func new_config(parsed: CliOptions, numbers: Dictionary, template_id: Str
 
 # {
 #   責務: [resume_config: 保存された設定に、今回の引数の指定だけを上書きします]
-#   処理: [1: 保存された設定を複製する; 2: 指定のあった項目だけ new_config と同じ正規化で上書きする]
+#   処理: [1: 保存された設定を複製する; 2: 指定のあった項目だけ new_config と同じ正規化で上書きする（--step-limit は null でなければ 1 以上に直して上書きする）]
 #   引数: [saved: 保存された設定; parsed: 解釈済みの引数; numbers: parse_numbersの結果]
 #   戻り値: [Dictionary: 再開に使う設定]
 # }
 static func resume_config(saved: Dictionary, parsed: CliOptions, numbers: Dictionary) -> Dictionary:
 	var config: Dictionary = saved.duplicate(true)
+	if numbers["step-limit"] != null:
+		config["step_limit"] = maxi(1, JsonValue.integer(numbers["step-limit"]))
 	if numbers["hours"] != null:
 		config["hours"] = maxf(0.0, JsonValue.number(numbers["hours"], 0.0))
 	if numbers["seasons"] != null:

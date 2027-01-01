@@ -48,6 +48,10 @@ func _initialize() -> void:
 	_check_children(choices)
 	_check_stop_on_error(choices, competition)
 	_check_runs()
+	_check_write_failures(choices, competition)
+	_check_resume_truncation(choices, competition)
+	_check_trim_rows()
+	_check_step_limit_override()
 	_remove_tree(_scratch)
 	_finish()
 
@@ -368,6 +372,120 @@ func _stop_case(name: String, stop: bool, choices: Array, competition: Dictionar
 		"errors": LeagueEvalStore.read_rows(folder.path_join("errors.jsonl")),
 		"message": runner.last_error,
 	}
+
+
+# {
+#   責務: [_check_write_failures: 書けない保存先で評価が止まり、状態が error になり、最初の設定の書込みに失敗したら一試合も計算せず、CLIが0以外の終了コードと分類を返すことを確かめます]
+#   処理: [1: 保存先をファイルにして実行し、状態・理由・計算の件数を見る; 2: checkpoint.json の場所にフォルダを置いて実行し、失敗の場所を見る; 3: 保存先がファイルのCLIの結果が終了コード3と分類 output-write-failed になるかを見る]
+#   引数: [choices: チームの選択肢の配列; competition: テンプレート]
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [検査用フォルダに書けない保存先を作ります（後始末は _remove_tree が行います）]
+# }
+func _check_write_failures(choices: Array, competition: Dictionary) -> void:
+	var blocked_file: String = _scratch.path_join("blocked_file")
+	var handle: FileAccess = FileAccess.open(blocked_file, FileAccess.WRITE)
+	handle.store_string("not a folder")
+	handle.close()
+	var computed: Array = []
+	var runner: LeagueEvalRunner = LeagueEvalRunner.new(_config(1, "1"), blocked_file, {}, false)
+	runner.play_override = Callable(self, "_counting_play").bind(computed)
+	var prepared: Dictionary = runner.prepare(choices, competition)
+	_expect(prepared.get("ok", false) as bool, "書けない保存先でも実行の準備はできる")
+	var summary: Dictionary = runner.run()
+	_expect(str(summary.get("status", "")) == "error", "保存先が書けない時は状態が error")
+	_expect(runner.write_error != OK, "保存先が書けない時は書込みの失敗を控える")
+	_expect(runner.last_error.begins_with("書き込みに失敗しました: "), "書込みの失敗の理由を last_error に入れる")
+	_expect(computed.is_empty(), "最初の設定の書込みに失敗したら一試合も計算しない")
+	_expect(runner.written_paths.is_empty(), "書けなかったファイルを書けた一覧に入れない")
+	var blocked_checkpoint: String = _scratch.path_join("blocked_checkpoint")
+	DirAccess.make_dir_recursive_absolute(blocked_checkpoint.path_join("checkpoint.json"))
+	var second: LeagueEvalRunner = LeagueEvalRunner.new(_config(2, "1"), blocked_checkpoint, {}, false)
+	second.play_override = Callable(self, "_fake_play")
+	second.prepare(choices, competition)
+	var second_summary: Dictionary = second.run()
+	_expect(str(second_summary.get("status", "")) == "error", "checkpoint.json の場所がフォルダだと状態が error")
+	_expect(second.write_error_path.ends_with("checkpoint.json"), "書けなかった場所は checkpoint.json として控える")
+	var cli: Script = load(CLI_SCRIPT) as Script
+	var result: Dictionary = cli.call("_run_result", blocked_file, _config(1, "1"), {}, false, cli.call("_locations")) as Dictionary
+	_expect(JsonValue.integer(result.get("exit_code", 0)) == CliExitCode.EXECUTION, "保存先が書けないCLIの終了コードは3")
+	var payload: Dictionary = result.get("payload", {}) as Dictionary
+	_expect(str(payload.get("status", "")) != "pass", "保存先が書けないCLIの状態は pass にならない")
+	var has_rule: bool = false
+	for issue_value: Variant in payload.get("errors", []) as Array:
+		if str((issue_value as Dictionary).get("rule", "")) == "output-write-failed":
+			has_rule = true
+	_expect(has_rule, "保存先が書けないCLIの分類は output-write-failed")
+
+
+# {
+#   責務: [_check_resume_truncation: 記録の後・チェックポイントの前で止まった状態から再開しても、先へ進んだ行を切り詰めて、通しの実行と試合・順位表が一致することを確かめます]
+#   処理: [1: 通し（二日）・一日目で止めた保存先・二日の保存先を作る; 2: 二日の保存先のチェックポイントを一日目の時点のものに戻す（行は残す）; 3: 再開して、通しと試合の行・順位表・状態を比べる]
+#   引数: [choices: チームの選択肢の配列; competition: テンプレート]
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [検査用フォルダに試合を計算して書きます]
+# }
+func _check_resume_truncation(choices: Array, competition: Dictionary) -> void:
+	var straight: Dictionary = _run_case("trim_straight", choices, competition, 2, "1", Callable(self, "_fake_play"), {})
+	var cut: Dictionary = _run_case("trim_cut", choices, competition, 1, "1", Callable(self, "_fake_play"), {})
+	var crashed: Dictionary = _run_case("trim_crashed", choices, competition, 2, "1", Callable(self, "_fake_play"), {})
+	DirAccess.copy_absolute(str(cut.get("folder", "")).path_join("checkpoint.json"), str(crashed.get("folder", "")).path_join("checkpoint.json"))
+	var resumed: Dictionary = _resume_case("trim_resumed", choices, competition, 2, Callable(self, "_fake_play"), str(crashed.get("folder", "")))
+	_expect(_matches(resumed).size() == _matches(straight).size(), "切り詰めて再開した試合の行数が通しと一致する（二重の行なし）")
+	_expect(_same(_matches(straight), _matches(resumed)), "切り詰めて再開すると試合の行が通しと一致する")
+	_expect(_same(_teams(straight), _teams(resumed)), "切り詰めて再開すると順位表が通しと一致する")
+	_expect(str(resumed.get("status", "")) == "matchday_limit", "切り詰めて再開した状態が matchday_limit")
+
+
+# {
+#   責務: [_check_trim_rows: LeagueEvalStore.trim_rows が先頭の行だけを残し、途中で切れた末尾を数えずに落とすことを確かめます]
+#   処理: [1: 三行と途中で切れた末尾の一行を書く; 2: 五行まで指定して、あるだけの三行と末尾の除去を確かめる; 3: 二行まで指定して、先頭の二行だけになることを確かめる]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [検査用フォルダにファイルを書きます]
+# }
+func _check_trim_rows() -> void:
+	var path: String = _scratch.path_join("trim.jsonl")
+	var handle: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	handle.store_string('{"a":1}\n{"a":2}\n{"a":3}\n{"a":4\n')
+	handle.close()
+	_expect(LeagueEvalStore.trim_rows(path, 5) == OK, "行数より多い指定の切り詰めは成功する")
+	_expect(LeagueEvalStore.count_lines(path) == 3, "途中で切れた末尾は数えずに落とし、あるだけの三行を残す")
+	_expect(LeagueEvalStore.trim_rows(path, 2) == OK, "二行までの切り詰めは成功する")
+	var kept: Array = LeagueEvalStore.read_rows(path)
+	_expect(kept.size() == 2 and JsonValue.integer((kept[1] as Dictionary).get("a", 0)) == 2, "二行まで指定すると先頭の二行だけが残る")
+
+
+# {
+#   責務: [_check_step_limit_override: 再開のとき --step-limit があれば保存された刻みの上限を上書きし、0以下は1にすることを確かめます]
+#   処理: [1: 保存された刻みの上限を600にした設定を作る; 2: --step-limit 50 で50になることを見る; 3: --step-limit 0 で1になることを見る; 4: 指定が無ければ保存された値のままを見る]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+# }
+func _check_step_limit_override() -> void:
+	var saved: Dictionary = _config(0, "1")
+	saved["step_limit"] = 600
+	var flags: PackedStringArray = LeagueEvalOptions.FLAGS
+	var options: PackedStringArray = LeagueEvalOptions.OPTIONS
+	var fifty: CliOptions = CliOptions.parse(PackedStringArray(["--step-limit", "50"]), flags, options)
+	var zero: CliOptions = CliOptions.parse(PackedStringArray(["--step-limit", "0"]), flags, options)
+	var none: CliOptions = CliOptions.parse(PackedStringArray([]), flags, options)
+	var fifty_config: Dictionary = LeagueEvalOptions.resume_config(saved, fifty, LeagueEvalOptions.parse_numbers(fifty))
+	var zero_config: Dictionary = LeagueEvalOptions.resume_config(saved, zero, LeagueEvalOptions.parse_numbers(zero))
+	var none_config: Dictionary = LeagueEvalOptions.resume_config(saved, none, LeagueEvalOptions.parse_numbers(none))
+	_expect(JsonValue.integer(fifty_config.get("step_limit", 0)) == 50, "再開で --step-limit 50 があれば刻みの上限を50にする")
+	_expect(JsonValue.integer(zero_config.get("step_limit", 0)) == 1, "再開で --step-limit 0 なら刻みの上限を1にする")
+	_expect(JsonValue.integer(none_config.get("step_limit", 0)) == 600, "再開で --step-limit が無ければ保存された刻みの上限のままにする")
+
+
+# {
+#   責務: [_counting_play: _fake_play と同じ結果を返し、計算した試合のIDを渡された配列へ足す計算の差し込みです（計算しなかったことの検査用）]
+#   処理: [1: 試合のIDを counter に足す; 2: _fake_play の結果を返す]
+#   引数: [fixture: 試合; home: ホーム; away: アウェイ; should_stop: 中止の問い合わせ; counter: 計算した試合IDを足す配列（束縛で渡す）]
+#   戻り値: [Dictionary: 試合の結果]
+# }
+func _counting_play(fixture: Dictionary, home: Dictionary, away: Dictionary, should_stop: Callable, counter: Array) -> Dictionary:
+	counter.append(str(fixture.get("id", "")))
+	return _fake_play(fixture, home, away, should_stop)
 
 
 # {

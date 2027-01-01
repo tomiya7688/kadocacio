@@ -1,8 +1,8 @@
 # {
 #   責務: [LeagueEvalRunner: リーグを放置で進め、試合を計算用の子プロセスへ並列に割り振り、日ごとに記録してチェックポイントを残します。Python版 league_evaluation_runner.py に当たります]
-#   フィールド: [config: 評価の設定; output_dir: 保存先の絶対パス; checkpoint: 再開元の内容（新規は空）; json_mode: JSON表示か; state: リーグ進行の状態; matches_completed・matchdays_completed・seasons_completed: 記録済みの件数; previous_elapsed_seconds: 前回までの経過秒; worker_count・worker_duty_cycle: 並列数と稼働割合; step_limit: 刻み上限（再試行は2倍）; sample_every_steps: 観測の刻み間隔（既定18、最小1）; play_override: 試験用の計算関数（空なら子プロセス）; interrupted: 中断の要求]
-#   処理: [1: prepare で状態と並列数を作る（新規か再開）; 2: run で日ごとに試合を並列に計算し、全部が完走した日だけ記録する; 3: 記録・年度の締め・チェックポイントを残す; 4: 終わりに集計とCSVを書く]
-#   補足: [失敗の試合は errors.jsonl に理由を残します。未完走のまま再試行しても残る日は記録せず、状態を error にして止めます（Python版と同じ）。stop_on_error が真なら、最初の評価の失敗で再試行せずに止めます（Python版の _failed_result と同じ）。記録の前に止まった日は、再開で同じ日をもう一度計算するため二重に数えません]
+#   フィールド: [config: 評価の設定; output_dir: 保存先の絶対パス; checkpoint: 再開元の内容（新規は空）; json_mode: JSON表示か; state: リーグ進行の状態; matches_completed・matchdays_completed・seasons_completed: 記録済みの件数; previous_elapsed_seconds: 前回までの経過秒; worker_count・worker_duty_cycle: 並列数と稼働割合; step_limit: 刻み上限（再試行は2倍）; sample_every_steps: 観測の刻み間隔（既定18、最小1）; play_override: 試験用の計算関数（空なら子プロセス）; interrupted: 中断の要求; write_error・write_error_path: 最初に起きた書込みの失敗の理由とパス（無ければ OK と空）; written_paths: 書けたファイルのパスの集合]
+#   処理: [1: prepare で状態と並列数を作る（新規か再開）; 2: run で再開時の行を切り詰め、日ごとに試合を並列に計算し、全部が完走した日だけ記録する; 3: 記録・年度の締め・チェックポイントを残す; 4: 終わりに集計とCSVを書く]
+#   補足: [失敗の試合は errors.jsonl に理由を残します。未完走のまま再試行しても残る日は記録せず、状態を error にして止めます（Python版と同じ）。stop_on_error が真なら、最初の評価の失敗で再試行せずに止めます（Python版の _failed_result と同じ）。記録の前に止まった日は、再開で同じ日をもう一度計算するため二重に数えません。書込みが一度でも失敗したら、計算を止めて状態を error にします。その時の最後のチェックポイントは書かず、前の日の記録が残るため、再開は切り詰めて同じ日をやり直します]
 # }
 class_name LeagueEvalRunner
 extends RefCounted
@@ -40,6 +40,9 @@ var step_limit: int = LeagueMatchSimulator.DEFAULT_STEP_LIMIT
 var sample_every_steps: int = LeagueEvalOptions.DEFAULT_SAMPLE_EVERY_STEPS
 var multiplier: float = 1.0
 var last_error: String = ""
+var write_error: Error = OK
+var write_error_path: String = ""
+var written_paths: Dictionary = {}
 
 var _started_msec: int = 0
 var _interrupted: bool = false
@@ -48,7 +51,7 @@ var _attempts: Dictionary = {}
 
 # {
 #   責務: [_init: 保存先と設定を受け取り、保存先のファイル名を決めます（フォルダは作りません）]
-#   処理: [1: 設定と保存先を写す; 2: 各ファイルの絶対パスを決める; 3: 再開元があれば前回までの件数と経過秒を写す]
+#   処理: [1: 設定と保存先を写す; 2: 各ファイルの絶対パスを決める; 3: 再開元があれば前回までの件数と経過秒を写す（件数の項目が無い古い再開元だけ行数で補う）]
 #   引数: [settings: 評価の設定; folder: 保存先の絶対パス; resume: 再開元の内容（新規は空）; as_json: JSON表示か]
 #   戻り値: [void（コンストラクタ）]
 # }
@@ -65,7 +68,7 @@ func _init(settings: Dictionary, folder: String, resume: Dictionary, as_json: bo
 	summary_path = folder.path_join(SUMMARY_NAME)
 	previous_elapsed_seconds = float(JsonValue.number(checkpoint.get("elapsed_seconds", 0.0), 0.0))
 	matches_completed = int(JsonValue.number(checkpoint.get("matches_completed", 0), 0.0))
-	if matches_completed <= 0 and FileAccess.file_exists(matches_path):
+	if not checkpoint.has("matches_completed") and FileAccess.file_exists(matches_path):
 		matches_completed = LeagueEvalStore.read_rows(matches_path).size()
 	matchdays_completed = int(JsonValue.number(checkpoint.get("matchdays_completed", 0), 0.0))
 	seasons_completed = int(JsonValue.number(checkpoint.get("seasons_completed", 0), 0.0))
@@ -165,17 +168,24 @@ func request_interrupt() -> void:
 
 # {
 #   責務: [run: 停止条件まで日を進めて試合を記録し、最後に集計とCSVを書いて、集計の辞書を返します]
-#   処理: [1: 保存先に設定と開始の行を書く; 2: 停止条件になるまで日ごとに試合を計算・記録する; 3: 年度末は年度の行を書いて次の年へ進める; 4: 終わりにチェックポイントを残し、集計とCSVを書く]
+#   処理: [1: 保存先に設定を書く（失敗なら計算せず止める）; 2: 再開なら matches.jsonl と seasons.jsonl を記録済みの件数まで切り詰める; 3: 開始の行を書き、停止条件になるまで日ごとに試合を計算・記録する（書込みの失敗があれば error で止める）; 4: 年度末は年度の行を書いて次の年へ進める; 5: 書込みに失敗していなければチェックポイントを残し、集計とCSVを書く]
 #   引数: []
 #   戻り値: [Dictionary: 集計（status・件数・summary_path などを含む）]
 #   副作用: [保存先フォルダに各ファイルを書きます（既存の行の後ろへ追記し、集計は置き換えます）]
+#   エラー: [書込みの失敗は write_error に最初の理由を控え、status を error にして止めます。last_error に「書き込みに失敗しました: 理由」を入れます]
 # }
 func run() -> Dictionary:
 	_started_msec = Time.get_ticks_msec()
-	LeagueEvalStore.write_json(output_dir.path_join(CONFIG_NAME), config)
-	LeagueEvalStore.append_line(events_path, {"event": "started", "created_at": _now(), "year": state.year, "day": state.day, "worker_count": worker_count})
+	_note_write(output_dir.path_join(CONFIG_NAME), LeagueEvalStore.write_json(output_dir.path_join(CONFIG_NAME), config))
+	if write_error == OK:
+		_trim_resumed_rows()
+	if write_error == OK:
+		_note_write(events_path, LeagueEvalStore.append_line(events_path, {"event": "started", "created_at": _now(), "year": state.year, "day": state.day, "worker_count": worker_count}))
 	var status: String = ""
 	while status.is_empty():
+		if write_error != OK:
+			status = _fail(_write_message())
+			break
 		status = _stop_reason()
 		if not status.is_empty():
 			break
@@ -191,7 +201,7 @@ func run() -> Dictionary:
 				continue
 			state.day = JsonValue.integer(next_day)
 			due = LeagueSeasonProgress.fixtures_on_day(state, state.day, true, true)
-		LeagueEvalStore.append_line(events_path, {"event": "matchday_started", "created_at": _now(), "year": state.year, "day": state.day, "matches": due.size()})
+		_note_write(events_path, LeagueEvalStore.append_line(events_path, {"event": "matchday_started", "created_at": _now(), "year": state.year, "day": state.day, "matches": due.size()}))
 		var batch: Dictionary = _run_batch(due)
 		if batch["interrupted"]:
 			status = "interrupted"
@@ -204,20 +214,81 @@ func run() -> Dictionary:
 			status = _fail(str(recorded["message"]))
 			break
 		_checkpoint("running")
-	_checkpoint(status)
+	# 書込みが失敗した後は、前の日のチェックポイントを残します（切り詰めで再開できるため）。
+	if write_error == OK:
+		_checkpoint(status)
 	return _write_summary(status)
 
 
 # {
 #   責務: [_fail: 失敗の理由を残し、状態の名前（error）を返します]
-#   処理: [1: 理由を最後のエラーにする; 2: errors.jsonl に失敗の行を足す; 3: error を返す]
+#   処理: [1: 理由を最後のエラーにする; 2: errors.jsonl に失敗の行を足す（書けなくても構わない）; 3: error を返す]
 #   引数: [message: 理由]
 #   戻り値: [String: "error"]
+#   副作用: [errors.jsonl に一行足そうとします]
 # }
 func _fail(message: String) -> String:
 	last_error = message
-	LeagueEvalStore.append_line(errors_path, {"created_at": _now(), "error_type": "RuntimeError", "message": message})
+	_note_write(errors_path, LeagueEvalStore.append_line(errors_path, {"created_at": _now(), "error_type": "RuntimeError", "message": message}))
 	return "error"
+
+
+# {
+#   責務: [_note_write: 書込みの結果を控えます。書けたパスは written_paths に入れ、最初の失敗だけを write_error と write_error_path に残します]
+#   処理: [1: 成功なら written_paths に入れて真を返す; 2: 失敗で、まだ失敗を控えていなければ理由とパスを控える; 3: 失敗なら偽を返す]
+#   引数: [path: 書こうとしたパス; error: 書込みの戻り値]
+#   戻り値: [bool: 書けたら真]
+#   副作用: [write_error・write_error_path・written_paths を更新します]
+# }
+func _note_write(path: String, error: Error) -> bool:
+	if error == OK:
+		written_paths[path] = true
+		return true
+	if write_error == OK:
+		write_error = error
+		write_error_path = path
+	return false
+
+
+# {
+#   責務: [_write_message: 最初の書込みの失敗を、利用者に見せる理由の文字にします]
+#   処理: [1: 「書き込みに失敗しました: 」と理由を合わせる]
+#   引数: []
+#   戻り値: [String: 理由の文字]
+# }
+func _write_message() -> String:
+	return "書き込みに失敗しました: " + error_string(write_error)
+
+
+# {
+#   責務: [_trim_resumed_rows: 再開時に、チェックポイントの記録済みの件数より先へ進んだ行（記録の前に止まった日の試合など）を落とします]
+#   処理: [1: チェックポイントに matches_completed があれば matches.jsonl をその件数へ切り詰める; 2: seasons_completed があれば seasons.jsonl も同じように切り詰める]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [行が減った時だけ、ファイルを置き換えて一行知らせます]
+# }
+func _trim_resumed_rows() -> void:
+	if checkpoint.is_empty():
+		return
+	if checkpoint.has("matches_completed"):
+		_trim_file(matches_path, matches_completed)
+	if checkpoint.has("seasons_completed"):
+		_trim_file(seasons_path, seasons_completed)
+
+
+# {
+#   責務: [_trim_file: jsonl を先頭 count 行だけにし、行が減った時は一行知らせます]
+#   処理: [1: 切り詰め前の行数を数える; 2: LeagueEvalStore.trim_rows で切り詰める（失敗は控える）; 3: 成功して行数が変わった時だけ表示する]
+#   引数: [path: 切り詰める絶対パス; count: 残す行数]
+#   戻り値: [void]
+#   副作用: [ファイルを置き換えることがあります]
+# }
+func _trim_file(path: String, count: int) -> void:
+	var before: int = LeagueEvalStore.count_lines(path)
+	var trimmed: bool = _note_write(path, LeagueEvalStore.trim_rows(path, count))
+	var after: int = LeagueEvalStore.count_lines(path)
+	if trimmed and before != after:
+		_say("再開のため %s を %d 行に切り詰めました" % [path.get_file(), after])
 
 
 # {
@@ -382,10 +453,10 @@ func _settle(fixture: Dictionary, raw_result: Dictionary) -> Dictionary:
 	if raw.has("failure") and (reason == "crashed" or reason == "rejected" or reason == "missing"):
 		var error_types: Dictionary = {"crashed": "ChildCrashed", "rejected": "MatchRejected", "missing": "NoResult"}
 		var error_type: String = str(error_types[reason])
-		LeagueEvalStore.append_line(errors_path, {
+		_note_write(errors_path, LeagueEvalStore.append_line(errors_path, {
 			"created_at": _now(), "fixture_id": str(fixture.get("id", "")), "error_type": error_type,
 			"message": str(raw["failure"]), "traceback": "",
-		})
+		}))
 		return _failed_result(fixture)
 	return _enrich(fixture, raw)
 
@@ -466,9 +537,9 @@ func _is_fulltime(result: Dictionary) -> bool:
 
 # {
 #   責務: [_record_batch: 一日分の結果を、全部が完走している時だけ記録して順位表へ反映します]
-#   処理: [1: 未完走があれば、理由を errors.jsonl に残して失敗を返す（何も記録しない）; 2: 試合の行を matches.jsonl へ書く; 3: 順位表へ反映し、日の行を events.jsonl へ書く; 4: 件数を増やす]
+#   処理: [1: 未完走があれば、理由を errors.jsonl に残して失敗を返す（何も記録しない）; 2: 試合の行を matches.jsonl へ書く（一行でも書けなければ、順位表への反映と件数の加算をせず失敗を返す）; 3: 順位表へ反映し、日の行を events.jsonl へ書く; 4: 件数を増やす]
 #   引数: [fixtures: その日の試合; results: 結果の配列]
-#   戻り値: [Dictionary: ok（真偽）と message]
+#   戻り値: [Dictionary: ok（真偽）と message（書込みの失敗なら「書き込みに失敗しました: 理由」）]
 #   副作用: [ファイルへ追記し、状態を更新します]
 # }
 func _record_batch(fixtures: Array, results: Array) -> Dictionary:
@@ -479,23 +550,24 @@ func _record_batch(fixtures: Array, results: Array) -> Dictionary:
 	if not incomplete.is_empty():
 		for result_value: Variant in incomplete:
 			var result: Dictionary = result_value as Dictionary
-			LeagueEvalStore.append_line(errors_path, {
+			_note_write(errors_path, LeagueEvalStore.append_line(errors_path, {
 				"created_at": _now(), "event": "match_incomplete_after_retry", "fixture_id": str(result.get("fixture_id", "")),
 				"finish_reason": str(result.get("finish_reason", "unknown")),
 				"engine_steps": int(JsonValue.number(result.get("engine_steps", 0), 0.0)),
 				"game_time": float(JsonValue.number(result.get("game_time", 0.0), 0.0)),
 				"restart_type": str(result.get("restart_type", "")),
 				"restart_elapsed": float(JsonValue.number(result.get("restart_elapsed", 0.0), 0.0)),
-			})
+			}))
 		return {"ok": false, "message": "再試行後も未完走の試合が%d件あります。順位表には反映しません" % incomplete.size()}
 	for result_value: Variant in results:
-		LeagueEvalStore.append_line(matches_path, result_value as Dictionary)
+		if not _note_write(matches_path, LeagueEvalStore.append_line(matches_path, result_value as Dictionary)):
+			return {"ok": false, "message": _write_message()}
 	LeagueSeasonProgress.apply_headless_results(state, results)
 	var total: int = matches_completed + results.size()
-	LeagueEvalStore.append_line(events_path, {
+	_note_write(events_path, LeagueEvalStore.append_line(events_path, {
 		"event": "matchday_completed", "created_at": _now(), "year": state.year, "day": state.day,
 		"matches": fixtures.size(), "total_matches": total,
-	})
+	}))
 	matches_completed = total
 	matchdays_completed += 1
 	_say("year%d %d日目: %d試合完了 (累計%d試合)" % [state.year, state.day, fixtures.size(), total])
@@ -504,7 +576,7 @@ func _record_batch(fixtures: Array, results: Array) -> Dictionary:
 
 # {
 #   責務: [_complete_season: 年度末の順位表と入替戦の結果を年度の行に書き、次の年へ進めます]
-#   処理: [1: 選択中のリーグを名前順に並べて順位表を集める; 2: 入替戦の結果を足して seasons.jsonl へ書く; 3: 次の年の日程を作る; 4: 年度の件数を増やす]
+#   処理: [1: 選択中のリーグを名前順に並べて順位表を集める; 2: 入替戦の結果を足して seasons.jsonl へ書く（書けなければ次の年へ進めず戻る）; 3: 次の年の日程を作る; 4: 年度の件数を増やす]
 #   引数: []
 #   戻り値: [void]
 #   副作用: [seasons.jsonl へ追記し、状態を次の年へ進めます]
@@ -516,10 +588,11 @@ func _complete_season() -> void:
 	var leagues: Dictionary = {}
 	for name: Variant in names:
 		leagues[str(name)] = state.standings(str(name))
-	LeagueEvalStore.append_line(seasons_path, {
+	if not _note_write(seasons_path, LeagueEvalStore.append_line(seasons_path, {
 		"year": year, "completed_at": _now(), "leagues": leagues,
 		"promotion_events": state.promotion_events.duplicate(true),
-	})
+	})):
+		return
 	LeagueSeasonProgress.start_next_year(state)
 	seasons_completed += 1
 	_say("year%d 完了" % year)
@@ -527,7 +600,7 @@ func _complete_season() -> void:
 
 # {
 #   責務: [_checkpoint: 現在の進行（リーグ状態・件数・経過秒・設定）をチェックポイントへ原子的に書きます]
-#   処理: [1: 選択肢の保存用スナップショットを更新する; 2: リーグ状態をセーブ形式にまとめる; 3: 経過秒と件数を足して置き換える]
+#   処理: [1: 選択肢の保存用スナップショットを更新する; 2: リーグ状態をセーブ形式にまとめる; 3: 経過秒と件数を足して置き換える（書けなければ write_error に控える）]
 #   引数: [status: 状態の名前（running・completed・error・interrupted・上限の名前）]
 #   戻り値: [void]
 #   副作用: [checkpoint.json を置き換えます]
@@ -545,7 +618,7 @@ func _checkpoint(status: String) -> void:
 		"elapsed_seconds": previous_elapsed_seconds + _run_seconds(),
 		"manager_state": LeagueSaveCodec.encode(state, _now()),
 	}
-	LeagueEvalStore.write_json(checkpoint_path, payload)
+	_note_write(checkpoint_path, LeagueEvalStore.write_json(checkpoint_path, payload))
 
 
 # {
@@ -564,10 +637,13 @@ func _write_summary(status: String) -> Dictionary:
 		"worker_duty_cycle": worker_duty_cycle, "cpu_count": OS.get_processor_count(),
 		"platform": OS.get_name(), "config": config,
 	})
-	LeagueEvalStore.write_json(summary_path, summary)
-	LeagueEvalStore.write_atomic(output_dir.path_join("team_summary.csv"), LeagueEvalReport.csv_text(LeagueEvalReport.team_rows(match_rows), LeagueEvalReport.TEAM_CSV_KEYS))
-	LeagueEvalStore.write_atomic(output_dir.path_join("commands.csv"), LeagueEvalReport.csv_text(LeagueEvalReport.command_rows(match_rows)))
-	LeagueEvalStore.write_atomic(output_dir.path_join("performance.csv"), LeagueEvalReport.csv_text(LeagueEvalReport.performance_rows(match_rows), LeagueEvalReport.PERFORMANCE_CSV_KEYS))
+	_note_write(summary_path, LeagueEvalStore.write_json(summary_path, summary))
+	var team_path: String = output_dir.path_join("team_summary.csv")
+	_note_write(team_path, LeagueEvalStore.write_atomic(team_path, LeagueEvalReport.csv_text(LeagueEvalReport.team_rows(match_rows), LeagueEvalReport.TEAM_CSV_KEYS)))
+	var command_path: String = output_dir.path_join("commands.csv")
+	_note_write(command_path, LeagueEvalStore.write_atomic(command_path, LeagueEvalReport.csv_text(LeagueEvalReport.command_rows(match_rows))))
+	var performance_path: String = output_dir.path_join("performance.csv")
+	_note_write(performance_path, LeagueEvalStore.write_atomic(performance_path, LeagueEvalReport.csv_text(LeagueEvalReport.performance_rows(match_rows), LeagueEvalReport.PERFORMANCE_CSV_KEYS)))
 	return summary
 
 
