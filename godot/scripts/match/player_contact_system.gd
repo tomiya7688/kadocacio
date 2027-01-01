@@ -107,8 +107,15 @@ static func resolve(state: MatchState, rng: Object, resist_skill: Callable = Cal
 				players.append(player)
 	var touching: Dictionary = {}
 	for index: int in players.size():
+		var first: PlayerState = players[index]
 		for other_index: int in range(index + 1, players.size()):
-			_resolve_pair(state, rng, resist, players[index], players[other_index], contact_distance, field, touching)
+			var second: PlayerState = players[other_index]
+			# _resolve_pair 先頭の離隔判定（同じ式）をここで先に行い、離れた組の呼出しを省く。副作用はない。
+			var dx: float = second.position.x - first.position.x
+			var dy: float = second.position.y - first.position.y
+			if absf(dx) >= contact_distance or absf(dy) >= contact_distance:
+				continue
+			_resolve_pair(state, rng, resist, first, second, contact_distance, field, touching)
 	for key: String in state.knockback_contacts.keys():
 		if not touching.has(key):
 			state.knockback_contacts.erase(key)
