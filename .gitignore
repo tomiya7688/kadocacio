@@ -3,6 +3,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Pinned Godot engine downloaded by scripts/tools/start_godot_game.ps1 (not versioned)
+.godot-engine/
+
 # Godot editor/import cache (source .gd.uid files remain versioned)
 godot/.godot/
 godot/export.cfg

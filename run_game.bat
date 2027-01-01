@@ -1,32 +1,9 @@
 @echo off
 cd /d "%~dp0"
-set "PYTHON_CMD=py"
-where py >nul 2>nul
-if errorlevel 1 set "PYTHON_CMD=python"
-
-if not exist ".venv\Scripts\python.exe" (
-  %PYTHON_CMD% -m venv .venv
-  if errorlevel 1 goto :setup_error
-)
-
-.venv\Scripts\python.exe -c "import pygame" >nul 2>nul
-if errorlevel 1 (
-  .venv\Scripts\python.exe -m pip install -r requirements.txt
-  if errorlevel 1 goto :setup_error
-)
-
-.venv\Scripts\python.exe main.py
-if errorlevel 1 goto :runtime_error
-exit /b 0
-
-:runtime_error
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\tools\start_godot_game.ps1" %*
+set "GAME_EXIT=%errorlevel%"
+if "%GAME_EXIT%"=="0" exit /b 0
 echo.
-echo The game stopped because an error occurred. Please copy the traceback shown above.
-pause
-exit /b 1
-
-:setup_error
-echo.
-echo Python or the required packages could not be prepared. Check Python 3 and your internet connection.
-pause
-exit /b 1
+echo The game could not be started or stopped because of an error. The previous Python version can be started with run_game_python.bat.
+if "%~1"=="" pause
+exit /b %GAME_EXIT%
