@@ -261,7 +261,7 @@ static func _run_result(output_dir: String, config: Dictionary, checkpoint: Dict
 	if runner.write_error != OK:
 		var code: int = CliExitCode.PARTIAL if not artifacts.is_empty() else CliExitCode.EXECUTION
 		_set_result(result, code, "評価の書き込みに失敗しました（書けた分だけ残しています）")
-		_append_error(result, "file", runner.write_error_path, "output-write-failed", runner.last_error)
+		_append_error(result, "file", runner.write_error_path, "output-write-failed", _write_failure_reason(runner))
 	elif status == "error":
 		_set_result(result, CliExitCode.PARTIAL, "評価がエラーで止まりました（途中まで保存しています）")
 		_append_error(result, "file", runner.errors_path, "run-failed", "評価中にエラーが起きました。errors.jsonlを確認してください")
@@ -282,6 +282,16 @@ static func _set_result(result: Dictionary, code: int, message: String) -> void:
 	result["exit_code"] = code
 	payload["status"] = CliResult.status_of(code)
 	(payload["summary"] as Dictionary)["message"] = message
+
+
+# {
+#   責務: [_write_failure_reason: 書込みに失敗した時の理由の文言を作ります（runner の last_error は書込みの失敗では空のままのため使いません）]
+#   処理: [1: 「書き込みに失敗しました: 」に書込みの失敗の文字列を続ける]
+#   引数: [runner: 評価を実行した runner（write_error を持つ）]
+#   戻り値: [String: 理由の文言]
+# }
+static func _write_failure_reason(runner: LeagueEvalRunner) -> String:
+	return "書き込みに失敗しました: " + error_string(runner.write_error)
 
 
 # {

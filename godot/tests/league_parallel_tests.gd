@@ -75,6 +75,7 @@ func _run() -> void:
 		_step("check_spawn_limit_falls_back", Callable(self, "_check_spawn_limit_falls_back"))
 		_step("check_cancel_and_join", Callable(self, "_check_cancel_and_join"))
 		_step("check_killed_child_after_fast_gets_target", Callable(self, "_check_killed_child_after_fast_gets_target"))
+		_step("check_missing_engine_falls_back", Callable(self, "_check_missing_engine_falls_back"))
 		if _measure:
 			_step("report_timing", Callable(self, "_report_timing"))
 	print("KADOCALCIO_LEAGUE_PARALLEL_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
@@ -477,7 +478,7 @@ func _check_cancel_and_join() -> void:
 
 # {
 #   責務: [_check_spawn_limit_falls_back: 子が準備を返さず落ち続ける時に、起動回数が上限で止まり、残りは代替で全件完了することを確かめます]
-#   処理: [1: 起動できるが直ぐ終わる実行ファイル（/bin/false）を指定する; 2: 2試合を計算する; 3: 起動回数が上限と等しく、代替の案内が出て、結果が逐次と一致することを見る]
+#   処理: [1: 起動できるが直ぐ終わる実行ファイル（/bin/false）を指定する; 2: 2試合を計算する; 3: 起動回数が上限以内で、準備完了の前の落ち続けから代替へ落ち、案内が出て、結果が逐次と一致することを見る]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -489,7 +490,7 @@ func _check_spawn_limit_falls_back() -> void:
 	pool.start_full(jobs, 2, 1.0, Callable(), STEP_LIMIT, 1.0)
 	var collected: Dictionary = _collect(pool)
 	pool.join_all()
-	_expect(pool.spawn_count() == pool.spawn_limit(), "restarts stop at the spawn limit (%d)" % pool.spawn_limit())
+	_expect(pool.spawn_count() <= pool.spawn_limit(), "restarts stay within the spawn limit (%d)" % pool.spawn_limit())
 	_expect(not pool.notice().is_empty(), "running out of spawns falls back with a notice")
 	_expect(collected.size() == jobs.size(), "the fallback returns every match")
 	for key: String in sequential.keys():
@@ -518,6 +519,35 @@ func _check_killed_child_after_fast_gets_target() -> void:
 	for job: Dictionary in jobs:
 		var key: String = str(job["fixture_id"])
 		_expect(collected.has(key) and _same_result(sequential[key] as Dictionary, collected[key] as Dictionary), "matches equal sequential after a fast child is killed: " + key)
+
+# {
+#   責務: [_check_missing_engine_falls_back: 実行ファイルが無くて子が準備前に落ち続けても、全試合が代替で完了し、異常終了の結果が出ず、代替の案内が出ることを確かめます]
+#   処理: [1: 存在しない実行ファイルを指定し、時計を最高速にして2試合を観戦の組2本で始める; 2: 上限時間まで結果を集める; 3: 全件が返り、crashed が無く、案内が空でないことを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_missing_engine_falls_back() -> void:
+	var jobs: Array = _fixtures().slice(0, 2)
+	var clock: LeagueSyncClock = LeagueSyncClock.new()
+	clock.finish_fast()
+	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), clock)
+	pool.engine_path = "/nonexistent/kadocalcio-engine-missing"
+	pool.start_synced(jobs, 2, 1.0, STEP_LIMIT, 1.0)
+	var collected: Dictionary = {}
+	var started: int = Time.get_ticks_msec()
+	while true:
+		var running: bool = pool.is_running()
+		for envelope_value: Variant in pool.drain():
+			var envelope: Dictionary = envelope_value as Dictionary
+			collected[str(envelope["fixture_id"])] = envelope["result"]
+		if not running or Time.get_ticks_msec() - started > WAIT_MSEC:
+			break
+		OS.delay_msec(2)
+	pool.join_all()
+	_expect(collected.size() == jobs.size(), "missing engine: every match returns (got %d)" % collected.size())
+	for key: String in collected.keys():
+		_expect(str((collected[key] as Dictionary).get("finish_reason", "")) != "crashed", "missing engine: no match is reported as crashed: " + key)
+	_expect(not pool.notice().is_empty(), "missing engine: falls back with a notice")
 
 # {
 #   責務: [_wait_for_ready: 子が準備完了を返すまで pump しながら待ち、起動した子のプロセス番号を返します]

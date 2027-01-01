@@ -376,7 +376,7 @@ func _stop_case(name: String, stop: bool, choices: Array, competition: Dictionar
 
 # {
 #   責務: [_check_write_failures: 書けない保存先で評価が止まり、状態が error になり、最初の設定の書込みに失敗したら一試合も計算せず、CLIが0以外の終了コードと分類を返すことを確かめます]
-#   処理: [1: 保存先をファイルにして実行し、状態・理由・計算の件数を見る; 2: checkpoint.json の場所にフォルダを置いて実行し、失敗の場所を見る; 3: 保存先がファイルのCLIの結果が終了コード3と分類 output-write-failed になるかを見る]
+#   処理: [1: 保存先をファイルにして実行し、状態・理由・計算の件数を見る; 2: checkpoint.json の場所にフォルダを置いて実行し、失敗の場所を見る; 3: summary.json の場所だけにフォルダを置き、最後の書込みだけ失敗した時も理由が空でないかを見る; 4: 保存先がファイルのCLIの結果が終了コード3と分類 output-write-failed になるかを見る]
 #   引数: [choices: チームの選択肢の配列; competition: テンプレート]
 #   戻り値: [void: 照合の結果を数えます]
 #   副作用: [検査用フォルダに書けない保存先を作ります（後始末は _remove_tree が行います）]
@@ -405,6 +405,17 @@ func _check_write_failures(choices: Array, competition: Dictionary) -> void:
 	var second_summary: Dictionary = second.run()
 	_expect(str(second_summary.get("status", "")) == "error", "checkpoint.json の場所がフォルダだと状態が error")
 	_expect(second.write_error_path.ends_with("checkpoint.json"), "書けなかった場所は checkpoint.json として控える")
+	# 集計（summary.json）の場所だけにフォルダを置き、最後の書込みだけ失敗させます。
+	var blocked_summary: String = _scratch.path_join("blocked_summary")
+	DirAccess.make_dir_recursive_absolute(blocked_summary.path_join(LeagueEvalRunner.SUMMARY_NAME))
+	var last: LeagueEvalRunner = LeagueEvalRunner.new(_config(1, "1"), blocked_summary, {}, false)
+	last.play_override = Callable(self, "_fake_play")
+	last.prepare(choices, competition)
+	last.run()
+	_expect(last.write_error != OK and last.write_error_path.ends_with("summary.json"), "最後の集計だけ書けない時は集計の場所を控える")
+	var reason_cli: Script = load(CLI_SCRIPT) as Script
+	var last_reason: String = str(reason_cli.call("_write_failure_reason", last))
+	_expect(last_reason.begins_with("書き込みに失敗しました: ") and last_reason.length() > "書き込みに失敗しました: ".length(), "最後の集計だけ書けない時も書込みの理由が空でない")
 	var cli: Script = load(CLI_SCRIPT) as Script
 	var result: Dictionary = cli.call("_run_result", blocked_file, _config(1, "1"), {}, false, cli.call("_locations")) as Dictionary
 	_expect(JsonValue.integer(result.get("exit_code", 0)) == CliExitCode.EXECUTION, "保存先が書けないCLIの終了コードは3")

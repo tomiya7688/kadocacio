@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueMatchPool: 裏試合を計算用プロセスへ割り振り、結果を完了順に箱へ入れる親側の管理です。子が落ちた試合は1回だけやり直し、起動できない時は1本のスレッドへ落とします]
-#   フィールド: [engine_path: 子を起動する実行ファイル（既定は今の実行ファイル。試験で差し替えます）; child_extra_args: 子へ渡す追加の引数（試験用の印など）; _control: 共有の待ち行列・中止・箱・時計; _children: 起動中の子の管理（プロセス・割り当て中の仕事・準備完了の時刻）; _fallback: 1本のスレッドの代替（使う時だけ作る）; _attempts: 試合ごとの試行回数; _notice: 代替へ落ちた時の説明]
+#   フィールド: [engine_path: 子を起動する実行ファイル（既定は今の実行ファイル。試験で差し替えます）; child_extra_args: 子へ渡す追加の引数（試験用の印など）; _control: 共有の待ち行列・中止・箱・時計; _children: 起動中の子の管理（プロセス・割り当て中の仕事・準備完了の時刻）; _fallback: 1本のスレッドの代替（使う時だけ作る）; _attempts: 試合ごとの試行回数; _launch_failures: 準備完了の前に終わった子の数（起動に失敗した子の数。代替へ落とす判断に使います）; _notice: 代替へ落ちた時の説明]
 #   処理: [1: start_full / start_synced で仕事を分け、子を起動する; 2: pump で子の行を読み、結果・途中経過を箱へ送り、仕事を渡す; 3: 子が落ちたら割り当て中の仕事を戻すか失敗として返す; 4: cancel と join_all で子を必ず終わらせる]
 #   補足: [子の行は別スレッドで読みますが、主スレッドは待ちません。計算は子プロセスが行うので、複数スレッドの計算はしません]
 # }
@@ -20,6 +20,7 @@ var _control: LeagueMatchControl
 var _children: Array = []
 var _fallback: LeagueMatchFallback = null
 var _attempts: Dictionary = {}
+var _launch_failures: int = 0
 var _notice: String = ""
 var _sync: bool = false
 var _workers: int = 1
@@ -246,7 +247,7 @@ func _make_config(step_limit: int, multiplier: float, duty: float, fast: bool) -
 
 # {
 #   責務: [_prepare_limits: 並列数の上限と、子の起動回数の上限を決めます（無限に起こし続けないため）]
-#   処理: [1: 並列数は1以上・仕事数以下にする; 2: 起動回数は仕事数の試行回数ぶん＋並列数＋2にする]
+#   処理: [1: 並列数は1以上・仕事数以下にする; 2: 起動回数は仕事数の試行回数ぶん＋並列数＋2にする; 3: 準備前に落ちた子の数を0に戻す]
 #   引数: [job_count: 仕事数; workers: 希望の並列数]
 #   戻り値: [void]
 # }
@@ -254,6 +255,7 @@ func _prepare_limits(job_count: int, workers: int) -> void:
 	_workers = maxi(1, mini(workers, maxi(1, job_count)))
 	_spawn_limit = job_count * MAX_ATTEMPTS + _workers + 2
 	_spawns = 0
+	_launch_failures = 0
 
 
 # {
@@ -338,17 +340,24 @@ func _give_next(child: Dictionary) -> void:
 
 
 # {
-#   責務: [_finish_child: 出力が終わった子を片付けます。割り当て中の仕事が残っていた（異常終了）なら、1回だけやり直し、超えたら失敗として返します]
-#   処理: [1: 割り当て中の仕事を試行回数で分ける; 2: 中止なら何もしない; 3: やり直せるものは待ち行列へ戻す; 4: 超えたものは失敗の結果を箱へ入れる; 5: 子の一覧から外してパイプを閉じる]
+#   責務: [_finish_child: 出力が終わった子を片付けます。準備完了の前に終わった子は起動の失敗として数え、仕事は試行回数を増やさずに戻します。準備後に割り当て中の仕事が残っていた（異常終了）なら、1回だけやり直し、超えたら失敗として返します]
+#   処理: [1: 中止でなく準備前に終わった子は起動の失敗を1増やす; 2: 割り当て中の仕事を順に見る; 3: 中止なら何もしない; 4: 起動の失敗なら試行回数を数えずに待ち行列へ戻す; 5: やり直せるものは待ち行列へ戻す; 6: 超えたものは失敗の結果を箱へ入れる; 7: 子の一覧から外してパイプを閉じる]
 #   引数: [child: 子の管理]
 #   戻り値: [void]
 # }
 func _finish_child(child: Dictionary) -> void:
 	var process: WorkerProcess = child["process"] as WorkerProcess
+	# 準備前に終わった子は仕事のせいではないため、試行回数を増やさずに戻します。
+	var launch_failed: bool = not (child["ready"] as bool) and not _control.is_cancelled()
+	if launch_failed:
+		_launch_failures += 1
 	for job_value: Variant in (child["jobs"] as Dictionary).values():
 		var job: Dictionary = job_value as Dictionary
 		if _control.is_cancelled():
 			break
+		if launch_failed:
+			_control.requeue(job)
+			continue
 		var id: String = str(job["fixture_id"])
 		_attempts[id] = (_attempts.get(id, 0) as int) + 1
 		if (_attempts[id] as int) < MAX_ATTEMPTS:
@@ -376,8 +385,8 @@ func _is_overdue(child: Dictionary) -> bool:
 
 
 # {
-#   責務: [_restart_if_needed: 仕事が残っているのに子が足りない時に、子を起こし直します。起こせなければ代替へ落とします]
-#   処理: [1: 中止・代替の時は何もしない; 2: 仕事が無ければ何もしない; 3: 子が並列数に足りていれば何もしない; 4: 同期なら残りを組として渡し、全件なら空の子を起こす; 5: 起こせなければ代替へ]
+#   責務: [_restart_if_needed: 仕事が残っているのに子が足りない時に、子を起こし直します。準備完了した子が1つも無いまま起動の失敗が上限に達したら、代替へ落とします。起こせなければ代替へ落とします]
+#   処理: [1: 中止・代替の時は何もしない; 2: 仕事が無ければ何もしない; 3: 起動の失敗が上限に達し準備完了の子が無ければ、子が残っていなければ代替へ落とし、残っていれば待つ; 4: 子が並列数に足りていれば何もしない; 5: 同期なら残りを組として渡し、全件なら空の子を起こす; 6: 起こせなければ代替へ]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -385,6 +394,11 @@ func _restart_if_needed() -> void:
 	if _control.is_cancelled() or _fallback != null:
 		return
 	if _control.pending_count() == 0:
+		return
+	# 準備完了の子が1つも無いまま起動が失敗し続けた時は、子を起こし直さずに代替へ落とします（残っている子が準備を終えるまでは待ちます）。
+	if _launch_failures >= MAX_ATTEMPTS and _stats.is_empty():
+		if _children.is_empty():
+			_start_fallback(Callable())
 		return
 	if _children.size() >= _workers:
 		return
