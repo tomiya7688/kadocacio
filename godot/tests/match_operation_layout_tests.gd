@@ -96,13 +96,22 @@ func _check_screens(size: Vector2i) -> void:
 	_check_layout(view, label + " skipping", 6)
 	if shoot:
 		await _capture("%s_skipping.png" % label)
-	_near_end(view)
-	for index: int in 400:
-		if view.hud.result_panel.visible or not is_instance_valid(view):
-			break
-		await process_frame
+	if shoot:
+		# 撮影では時計を直接動かさず、実際のスキップで最後まで進めて終了画面を撮ります（既定の上限で進めます）。
+		view.skip.frame_usec = MatchSkipRunner.frame_usec_for(100)
+		for index: int in 20000:
+			if view.hud.result_panel.visible or not is_instance_valid(view):
+				break
+			await process_frame
+	else:
+		_near_end(view)
+		for index: int in 400:
+			if view.hud.result_panel.visible or not is_instance_valid(view):
+				break
+			await process_frame
 	await _settle()
-	_check_layout(view, label + " result", 3)
+	_expect(view.hud.result_panel.visible and view.hud.result_rematch_button.visible and not view.league_watch, label + " result offers a rematch")
+	_check_layout(view, label + " result", 4)
 	if shoot:
 		await _capture("%s_result.png" % label)
 	view.hud.result_back_button.pressed.emit()

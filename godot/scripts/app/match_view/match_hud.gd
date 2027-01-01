@@ -9,6 +9,8 @@ signal pause_pressed
 signal speed_selected(value: int)
 signal zoom_requested(step: int)
 signal back_pressed
+# 結果欄の「もう一度」が押された時に出します（リーグの観戦では表示しません）。
+signal rematch_pressed
 
 var scoreboard: PanelContainer
 var controls: PanelContainer
@@ -26,6 +28,7 @@ var back_button: Button
 var result_panel: PanelContainer
 var result_label: Label
 var result_back_button: Button
+var result_rematch_button: Button
 # スキップ中の進み具合の文です。空のときは案内を出しません。
 var skip_text: String = ""
 
@@ -126,8 +129,8 @@ func _build_result() -> void:
 	result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	result_panel.offset_left = -330
 	result_panel.offset_right = 330
-	result_panel.offset_top = -110
-	result_panel.offset_bottom = 110
+	result_panel.offset_top = -150
+	result_panel.offset_bottom = 150
 	var column: VBoxContainer = VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_theme_constant_override("separation", 20)
@@ -139,6 +142,11 @@ func _build_result() -> void:
 	result_back_button.accessibility_name = "結果画面からチーム選択へ戻る"
 	result_back_button.pressed.connect(back_pressed.emit)
 	column.add_child(result_back_button)
+	result_rematch_button = UiLayout.button("もう一度（R）")
+	result_rematch_button.accessibility_name = "同じ組合せでもう一度試合を始める"
+	result_rematch_button.pressed.connect(rematch_pressed.emit)
+	result_rematch_button.hide()
+	column.add_child(result_rematch_button)
 	result_panel.hide()
 
 

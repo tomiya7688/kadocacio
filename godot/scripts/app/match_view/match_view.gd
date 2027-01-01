@@ -27,6 +27,10 @@ var _log_sequence: int = 0
 var _abort_dialog: MatchAbortDialog
 var dialog_open: bool = false
 var skip: MatchSkipRunner = null
+# スキップ中に時計の表示を更新する間隔（フレーム数）。
+const SKIP_REFRESH_EVERY: int = 6
+
+var skip_frames: int = 0
 var _keys: MatchKeyRouter = null
 
 
@@ -121,13 +125,15 @@ func refresh(delta: float) -> void:
 
 # {
 #   責務: [_close_list_for_result: 結果欄が出た時、開いている選手一覧を閉じて結果欄の戻るボタンへフォーカスを置きます]
-#   処理: [1: 一覧が開いていれば隠す; 2: 結果欄の戻るボタンへフォーカスを移す（一覧の背後の操作へ移さない）]
+#   処理: [1: 一覧が開いていれば隠す; 2: もう一度の表示を観戦の種類で決める; 3: 結果欄の戻るボタンへフォーカスを移す（一覧の背後の操作へ移さない）]
 #   引数: []
 #   戻り値: [void]
 # }
 func _close_list_for_result() -> void:
 	if player_list != null:
 		_keys.hide_list()
+	# もう一度の案内は観戦の種類で決めます（リーグの観戦では出しません）。
+	hud.result_rematch_button.visible = not league_watch
 	hud.result_back_button.grab_focus()
 
 
@@ -313,12 +319,13 @@ func _on_abort_pressed() -> void:
 func start_skip(cpu_limit: int) -> void:
 	if not can_skip():
 		return
-	var runner: MatchSkipRunner = MatchSkipRunner.new(session.kernel, MatchSkipRunner.budget_for(cpu_limit))
+	var runner: MatchSkipRunner = MatchSkipRunner.new(session.kernel, MatchSkipRunner.frame_usec_for(cpu_limit))
 	if not runner.start():
 		if not runner.error.is_empty():
 			hud.show_result("スキップを開始できません: " + runner.error)
 		return
 	skip = runner
+	skip_frames = 0
 	_keys.hide_list()
 	hud.set_operation_enabled(false)
 	hud.set_skip_progress(0.0)
@@ -328,14 +335,16 @@ func start_skip(cpu_limit: int) -> void:
 
 # {
 #   責務: [_advance_skip: スキップの1フレーム分を進め、進み具合を出し、終わりや拒否を処理します]
-#   処理: [1: 進行役を1フレーム分動かす; 2: 進み具合を案内に出して表示を更新する; 3: 拒否されたら理由を結果欄に出して止める; 4: 終わったら通知して止める]
+#   処理: [1: 進行役を1フレーム分動かす; 2: 進み具合を案内に出す; 3: 時計の表示は数フレームに一度だけ更新する（終わりと拒否の時は必ず更新する）; 4: 拒否されたら理由を結果欄に出して止める; 5: 終わったら通知して止める]
 #   引数: []
 #   戻り値: [void]
 # }
 func _advance_skip() -> void:
 	skip.advance_frame()
+	skip_frames += 1
 	hud.set_skip_progress(skip.progress_ratio())
-	refresh(0.0)
+	if skip.finished or skip_frames % SKIP_REFRESH_EVERY == 0:
+		refresh(0.0)
 	if not skip.error.is_empty():
 		_end_skip()
 		hud.show_result("スキップを停止しました: " + skip.error)
