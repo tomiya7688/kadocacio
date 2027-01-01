@@ -36,10 +36,22 @@ AUTO_CASES = (
     {"name": "single_player", "seed": 8, "targets": {"stamina": 1400}, "include_hidden": True, "indices": [4], "mutation": 0.01},
     {"name": "clamped_targets", "seed": 13, "targets": {"jump": -50, "intelligence": 9000}, "include_hidden": True, "indices": [0, 2, 7], "mutation": 0.0},
 )
+# 境界の目標値（下限・上限・範囲外）と、個人対象・隠し項目の有無を組み合わせた生成ケースです。
+AUTO_BOUNDARY_TARGETS = (0, 1, 2979, 5500, 1400, 4600, -200, 9000)
+AUTO_CASES = AUTO_CASES + tuple(
+    {"name": f"boundary_{seed}", "seed": seed, "targets": {"kick": AUTO_BOUNDARY_TARGETS[seed % 8], "stamina": AUTO_BOUNDARY_TARGETS[(seed * 3) % 8]},
+     "include_hidden": seed % 2 == 0, "indices": None if seed % 3 else [seed % 12, (seed * 5) % 12], "mutation": (0.0, 0.01, 0.05)[seed % 3]}
+    for seed in range(100, 136)
+)
 MUTATE_CASES = (
     {"name": "mutate_light", "seed": 17, "strength": 0.02, "include_hidden": True},
     {"name": "mutate_heavy", "seed": 23, "strength": 0.2, "include_hidden": False},
     {"name": "mutate_clamped", "seed": 29, "strength": 0.9, "include_hidden": True},
+)
+# 変異の強さと隠し項目の有無を組み合わせた生成ケースです（乱数の種は別系列）。
+MUTATE_CASES = MUTATE_CASES + tuple(
+    {"name": f"mutate_grid_{seed}", "seed": seed, "strength": (0.0, 0.05, 0.2, 0.5, 0.9)[seed % 5], "include_hidden": seed % 2 == 1}
+    for seed in range(300, 337)
 )
 PRIORITY_CASES = (
     {"得点": 1, "失点": 2, "シュート": 8, "被シュート": 9, "支配率": 48},
@@ -64,6 +76,16 @@ ADJUST_CASES = (
     {"name": "team_all", "request": {"scope": "team"}, "seed": 51},
     {"name": "player_targets", "request": {"scope": "player", "player_index": 3, "targets": {"kick": 3100}}, "seed": 53},
     {"name": "team_hidden_off", "request": {"scope": "team", "include_hidden": False}, "seed": 57},
+)
+# 個人/全体、目標値（範囲内・範囲外）、隠し項目の有無を組み合わせた生成ケースです。
+_ADJUST_TARGET_SETS = ({"kick": 3100}, {"stamina": 0, "jump": 5500}, {"speed": 9000, "mental": -10}, {"defense": 2979})
+ADJUST_CASES = ADJUST_CASES + tuple(
+    ({"name": f"grid_{seed}", "seed": seed, "request": (
+        {"scope": "team", "include_hidden": seed % 2 == 0, "targets": _ADJUST_TARGET_SETS[seed % 4]}
+        if seed % 3 == 0 else
+        {"scope": "player", "player_index": seed % 12, "targets": _ADJUST_TARGET_SETS[seed % 4], "include_hidden": seed % 2 == 1}
+    )})
+    for seed in range(400, 428)
 )
 SUMMARY_SEED = 41
 ENFORCE_SEED = 43

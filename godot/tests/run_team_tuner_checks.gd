@@ -119,7 +119,8 @@ func _test_mutate() -> void:
 		var rng: PythonRandomStream = PythonRandomStream.new(str(TeamEditorNumber.as_int(row["seed"])))
 		var changes: int = TeamTunerDistribution.mutate_payload_distribution(payload, categories, TeamEditorNumber.truthy(row["include_hidden"]), rng, TeamTunerField.number(row["strength"]))
 		_expect(changes == TeamEditorNumber.as_int(row["changes"]), "mutate change count must match: " + str(row["name"]))
-		_expect(payload["選手一覧"] == row["players"], "mutate players must match: " + str(row["name"]))
+		# Python は整数に見える値を "0.0" のように浮動小数の文字列で書くことがあるため、数値として照合します。
+		_expect(_same_numeric_players(payload["選手一覧"] as Array, row["players"] as Array), "mutate players must match: " + str(row["name"]))
 		_expect_probe(rng, row["probe"] as Dictionary, "mutate probe: " + str(row["name"]))
 
 
@@ -200,6 +201,34 @@ func _test_session() -> void:
 			session.accept_results(trial["results"] as Array)
 			_expect_snapshot(session, (row["trace"] as Array)[index + 1] as Dictionary, "%s trial %d" % [row["name"], index])
 		_expect(session.finished and session.finish_reason == str(row["final"]["finish_reason"]), "finish reason must match: " + str(row["name"]))
+
+
+# {
+#   責務: [_same_numeric_players: 選手一覧を、数値として読める欄は数値で比べます]
+#   処理: [1: 人数を比べる; 2: 各欄の文字列を、両方が数値なら数値、そうでなければ文字列として比べる]
+#   引数: [actual: 調整後の選手一覧; expected: 参照の選手一覧]
+#   戻り値: [bool: 一致すればtrue]
+# }
+func _same_numeric_players(actual: Array, expected: Array) -> bool:
+	if actual.size() != expected.size():
+		return false
+	for index: int in actual.size():
+		var left: Dictionary = actual[index] as Dictionary
+		var right: Dictionary = expected[index] as Dictionary
+		if left.keys().size() != right.keys().size():
+			return false
+		for key: Variant in right.keys():
+			if not left.has(key):
+				return false
+			var left_text: String = str(left[key])
+			var right_text: String = str(right[key])
+			if left_text == right_text:
+				continue
+			if not (left_text.is_valid_float() and right_text.is_valid_float()):
+				return false
+			if absf(left_text.to_float() - right_text.to_float()) > NUMBER_TOLERANCE:
+				return false
+	return true
 
 
 # {
