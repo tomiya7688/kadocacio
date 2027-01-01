@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+from contextlib import nullcontext
 from pathlib import Path
 from collections import Counter
 from concurrent.futures import Future
@@ -69,8 +70,19 @@ SCORE_CASES = (
     {"name": "draw_no_possession", "home": True, "fulltime": True, "time": 2700.0, "target": (1, 6, 1, 6, 50.0, 50.0), "stamina": [0.9], "active": (0, 0), "actions": 14},
 )
 SESSION_CASES = (
-    {"name": "accuracy_three", "seed": 31, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16},
-    {"name": "speed_seven", "seed": 37, "mode": "speed", "opponents": 7, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 4},
+    {"name": "accuracy_three", "seed": 31, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal"},
+    {"name": "speed_seven", "seed": 37, "mode": "speed", "opponents": 7, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 4, "script": "normal"},
+    {"name": "no_opponent", "seed": 41, "mode": "accuracy", "opponents": 0, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 4, "script": "normal"},
+    {"name": "single_opponent", "seed": 43, "mode": "accuracy", "opponents": 1, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal"},
+    {"name": "two_opponents_speed", "seed": 47, "mode": "speed", "opponents": 2, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal"},
+    {"name": "twelve_opponents", "seed": 53, "mode": "accuracy", "opponents": 12, "limit": 5, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "flat"},
+    {"name": "speed_limit_two", "seed": 59, "mode": "speed", "opponents": 5, "limit": 2, "stagnant": 3, "speed_minutes": 2.0, "speed_max": 6, "script": "normal"},
+    {"name": "all_incomplete_timeout", "seed": 61, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "incomplete", "time_limit": 5.0, "expire_after": 5},
+    {"name": "flat_converges", "seed": 67, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "flat"},
+    {"name": "speed_flat_converges", "seed": 71, "mode": "speed", "opponents": 4, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "flat"},
+    {"name": "cancelled_midway", "seed": 73, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 6, "speed_minutes": 5.0, "speed_max": 16, "script": "normal", "cancel_after": 3},
+    {"name": "time_up_at_start", "seed": 79, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal", "time_limit": 5.0, "expire_after": 0},
+    {"name": "time_up_after_trials", "seed": 83, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 6, "speed_minutes": 5.0, "speed_max": 16, "script": "normal", "time_limit": 5.0, "expire_after": 3},
 )
 ADJUST_CASES = (
     {"name": "team_all", "request": {"scope": "team"}, "seed": 51},
@@ -171,17 +183,40 @@ def summary_case() -> dict:
 #   引数: []
 #   戻り値: [dict: 基準平均・ずらした後の選手一覧・強制後の選手一覧・許容差]
 # }
-def enforce_case() -> dict:
-    payload = synthetic_team(ENFORCE_SEED)
+ENFORCE_SHIFTS = (-900, -600, -300, -120, 120, 300, 600, 900, 1500, -1500)
+ENFORCE_CASES = tuple(
+    {"name": f"enforce_{index}", "seed": ENFORCE_SEED + index, "shift": ENFORCE_SHIFTS[index % len(ENFORCE_SHIFTS)], "include_hidden": index % 3 != 0}
+    for index in range(24)
+)
+
+
+# {
+#   責務: [enforce_case: 分野の平均を許容差へ戻す処理の参照結果を、ずらし量と隠し項目の組み合わせで一件作ります]
+#   処理: [1: 合成チームの全能力をずらして基準平均を取る; 2: ずらした後の一覧を写す; 3: 許容差の強制を呼び、結果を記録する]
+#   引数: [spec: ケースの定義（seed・shift・include_hidden）]
+#   戻り値: [dict: 基準平均・ずらした一覧・強制後の一覧・許容差・隠し項目の有無]
+# }
+def enforce_case(spec: dict) -> dict:
+    payload = synthetic_team(spec["seed"])
     baseline = category_mean_values(payload, categories())
     for player in payload["選手一覧"]:
         for category in categories():
             for field in category["fields"]:
-                player[field] = str(int(player[field]) + 900)
+                player[field] = str(int(player[field]) + spec["shift"])
     shifted = deepcopy(payload["選手一覧"])
-    enforce_category_mean_limits(payload, baseline, categories(), include_hidden=False, tolerance=PLAYER_STAT_MEAN_TOLERANCE)
-    return {"baseline": baseline, "shifted": shifted, "enforced": payload["選手一覧"],
-            "tolerance": PLAYER_STAT_MEAN_TOLERANCE, "include_hidden": False}
+    enforce_category_mean_limits(payload, baseline, categories(), include_hidden=spec["include_hidden"], tolerance=PLAYER_STAT_MEAN_TOLERANCE)
+    return {"name": spec["name"], "baseline": baseline, "shifted": shifted, "enforced": payload["選手一覧"],
+            "tolerance": PLAYER_STAT_MEAN_TOLERANCE, "include_hidden": spec["include_hidden"]}
+
+
+# {
+#   責務: [enforce_cases: 許容差の強制の参照結果を全ケース分作ります]
+#   処理: [1: ケースごとに enforce_case を呼ぶ]
+#   引数: []
+#   戻り値: [list[dict]: ケースごとの記録]
+# }
+def enforce_cases() -> list[dict]:
+    return [enforce_case(spec) for spec in ENFORCE_CASES]
 
 
 # {
@@ -260,10 +295,16 @@ def score_cases() -> list[dict]:
 #   引数: [job: 仕事の辞書; trial: 候補番号; order: 候補内の仕事番号]
 #   戻り値: [dict: score・metrics・completed_matches・opponent_key]
 # }
+# 決まった結果の種類（normal・incomplete・flat）を run_session が切り替えます。
+SCRIPT: dict = {"mode": "normal"}
+
+
 def scripted_job_result(job: dict, trial: int, order: int) -> dict:
     total = sum(int(player[field]) for player in job["candidate"]["選手一覧"] for field in ("シュート力", "パス力"))
     score = (total % 997) / 997.0 * 2.0 - 0.6 + len(job["opponent_key"]) * 0.05 + order * 0.01
-    completed = 0 if (trial % 4 == 3 and order == 0) else 1
+    if SCRIPT["mode"] == "flat":
+        score = 0.5
+    completed = 0 if SCRIPT["mode"] == "incomplete" or (trial % 4 == 3 and order == 0) else 1
     metrics = {"得点": float(order % 4), "失点": float((trial + order) % 3), "シュート": 8.0 + order,
                "被シュート": 7.0 + trial % 5, "支配率": 45.0 + total % 11, "残スタミナ": 62.0 + order,
                "行動種類": 9.0, "活動率": 66.0, "進行率": 100.0}
@@ -333,7 +374,8 @@ def snapshot(session: TeamTunerSession) -> dict:
             "weights": dict(session.opponent_weights), "classes": dict(session.opponent_classes),
             "signals": dict(session.opponent_signals), "active": sorted(session.active_opponent_keys),
             "best_score": session.best_score if session.best_score != float("-inf") else None,
-            "last_score": session.last_score, "finished": session.finished, "finish_reason": session.finish_reason}
+            "last_score": session.last_score, "finished": session.finished, "finish_reason": session.finish_reason,
+            "status": session.status_text()}
 
 
 # {
@@ -347,26 +389,53 @@ def run_session(spec: dict) -> dict:
     payload = synthetic_team(spec["seed"])
     tuner_categories = tuple(categories())
     RecordingExecutor.instances.clear()
+    SCRIPT["mode"] = spec["script"]
+    expire_after = spec.get("expire_after")
+    holder: dict = {"session": None}
+
+    # 時計は構築の間は0、以後は「試行数が期限以上になったら期限切れ」の固定値を返します。
+    def clock() -> float:
+        session = holder["session"]
+        if session is None or expire_after is None:
+            return 0.0
+        return 1e6 if session.trials >= expire_after else 0.0
+
+    clock_patch = patch.object(team_tuner.time, "perf_counter", clock) if expire_after is not None else nullcontext()
     with patch.object(team_tuner, "ProcessPoolExecutor", RecordingExecutor), \
             patch.object(team_tuner, "limited_worker_count", lambda budget, _cpu: budget), \
             patch.object(team_tuner, "worker_duty_cycle", lambda *_args: 1.0), \
-            patch("os.cpu_count", return_value=8):
-        session = TeamTunerSession(
-            payload, opponents, category_mean_values(payload, tuner_categories), tuner_categories,
-            time_limit=None, include_hidden=True, stagnant_limit=spec["stagnant"],
-            worker_count=2, max_workers=2, cpu_limit_percent=100, adaptive_opponent_limit=spec["limit"],
-            evaluation_mode=spec["mode"], speed_evaluation_minutes=spec["speed_minutes"],
-            speed_max_trials=spec["speed_max"], rng=random.Random(spec["seed"]),
-        )
+            patch("os.cpu_count", return_value=8), clock_patch:
+        try:
+            session = TeamTunerSession(
+                payload, opponents, category_mean_values(payload, tuner_categories), tuner_categories,
+                time_limit=spec.get("time_limit"), include_hidden=True, stagnant_limit=spec["stagnant"],
+                worker_count=2, max_workers=2, cpu_limit_percent=100, adaptive_opponent_limit=spec["limit"],
+                evaluation_mode=spec["mode"], speed_evaluation_minutes=spec["speed_minutes"],
+                speed_max_trials=spec["speed_max"], rng=random.Random(spec["seed"]),
+            )
+        except ValueError as error:
+            return {"name": spec["name"], "seed": spec["seed"], "mode": spec["mode"], "opponents": opponents,
+                    "payload": payload, "raises": str(error), "trials": [], "trace": [], "final": None}
+        holder["session"] = session
         trace = [snapshot(session)]
-        while not session.finished:
+        cancel_after = spec.get("cancel_after")
+        for _guard in range(20000):
+            if session.finished:
+                break
+            if cancel_after is not None and session.trials >= cancel_after:
+                session.cancel()
+                trace.append(snapshot(session))
+                break
             session.step()
             trace.append(snapshot(session))
+        else:
+            raise RuntimeError(f"session case did not finish: {spec['name']}")
     trials = RecordingExecutor.instances[-1].trials
     return {"name": spec["name"], "seed": spec["seed"], "mode": spec["mode"], "opponents": opponents,
             "payload": payload, "limit": spec["limit"], "stagnant": spec["stagnant"],
             "speed_minutes": spec["speed_minutes"], "speed_max": spec["speed_max"],
-            "trials": trials, "trace": trace, "final": snapshot(session)}
+            "time_limit": spec.get("time_limit"), "expire_after": expire_after, "cancel_after": cancel_after,
+            "script": spec["script"], "trials": trials, "trace": trace, "final": snapshot(session)}
 
 
 # {
@@ -416,8 +485,8 @@ def document() -> dict:
         "score": score_cases(), "adjust": adjust_cases(), "session": session_cases(),
     }
     parts["summary"] = summary_case()
-    parts["enforce"] = enforce_case()
-    parts["counts"] = {key: len(parts[key]) for key in ("auto_adjust", "mutate", "priority", "score", "adjust", "session")}
+    parts["enforce"] = enforce_cases()
+    parts["counts"] = {key: len(parts[key]) for key in ("auto_adjust", "mutate", "priority", "score", "adjust", "session", "enforce")}
     return parts
 
 

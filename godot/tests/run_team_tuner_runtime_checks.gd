@@ -28,10 +28,28 @@ func _initialize() -> void:
 		_finish()
 		return
 	TeamTunerWorkerPool.prewarm()
+	if OS.get_cmdline_user_args().has("--full-match"):
+		_measure_full_match()
+		_finish()
+		return
 	_test_same_seed_across_concurrency()
 	_test_cancel_leaves_no_threads()
 	_test_stop_before_match()
 	_finish()
+
+
+# {
+#   責務: [_measure_full_match: 5400秒の1試合の評価時間を1回測って表示します（--full-match を付けた時だけ動きます）]
+#   処理: [1: 刻み上限18000・評価区間5400秒の仕事を1件評価する; 2: 所要時間・完走・刻み数・得点を表示する]
+#   引数: []
+#   戻り値: [void]
+# }
+func _measure_full_match() -> void:
+	var started: int = Time.get_ticks_msec()
+	var result: Dictionary = TeamTunerMatchRunner.evaluate_job(_job(true, 12345, 18000, 5400.0))
+	var elapsed_ms: int = Time.get_ticks_msec() - started
+	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 5400秒の1試合 %dms（完走=%d 刻み=%s 試合時間=%s 得点=%s）" % [elapsed_ms, TeamEditorNumber.as_int(result.get("completed_matches", -1)), str(result.get("steps", "")), str(result.get("game_time", "")), str(result.get("score", ""))])
+	_expect(TeamEditorNumber.as_int(result.get("completed_matches", 0)) == 1, "full match must complete")
 
 
 # {

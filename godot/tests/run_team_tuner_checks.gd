@@ -9,6 +9,7 @@ const NUMBER_TOLERANCE: float = 1e-9
 var _assertions: int = 0
 var _failures: int = 0
 var _oracle: Dictionary = {}
+var _clock_now: float = 0.0
 
 
 # {
@@ -59,9 +60,11 @@ func _load_oracle() -> bool:
 # }
 func _test_counts() -> void:
 	var counts: Dictionary = _oracle["counts"] as Dictionary
-	for key: String in ["auto_adjust", "mutate", "priority", "score", "adjust", "session"]:
+	for key: String in ["auto_adjust", "mutate", "priority", "score", "adjust", "session", "enforce"]:
 		var items: Array = _oracle[key] as Array
 		_expect(not items.is_empty() and TeamEditorNumber.as_int(counts[key]) == items.size(), "count must match " + key)
+	_expect((_oracle["enforce"] as Array).size() >= 20, "enforce cases must be at least 20")
+	_expect((_oracle["session"] as Array).size() >= 12, "session cases must be at least 12")
 
 
 # {
@@ -99,10 +102,11 @@ func _test_summary_and_enforce() -> void:
 		var expected: Array = (summary_row["summary"] as Dictionary)[key] as Array
 		var actual: Array = summary[key] as Array
 		_expect(absf(TeamTunerField.number(actual[0]) - TeamTunerField.number(expected[0])) < NUMBER_TOLERANCE and str(actual[1]) == str(expected[1]), "summary must match " + str(key))
-	var enforce_row: Dictionary = _oracle["enforce"] as Dictionary
-	var enforced: Dictionary = {"選手一覧": enforce_row["shifted"]}
-	TeamTunerDistribution.enforce_category_mean_limits(enforced, enforce_row["baseline"] as Dictionary, categories, false, TeamTunerField.number(enforce_row["tolerance"]))
-	_expect(enforced["選手一覧"] == enforce_row["enforced"], "enforce must match the oracle")
+	for enforce_value: Variant in _oracle["enforce"] as Array:
+		var enforce_row: Dictionary = enforce_value as Dictionary
+		var enforced: Dictionary = {"選手一覧": enforce_row["shifted"]}
+		TeamTunerDistribution.enforce_category_mean_limits(enforced, enforce_row["baseline"] as Dictionary, categories, TeamEditorNumber.truthy(enforce_row["include_hidden"]), TeamTunerField.number(enforce_row["tolerance"]))
+		_expect(enforced["選手一覧"] == enforce_row["enforced"], "enforce must match the oracle: " + str(enforce_row["name"]))
 
 
 # {
@@ -177,30 +181,70 @@ func _test_session() -> void:
 	var categories: Array = _categories()
 	for row_value: Variant in _oracle["session"] as Array:
 		var row: Dictionary = row_value as Dictionary
+		var name: String = str(row["name"])
 		var payload: Dictionary = row["payload"] as Dictionary
 		var targets: Dictionary = TeamTunerAdjust.category_mean_values(payload, categories)
-		var options: Dictionary = {"time_limit": null, "include_hidden": true, "stagnant_limit": TeamEditorNumber.as_int(row["stagnant"]),
+		if row.has("raises"):
+			var empty: TeamTunerSession = TeamTunerSession.new(payload, [], targets, categories, {}, PythonRandomStream.new("1"))
+			_expect(empty.finished and empty.finish_reason == str(row["raises"]), "empty opponents must finish with the message: " + name)
+			continue
+		var options: Dictionary = {"time_limit": row["time_limit"], "include_hidden": true, "stagnant_limit": TeamEditorNumber.as_int(row["stagnant"]),
 			"evaluation_mode": str(row["mode"]), "speed_evaluation_minutes": TeamTunerField.number(row["speed_minutes"]),
 			"adaptive_opponent_limit": TeamEditorNumber.as_int(row["limit"]), "speed_max_trials": TeamEditorNumber.as_int(row["speed_max"]),
-			"match_seconds": 5400.0}
+			"match_seconds": 5400.0, "worker_count": 2}
+		_clock_now = 0.0
 		var rng: PythonRandomStream = PythonRandomStream.new(str(TeamEditorNumber.as_int(row["seed"])))
-		var session: TeamTunerSession = TeamTunerSession.new(payload, row["opponents"] as Array, targets, categories, options, rng)
+		var session: TeamTunerSession = TeamTunerSession.new(payload, row["opponents"] as Array, targets, categories, options, rng, Callable(self, "_clock"))
 		var trials: Array = row["trials"] as Array
-		_expect_snapshot(session, (row["trace"] as Array)[0] as Dictionary, str(row["name"]) + " initial")
+		var trace: Array = row["trace"] as Array
+		var expire: Variant = row["expire_after"]
+		var cancel_after: Variant = row["cancel_after"]
+		_expect_snapshot(session, trace[0] as Dictionary, name + " initial")
 		for index: int in trials.size():
 			var trial: Dictionary = trials[index] as Dictionary
 			var jobs: Array = session.begin_candidate()
-			_expect(jobs.size() == (trial["jobs"] as Array).size(), "job count must match: %s trial %d" % [row["name"], index])
+			_expect(jobs.size() == (trial["jobs"] as Array).size(), "job count must match: %s trial %d" % [name, index])
 			if jobs.is_empty():
 				break
 			for job_index: int in jobs.size():
 				var job: Dictionary = jobs[job_index] as Dictionary
 				var expected: Dictionary = (trial["jobs"] as Array)[job_index] as Dictionary
-				_expect(str(job["opponent_key"]) == str(expected["opponent_key"]) and job["is_home"] == expected["is_home"] and TeamEditorNumber.as_int(job["fixture_seed"]) == TeamEditorNumber.as_int(expected["seed"]) and absf(TeamTunerField.number(job["target_game_time"]) - TeamTunerField.number(expected["target_game_time"])) < NUMBER_TOLERANCE, "job must match: %s trial %d job %d" % [row["name"], index, job_index])
-			_expect((jobs[0] as Dictionary)["candidate"] == trial["candidate"], "candidate must match: %s trial %d" % [row["name"], index])
+				_expect(str(job["opponent_key"]) == str(expected["opponent_key"]) and job["is_home"] == expected["is_home"] and TeamEditorNumber.as_int(job["fixture_seed"]) == TeamEditorNumber.as_int(expected["seed"]) and absf(TeamTunerField.number(job["target_game_time"]) - TeamTunerField.number(expected["target_game_time"])) < NUMBER_TOLERANCE, "job must match: %s trial %d job %d" % [name, index, job_index])
+			_expect((jobs[0] as Dictionary)["candidate"] == trial["candidate"], "candidate must match: %s trial %d" % [name, index])
+			_apply_clock(session, expire, 1)
 			session.accept_results(trial["results"] as Array)
-			_expect_snapshot(session, (row["trace"] as Array)[index + 1] as Dictionary, "%s trial %d" % [row["name"], index])
-		_expect(session.finished and session.finish_reason == str(row["final"]["finish_reason"]), "finish reason must match: " + str(row["name"]))
+			_expect_snapshot(session, trace[index + 1] as Dictionary, "%s trial %d" % [name, index])
+			if cancel_after != null and session.trials >= TeamEditorNumber.as_int(cancel_after):
+				session.cancel()
+				break
+		if not session.finished and cancel_after == null:
+			_apply_clock(session, expire, 0)
+			session.begin_candidate()
+		_expect_snapshot(session, trace[trace.size() - 1] as Dictionary, name + " final")
+		_expect(session.finished and session.finish_reason == str((row["final"] as Dictionary)["finish_reason"]), "finish reason must match: " + name)
+
+
+# {
+#   責務: [_clock: 探索の時計を返します（試験では期限の切れを固定の値で表します）]
+#   処理: [1: 現在の固定の時刻を返す]
+#   引数: []
+#   戻り値: [float: 秒]
+# }
+func _clock() -> float:
+	return _clock_now
+
+
+# {
+#   責務: [_apply_clock: 期限の指定に合わせて時計を進めます（取り込み後の試行数が期限以上なら期限切れの値にする）]
+#   処理: [1: 期限が無ければ何もしない; 2: 取り込み後の試行数（現在の数と処理中の数の和）が期限以上なら期限切れの値、未満なら0にする]
+#   引数: [session: 探索の状態; expire: 期限（試行数）。nullなら期限なし; pending_trial: 取り込みで増える試行数（0か1）]
+#   戻り値: [void]
+#   補足: [Python正本は試行の取り込みと同じ段で時間上限を判定するため、取り込みの前に時計を合わせます]
+# }
+func _apply_clock(session: TeamTunerSession, expire: Variant, pending_trial: int) -> void:
+	if expire == null:
+		return
+	_clock_now = 1e6 if session.trials + pending_trial >= TeamEditorNumber.as_int(expire) else 0.0
 
 
 # {
@@ -240,6 +284,7 @@ func _same_numeric_players(actual: Array, expected: Array) -> bool:
 func _expect_snapshot(session: TeamTunerSession, expected: Dictionary, detail: String) -> void:
 	_expect(session.trials == TeamEditorNumber.as_int(expected["trials"]) and session.accepted_trials == TeamEditorNumber.as_int(expected["accepted"]) and session.stagnant_trials == TeamEditorNumber.as_int(expected["stagnant"]) and session.completed_matches == TeamEditorNumber.as_int(expected["completed"]), "counters must match: " + detail)
 	_expect(session.finished == TeamEditorNumber.truthy(expected["finished"]) and session.finish_reason == str(expected["finish_reason"]), "finish state must match: " + detail)
+	_expect(session.status_text() == str(expected["status"]), "status text must match: %s（期待 %s / 実際 %s）" % [detail, str(expected["status"]), session.status_text()])
 	_expect(session.opponent_weights_ready == TeamEditorNumber.truthy(expected["ready"]), "weights ready must match: " + detail)
 	_expect(_close_dict(session.opponent_weights, expected["weights"] as Dictionary), "weights must match: " + detail)
 	_expect(_close_dict(session.opponent_signals, expected["signals"] as Dictionary), "signals must match: " + detail)
