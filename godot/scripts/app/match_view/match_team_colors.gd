@@ -1,6 +1,6 @@
 # {
 #   責務: [MatchTeamColors: 両チームの主色・副色と背番号の色を、Pythonの試合と同じ規則で決めます]
-#   フィールド: [primaryとsecondary: HOMEとAWAYの色; number: 背番号の文字色]
+#   フィールド: [primaryとsecondary: HOMEとAWAYの色; number: 背番号の文字色; uniform: HOMEとAWAYのユニフォームの辞書（胸の模様を試合の色で解くために使います）]
 # }
 class_name MatchTeamColors
 extends RefCounted
@@ -15,6 +15,7 @@ const NUMBER_DARK: Color = Color(0.11, 0.129, 0.169)
 var primary: Dictionary = {}
 var secondary: Dictionary = {}
 var number: Dictionary = {}
+var uniform: Dictionary = {}
 
 
 # {
@@ -36,6 +37,8 @@ static func from_choices(home: Dictionary, away: Dictionary) -> MatchTeamColors:
 		away_secondary = away.get("secondary", _darken(away_primary)) as Array
 	result._set_side("HOME", home_primary, home.get("secondary", _darken(home_primary)) as Array)
 	result._set_side("AWAY", away_primary, away_secondary)
+	result.uniform["HOME"] = home.get("uniform_data", {}) as Dictionary
+	result.uniform["AWAY"] = away.get("uniform_data", {}) as Dictionary
 	return result
 
 

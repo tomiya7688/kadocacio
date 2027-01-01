@@ -56,3 +56,28 @@ static func beam(parent: Node3D, start: Vector3, end: Vector3, width: float, sur
 	instance.transform = Transform3D(Basis.looking_at(delta.normalized(), up), (start + end) * 0.5)
 	parent.add_child(instance)
 	return instance
+
+
+# {
+#   責務: [segment_transform: 単位の箱を2点を結ぶ棒として置く変換を求めます（毎フレームの位置更新に使い、部品は作りません）]
+#   処理: [1: 2点の差から長手の向きを求める（長さ0なら既定の向き）; 2: 向きの3軸を作る; 3: 太さと長さを掛けて中心へ置く]
+#   引数: [start: 始点（3D単位）; end: 終点（3D単位）; thickness: 太さ（3D単位）; fallback: 長さ0の時の向き]
+#   戻り値: [Transform3D: 単位の箱を棒として置く変換]
+# }
+static func segment_transform(start: Vector3, end: Vector3, thickness: float, fallback: Vector3) -> Transform3D:
+	var delta: Vector3 = end - start
+	var length: float = delta.length()
+	var axis_z: Vector3 = _direction(delta, fallback)
+	var axis_x: Vector3 = _direction(axis_z.cross(Vector3.UP), axis_z.cross(Vector3.RIGHT))
+	var axis_y: Vector3 = axis_z.cross(axis_x)
+	return Transform3D(Basis(axis_x * thickness, axis_y * thickness, axis_z * length), (start + end) * 0.5)
+
+
+# {
+#   責務: [_direction: 長さのある向きを単位ベクトルにし、無い時は既定の向きを返します]
+#   処理: [1: 長さの2乗が0に近いなら既定を返す; 2: それ以外は単位ベクトルにする]
+#   引数: [vector: 向き; fallback: 既定の向き]
+#   戻り値: [Vector3: 単位ベクトル]
+# }
+static func _direction(vector: Vector3, fallback: Vector3) -> Vector3:
+	return vector.normalized() if vector.length_squared() > 1e-10 else fallback

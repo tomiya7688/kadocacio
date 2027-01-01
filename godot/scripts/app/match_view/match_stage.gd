@@ -1,11 +1,10 @@
 # {
 #   責務: [MatchStage: 3Dの試合場（空・光・ピッチ・選手・ボール・カメラ）を持ち、読み取り値とカメラ追従を反映します]
-#   フィールド: [camera: 観戦カメラ; follow: 追従の計算; players: HOME・AWAY順の選手ノード; ball: ボール; ball_shadow: ボールの影; _colors: チーム色]
+#   フィールド: [camera: 観戦カメラ; crowd: 観客の表示（歓声の時間を毎フレーム合わせます）; follow: 追従の計算; players: HOME・AWAY順の選手ノード; referee: 審判; ball: ボール; ball_shadow: ボールの影; _colors: チーム色; _patterns: 側ごとの部位の模様の材質（胸・左腕・右腕・左脚・右脚。同じチームの選手で共有し、模様が無い部位は辞書に無い）]
 # }
 class_name MatchStage
 extends Node3D
 
-const SKY: Color = Color(0.165, 0.318, 0.455)
 const BALL_COLOR: Color = Color(1.0, 0.98, 0.91)
 
 var camera: Camera3D
@@ -13,31 +12,33 @@ var follow: MatchCameraFollow = MatchCameraFollow.new()
 var players: Array[MatchPlayerNode] = []
 var ball: Node3D
 var ball_shadow: MeshInstance3D
+var crowd: MatchCrowdView
+var referee: MatchRefereeNode
 var _colors: MatchTeamColors
+var _patterns: Dictionary = {}
 
 
 # {
 #   責務: [setup: 試合場を組み立てます]
-#   処理: [1: 空と光とピッチを作ります; 2: ボールと影を作ります; 3: カメラを初期位置へ置きます]
+#   処理: [1: 照明とピッチとスタンドを作ります; 2: 観客を作ります（画像は assets/ から読み、無ければ箱）; 3: 審判・ボールと影を作ります; 4: 側ごとの模様の材質を作ります; 5: カメラを初期位置へ置きます]
 #   引数: [colors: チーム色]
 #   戻り値: [void: ツリーに入った後に呼びます]
 # }
 func setup(colors: MatchTeamColors) -> void:
 	_colors = colors
-	var environment: Environment = Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = SKY
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color.WHITE
-	environment.ambient_light_energy = 0.65
 	var world: WorldEnvironment = WorldEnvironment.new()
-	world.environment = environment
+	world.environment = MatchLighting.environment()
 	add_child(world)
-	var light: DirectionalLight3D = DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55, 25, 0)
-	light.light_energy = 0.55
-	add_child(light)
+	add_child(MatchLighting.sun())
+	add_child(MatchLighting.floodlights())
 	add_child(MatchPitchBuilder.build())
+	add_child(MatchStandBuilder.build())
+	crowd = MatchCrowdView.new()
+	var special_rng: PythonRandomStream = PythonRandomStream.new(str(randi()))
+	var rare: Array[Dictionary] = MatchSpectatorCrowd.roll_special(special_rng)
+	var ordinary: Array[Dictionary] = MatchSpectatorCrowd.build(PythonRandomStream.new(MatchSpectatorCrowd.CROWD_SEED), MatchStandLayout.SEAT_BASE_WIDTH)
+	var sprites: Dictionary = MatchRareSprites.load_all(MigrationPaths.data_root())
+	add_child(crowd.build(ordinary, rare, MatchSpectatorCrowd.SPECTATOR_COLORS, sprites))
 	var sphere: SphereMesh = SphereMesh.new()
 	sphere.radius = MatchPitchSpace.BALL_RADIUS * MatchPitchSpace.UNIT
 	sphere.height = sphere.radius * 2.0
@@ -56,12 +57,37 @@ func setup(colors: MatchTeamColors) -> void:
 	ball_shadow.mesh = disc
 	ball_shadow.material_override = MatchMeshes.material(Color(0.122, 0.267, 0.169), true)
 	add_child(ball_shadow)
+	referee = MatchRefereeNode.new()
+	add_child(referee)
+	referee.setup()
+	for side: String in ["HOME", "AWAY"]:
+		_patterns[side] = _team_materials(side)
 	camera = Camera3D.new()
 	camera.far = 200.0
 	add_child(camera)
 	follow.reset()
 	follow.apply(camera)
 	camera.current = true
+
+
+# {
+#   責務: [_team_materials: 側の部位の材質を作ります。模様の無い部位は、同じ側の選手で共有する単色の材質にします]
+#   処理: [1: 模様の材質を部位ごとに作る; 2: 胴と模様の無い腕・脚に、側の主色・副色の単色の材質を1つずつ入れる]
+#   引数: [side: 側（HOMEまたはAWAY）]
+#   戻り値: [Dictionary: 部位名から材質への辞書（胴は「胴」、残りは模様の部位名）]
+# }
+func _team_materials(side: String) -> Dictionary:
+	var primary: Color = _colors.primary[side] as Color
+	var secondary: Color = _colors.secondary[side] as Color
+	var parts: Dictionary = MatchUniformPattern.part_materials(_colors.uniform[side] as Dictionary, primary, secondary)
+	parts[MatchPlayerNode.TORSO_PART] = MatchMeshes.material(primary)
+	for part: String in MatchPlayerNode.ARM_PARTS:
+		if not parts.has(part):
+			parts[part] = MatchMeshes.material(primary)
+	for part: String in MatchPlayerNode.LEG_PARTS:
+		if not parts.has(part):
+			parts[part] = MatchMeshes.material(secondary)
+	return parts
 
 
 # {
@@ -77,7 +103,7 @@ func show_frame(frame: MatchFrame, dt: float) -> void:
 		if index >= players.size():
 			var node: MatchPlayerNode = MatchPlayerNode.new()
 			add_child(node)
-			node.setup(_colors.primary[item.side] as Color, _colors.secondary[item.side] as Color, _colors.number[item.side] as Color)
+			node.setup(_colors.primary[item.side] as Color, _colors.secondary[item.side] as Color, _colors.number[item.side] as Color, _patterns[item.side] as Dictionary)
 			players.append(node)
 		players[index].show_state(item, frame.simulation_elapsed)
 	ball.position = MatchPitchSpace.to_world(frame.ball.x, frame.ball.y, maxf(frame.ball.z, MatchPitchSpace.BALL_RADIUS))
@@ -86,4 +112,6 @@ func show_frame(frame: MatchFrame, dt: float) -> void:
 		follow.blend_focal(minf(dt, 0.1), frame.speed)
 	else:
 		follow.update(minf(dt, 0.1), Vector2(frame.ball.x, frame.ball.y), frame.speed)
+	referee.show_state(frame)
+	crowd.update_time(frame.simulation_elapsed)
 	follow.apply(camera)
