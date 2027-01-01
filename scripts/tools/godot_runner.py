@@ -292,10 +292,72 @@ def run_team_tuner_checks(engine: Path, project: Path, timeout: float) -> int:
 
     # 入力は合成データと公開の既定設定だけで、チーム原本は開かないため指紋の照合は行いません。
     oracle = write_tuner_fixture()
-    return run_checked(engine_command(
+    code = run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/run_team_tuner_checks.gd",
         "--", "--oracle", str(oracle),
     ), timeout, ("KADOCALCIO_TEAM_TUNER_TESTS:",))
+    if code != 0:
+        return code
+    return run_team_tuner_runtime_checks(engine, project, timeout)
+
+
+# {
+#   責務: [run_team_tuner_runtime_checks: 実試合の評価・裏の実行・中止の試験を行い、続けて CLI を実プロセスで起動して4種の終了コードを確かめます]
+#   処理: [1: 読み取り専用のチームファイルを選び、隔離フォルダへ入力を書く; 2: run_team_tuner_runtime_checks.gd を実行する; 3: CLIを0・2・3・4の入力で起動し、終了コードを照合する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は失敗した検査の終了コード（CLIの不一致は1）]
+#   副作用: [隔離フォルダ（一時）へ入力JSONを書きます。チームファイルは読むだけです]
+# }
+def run_team_tuner_runtime_checks(engine: Path, project: Path, timeout: float) -> int:
+    team = PROJECT_ROOT / "teams" / "kadoka_original_B" / "熊本ファイアーズ.json"
+    opponent = PROJECT_ROOT / "teams" / "kadoka_original_B" / "多摩グリーンズ.json"
+    with tempfile.TemporaryDirectory(prefix="team-tuner-runtime-") as folder:
+        root = Path(folder)
+        code = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_team_tuner_runtime_checks.gd",
+            "--", "--team", str(team), "--opponent", str(opponent),
+        ), timeout, ("KADOCALCIO_TEAM_TUNER_RUNTIME:",))
+        if code != 0:
+            return code
+        return _run_team_tuner_cli_exit_checks(engine, project, timeout, root, team, opponent)
+
+
+# {
+#   責務: [_run_team_tuner_cli_exit_checks: CLIを実プロセスで起動し、終了コード0・2・3・4を確かめます]
+#   処理: [1: 短い試合の入力（成功）・存在しないチームの入力（入力誤り）・合図ファイルのある入力（中止）・刻み上限1の入力（完走0）を書く; 2: それぞれ起動して終了コードを照合する; 3: 成功の時は出力JSONの最良案があることを確かめる]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 上限秒; root: 隔離フォルダ; team: 候補のチーム; opponent: 相手のチーム]
+#   戻り値: [int: 全て一致すれば0、一つでも違えば1]
+# }
+def _run_team_tuner_cli_exit_checks(engine: Path, project: Path, timeout: float, root: Path, team: Path, opponent: Path) -> int:
+    base = {"team": str(team), "opponents": [str(opponent)], "scope": "team", "trials": 2, "workers": 2,
+            "seed": "7", "mode": "accuracy", "step_limit": 4000, "match_seconds": 120, "stagnant_limit": 3}
+    cancel = root / "cancel.flag"
+    cancel.write_text("中止", encoding="utf-8")
+    cases = (
+        ("成功", dict(base), None, 0),
+        ("入力誤り", {"team": str(root / "missing.json"), "opponents": []}, None, 2),
+        ("途中中止", dict(base), cancel, 3),
+        ("完走0", dict(base, step_limit=1), None, 4),
+    )
+    failures = 0
+    for name, source, cancel_path, expected in cases:
+        input_path = root / f"{name}.json"
+        output_path = root / f"{name}.out.json"
+        input_path.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+        args = ["--input", str(input_path), "--output", str(output_path)]
+        if cancel_path is not None:
+            args += ["--cancel", str(cancel_path)]
+        completed = subprocess.run(engine_command(
+            engine, project, "--headless", "--script", "res://scripts/tuner/team_tuner_cli.gd", "--", *args,
+        ), capture_output=True, text=True, timeout=timeout, check=False)
+        if completed.returncode != expected:
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 終了コード {completed.returncode}（期待 {expected}）")
+        elif expected == 0 and "best_payload" not in json.loads(output_path.read_text(encoding="utf-8")):
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 出力に最良案がありません")
+    print(f"KADOCALCIO_TEAM_TUNER_CLI: 4件の終了コード照合、失敗{failures}件")
+    return 1 if failures else 0
 
 
 # {
