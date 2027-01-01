@@ -49,6 +49,7 @@ func _initialize() -> void:
 	_test_delete_target_change()
 	_test_uniform_user_root()
 	_test_uniform_same_root()
+	_test_tuner_undo_added_and_removed()
 	print("KADOCALCIO_TEAM_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -821,3 +822,25 @@ func _test_uniform_same_root() -> void:
 	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(base, false))
 	_expect(session.uniform_files().size() == 1, "the same folder is listed once")
 
+
+# {
+#   責務: [_test_tuner_undo_added_and_removed: 最良案の適用で新しく入った項目と消えた項目が、取消しで元どおりになることを確かめます]
+#   処理: [1: 新しい項目と消える項目を持つ下書きと最良案を作る; 2: 適用して両方の変化を確かめる; 3: 取消しで新しい項目が消え、消えた項目が戻ることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_tuner_undo_added_and_removed() -> void:
+	var start: Dictionary = {"選手一覧": [{"選手ID": "a", "速度": 50, "旧能力": 1}]}
+	var tuner: TeamEditorTuner = TeamEditorTuner.new()
+	tuner.draft = TeamEditorDraft.new(start.duplicate(true), [], "", "", PythonRandomStream.new("1"))
+	tuner.start_payload = start.duplicate(true)
+	var best: Dictionary = {"選手一覧": [{"選手ID": "a", "速度": 60, "新能力": 7}]}
+	var reason: String = TeamEditorTunerFlow._apply(tuner, best)
+	_expect(reason.is_empty(), "the best plan with an added and a removed item is applied")
+	var applied: Dictionary = tuner.draft.players()[0] as Dictionary
+	_expect(applied.get("新能力") == 7 and applied.get("速度") == 60 and not applied.has("旧能力"), "the apply adds, changes and removes items")
+	TeamEditorTunerFlow.undo(tuner)
+	var restored: Dictionary = tuner.draft.players()[0] as Dictionary
+	_expect(not restored.has("新能力"), "undo removes the item that the apply created")
+	_expect(restored.get("速度") == 50 and restored.get("旧能力") == 1, "undo restores the changed and removed items")
+	_expect(tuner.message.contains("取り消し"), "undo reports success")
