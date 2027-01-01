@@ -16,6 +16,7 @@ var hidden_button: Button
 var eval_button: Button
 var opponent_count: Label
 var opponents: TeamEditorTunerOpponents
+var exclusion_note: Label
 var start_button: Button
 var progress: ProgressBar
 var status: Label
@@ -67,6 +68,11 @@ func _init(state: TeamEditorTuner = null) -> void:
 	opponent_row.add_child(opponent_count)
 	opponents = TeamEditorTunerOpponents.new(tuner)
 	add_child(opponents)
+	# 編集中のチームを相手から外す理由を、相手の一覧の下に出します。
+	exclusion_note = UiLayout.label("編集中のチームは、自分との対戦を避けるため相手に含めません", 12)
+	exclusion_note.clip_text = true
+	exclusion_note.tooltip_text = exclusion_note.text
+	add_child(exclusion_note)
 	start_button = TeamEditorWidgets.button("", _on_start_pressed)
 	start_button.custom_minimum_size.y = 44
 	add_child(start_button)

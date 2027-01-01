@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamEditorTunerRun: チューナーの探索を画面の毎フレームの予算の内で進め、候補の仕事と結果の受け渡しを受け持ちます]
-#   フィールド: [tuner: 進めている探索（TeamTunerSession）。無ければnull; evaluator: 仕事1件を評価するCallable; _jobs: 評価待ちの仕事の一覧; _results: 今の候補で成功した結果; _batch_open: 今の候補の仕事を配って評価中か]
+#   フィールド: [tuner: 進めている探索（TeamTunerSession）。無ければnull; evaluator: 仕事1件を評価するCallable（試験の差込み口。空なら裏のプールを使う）; cpu_limit_percent: CPU上限（%）; _pool: 裏のプール（無ければnull）; _counted: 今の候補で完走を数えた件数; _jobs: 評価待ちの仕事の一覧; _results: 今の候補で成功した結果; _batch_open: 今の候補の仕事を配って評価中か]
 #   補足: [試合の実体は評価関数に任せます。同期の評価なら予算の時間内に仕事を進め、別スレッドの評価なら未完了の間は次の候補へ進みません]
 # }
 class_name TeamEditorTunerRun
@@ -8,6 +8,9 @@ extends RefCounted
 
 var tuner: TeamTunerSession = null
 var evaluator: Callable = Callable()
+var cpu_limit_percent: int = 100
+var _pool: TeamTunerWorkerPool = null
+var _counted: int = 0
 var _jobs: Array = []
 var _results: Array = []
 var _batch_open: bool = false
@@ -32,6 +35,27 @@ func start(session: TeamTunerSession, evaluate: Callable) -> bool:
 
 
 # {
+#   責務: [start_pool: 裏のプールで探索を始めます。主スレッドで静的な契約を先に読み込みます]
+#   処理: [1: 探索とプールを保持する; 2: 主スレッドで prewarm を行う; 3: 仕事と結果の一覧を空にする]
+#   引数: [session: 作成済みの探索（TeamTunerSession）; pool: 同時実行数を決めたプール（TeamTunerWorkerPool）]
+#   戻り値: [bool: 始めたらtrue。探索かプールが無ければfalse]
+#   副作用: [プールの仕事はpollの中で起動します（ここではスレッドを起こしません）]
+# }
+func start_pool(session: TeamTunerSession, pool: TeamTunerWorkerPool) -> bool:
+	if session == null or pool == null:
+		return false
+	TeamTunerWorkerPool.prewarm()
+	tuner = session
+	evaluator = Callable()
+	_pool = pool
+	_jobs = []
+	_results = []
+	_batch_open = false
+	_counted = 0
+	return true
+
+
+# {
 #   責務: [is_busy: 探索が続いている、または評価の仕事が残っているかを返します]
 #   処理: [1: 探索が無ければ偽; 2: 探索が終わっていても評価の仕事が残っていれば真; 3: 終わっていて仕事も無ければ偽]
 #   引数: []
@@ -52,6 +76,9 @@ func is_busy() -> bool:
 # }
 func poll(budget_ms: float) -> void:
 	if not is_busy():
+		return
+	if _pool != null:
+		_poll_pool()
 		return
 	var deadline_us: int = Time.get_ticks_usec() + int(maxf(0.0, budget_ms) * 1000.0)
 	# 次の候補の仕事を作ります。終了した探索なら仕事は空のままです。
@@ -80,6 +107,76 @@ func poll(budget_ms: float) -> void:
 
 
 # {
+#   責務: [_poll_pool: 裏のプールの結果を主スレッドで受け取り、完走数を進み具合へ反映します（試行の評価は主スレッドでは行いません）]
+#   処理: [1: 候補の仕事が無ければ次の候補をプールへ渡す; 2: プールのpollで終わった分を受け取り、空きへ次の仕事を起動する; 3: 完走の増えた分を探索の進みへ足す; 4: 候補が全て終わったら成功の結果だけを探索へ渡し、終わっていればプールを空にする]
+#   引数: []
+#   戻り値: [void: 探索の状態を更新します]
+#   副作用: [スレッドを起動・待ち合わせします（終わったものだけ）]
+# }
+func _poll_pool() -> void:
+	if not _batch_open:
+		var jobs: Array = tuner.begin_candidate()
+		if jobs.is_empty():
+			return
+		_pool.begin(jobs)
+		_batch_open = true
+		_counted = 0
+	var all_done: bool = _pool.poll()
+	var values: Array = _pool.results()
+	var finished: int = _finished_count(values)
+	tuner.candidate_done += finished - _counted
+	_counted = finished
+	if not all_done:
+		return
+	_batch_open = false
+	tuner.accept_results(_successful(values))
+	if tuner.finished:
+		dispose()
+
+
+# {
+#   責務: [_finished_count: 結果の枠のうち、既に終わった（未完了でない）数を数えます]
+#   処理: [1: 未完了の印（error が「未完了」）以外を数える]
+#   引数: [values: プールの結果（仕事の順）]
+#   戻り値: [int: 終わった数]
+# }
+static func _finished_count(values: Array) -> int:
+	var count: int = 0
+	for value: Variant in values:
+		if not (value is Dictionary and str((value as Dictionary).get("error", "")) == "未完了"):
+			count += 1
+	return count
+
+
+# {
+#   責務: [_successful: 結果のうち、失敗（errorを持つ）を除いた成功の結果だけを返します（TeamTunerParallelDriverと同じ扱いです）]
+#   処理: [1: 辞書でerrorを持たないものを順に残す]
+#   引数: [values: 仕事の順に並んだ結果]
+#   戻り値: [Array: 成功の結果（順序は保つ）]
+# }
+static func _successful(values: Array) -> Array:
+	var successful: Array = []
+	for value: Variant in values:
+		if value is Dictionary and not (value as Dictionary).has("error"):
+			successful.append(value)
+	return successful
+
+
+# {
+#   責務: [dispose: 裏のプールを待ち合わせて空にします（動いているスレッドを残しません）]
+#   処理: [1: プールが無ければ何もしない; 2: プールの中止と待ち合わせを行い、参照を外す]
+#   引数: []
+#   戻り値: [void: 裏のスレッドを全て終わらせます]
+#   副作用: [動いているスレッドが終わるまで主スレッドで待ちます]
+# }
+func dispose() -> void:
+	if _pool != null:
+		_pool.dispose()
+		_pool = null
+	_batch_open = false
+
+
+# {
 #   責務: [cancel: 探索を中止し、残っている仕事を捨てます]
 #   処理: [1: 探索が無ければ何もしない; 2: 探索を中止する; 3: 残りの仕事と結果を捨てる]
 #   引数: []
@@ -92,7 +189,7 @@ func cancel() -> void:
 	tuner.cancel()
 	_jobs = []
 	_results = []
-	_batch_open = false
+	dispose()
 
 
 # {

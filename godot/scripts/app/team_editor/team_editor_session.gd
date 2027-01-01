@@ -406,7 +406,7 @@ func tuner_choices(exclude: String) -> Array:
 			continue
 		var info: Variant = (entry["payload"] as Dictionary).get("チーム情報", {})
 		var team_name: String = str((info as Dictionary).get("チーム名", relative)) if info is Dictionary else relative
-		choices.append({"id": relative, "name": team_name, "source": relative})
+		choices.append({"id": relative, "name": team_name, "source": relative, "payload": entry["payload"]})
 	return choices
 
 

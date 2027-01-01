@@ -371,10 +371,18 @@ def run_team_tuner_screen_checks(engine: Path, project: Path, timeout: float) ->
     output_root.mkdir(parents=True, exist_ok=True)
     # 試合の評価は画面の検査の中で決まった結果に置き換え、保存先は一時フォルダだけに限ります。
     with tempfile.TemporaryDirectory(prefix="team-tuner-", dir=output_root) as temporary:
-        return run_checked(engine_command(
-            engine, project, "--headless", "--script", "res://tests/team_tuner_screen_tests.gd",
-            "--", "--data-root", temporary,
-        ), timeout, ("KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:",))
+        # 決まった結果の画面の検査の次に、刻み上限を小さくした実試合の検査を行います。最初の失敗で止めます。
+        for script, marker in (
+            ("team_tuner_screen_tests.gd", "KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:"),
+            ("team_tuner_parallel_screen_tests.gd", "KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS:"),
+        ):
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", f"res://tests/{script}",
+                "--", "--data-root", temporary,
+            ), timeout, (marker,))
+            if status:
+                return status
+    return 0
 
 
 # {
@@ -1219,7 +1227,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_team_tuner_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
+    for check in (run_team_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
         status = check(engine, project, timeout)
         if status:
             return status

@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotTeamEditorView: チームエディタの画面。一覧と編集の切り替えと案内の表示を行い、操作は状態クラスへ中継します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; tuner_evaluator: チューナーの試合評価（add_childの前に設定します。空なら開始できません）; heading: 見出し; message: 案内; list_panel: 一覧; editor: 編集の外枠; back_button: 一覧へ戻る; save_button: 保存; tab_buttons: 切替; info_panel: チーム情報; player_panel: 選手; issue_panel: 問題; uniform_panel: ユニフォーム; tuner: チューナーの状態; tuner_panel: チューナーの画面; _editing: 直前に編集中だったか; _leave_pending: 計算を止めてから一覧へ戻るか]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; tuner_evaluator: チューナーの試合評価（add_childの前に設定します。空なら裏のプールで実試合を評価します）; cpu_limit_percent: チューナーのCPU上限（%。設定の値を入れます）; heading: 見出し; message: 案内; list_panel: 一覧; editor: 編集の外枠; back_button: 一覧へ戻る; save_button: 保存; tab_buttons: 切替; info_panel: チーム情報; player_panel: 選手; issue_panel: 問題; uniform_panel: ユニフォーム; tuner: チューナーの状態; tuner_panel: チューナーの画面; _editing: 直前に編集中だったか; _leave_pending: 計算を止めてから一覧へ戻るか]
 # }
 class_name GodotTeamEditorView
 extends Control
@@ -26,6 +26,8 @@ var uniform_panel: TeamEditorUniformPanel
 var tuner: TeamEditorTuner
 var tuner_panel: TeamEditorTunerPanel
 var tuner_evaluator: Callable = Callable()
+# チューナーの同時実行数の上限に使うCPU上限（%）。既定は100です。
+var cpu_limit_percent: int = 100
 var _editing: bool = false
 var _leave_pending: bool = false
 
@@ -122,6 +124,7 @@ func refresh() -> void:
 		return
 	var issues: PackedStringArray = session.draft.issues()
 	if tuner.draft != session.draft:
+		tuner.run.cpu_limit_percent = cpu_limit_percent
 		tuner.attach(session.draft, session.tuner_choices(session.draft.source_relative))
 	back_button.text = "破棄して戻る" if session.confirm_back else "一覧へ戻る"
 	back_button.accessibility_name = back_button.text

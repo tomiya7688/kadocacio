@@ -18,13 +18,10 @@ extends RefCounted
 static func start(tuner: TeamEditorTuner) -> bool:
 	if tuner.draft == null or tuner.is_busy():
 		return false
-	if not tuner.evaluator.is_valid():
-		tell(tuner, "試合の評価が未接続のため、チューニングを始められません", true)
-		return false
 	if not tuner.draft.issues().is_empty():
 		tell(tuner, "先にエラータブの問題を修正してください。試合可能なチームだけチューニングできます", true)
 		return false
-	var opponents: Array = tuner.selected_choices()
+	var opponents: Array = _match_opponents(tuner.selected_choices())
 	if opponents.is_empty():
 		tell(tuner, "対戦相手を1チーム以上選択してください", true)
 		return false
@@ -54,18 +51,46 @@ static func start(tuner: TeamEditorTuner) -> bool:
 		"speed_evaluation_minutes": _option_float(options, "speed_evaluation_minutes", 10.0),
 		"minimum_score_improvement": _option_float(options, "minimum_score_improvement", 0.10),
 		"speed_max_trials": _option_int(options, "speed_max_trials", 16),
+		"match_seconds": _option_float(options, "match_seconds", 5400.0),
+		"step_limit": _option_int(options, "step_limit", LeagueMatchSimulator.DEFAULT_STEP_LIMIT),
 	}
 	var search: TeamTunerSession = TeamTunerSession.new(tuner.draft.payload, opponents, targets, tuner.categories, session_options, tuner.session.rng)
 	tuner.start_payload = tuner.draft.payload.duplicate(true)
 	tuner.pending_best = {}
 	tuner.changed_items = -1
 	tuner.handled = false
-	tuner.run.start(search, tuner.evaluator)
 	var end_text: String = "収束するまで" if convergence_only else "最大%d秒" % limit
-	tell(tuner, "%sで%dチームを相手に%s、試合の評価を始めました" % [
-		"精度重視" if accuracy else "速度重視", opponents.size(), end_text,
+	var mode_text: String = "精度重視" if accuracy else "速度重視"
+	# 試験の差込み口が無ければ、裏のプールで実試合を評価します（Python版と同じ同時実行数の式）。
+	if tuner.evaluator.is_valid():
+		tuner.run.start(search, tuner.evaluator)
+		tell(tuner, "%sで%dチームを相手に%s、試合の評価を始めました" % [mode_text, opponents.size(), end_text])
+		return true
+	var requested: int = _option_int(options, "multicore_workers", 0)
+	var max_workers: int = _option_int(options, "multicore_max_workers", 4)
+	var cores: int = TeamEditorTunerWorkers.parallel_count(requested, max_workers, tuner.run.cpu_limit_percent)
+	tuner.run.start_pool(search, TeamTunerWorkerPool.new(cores))
+	tell(tuner, "%sで%dチームを相手に%s、CPU上限%d%%・%dコアでヘッドレス試合を開始しました" % [
+		mode_text, opponents.size(), end_text, tuner.run.cpu_limit_percent, cores,
 	])
 	return true
+
+
+# {
+#   責務: [_match_opponents: 候補（id・name・source・payload）を試合の相手の選択データへ変換します]
+#   処理: [1: 候補のチームデータを試合用の選択データへ直す; 2: 候補のidと名前を残す]
+#   引数: [choices: 選ばれた候補の配列]
+#   戻り値: [Array: 試合の相手の選択データ]
+# }
+static func _match_opponents(choices: Array) -> Array:
+	var opponents: Array = []
+	for value: Variant in choices:
+		var choice: Dictionary = value as Dictionary
+		var opponent: Dictionary = TeamTunerMatchRunner.choice_from_payload(choice["payload"] as Dictionary, str(choice["source"]))
+		opponent["id"] = choice["id"]
+		opponent["name"] = choice["name"]
+		opponents.append(opponent)
+	return opponents
 
 
 # {

@@ -203,6 +203,8 @@ func show_route(route: String) -> void:
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
+		# チューナーの同時実行数は、設定のCPU上限の値を使います。
+		(page as GodotTeamEditorView).cpu_limit_percent = preferences.cpu_limit
 	elif page is GodotLeagueStartView:
 		if _league_session == null:
 			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog)
