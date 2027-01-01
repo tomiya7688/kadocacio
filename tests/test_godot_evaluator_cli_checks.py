@@ -23,9 +23,10 @@ def _fake_ai_cli(args: list[str]) -> tuple[int, str, str]:
         return 2, json.dumps({"errors": [{"rule": "invalid-value"}]}), ""
     output_dir = Path(args[args.index("--output-dir") + 1])
     (output_dir / f"ai_evaluation_{len(list(output_dir.glob('ai_evaluation_*.json'))) + 1}.json").write_text(
-        "{}", encoding="utf-8")
+        "{}", encoding="utf-8"
+    )
     if "--processes" in args:
-        return 0, json.dumps({"summary": {}}), "並列の要求は1件ずつ計算する\n"
+        return 0, json.dumps({"summary": {"process_count": 2, "measured_matches": 2}}), ""
     if "--wall-seconds" in args:
         return 0, json.dumps({"summary": {"truncated_matches": 2}}), ""
     return 0, json.dumps({"summary": {"measured_matches": 2}}), ""
@@ -81,8 +82,10 @@ class RunTests(unittest.TestCase):
 
     def test_ai_checks_flag_missing_summary_and_digest(self) -> None:
         """評価CLIが正常の終了コードでも要約と保存が欠けていれば失敗になることを確認する。"""
-        with mock.patch.object(module, "_run", return_value=(0, "{}", "")), \
-                mock.patch.object(module, "_json_from_output", return_value={}):
+        with (
+            mock.patch.object(module, "_run", return_value=(0, "{}", "")),
+            mock.patch.object(module, "_json_from_output", return_value={}),
+        ):
             self.assertEqual(1, module.run_ai_evaluator_cli_checks(ENGINE, PROJECT, 5.0))
 
     def test_repro_checks_pass_with_a_cli_that_behaves(self) -> None:
@@ -130,33 +133,41 @@ class RunnerWrapperTests(unittest.TestCase):
 
     def test_ai_wrapper_stops_when_the_script_check_fails(self) -> None:
         """評価の本体の検査が失敗すればCLIの検査へ進まず、その終了コードを返すことを確認する。"""
-        with mock.patch.object(godot_runner, "run_checked", return_value=1), \
-                mock.patch("scripts.tools.godot_ai_evaluator_fixture.write_fixture", return_value=Path("/x")), \
-                mock.patch("scripts.tools.godot_evaluator_cli_checks.run_ai_evaluator_cli_checks") as cli:
+        with (
+            mock.patch.object(godot_runner, "run_checked", return_value=1),
+            mock.patch("scripts.tools.godot_ai_evaluator_fixture.write_fixture", return_value=Path("/x")),
+            mock.patch("scripts.tools.godot_evaluator_cli_checks.run_ai_evaluator_cli_checks") as cli,
+        ):
             self.assertEqual(1, godot_runner.run_ai_evaluator_checks(ENGINE, PROJECT, 5.0))
         cli.assert_not_called()
 
     def test_ai_wrapper_runs_the_cli_checks_after_the_script_check(self) -> None:
         """評価の本体の検査が通ればCLIの検査の結果を返すことを確認する。"""
-        with mock.patch.object(godot_runner, "run_checked", return_value=0), \
-                mock.patch("scripts.tools.godot_ai_evaluator_fixture.write_fixture", return_value=Path("/x")), \
-                mock.patch("scripts.tools.godot_evaluator_cli_checks.run_ai_evaluator_cli_checks", return_value=0) as cli:
+        with (
+            mock.patch.object(godot_runner, "run_checked", return_value=0),
+            mock.patch("scripts.tools.godot_ai_evaluator_fixture.write_fixture", return_value=Path("/x")),
+            mock.patch("scripts.tools.godot_evaluator_cli_checks.run_ai_evaluator_cli_checks", return_value=0) as cli,
+        ):
             self.assertEqual(0, godot_runner.run_ai_evaluator_checks(ENGINE, PROJECT, 5.0))
         cli.assert_called_once()
 
     def test_repro_wrapper_stops_when_the_script_check_fails(self) -> None:
         """再現確認の本体の検査が失敗すればCLIの検査へ進まないことを確認する。"""
-        with mock.patch.object(godot_runner, "run_checked", return_value=2), \
-                mock.patch("scripts.tools.godot_match_repro_fixture.write_fixture", return_value=Path("/x")), \
-                mock.patch("scripts.tools.godot_evaluator_cli_checks.run_match_repro_cli_checks") as cli:
+        with (
+            mock.patch.object(godot_runner, "run_checked", return_value=2),
+            mock.patch("scripts.tools.godot_match_repro_fixture.write_fixture", return_value=Path("/x")),
+            mock.patch("scripts.tools.godot_evaluator_cli_checks.run_match_repro_cli_checks") as cli,
+        ):
             self.assertEqual(2, godot_runner.run_match_repro_checks(ENGINE, PROJECT, 5.0))
         cli.assert_not_called()
 
     def test_repro_wrapper_runs_the_cli_checks_after_the_script_check(self) -> None:
         """再現確認の本体の検査が通ればCLIの検査の結果を返すことを確認する。"""
-        with mock.patch.object(godot_runner, "run_checked", return_value=0), \
-                mock.patch("scripts.tools.godot_match_repro_fixture.write_fixture", return_value=Path("/x")), \
-                mock.patch("scripts.tools.godot_evaluator_cli_checks.run_match_repro_cli_checks", return_value=1) as cli:
+        with (
+            mock.patch.object(godot_runner, "run_checked", return_value=0),
+            mock.patch("scripts.tools.godot_match_repro_fixture.write_fixture", return_value=Path("/x")),
+            mock.patch("scripts.tools.godot_evaluator_cli_checks.run_match_repro_cli_checks", return_value=1) as cli,
+        ):
             self.assertEqual(1, godot_runner.run_match_repro_checks(ENGINE, PROJECT, 5.0))
         cli.assert_called_once()
 

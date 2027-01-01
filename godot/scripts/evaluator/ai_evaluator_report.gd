@@ -40,7 +40,7 @@ static func build(plan: Dictionary, rows: Array, grouped: Dictionary, options: D
 		"cpu_count": TeamEditorNumber.as_int(plan["cpu_count"]),
 		"requested_process_count": TeamEditorNumber.as_int(plan["requested_process_count"]),
 		"process_count": TeamEditorNumber.as_int(plan["process_count"]),
-		"process_note": "今は1件ずつ計算しています（並列の計算は未対応）",
+		"process_note": "process_count は実際に計算に使った子プロセスの本数です（1なら同じプロセス内で1件ずつ）。requested_process_count は要求された本数、cpu_limit_percent と worker_duty_cycle で CPU 上限を掛けます",
 		"cpu_limit_percent": TeamEditorNumber.as_int(plan["cpu_limit_percent"]),
 		"worker_duty_cycle": TeamEditorNumber.as_float(plan["duty_cycle"]),
 		"fixed_physics_dt": FIXED_PHYSICS_DT,
