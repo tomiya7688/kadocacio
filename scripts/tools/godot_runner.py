@@ -1507,13 +1507,55 @@ def run_one_check(name: str, engine: Path, project: Path, timeout: float) -> int
 
 
 # {
+#   責務: [run_ai_evaluator_checks: AI評価CLIの判定をPython参照fixtureと照合し、続けてCLIを実プロセスで起動して終了コードと保存を確かめます]
+#   処理: [1: fixtureを隔離フォルダへ書く; 2: run_ai_evaluator_checks.gd を実行する; 3: CLIの起動の照合を行う]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は失敗した検査の終了コード（CLIの不一致は1）]
+#   副作用: [fixtureフォルダへ参照結果を書き、一時フォルダへCLIの出力を書きます]
+# }
+def run_ai_evaluator_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_ai_evaluator_fixture import write_fixture as write_ai_fixture
+    from scripts.tools.godot_evaluator_cli_checks import run_ai_evaluator_cli_checks
+
+    oracle = write_ai_fixture()
+    code = run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_ai_evaluator_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_AI_EVALUATOR_TESTS:",))
+    if code != 0:
+        return code
+    return run_ai_evaluator_cli_checks(engine, project, timeout)
+
+
+# {
+#   責務: [run_match_repro_checks: 再現確認の入力検査・出来事の違い・画面なしと画面ありの一致をPython参照fixtureと実試合で照合し、続けてCLIを起動します]
+#   処理: [1: fixtureを隔離フォルダへ書く; 2: run_match_repro_checks.gd を実行する; 3: 再現確認CLIの起動の照合を行う]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は失敗した検査の終了コード（CLIの不一致は1）]
+#   副作用: [fixtureフォルダへ参照結果を書き、一時フォルダへ入力と報告を書きます]
+# }
+def run_match_repro_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_evaluator_cli_checks import run_match_repro_cli_checks
+    from scripts.tools.godot_match_repro_fixture import write_fixture as write_repro_fixture
+
+    oracle = write_repro_fixture()
+    code = run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_match_repro_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_MATCH_REPRO_TESTS:",))
+    if code != 0:
+        return code
+    return run_match_repro_cli_checks(engine, project, timeout)
+
+
+# {
 #   責務: [check_order: 完全な検査の依存順の一覧を返します（呼び出し時に名前を解決するため、差し替えの試験も効きます）]
 #   処理: [1: 依存順に並べた検査関数を一つの組にして返す]
 #   引数: []
 #   戻り値: [tuple: 検査関数の組（順番が依存順）]
 # }
 def check_order() -> tuple[Callable[..., int], ...]:
-    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks)
+    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks)
 
 
 # {
