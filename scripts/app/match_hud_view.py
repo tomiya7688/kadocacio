@@ -12,7 +12,14 @@ from scripts.match.prediction_system import percentage_triplet
 if TYPE_CHECKING:
     from scripts.app.game_app import Game
 
+NAVY = (16, 29, 46)
+IVORY = (247, 244, 231)
 
+
+# {
+#   責務: [MatchHudView: 試合情報を描き、観戦操作の表示とクリック範囲を合わせる]
+#   フィールド: []
+# }
 class MatchHudView:
     """Render the scoreboard, live statistics, recent log and viewing controls."""
 
@@ -26,26 +33,56 @@ class MatchHudView:
         pygame.draw.rect(game.screen, SURFACE, rect, border_radius=12)
         pygame.draw.rect(game.screen, BORDER, rect, 1, border_radius=12)
 
+    # {
+    #   責務: [draw_scoreboard: 同じ時点の得点、時計、速度を試合上部に表示する]
+    #   処理: [1: 得点帯の両側に略称を収める; 2: 前半終了表示と速度を描く]
+    #   引数: [game: 画面と試合スナップショットの取得元]
+    #   戻り値: [None: 試合の状態を進めずに画面へ描く]
+    # }
     def draw_scoreboard(self, game: Game) -> None:
         status = game.match.status_snapshot()
-        board = pygame.Rect(PANEL.left // 2 - 235, 16, 470, 52)
-        self._surface(game, board)
-        self._label(game, status.home_short_name, 17, TEXT, board.x + 18, 32, 145, bold=True)
-        self._label(game, status.away_short_name, 17, TEXT, board.x + 307, 32, 145, bold=True)
-        game.text(f"{status.home_score} : {status.away_score}", 27, ACCENT, board.center, center=True, bold=True)
-        clock = pygame.Rect(24, 16, 108, 52)
-        self._surface(game, clock)
+        board = pygame.Rect(PANEL.left // 2 - 215, 18, 430, 46)
+        strip = board.inflate(192, 0)
+        pygame.draw.rect(game.screen, BACKGROUND, strip.move(0, 3), border_radius=6)
+        pygame.draw.rect(game.screen, NAVY, strip, border_radius=6)
+        for edge in (board.left, board.right):
+            pygame.draw.line(game.screen, BORDER, (edge, board.top + 11), (edge, board.bottom - 11))
+        score = f"{status.home_score} : {status.away_score}"
+        score_width = max(98, game.font(27, True).size(score)[0] + 20)
+        band = pygame.Rect(0, 0, score_width, board.height)
+        band.center = board.center
+        pygame.draw.rect(game.screen, IVORY, band)
+        game.text(score, 27, NAVY, board.center, center=True, bold=True)
+        # 得点が二桁以上でも左右の略称を得点帯から離す。
+        name_width = band.left - board.left - 24
+        for name, center_x in (
+            (status.home_short_name, (board.left + band.left) // 2),
+            (status.away_short_name, (band.right + board.right) // 2),
+        ):
+            label = fit_label(game.font(18, True), name, name_width)
+            game.text(label, 18, TEXT, (center_x, board.centery), center=True, bold=True)
         minute = min(90, int(status.game_time // 60))
         second = 0 if minute >= 90 else int(status.game_time % 60)
         label = "HT" if status.banner == "HALF TIME" and status.banner_timer > 0 else f"{minute:02d}:{second:02d}"
-        game.text(label, 21, TEXT, clock.center, center=True, bold=True)
-        speed = pygame.Rect(PANEL.left - 156, 16, 132, 52)
-        self._surface(game, speed)
-        game.text(f"×{status.speed_multiplier}", 21, ACCENT, speed.center, center=True, bold=True)
+        clock = (strip.left + 48, board.centery)
+        speed = (strip.right - 48, board.centery)
+        game.text(label, 18, ACCENT, clock, center=True, bold=True)
+        game.text(f"×{status.speed_multiplier}", 17, IVORY, speed, center=True, bold=True)
 
+    # {
+    #   責務: [draw_panel: ピッチと右側の観戦情報を視覚的に区切る]
+    #   処理: [1: 右端まで背景を敷く; 2: チーム、速度、統計、ログ、操作欄を描く]
+    #   引数: [game: 描画対象と観戦操作の登録先]
+    #   戻り値: [None: 画面と各操作のクリック範囲を更新する]
+    # }
     def draw_panel(self, game: Game) -> None:
         panel = pygame.Rect(PANEL.left, PANEL.top, PANEL.width, PANEL.height)
-        self._surface(game, panel)
+        sidebar = game.screen.get_rect()
+        sidebar.width -= panel.left
+        sidebar.left = panel.left
+        pygame.draw.rect(game.screen, NAVY, sidebar)
+        pygame.draw.line(game.screen, BORDER, sidebar.topleft, sidebar.bottomleft)
+        pygame.draw.line(game.screen, BORDER, (panel.x + 16, panel.bottom - 136), (panel.right - 16, panel.bottom - 136))
         self._teams(game, panel)
         self._speeds(game, panel)
         self._statistics(game, panel)
@@ -86,11 +123,19 @@ class MatchHudView:
             game.speed_buttons.append((rect, speed))
         pygame.draw.line(game.screen, BORDER, (x, y + 222), (panel.right - 16, y + 222))
 
+    # {
+    #   責務: [_statistics: 両チームのシュート数と支配率を比較できるように描く]
+    #   処理: [1: チーム色と略称を数値の列にそろえる; 2: 支配率を帯と百分率に変換する]
+    #   引数: [game: 試合統計と描画先; panel: 観戦情報欄の矩形]
+    #   戻り値: [None: 支配時間が未記録の場合は均等に表示する]
+    # }
     def _statistics(self, game: Game, panel: pygame.Rect) -> None:
         x, y, width = panel.x + 16, panel.y, panel.width - 32
         game.text("試合統計", 16, TEXT, (x, y + 226), bold=True)
-        self._label(game, game.match.home.short_name, 13, MUTED, x + 90, y + 250, 85)
-        self._label(game, game.match.away.short_name, 13, MUTED, x + 188, y + 250, 86)
+        for team, column in ((game.match.home, x + 128), (game.match.away, x + 230)):
+            name = fit_label(game.font(13, True), team.short_name, 84)
+            game.text(name, 13, TEXT, (column, y + 257), center=True, bold=True)
+            pygame.draw.rect(game.screen, team.primary, (column - 22, y + 269, 44, 3), border_radius=1)
         game.text("シュート", 14, MUTED, (x, y + 277))
         game.text(str(game.match.home.shots), 18, TEXT, (x + 128, y + 286), center=True, bold=True)
         game.text(str(game.match.away.shots), 18, TEXT, (x + 230, y + 286), center=True, bold=True)
@@ -115,13 +160,18 @@ class MatchHudView:
             game.text(f"{minute:02d}'", 13, ACCENT if index == 0 else MUTED, (x, y), bold=True)
             self._label(game, event, 13, TEXT, x + 38, y, panel.width - 70)
 
+    # {
+    #   責務: [_button: 観戦ボタンの選択中とポインター位置を配色で示す]
+    #   処理: [1: 選択を優先して背景を決める; 2: 操作範囲の中央に文字を描く]
+    #   引数: [game: 描画先と入力元; rect: 操作範囲; label: 操作名; active: 選択中かどうか]
+    #   戻り値: [None: 入力状態を変更せずボタンを表示する]
+    # }
     @staticmethod
     def _button(game: Game, rect: pygame.Rect, label: str, *, active: bool = False) -> None:
         hover = rect.collidepoint(game.logical_mouse_pos())
-        color = ACCENT if active else (35, 57, 65) if hover else BACKGROUND
-        pygame.draw.rect(game.screen, color, rect, border_radius=7)
-        pygame.draw.rect(game.screen, ACCENT if active else BORDER, rect, 1, border_radius=7)
-        game.text(label, 13, BACKGROUND if active else TEXT, rect.center, center=True, bold=active)
+        color = IVORY if active else (49, 72, 94) if hover else (30, 48, 68)
+        pygame.draw.rect(game.screen, color, rect, border_radius=4)
+        game.text(label, 13, NAVY if active else TEXT, rect.center, center=True, bold=active)
 
     def _controls(self, game: Game, panel: pygame.Rect) -> None:
         x, width = panel.x + 16, panel.width - 32

@@ -21,7 +21,7 @@ static func normalize(value: Variant) -> Dictionary:
 	var definition: Dictionary = TeamContract.values()["uniform"] as Dictionary
 	var sizes: Dictionary = definition["parts"] as Dictionary
 	var result: Dictionary = {"バージョン": definition["version"], "パーツ": {}}
-	var hex: RegEx = RegEx.create_from_string("^#[0-9A-Fa-f]{6}$")
+	var hex: RegEx = RegEx.create_from_string("\\A#[0-9A-Fa-f]{6}\\z")
 	# サイズの正本は導出契約で、入力の行数や幅に応じて形状を変更しません。
 	for part: String in sizes:
 		var size: Array = sizes[part] as Array

@@ -146,28 +146,13 @@ static func _try_tackles(state: MatchState, dt: float, rng: Object) -> void:
 
 # {
 #   責務: [_resolve_collisions: 選手同士の衝突解決を呼びます]
-#   処理: [1: 試合状態を束縛した不動の体幹の耐える判定を作る; 2: PlayerContactSystem.resolveへ委譲]
+#   処理: [1: PlayerContactSystem.resolveへ委譲し、耐える判定は既定の不動の体幹（resist_with_stable_core）を使う]
 #   引数: [state: 試合状態; _dt: 経過秒（接触解決は刻み幅を使わない）; rng: 試合専用乱数]
 #   戻り値: [void]
 #   副作用: [呼出し先が試合状態と乱数を更新します]
 # }
 static func _resolve_collisions(state: MatchState, _dt: float, rng: Object) -> void:
-	PlayerContactSystem.resolve(state, rng, Callable(MatchTickSchedule, "_resist_stable_core").bind(state))
-
-
-# {
-#   責務: [_resist_stable_core: 接触で敗者が不動の体幹を発動して耐えるかを判定します]
-#   処理: [1: 身体の実行力を身体能力の65%と体さばきの35%の混合と知性で求める; 2: 状況を相対速度から0.42〜0.88に収める; 3: SkillSystem.try_activateで持続0.46秒として発動を試す]
-#   引数: [loser: 敗者; relative_speed: 二人の相対速度; rng: 試合専用乱数; state: 試合状態（Callable.bindで末尾に渡る）]
-#   戻り値: [bool: 耐えたらtrue]
-#   副作用: [発動判定の乱数・スキル状態・スタミナ・発動集計を更新します]
-# }
-static func _resist_stable_core(loser: PlayerState, relative_speed: float, rng: Object, state: MatchState) -> bool:
-	var body_execution: float = IntelligenceRules.blended_judgment(
-		PlayerBodySystem.effective_stat(loser, PlayerBodySystem.stat(loser, "CollisionPhysical")) * 0.65
-		+ PlayerBodySystem.effective_stat(loser, PlayerBodySystem.stat(loser, "PhysicalPlayQuality")) * 0.35,
-		PlayerBodySystem.effective_intelligence(loser), 0.72)
-	return SkillSystem.try_activate(state, loser, "不動の体幹", clampf(0.42 + relative_speed / 520.0, 0.42, 0.88), body_execution, rng, 0.46)
+	PlayerContactSystem.resolve(state, rng)
 
 
 # {

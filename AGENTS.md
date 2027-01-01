@@ -11,8 +11,12 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 - Godot試合境界: `doc/試合境界契約.md`、`scripts/core/match_protocol.py` が正本。`godot_match_contract --write` で定義を導出、`godot_runner test` で公開fixtureの読込/差分を検証。観測再出力は演算互換の証明ではない。
 - Godot試合核: `doc/Godot試合核.md`、`godot/scripts/match/match_kernel.gd` / `core/fixed_step_driver.gd` / `core/python_random_stream.gd`。未接続の通常プレイは時計更新前に拒否。`godot_runner test` で初期状態/固定更新/乱数を実行照合するが全試合互換ではない。
 - Godotボール: `doc/Godotボール物理.md`、`godot/scripts/match/ball_*_system.gd` / `ball_contact_query.gd`。`godot_ball_fixture` と実Godotで弾道/境界/接触候補を照合。未解決の接触/ゴール/場外は次STEPを拒否し、成否と再開は#128/#129へ接続する。疲労補正済み接触ジャンプ精度の更新は#126。
+- Godot試合表示: [`doc/Godot試合表示.md`](doc/Godot試合表示.md)、`godot/scripts/app/match_view/`、`godot/tests/match_view_tests.gd`。観客席の座標は `match_spectator_seats.gd`、観客とレア観客の抽選は `match_spectator_crowd.gd`。
 - 作業手順・マージ条件・レビュー運用: [エージェント作業手順](doc/エージェント作業手順.md)、[共通運用手順](doc/共通運用手順.md)、[使用量削減方針](doc/使用量削減方針.md)、[エージェント協働](doc/エージェント協働.md)
 - 配布物・Releaseの署名と検証: `doc/配布物の署名方針.md`
+- 開発者ツールの対応範囲（shell・JSON・GUI専用の一覧）: [開発者ツール対応表](doc/開発者ツール対応表.md)
+- 開発者CLIの`--json`・終了コード・dry-run契約: [開発者CLI契約](doc/開発者CLI契約.md)
+- Pythonの整形（変更分だけ・固定版Ruff）: [Python整形](doc/Python整形.md)
 - 起動: `run_game.bat` または `.venv\Scripts\python.exe main.py`
 - 作業開始: リモートをfetchしてPRの依存順を確認し、`start_task.bat [ISSUE_NUMBER]`。番号指定時はそのIssue、未指定時は `task_selection.json` の方針で着手可能なopen Issueを1件だけ選び、`context/<issue>/`へTask Capsuleを生成する。
 - Issue一覧本文を広く読まず、`start_task.bat` が選んだ1件と生成されたTask Capsuleから開始する。
@@ -69,9 +73,9 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 | AI効用・判断差 | `scripts/match/intelligence_system.py` | `test_intelligence_scaling.py`, `test_ai_planning.py` |
 | コマンド | `scripts/match/player_commands.py` | AI/パス系テスト |
 | スタミナ、技術、ジャンプ、フィジカル | 各`scripts/match/*_system.py` | 同名・近接機能のテスト |
-| 監督 | `scripts/match/manager_system.py`＋`match_engine.py` | `test_manager_system.py` |
+| 監督 | `scripts/match/manager_system.py`＋`match_engine.py`（Godot: `godot/scripts/match/manager_ai_system.gd`・`manager_decision_rules.gd`・`substitution_system.gd`） | `test_manager_system.py`, `godot/tests/manager_ai_tests.gd` |
 | チーム読込・旧キー互換 | `scripts/team/team_data.py` | `test_stat_scale.py`, `test_flexible_formations.py` |
-| チームエディタ | `scripts/team/team_editor.py`, `team_editor_data.py` | `test_team_file_organization.py`, `test_team_editor_tuner_scope.py` |
+| チームエディタ | `scripts/team/team_editor.py`, `team_editor_data.py`（Godot: `godot/scripts/app/team_editor/`、[`doc/Godotチームエディタ.md`](doc/Godotチームエディタ.md)） | `test_team_file_organization.py`, `test_team_editor_tuner_scope.py`, `godot/tests/team_editor_session_tests.gd`, `godot/tests/team_editor_screen_tests.gd` |
 | ユニフォームデータ・エディタ | `scripts/team/uniform_data.py`, `uniform_editor.py`, `uniforms/` | `test_uniforms.py` |
 | チーム生成基準値・補正 | `scripts/team/team_template_profile.py`, `teameditor_templete/editor_options.json` | `test_team_template_profiles.py` |
 | K1～K9開発チーム生成・評価後再配置 | `scripts/tools/generate_k_league_teams.py`, `reseed_k_league_teams.py`, `teameditor_templete/k_league_generation.json` | `test_k_league_team_generator.py`, `test_k_league_reseed.py`＋CLIプレビュー |

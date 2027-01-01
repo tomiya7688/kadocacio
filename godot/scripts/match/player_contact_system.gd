@@ -1,7 +1,7 @@
 # {
 #   責務: [PlayerContactSystem: 選手同士の接触を解決します。重なりは必ず離し、タックルを実行している接触だけを弾き飛ばしにします]
 #   フィールド: [CONTACT_COOLDOWN_SECONDS: 同じ二人の再弾き飛ばし禁止秒]
-#   補足: [Pythonのresolve_player_collisionsと同じ順序・乱数消費です。STABLE_CORE等の耐える技能はresist_skillの差し込み口で表し、未接続なら耐えません]
+#   補足: [Pythonのresolve_player_collisionsと同じ順序・乱数消費です。敗者が待機中なら不動の体幹で耐える判定を行い、呼出側が別の判定を渡さない限り既定で行います]
 # }
 class_name PlayerContactSystem
 extends RefCounted
@@ -90,12 +90,13 @@ static func _score(state: MatchState, player: PlayerState, rng: Object) -> float
 
 # {
 #   責務: [resolve: 全選手組の接触を順に解決します]
-#   処理: [1: 退場者を除く選手を両チーム順に並べる; 2: 各組を粗判定してから距離判定; 3: 必ず重なりを半分ずつ離す; 4: 同一チームは離すだけ; 5: タックル接触で相対速度18以上かつ未実施なら競り合い点で勝敗を決め、敗者を弾き飛ばしてボールを解放; 6: 離れた組の実施済み記録を消す]
-#   引数: [state: 試合状態; rng: 試合専用乱数; resist_skill: 敗者が技能で耐えるかを返す呼出（敗者・相対速度・乱数を受ける。無効なら耐えない）]
+#   処理: [1: 退場者を除く選手を両チーム順に並べる; 2: 各組を粗判定してから距離判定; 3: 必ず重なりを半分ずつ離す; 4: 同一チームは離すだけ; 5: タックル接触で相対速度18以上かつ未実施なら競り合い点で勝敗を決め、敗者が不動の体幹で耐えなければ弾き飛ばしてボールを解放; 6: 離れた組の実施済み記録を消す]
+#   引数: [state: 試合状態; rng: 試合専用乱数; resist_skill: 敗者が技能で耐えるかを返す呼出（敗者・相対速度・乱数を受ける。省略時は不動の体幹の判定を使う）]
 #   戻り値: [void]
 #   副作用: [選手位置・身体状態・ボール・接触記録・衝突数と乱数を更新します]
 # }
 static func resolve(state: MatchState, rng: Object, resist_skill: Callable = Callable()) -> void:
+	var resist: Callable = resist_skill if resist_skill.is_valid() else Callable(PlayerContactSystem, "resist_with_stable_core").bind(state)
 	var rules: Dictionary = MatchProtocol.values()
 	var contact_distance: float = (rules["ball_rules"] as Dictionary)["player_contact_distance"] as float
 	var field: Array = (rules["kernel"] as Dictionary)["field"] as Array
@@ -107,7 +108,7 @@ static func resolve(state: MatchState, rng: Object, resist_skill: Callable = Cal
 	var touching: Dictionary = {}
 	for index: int in players.size():
 		for other_index: int in range(index + 1, players.size()):
-			_resolve_pair(state, rng, resist_skill, players[index], players[other_index], contact_distance, field, touching)
+			_resolve_pair(state, rng, resist, players[index], players[other_index], contact_distance, field, touching)
 	for key: String in state.knockback_contacts.keys():
 		if not touching.has(key):
 			state.knockback_contacts.erase(key)
@@ -155,6 +156,22 @@ static func _resolve_pair(state: MatchState, rng: Object, resist_skill: Callable
 		state.knockback_pair_cooldowns[key] = CONTACT_COOLDOWN_SECONDS
 		return
 	_knock_back(state, key, winner, loser, winner_score, loser_score, relative_speed, field)
+
+
+# {
+#   責務: [resist_with_stable_core: 敗者が待機中なら不動の体幹で弾き飛ばしを耐えるかを決めます]
+#   処理: [1: 体の実行力を身体と知性の混合判断で求める; 2: 状況を相対速度から求める; 3: 技能の発動を試み、成功したら耐えたとして返す]
+#   引数: [loser: 敗者; relative_speed: 相対速度; rng: 試合専用乱数; state: 試合状態（Callable.bindで末尾に渡すため最後の引数）]
+#   戻り値: [bool: 耐えたらtrue]
+#   副作用: [技能の状態・スタミナ・集計・乱数を更新します]
+# }
+static func resist_with_stable_core(loser: PlayerState, relative_speed: float, rng: Object, state: MatchState) -> bool:
+	var body_execution: float = IntelligenceRules.blended_judgment(
+		PlayerBodySystem.effective_stat(loser, PlayerBodySystem.stat(loser, "CollisionPhysical")) * 0.65
+		+ PlayerBodySystem.effective_stat(loser, PlayerBodySystem.stat(loser, "PhysicalPlayQuality")) * 0.35,
+		PlayerBodySystem.effective_intelligence(loser), 0.72)
+	var situation: float = clampf(0.42 + relative_speed / 520.0, 0.42, 0.88)
+	return SkillSystem.try_activate(state, loser, "不動の体幹", situation, body_execution, rng, 0.46)
 
 
 # {

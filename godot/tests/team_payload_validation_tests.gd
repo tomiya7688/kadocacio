@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_diagnostic_order()
 	_test_formation_semantics()
 	_test_json_error_lines()
+	_test_fast_accept_matches_slow_path()
 	_finish()
 
 
@@ -106,6 +107,61 @@ func _test_json_error_lines() -> void:
 	# カンマや括弧・Unicodeのエスケープは、文字列内ならJSONの構造として扱いません。
 	var valid: Dictionary = StrictJsonReader.parse('"comma,} \\ud83d\\ude42"')
 	_expect(((valid["error"] as String).is_empty() and valid["data"] == "comma,} 🙂") as bool, "escaped string accepted")
+
+
+# {
+#   責務: [_test_fast_accept_matches_slow_path: 速い全体検査の判定と、遅い字句検査・parseの結果が一致することを検査します]
+#   処理: [1: 正規表現が有効に作られたか確認します; 2: 受理・拒否の境界入力ごとに速い検査の判定を確認します; 3: 速い検査が通った入力で遅い字句検査が-1になることを確認します; 4: parseのdata・error・lineを期待値と比較します]
+#   引数: []
+#   戻り値: [void: 期待と異なる判定や結果があれば失敗として記録します]
+# }
+func _test_fast_accept_matches_slow_path() -> void:
+	# 正規表現が無効だと速い検査は常に失敗し、性能の利点を失うため先に確認します。
+	StrictJsonReader._fast_accept("[]")
+	_expect(StrictJsonReader._token_regex.is_valid() and StrictJsonReader._string_regex.is_valid(), "fast regex compiled")
+	_expect(StrictJsonReader._trailing_comma_regex.is_valid(), "trailing comma regex compiled")
+	# 番兵付きの照合で、正しい入力は受理され、末尾カンマや覆われない制御文字を含む入力は拒否されます。
+	_expect(StrictJsonReader._fast_accept('{"a":[1,"b"]}'), "sentinel accepts valid input")
+	_expect(not StrictJsonReader._fast_accept('{"a":[1,"b"],}'), "sentinel rejects trailing comma")
+	_expect(not StrictJsonReader._fast_accept("[1" + String.chr(1) + "]"), "sentinel rejects raw control char")
+	# 各行は、入力、速い検査の期待値、読込成功の期待値、失敗時の1始まり行番号です。
+	for row: Array in [
+		['[1,]', false, false, 1],
+		['{"a":1 , }', false, false, 1],
+		['{\n"a":1,\n}', false, false, 3],
+		['"raw\nnewline"', false, false, 1],
+		['"\\q"', false, false, 1],
+		['"\\ud800"', false, false, 1],
+		['"\\udc00"', false, false, 1],
+		['"\\ud83d\\u0041"', false, false, 1],
+		['NaN', false, false, 1],
+		['Infinity', false, false, 1],
+		['01', false, false, 1],
+		['1.', false, false, 1],
+		['.5', false, false, 1],
+		['1e', false, false, 1],
+		['truefalse', false, false, 1],
+		['"a\tb"', false, false, 1],
+		['{"x" 1}', true, false, 1],
+		['{\n"x" 1\n}', true, false, 2],
+		['[1 2]', true, false, 1],
+		['{"a":",}"}', true, true, 0],
+		['"comma,} \\ud83d\\ude42"', true, true, 0],
+		['"raw 🙂 pair"', true, true, 0],
+		["\ufeff{\"a\": 1}", true, true, 0],
+		['{"名前":{"配列":[1,2.5,-3e2,"日本語\\u3042",true,null]},"数":[0,-0.5,10]}', true, true, 0],
+	]:
+		var text: String = row[0] as String
+		var body: String = text.trim_prefix("\ufeff")
+		var fast: bool = StrictJsonReader._fast_accept(body)
+		_expect(fast == (row[1] as bool), "fast accept verdict: " + body)
+		# 速い検査が受理した入力は、遅い字句検査でも不正位置がないことが必須です。
+		if fast:
+			_expect(StrictJsonReader._invalid_token(body) == -1, "fast accept implies no token error: " + body)
+		var result: Dictionary = StrictJsonReader.parse(text)
+		var error: String = result["error"] as String
+		_expect((error.is_empty() and result["data"] != null) == (row[2] as bool), "parse validity: " + body)
+		_expect((result["line"] as int) == (row[3] as int), "parse error line: " + body)
 
 
 # {

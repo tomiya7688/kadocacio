@@ -22,6 +22,2523 @@ ver num.num.num
 
 ---
 
+ver 0.7.146
+
+Godotの観戦表示用にPython版と同じ観客とレア観客の抽選を追加しました
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_spectator_crowd.gd
+
+  観客席から通常の観客（色つき）とレア観客を抽選する処理
+
+- godot/scripts/app/match_view/match_spectator_crowd.gd.uid
+
+  Godotのスクリプト識別子
+
+変更したファイル
+
+- godot/scripts/core/python_random_stream.gd
+
+  Pythonの random.sample と random.shuffle と同じ乱数消費の抽選と並べ替え
+
+- godot/tests/match_view_tests.gd
+
+  観客・レア観客・抽選と並べ替えをPython参照値と照合する検査
+
+- doc/Godot試合表示.md
+
+  観客の抽選の計算と検証範囲を記載
+
+- AGENTS.md / godot/README.md / doc/クラス一覧.md
+
+  観客の抽選の実装箇所、移行範囲、クラスの責務を記載
+
+ver 0.7.145
+
+Godotの観戦表示用にPython版と同じ観客席配置を追加しました
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_spectator_seats.gd
+
+  スタンド幅から列ごとの座席座標を求める処理
+
+- godot/scripts/app/match_view/match_spectator_seats.gd.uid
+
+  Godotのスクリプト識別子
+
+変更したファイル
+
+- godot/tests/match_view_tests.gd
+
+  参照幅での全座席と狭い幅での境界を照合する検査
+
+- doc/Godot試合表示.md
+
+  座席配置の計算と検証範囲を記載
+
+- AGENTS.md / godot/README.md / doc/クラス一覧.md
+
+  観客席の実装箇所、移行範囲、クラスの責務を記載
+
+ver 0.7.144
+
+リーグの試合日を自動で進めるオート進行をGodot版に追加しました
+
+追加したファイル
+
+- godot/scripts/app/league_progress/league_auto_dialog.gd
+
+  オート進行の設定欄（観戦の方法・速さ・指定チーム）
+
+- godot/scripts/app/league_progress/league_auto_dialog.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_auto_progress.gd
+
+  オート進行の状態と、1段階ずつ進める処理、停止の条件
+
+- godot/scripts/app/league_progress/league_auto_progress.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_auto_config.gd
+
+  オート進行の設定値と正規化
+
+- godot/scripts/league/league_auto_config.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_auto_rules.gd
+
+  観戦する試合と指定できるチームの選択規則
+
+- godot/scripts/league/league_auto_rules.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_auto_tests.gd
+
+  オート進行の検査
+
+- godot/tests/league_auto_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_league_auto_fixture.py
+
+  Python版の選択規則から参照値を作るツール
+
+- tests/test_godot_league_auto.py
+
+  参照値を作るツールの試験
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  オート進行の設計、Python版との違い、検査の内容と件数を追加
+
+- doc/versions.md
+
+  この版の変更履歴を追加
+
+- doc/クラス一覧.md
+
+  オート進行のクラスを追加
+
+- godot/scripts/app/bootstrap.gd
+
+  オート中の観戦の後に進行画面へ戻る処理と、画面の移動・終了時の停止を追加
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  失敗の一覧と、中止されたかを返す関数を追加
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  オート用の試合日の開始と翌年への移動、オート中の手動操作の禁止を追加
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  オート進行のボタンと設定欄、オート中の表示とフォーカスを追加
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  オート中は観戦予約を変えられないように変更
+
+- godot/scripts/app/settings_overlay.gd
+
+  オート進行を止めるボタンを追加
+
+- godot/tests/league_progress_screen_tests.gd
+
+  確認する部品にオート進行のボタンを追加
+
+- scripts/tools/CONTEXT.md
+
+  参照値を作るツールを追加
+
+- scripts/tools/godot_runner.py
+
+  オート進行の検査を追加
+
+- tests/test_godot_runner.py
+
+  オート進行の検査を追加
+
+---
+
+ver 0.7.143
+
+リーグ定義を編集するコマンドを追加し、編集規則を画面と共有しました
+
+追加したファイル
+
+- scripts/league/league_definition_editor.py
+
+  リーグと大会の編集規則を画面から分離
+
+- scripts/tools/league_edit.py
+
+  リーグ定義を編集するコマンド
+
+- tests/test_league_definition_editor.py
+
+  リーグと大会の編集規則を画面から分離
+
+- tests/test_league_edit_cli.py
+
+  編集コマンドの試験
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  編集規則の例外とCLIの内部クラスを追加
+
+- doc/実行時データ配置.md
+
+  リーグ定義の書換えの入口を追記
+
+- doc/開発者CLI契約.md
+
+  編集コマンドの保存条件と拒否、終了コードを追記
+
+- doc/開発者ツール対応表.md
+
+  編集コマンドを対応済みへ更新
+
+- scripts/league/CONTEXT.md
+
+  編集規則のファイルを追加
+
+- scripts/league/league_manager.py
+
+  画面の編集が共通の規則を使うよう変更
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+- tests/test_tournaments_and_ime.py
+
+  リーグ数の上限の読込み先を変更
+
+---
+
+ver 0.7.142
+
+Godot版の3D試合で、選手が走る・蹴る・倒れるなどの動きを表示するようにしました
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_player_pose.gd
+
+  Pythonのdraw_playerと同じ式で姿勢の点を求める
+
+- godot/scripts/app/match_view/match_player_pose.gd.uid
+
+  Godotの識別子
+
+- godot/tests/match_pose_tests.gd
+
+  姿勢の点をPythonの参照値と照合する検査
+
+- godot/tests/match_pose_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_pose_fixture.py
+
+  Pythonの描画の処理から姿勢の参照値を作る道具
+
+- tests/test_godot_pose_fixture.py
+
+  Pythonの描画の処理から姿勢の参照値を作る道具
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  選手の姿勢の設計、Pythonとの照合、描画時間の測定
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  姿勢を求めるクラスを追加
+
+- godot/scripts/app/match_view/match_frame.gd
+
+  姿勢に使う試合の経過時間を持つ
+
+- godot/scripts/app/match_view/match_frame_player.gd
+
+  速度・キック・ヘディング・転倒などの読み取り値を追加
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  追加した読み取り値を試合から写す
+
+- godot/scripts/app/match_view/match_player_node.gd
+
+  手足・胴・頭・影・走りの線を姿勢に合わせて動かす
+
+- godot/scripts/app/match_view/match_stage.gd
+
+  選手の表示へ経過時間を渡す
+
+- godot/tests/match_view_tests.gd
+
+  試合画面での姿勢の検査
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+- scripts/tools/godot_runner.py
+
+  姿勢の検査を登録
+
+- tests/test_godot_runner.py
+
+  姿勢の検査を登録
+
+---
+
+ver 0.7.141
+
+Godot版のリーグ進行画面で、チーム別の戦績（年度ごとの順位と試合結果）を見られるようにしました
+
+追加したファイル
+
+- godot/scripts/app/league_progress/league_team_history_panel.gd
+
+  年度とチームを選んで順位と試合結果を見る画面
+
+- godot/scripts/app/league_progress/league_team_history_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_team_history.gd
+
+  チームの一覧、年度の順位、試合結果を求める規則
+
+- godot/scripts/league/league_team_history.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_team_history_tests.gd
+
+  戦績の規則をPythonの参照値と照合する検査
+
+- godot/tests/league_team_history_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_league_team_history_fixture.py
+
+  Pythonの戦績の処理から参照値を作る道具
+
+- tests/test_godot_league_team_history.py
+
+  参照値の道具と検査の試験
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  チーム別の戦績の設計、Pythonとの違い、測定の結果
+
+- doc/versions.md
+
+  この変更の記録
+
+- doc/クラス一覧.md
+
+  戦績の2クラスを追加
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  順位表と戦績の切替。隠れている間は戦績を読まない
+
+- godot/scripts/league/league_season_history.gd
+
+  年度の順位表を複製せずに読む関数
+
+- godot/tests/league_progress_screen_tests.gd
+
+  戦績の画面の検査
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を更新
+
+- scripts/tools/godot_runner.py
+
+  戦績の検査を登録
+
+- tests/test_godot_runner.py
+
+  戦績の検査を試験の段の一覧と差し替えの指定へ登録
+
+---
+
+ver 0.7.140
+
+Godot版のユニフォームの色見本を、Python版の設定から作る契約で読むようにしました
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- scripts/tools/godot_team_editor_contract.py
+
+  ユニフォームの色の列をPython版の色見本と同じ規則で契約へ書き出す
+
+- godot/data/team_editor_contract.json
+
+  契約へユニフォームの色の列を追加
+
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+
+  直書きの16色をやめ、契約の色の列を読む
+
+- godot/tests/team_formation_screen_tests.gd
+
+  色見本が契約の色の列と一致することの検査
+
+- tests/test_godot_team_editor.py
+
+  色の列の規則（重複・小文字・上限・配列以外）の試験
+
+- doc/Godotチームエディタ.md
+
+  色見本の出所と残件
+
+- doc/Godot移行.md
+
+  #138 の進捗と残件
+
+- doc/versions.md
+
+  この変更の記録
+
+---
+
+ver 0.7.139
+
+Godot版で、選手の能力をランクでも見られるようにし、新しいチームの目標をランクで選べるようにしました
+
+追加したファイル
+
+- godot/scripts/data/team_rank.gd
+
+  能力値を10分類のランクに直す計算と、ランクからの目標値
+
+- godot/scripts/data/team_rank.gd.uid
+
+  Godotの識別子
+
+- godot/tests/team_rank_tests.gd
+
+  ランクの計算をPython版の結果と照合する検査
+
+- godot/tests/team_rank_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_team_rank_fixture.py
+
+  照合に使うPython版の結果を作るツール
+
+- tests/test_godot_team_rank.py
+
+  照合用のツールとランクの計算の試験
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+
+  目標のランク選択
+
+- doc/Godot試合表示.md
+
+  選手一覧の能力ランクと観戦欄の扱い
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/README.md
+
+  移植状況の更新
+
+- godot/data/team_editor_contract.json
+
+  ランクの分類と段階
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  選手一覧にランクの文字を渡します
+
+- godot/scripts/app/match_view/match_player_list.gd
+
+  状態と能力ランクの切替、11人が収まる配置、上下キーでの送り
+
+- godot/scripts/app/match_view/match_view.gd
+
+  一覧を開いている間は観戦欄を隠し、閉じると戻します
+
+- godot/scripts/app/team_editor/team_editor_list_panel.gd
+
+  新規作成の目標をランクでも選べるようにしました
+
+- godot/tests/match_panel_checks.gd
+
+  ランク表示・重なり・送り・観戦欄の検査
+
+- godot/tests/match_view_tests.gd
+
+  ランク表示の撮影と検査
+
+- godot/tests/team_editor_screen_tests.gd
+
+  目標のランク選択と配置の検査
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧の更新
+
+- scripts/tools/godot_runner.py
+
+  ランクの検査を全件の検査へ登録しました
+
+- scripts/tools/godot_team_editor_contract.py
+
+  エディタへ渡す定義にランクの分類と段階を加えました
+
+- tests/test_godot_runner.py
+
+  ランクの検査の呼び出しの試験
+
+---
+
+ver 0.7.138
+
+Godot版で、途中でやめた試合のデータの一部がメモリに残る不具合を直しました
+
+追加したファイル
+
+- godot/tests/match_release_tests.gd
+
+  途中でやめた試合のデータが残らないことの検査
+
+- godot/tests/match_release_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godot試合核.md
+
+  連携相手の参照の持ち方
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/scripts/match/player_body_state.gd
+
+  連携相手を弱い参照で持ち、互いを指し合って解放されなくなるのを防ぎます
+
+- scripts/tools/godot_runner.py
+
+  解放の検査を全件の検査へ登録しました
+
+- tests/test_godot_runner.py
+
+  解放の検査の呼び出しの試験
+
+---
+
+ver 0.7.137
+
+リーグ定義の一覧・表示・検査をコマンドからできるようにしました（#116）
+
+追加したファイル
+
+- scripts/core/color_text.py
+
+  色の文字列（#RRGGBB）を読む処理を、画面に依存しない場所へ分けました
+
+- scripts/league/league_definition_checker.py
+
+  リーグ定義の中身を検査し、誤りと注意を場所つきで返します
+
+- scripts/league/league_definition_problem.py
+
+  検査で見つけた問題1件の形です
+
+- scripts/league/league_definition_service.py
+
+  リーグ定義の一覧・内容・検査を、ゲームの画面なしで行う共通の処理です
+
+- scripts/league/league_rules.py
+
+  リーグの上限数や文字数などの決まりを1か所にまとめました
+
+- scripts/league/league_template_entry.py
+
+  見つけたテンプレート1件の形です
+
+- scripts/tools/league_definitions.py
+
+  list・show・validate の3つの操作をするコマンドです。読むだけで、書き換えません
+
+- tests/test_league_definition_service.py
+
+  リーグ定義の一覧・内容・検査を、ゲームの画面なしで行う共通の処理です
+
+- tests/test_league_definitions_cli.py
+
+  コマンドの終了コードと出力の試験です
+
+変更したファイル
+
+- doc/versions.md
+
+  この項目を足しました
+
+- doc/クラス一覧.md
+
+  新しいクラスを足しました
+
+- doc/実行時データ配置.md
+
+  leagues.json をコマンドで検査できることを書きました
+
+- doc/開発者CLI契約.md
+
+  契約に合わせたツールとして足しました
+
+- doc/開発者ツール対応表.md
+
+  コマンドの使い方と扱うファイルを足しました
+
+- scripts/core/CONTEXT.md
+
+  色を読む処理の置き場所を書きました
+
+- scripts/core/settings.py
+
+  色を読む処理を color_text.py から使うようにしました
+
+- scripts/league/CONTEXT.md
+
+  新しいファイルの役割を書きました
+
+- scripts/league/league_manager.py
+
+  上限数や文字数を league_rules.py から使うようにしました。動きは変わりません
+
+- scripts/league/league_templates.py
+
+  表示名の決め方を1つの関数にまとめ、コマンドと共用しました
+
+- scripts/tools/CONTEXT.md
+
+  新しいコマンドの役割を書きました
+
+---
+
+ver 0.7.136
+
+Godot版のリーグ進行に、観戦予約と3D観戦の結果記録を追加しました（#136）
+
+追加したファイル
+
+なし
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  第八段（観戦予約と3D観戦）の設計とPythonとの違い
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/README.md
+
+  リーグ観戦の移植状況
+
+- godot/scripts/app/bootstrap.gd
+
+  進行画面と観戦画面の行き来、終了時の記録と保存に失敗した時の案内
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  観戦した試合を直近の結果に残す指定
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  観戦予約、観戦の入力、結果の記録
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  「観戦する」の操作
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  日程の一覧での観戦予約と解除
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  観戦の案内文
+
+- godot/scripts/league/league_season_progress.gd
+
+  観戦の結果を足す時に、同じ日の結果を残す
+
+- godot/scripts/league/league_selection_rules.gd
+
+  観戦予約の切替の規則
+
+- godot/tests/league_progress_screen_tests.gd
+
+  予約から記録まで、閉じる時の保存の失敗の検査
+
+- scripts/league/league_manager.py
+
+  Python版でも同じ日の結果を残す
+
+- scripts/tools/godot_league_season_fixture.py
+
+  同じ日に結果がある場合の照合資料
+
+- tests/test_godot_league_season.py
+
+  照合資料に必要な事象の追加
+
+- tests/test_league_manager.py
+
+  同じ日の結果を残し、別の日の結果を外す試験
+
+---
+
+ver 0.7.135
+
+Godot版の試合表示に、ボール保持者の名前・行動・体力バーを追加しました（#135）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_owner_label.gd
+
+  保持者の行動名と体力バーの色の規則
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更履歴
+
+- doc/Godot試合表示.md / doc/クラス一覧.md / godot/README.md
+
+  保持者の表示の設計と対応表
+
+- godot/scripts/app/match_view/match_frame_player.gd / match_frame_reader.gd / match_player_node.gd
+
+  保持者の名前・行動・体力を読み取り、頭上に表示
+
+- godot/tests/match_view_tests.gd
+
+  行動名の優先順・体力の色の境界・表示の切替の検査
+
+---
+
+ver 0.7.134
+
+勝敗予想の照合に控えのいるケースを加え、照合データの作成ツールに試験を追加しました（#135）
+
+追加したファイル
+
+- tests/test_godot_prediction_fixture.py
+
+  勝敗予想の照合データの作成を確かめる試験
+
+変更したファイル
+
+- doc/versions.md
+
+  この変更履歴
+
+- godot/tests/match_prediction_tests.gd
+
+  控えを置く操作を追加
+
+- scripts/tools/godot_prediction_fixture.py
+
+  控えのいるケースを追加
+
+---
+
+ver 0.7.133
+
+Godot版のチームエディタに、試合での見え方の表示・色の抽出・増減ボタンの長押しを追加しました（#138）
+
+追加したファイル
+
+- godot/scripts/app/team_editor/team_editor_repeat.gd
+
+  増減ボタンを押し続けた時の連続入力
+
+- godot/scripts/app/team_editor/team_editor_repeat.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/team_editor/team_editor_uniform_preview.gd
+
+  試合表示と同じ選手の絵でユニフォームを見せる欄
+
+- godot/scripts/app/team_editor/team_editor_uniform_preview.gd.uid
+
+  Godotの識別子
+
+- godot/tests/team_uniform_preview_tests.gd
+
+  見え方の表示・色の抽出・長押しの検査
+
+- godot/tests/team_uniform_preview_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+
+  追加した操作と残りの作業を更新
+
+- doc/versions.md
+
+  この版の記録
+
+- godot/README.md
+
+  検査の一覧を更新
+
+- godot/scripts/app/team_editor/team_editor_field.gd
+
+  増減ボタンの長押しに対応
+
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd
+
+  色の抽出を追加し、小さい画面でも区切り線が消えないように変更
+
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+
+  見え方の表示・色の抽出・色の見本を追加
+
+- scripts/tools/godot_runner.py
+
+  ユニフォーム表示の検査を追加
+
+- tests/test_godot_runner.py
+
+  検査の一覧の更新に合わせた確認
+
+---
+
+ver 0.7.132
+
+評価ツール2つを共通のCLI契約に合わせる（#115）
+
+追加したファイル
+
+- tests/test_ai_evaluator_cli.py
+
+  AI評価の入力誤り・dry-run・保存失敗・JSON出力の検査
+
+- tests/test_developer_evaluator_cli.py
+
+  リーグ評価の終了コード・dry-run・一覧・再開・JSON出力の検査
+
+変更したファイル
+
+- doc/versions.md
+
+  この版の記録
+
+- doc/クラス一覧.md
+
+  EvaluatorInputErrorを追加
+
+- doc/開発者CLI契約.md
+
+  評価ツール2つの既定の動作と終了コードを追加
+
+- doc/開発者ツール対応表.md
+
+  評価ツール2つの対応状況を更新
+
+- run_ai_evaluator.bat
+
+  終了コードを呼出し元へ返し、待機を省けるように変更
+
+- scripts/tools/ai_evaluator.py
+
+  JSON出力・dry-run・入力検査を追加し、既存の結果を上書きしないように変更
+
+- scripts/tools/cli_runner.py
+
+  例外の分類を他のツールから使える入口を追加
+
+- scripts/tools/developer_league_evaluator.py
+
+  JSON出力・dry-run・入力検査を追加し、終了コードを契約に合わせた
+
+---
+
+ver 0.7.131
+
+Godot版で、リーグ戦の日付を進め、試合の計算・順位表・日程・結果を画面で見られるようにしました（#136）
+
+追加したファイル
+
+- godot/scenes/app/league_progress.tscn
+
+  リーグ進行画面
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  試合を1件ずつ計算し、進み具合・中止・失敗をまとめる
+
+- godot/scripts/app/league_progress/league_match_batch.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_match_task.gd
+
+  1試合を別スレッドで計算し、中止と終了待ちを行う
+
+- godot/scripts/app/league_progress/league_match_task.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  進行・一括計算・保存・状態の文言（Node無し）
+
+- godot/scripts/app/league_progress/league_progress_session.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  リーグ進行画面の表示と操作
+
+- godot/scripts/app/league_progress/league_progress_view.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd
+
+  次の試合日の日程と直近の結果
+
+- godot/scripts/app/league_progress/league_schedule_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_progress/league_standings_panel.gd
+
+  年度を選べる順位表と入れ替え戦の結果
+
+- godot/scripts/app/league_progress/league_standings_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_season_history.gd
+
+  過去の年度の順位表と入れ替え戦の読み取り
+
+- godot/scripts/league/league_season_history.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/league/league_selection_rules.gd
+
+  進める大会の選択（Python版と同じ規則）
+
+- godot/scripts/league/league_selection_rules.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_progress_screen_tests.gd
+
+  一時フォルダでの画面操作の検査
+
+- godot/tests/league_progress_screen_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- doc/Godotリーグ進行.md
+
+  進行画面の設計・操作・残件を記載
+
+- doc/versions.md
+
+  本版の履歴を追加
+
+- doc/クラス一覧.md
+
+  追加したクラスを記載
+
+- godot/README.md
+
+  移植の対応表を更新
+
+- godot/scripts/app/bootstrap.gd
+
+  進行画面への移動と、閉じる時の計算の終了待ち
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  選んだセーブで進行画面を開く
+
+- godot/scripts/app/league_start/league_start_view.gd
+
+  「リーグを進める」ボタンを追加
+
+- godot/scripts/league/league_match_simulator.gd
+
+  途中で止める指定と、チーム欠場時の結果を分離
+
+- godot/scripts/league/league_season_progress.gd
+
+  同じ回に計算した試合の結果を残す指定を追加
+
+- scripts/tools/godot_runner.py
+
+  進行画面の検査を追加
+
+- tests/test_godot_runner.py
+
+  進行画面の検査の呼び出しを確認
+
+---
+
+ver 0.7.130
+
+Godot版の試合表示に、勝敗予想・試合統計・試合ログ・選手一覧を追加しました（#135）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_log_block.gd
+
+  試合ログの表示（新しい順に6件）
+
+- godot/scripts/app/match_view/match_log_block.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_player_list.gd
+
+  両チームの選手一覧（Lキーで開閉）
+
+- godot/scripts/app/match_view/match_player_list.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_prediction_panel.gd
+
+  キックオフ前だけ出す勝敗予想の表示
+
+- godot/scripts/app/match_view/match_prediction_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_side_panel.gd
+
+  統計・ログ・選手一覧ボタンをまとめる右の観戦欄
+
+- godot/scripts/app/match_view/match_side_panel.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/match_view/match_stats_block.gd
+
+  シュート数と支配率の表示
+
+- godot/scripts/app/match_view/match_stats_block.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/match/match_prediction_rules.gd
+
+  期待得点・勝ち分けの確率・百分率の計算（Node無し）
+
+- godot/scripts/match/match_prediction_rules.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/match/match_team_forecast.gd
+
+  予想に使うチームの強さの計算（Node無し）
+
+- godot/scripts/match/match_team_forecast.gd.uid
+
+  Godotの識別子
+
+- godot/tests/match_panel_checks.gd
+
+  観戦欄・予想・選手一覧の配置と動作の検査
+
+- godot/tests/match_panel_checks.gd.uid
+
+  Godotの識別子
+
+- godot/tests/match_prediction_tests.gd
+
+  予想と丸めをPython版の参照値と照合する検査
+
+- godot/tests/match_prediction_tests.gd.uid
+
+  Godotの識別子
+
+- scripts/tools/godot_prediction_fixture.py
+
+  予想の参照値をPython版の実装から作る道具
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  第二段の設計・操作・残件を記載
+
+- doc/versions.md
+
+  本版の履歴を追加
+
+- godot/README.md
+
+  移植の対応表を更新
+
+- godot/scripts/app/match_view/match_frame.gd
+
+  統計とキックオフ前の判定を追加
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  予想・ログ・選手一覧の読み取りを追加
+
+- godot/scripts/app/match_view/match_view.gd
+
+  新しい表示の組み込みとLキー
+
+- godot/scripts/match/match_event_log.gd
+
+  最後の連番と、途中からの読み取りの高速化
+
+- godot/tests/match_view_tests.gd
+
+  観戦欄の検査を呼び出す
+
+- scripts/tools/CONTEXT.md
+
+  道具の一覧を再生成
+
+- scripts/tools/godot_runner.py
+
+  予想の検査を追加
+
+- tests/test_godot_runner.py
+
+  予想の検査を追加
+
+---
+
+ver 0.7.129
+
+Godot版の「リーグ戦を開始」で、セーブの一覧・新規開始・途中から再開・削除ができるようにしました（#136）
+
+追加したファイル
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  セーブの一覧・新規作成・再開・2回押しの削除と状態の要約（Node無し）
+
+- godot/scripts/app/league_start/league_start_session.gd.uid
+
+  Godotの識別子
+
+- godot/scripts/app/league_start/league_start_view.gd
+
+  セーブ選択画面の表示と操作
+
+- godot/scripts/app/league_start/league_start_view.gd.uid
+
+  Godotの識別子
+
+- godot/tests/league_start_screen_tests.gd
+
+  一時フォルダでの画面操作の検査
+
+- godot/tests/league_start_screen_tests.gd.uid
+
+  Godotの識別子
+
+変更したファイル
+
+- godot/scenes/app/league_start.tscn
+
+  移行待ちの案内からセーブ選択画面へ差し替え
+
+- godot/scripts/app/bootstrap.gd
+
+  画面へセッションを渡し、戻る操作をつなぐ
+
+- godot/scripts/app/main_menu_view.gd
+
+  「リーグ戦を開始」の説明を今の機能に合わせる
+
+- godot/tests/run_tests.gd
+
+  メニューから開いて戻る検査へ更新
+
+- scripts/tools/godot_runner.py
+
+  run_league_start_checks を追加し test へ登録
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録を反映
+
+- doc/Godotリーグ進行.md
+
+  第六段（セーブを選ぶ画面）を追記
+
+- doc/Godot移行.md
+
+  #136 の進捗を更新
+
+- doc/クラス一覧.md
+
+  2クラスを追加
+
+- godot/README.md
+
+  移行表と画面の説明を更新
+
+- doc/versions.md
+
+  この変更を記録
+
+---
+
+ver 0.7.128
+
+Godot版のチームエディタで、選手の配置とユニフォームを画面から編集できるようにしました（#138 第五段）
+
+追加したファイル
+
+- godot/scripts/app/team_editor/team_editor_formation_grid.gd
+- godot/scripts/app/team_editor/team_editor_formation_grid.gd.uid
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd
+- godot/scripts/app/team_editor/team_editor_uniform_grid.gd.uid
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd
+- godot/scripts/app/team_editor/team_editor_uniform_panel.gd.uid
+- godot/scripts/data/team_editor_formation_place.gd
+- godot/scripts/data/team_editor_formation_place.gd.uid
+- godot/scripts/data/team_uniform_edit.gd
+- godot/scripts/data/team_uniform_edit.gd.uid
+- godot/scripts/data/team_uniform_file.gd
+- godot/scripts/data/team_uniform_file.gd.uid
+- godot/tests/team_formation_screen_tests.gd
+- godot/tests/team_formation_screen_tests.gd.uid
+- godot/tests/team_formation_uniform_tests.gd
+- godot/tests/team_formation_uniform_tests.gd.uid
+- scripts/tools/godot_formation_uniform_fixture.py
+
+変更したファイル
+
+- doc/Godotチームエディタ.md
+- doc/versions.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/scripts/app/team_editor/team_editor_draft.gd
+- godot/scripts/app/team_editor/team_editor_player_panel.gd
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/scripts/app/team_editor/team_editor_view.gd
+- godot/tests/team_editor_screen_tests.gd
+- scripts/tools/CONTEXT.md
+- scripts/tools/godot_runner.py
+
+---
+
+ver 0.7.127
+
+Godot版の試合テストで、2チームの試合を3Dで観戦できるようにしました（#135 第一段）
+
+追加したファイル
+
+- doc/Godot試合表示.md
+- godot/scenes/app/match_view.tscn
+- godot/scripts/app/match_view/match_camera_follow.gd
+- godot/scripts/app/match_view/match_camera_follow.gd.uid
+- godot/scripts/app/match_view/match_frame.gd
+- godot/scripts/app/match_view/match_frame.gd.uid
+- godot/scripts/app/match_view/match_frame_player.gd
+- godot/scripts/app/match_view/match_frame_player.gd.uid
+- godot/scripts/app/match_view/match_frame_reader.gd
+- godot/scripts/app/match_view/match_frame_reader.gd.uid
+- godot/scripts/app/match_view/match_hud.gd
+- godot/scripts/app/match_view/match_hud.gd.uid
+- godot/scripts/app/match_view/match_meshes.gd
+- godot/scripts/app/match_view/match_meshes.gd.uid
+- godot/scripts/app/match_view/match_pitch_builder.gd
+- godot/scripts/app/match_view/match_pitch_builder.gd.uid
+- godot/scripts/app/match_view/match_pitch_space.gd
+- godot/scripts/app/match_view/match_pitch_space.gd.uid
+- godot/scripts/app/match_view/match_playback.gd
+- godot/scripts/app/match_view/match_playback.gd.uid
+- godot/scripts/app/match_view/match_player_node.gd
+- godot/scripts/app/match_view/match_player_node.gd.uid
+- godot/scripts/app/match_view/match_stage.gd
+- godot/scripts/app/match_view/match_stage.gd.uid
+- godot/scripts/app/match_view/match_team_colors.gd
+- godot/scripts/app/match_view/match_team_colors.gd.uid
+- godot/scripts/app/match_view/match_view.gd
+- godot/scripts/app/match_view/match_view.gd.uid
+- godot/scripts/app/match_view/match_view_session.gd
+- godot/scripts/app/match_view/match_view_session.gd.uid
+- godot/tests/match_view_tests.gd
+- godot/tests/match_view_tests.gd.uid
+
+変更したファイル
+
+- AGENTS.md
+- doc/Godot移行.md
+- doc/versions.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/scripts/app/bootstrap.gd
+- godot/scripts/app/main_menu_view.gd
+- godot/scripts/app/match_test_view.gd
+- scripts/tools/godot_runner.py
+- tests/test_godot_runner.py
+
+---
+
+ver 0.7.126
+
+チームの能力値の自動調整を、画面と同じ処理でコマンドからも使えるようにしました（#116）
+
+追加したファイル
+
+- scripts/team/team_adjust_outcome.py
+- scripts/team/team_adjust_request.py
+- scripts/team/team_adjust_service.py
+- scripts/tools/team_adjust.py
+- tests/test_team_adjust_cli.py
+
+変更したファイル
+
+- doc/versions.md
+- doc/クラス一覧.md
+- doc/開発者CLI契約.md
+- doc/開発者ツール対応表.md
+- scripts/team/CONTEXT.md
+- scripts/team/team_editor.py
+- scripts/tools/CONTEXT.md
+- tests/test_check_changed_format.py
+- tests/test_cli_console_encoding.py
+- godot/README.md
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/tests/team_editor_session_tests.gd
+- scripts/tools/check_changed_format.py
+- scripts/tools/cli_parser.py
+- scripts/tools/godot_stat_usage.py
+- scripts/tools/league_stress_test.py
+- tests/test_godot_stat_usage_cli.py
+- tests/test_league_stress_test_cli.py
+
+---
+
+ver 0.7.125
+
+Godot版で、リーグの1試合を描画なしで計算し、結果を記録できるようにしました（#136）
+
+追加したファイル
+
+- godot/scripts/league/league_match_simulator.gd
+- godot/scripts/league/league_match_simulator.gd.uid
+- godot/tests/league_match_simulator_tests.gd
+- godot/tests/league_match_simulator_tests.gd.uid
+- scripts/tools/godot_league_match_fixture.py
+- tests/test_godot_league_match_fixture.py
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+- scripts/tools/CONTEXT.md
+- tests/test_godot_runner.py
+- godot/README.md
+- doc/Godotリーグ進行.md
+- doc/Godot移行.md
+- doc/versions.md
+
+---
+
+ver 0.7.124
+
+開発ツール4つ（整形確認・文脈文書の生成・Godotの能力値調査・リーグ負荷試験）を共通のCLI契約に合わせました（#115）
+
+追加したファイル
+
+- tests/test_context_docs_cli.py
+- tests/test_godot_stat_usage_cli.py
+- tests/test_league_stress_test_cli.py
+
+変更したファイル
+
+- doc/開発者CLI契約.md
+- doc/開発者ツール対応表.md
+- scripts/tools/check_changed_format.py
+- scripts/tools/cli_render.py
+- scripts/tools/context_docs.py
+- scripts/tools/godot_stat_usage.py
+- scripts/tools/league_stress_test.py
+- tests/test_check_changed_format.py
+- tests/test_cli_console_encoding.py
+- tests/test_context_docs.py
+- doc/versions.md
+
+---
+
+ver 0.7.123
+
+Godot版のチームエディタで、チームの一覧・新規作成・編集・修復・保存・削除を画面から行えるようにしました（#138）
+
+追加したファイル
+
+- doc/Godotチームエディタ.md
+- godot/scripts/app/team_editor/team_editor_draft.gd
+- godot/scripts/app/team_editor/team_editor_draft.gd.uid
+- godot/scripts/app/team_editor/team_editor_field.gd
+- godot/scripts/app/team_editor/team_editor_field.gd.uid
+- godot/scripts/app/team_editor/team_editor_info_panel.gd
+- godot/scripts/app/team_editor/team_editor_info_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_issue_panel.gd
+- godot/scripts/app/team_editor/team_editor_issue_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_list_panel.gd
+- godot/scripts/app/team_editor/team_editor_list_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_locations.gd
+- godot/scripts/app/team_editor/team_editor_locations.gd.uid
+- godot/scripts/app/team_editor/team_editor_player_panel.gd
+- godot/scripts/app/team_editor/team_editor_player_panel.gd.uid
+- godot/scripts/app/team_editor/team_editor_session.gd
+- godot/scripts/app/team_editor/team_editor_session.gd.uid
+- godot/scripts/app/team_editor/team_editor_view.gd
+- godot/scripts/app/team_editor/team_editor_view.gd.uid
+- godot/scripts/app/team_editor/team_editor_widgets.gd
+- godot/scripts/app/team_editor/team_editor_widgets.gd.uid
+- godot/tests/support/failing_team_file_store.gd
+- godot/tests/support/failing_team_file_store.gd.uid
+- godot/tests/team_editor_screen_tests.gd
+- godot/tests/team_editor_screen_tests.gd.uid
+- godot/tests/team_editor_session_tests.gd
+- godot/tests/team_editor_session_tests.gd.uid
+
+変更したファイル
+
+- AGENTS.md
+- doc/Godot移行.md
+- doc/クラス一覧.md
+- godot/README.md
+- godot/data/team_editor_contract.json
+- godot/scenes/app/team_editor.tscn
+- godot/scripts/app/bootstrap.gd
+- godot/scripts/app/main_menu_view.gd
+- godot/scripts/data/migration_paths.gd
+- godot/scripts/data/team_file_store.gd
+- godot/tests/run_tests.gd
+- scripts/tools/godot_runner.py
+- scripts/tools/godot_team_editor_contract.py
+- tests/test_godot_runner.py
+- doc/versions.md
+- tests/test_godot_team_editor.py
+
+---
+
+ver 0.7.122
+
+Godot版に、リーグと大会の編集とテンプレートの読み書きを足しました（#136）
+
+追加したファイル
+
+- godot/scripts/league/league_editing.gd
+- godot/scripts/league/league_editing.gd.uid
+- godot/scripts/league/league_template_files.gd
+- godot/scripts/league/league_template_files.gd.uid
+- godot/tests/run_league_editor_checks.gd
+- godot/tests/run_league_editor_checks.gd.uid
+- scripts/tools/godot_league_editor_fixture.py
+- tests/test_godot_league_editor.py
+
+変更したファイル
+
+- godot/scripts/data/team_file_store.gd
+- scripts/tools/godot_runner.py
+- scripts/tools/CONTEXT.md
+- tests/test_godot_runner.py
+- doc/Godotリーグ進行.md
+- doc/Godot移行.md
+- doc/versions.md
+
+---
+
+ver 0.7.121
+
+大きなリーグのセーブの読み書きを速くしました（#136）。
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/scripts/data/strict_json_reader.gd
+- godot/scripts/data/team_file_store.gd
+- godot/tests/team_payload_validation_tests.gd
+- godot/tests/team_file_store_tests.gd
+- doc/Godotリーグ進行.md
+- godot/README.md
+- doc/versions.md
+
+---
+
+ver 0.7.120
+
+配布物の検査と課題資料の道具を共通のCLI契約に合わせ、固定名の一時ファイルをなくしました（#115）。
+
+追加したファイル
+
+- scripts/tools/cli_failure.py
+
+  道具の失敗を、共通の結果の形にまとめる。
+
+- tests/test_cli_console_encoding.py
+
+  日本語を表せない文字コードでも、使い方と引数の誤りを表示できることを試験する。
+
+- tests/test_context_pack_cli.py
+
+  課題資料の道具のCLI契約を試験する。
+
+- tests/test_distribution_layout_cli.py
+
+  配布物の道具のCLI契約を試験する。
+
+- tests/test_fixed_temp_file_writes.py
+
+  同じ名前のファイルを上書きしないことを試験する。
+
+変更したファイル
+
+- scripts/tools/cli_parser.py
+
+  使い方の表示で、表せない文字があっても落ちないようにする。
+
+- scripts/tools/cli_render.py
+
+  表せない文字の置き換えを1つの関数にまとめ、元の文字が分かる形で出す。
+
+- scripts/tools/cli_runner.py
+
+  失敗のまとめ方を共通の処理に合わせる。
+
+- scripts/tools/context_pack.py
+
+  課題資料の作成を共通のCLI契約に合わせる。
+
+- scripts/tools/distribution_layout.py
+
+  配布物の配置と検査を共通のCLI契約に合わせる。
+
+- scripts/tools/godot_team_oracle_repository.py
+
+  固定名の一時ファイルを使わずに書き込む。
+
+- scripts/tools/league_evaluation_report.py
+
+  固定名の一時ファイルを使わずに書き込む。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧を更新する。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- doc/開発者CLI契約.md
+
+  契約に合わせた道具と、文字の置き換え方を書く。
+
+- doc/開発者ツール対応表.md
+
+  契約に合わせた道具の状態を更新する。
+
+---
+
+ver 0.7.119
+
+チームエディタの新しいチームのひな形、選手の追加、壊れたデータの修復をGodotへ移植しました（#138の第三段）。
+
+追加したファイル
+
+- scripts/team/team_editor_data.py
+
+  修復結果に現行の尺度情報を付け、辞書でない入力も保存後に能力値が再換算されないようにしました。
+
+- godot/scripts/data/team_editor_template.gd
+
+  新しいチームのひな形（初期・ランダム・目標値）の作成と、選手の追加を行う。
+
+- godot/scripts/data/team_editor_repair.gd
+
+  壊れたチームのデータを、使える値へ直す。
+
+- godot/scripts/data/team_editor_profile.gd
+
+  能力の生成に使う配分を計算する。
+
+- godot/scripts/data/ の上記3ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_team_repair_checks.gd（.uidを含む）
+
+  ひな形・追加・修復の結果と乱数の順番を、Pythonの結果と照合する。
+
+- scripts/tools/godot_team_repair_fixture.py
+
+  照合用のデータを合成データから作る。
+
+- tests/test_godot_team_repair.py
+
+  照合用データの作成を試験する。
+
+変更したファイル
+
+- godot/scripts/core/python_random_stream.gd
+
+  Pythonと同じ整数の乱数を外から使えるようにする。
+
+- godot/scripts/data/team_editor_normalizer.gd
+
+  能力の尺度の情報を外から使えるようにする。
+
+- godot/scripts/data/team_editor_number.gd
+
+  Pythonと同じ丸め方を加える。
+
+- godot/scripts/data/team_editor_validator.gd
+
+  修復から検証の処理を使えるようにする。
+
+- godot/data/team_editor_contract.json
+
+  ひな形と修復に使う値を加える。
+
+- scripts/tools/godot_team_editor_contract.py
+
+  ひな形と修復に使う値を書き出す。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査へ、ひな形と修復の検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が10段になったことに合わせる。
+
+- doc/Godot移行.md
+
+  ひな形と修復の範囲、照合の方法、既知の差を書く。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- godot/README.md
+
+  移植の対応表へ、ひな形と修復を加える。
+
+---
+
+ver 0.7.118
+
+リーグのセーブの読込み・保存・移行・一覧・削除を Godot へ移しました（#136）。
+
+追加したファイル
+
+- godot/scripts/league/league_save_format.gd
+
+  セーブの形式版の判定・検証と、旧形式からの移行を行う。
+
+- godot/scripts/league/league_save_codec.gd
+
+  セーブの辞書とリーグ進行の状態を相互に変換する。
+
+- godot/scripts/league/league_save_files.gd
+
+  枠名の整形、置き場の範囲の検査、読込み、上書きしない複製を行う。
+
+- godot/scripts/league/league_save_diagnostics.gd
+
+  セーブの一覧に出す情報と、読み込めない理由をまとめる。
+
+- godot/scripts/league/league_save_store.gd
+
+  セーブの一覧・読込み・保存・新規作成・削除を行う。
+
+- godot/scripts/league/league_team_snapshot.gd
+
+  チームの選択肢と、セーブ内のスナップショットを相互に変換する。
+
+- godot/scripts/league/league_team_refresh.gd
+
+  読み込んだ状態へチームの選択肢を結び付け、所属と日程を整える。
+
+- godot/scripts/league/ の上記7ファイルの .uid
+
+  Godotが使うスクリプトの識別子。
+
+- godot/tests/run_league_save_checks.gd（.uidを含む）
+
+  Pythonの結果と照合し、壊れたセーブを上書きしないことなどを確かめる。
+
+- scripts/tools/godot_league_save_fixture.py
+
+  照合用のデータを隔離した場所に作り、Godotの保存をPythonで読み返す。
+
+- tests/test_godot_league_saves.py
+
+  照合用データの作成と読み返しを試験する。
+
+変更したファイル
+
+- godot/scripts/league/league_season_state.gd
+
+  テンプレート、枠名、スナップショット、未知のキーを保持する。
+
+- scripts/tools/godot_runner.py
+
+  チーム系の検査の最後に、リーグのセーブの検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  自動生成の一覧へ新しい道具を加える。
+
+- tests/test_godot_runner.py
+
+  検査の段が9つになったことに合わせる。
+
+- godot/README.md
+
+  リーグのセーブの検査を説明へ加える。
+
+- doc/Godotリーグ進行.md
+
+  セーブの形式、守る条件、Pythonとの違いを加える。
+
+- doc/Godot移行.md
+
+  #136 の進み具合を更新する。
+
+- doc/クラス一覧.md
+
+  新しいクラスを加える。
+
+- doc/versions.md
+
+  ver 0.7.118 の記録を加える。
+
+---
+
+ver 0.7.117
+
+セーブ、テンプレート、チーム、ユニフォーム、画面設定の保存を、固定名の一時ファイルを使わない安全な置き換えにそろえました。
+
+追加したファイル
+
+- scripts/core/atomic_file.py
+
+  未使用の名前の一時ファイルへ書いてから、保存先を置き換える。
+
+- tests/test_atomic_file.py
+
+  同名の一時ファイルを壊さないこと、置き換えの失敗で元の内容が残ることを確かめる。
+
+変更したファイル
+
+- scripts/league/league_manager.py
+
+  リーグのセーブを共通の置き換え処理で保存する。
+
+- scripts/league/league_templates.py
+
+  リーグテンプレートを共通の置き換え処理で保存する。
+
+- scripts/team/team_editor_data.py
+
+  チームファイルと、旧IDを参照するファイルを共通の置き換え処理で保存する。
+
+- scripts/team/uniform_data.py
+
+  ユニフォームを共通の置き換え処理で書き出す。
+
+- scripts/tools/cli_atomic_write.py
+
+  書込みの本体を共通の処理へ移し、道具用の薄い入口にする。
+
+- godot/scripts/data/ui_preferences_repository.gd
+
+  画面設定を、未使用の一時名から置き換えて保存する。
+
+- godot/scripts/data/team_file_store.gd
+
+  保存先を置いたまま複製してから置き換え、保存中に終了しても元のファイルが無くならないようにする。
+
+- godot/tests/team_file_store_tests.gd
+
+  複製・置き換え・戻しの失敗で、元の内容が残ることを確かめる。
+
+- godot/README.md
+
+  チームファイルの検査数を直す。
+
+- godot/tests/run_tests.gd
+
+  画面設定の保存が、同名の一時ファイルを壊さないことを確かめる。
+
+- doc/Godot移行.md
+
+  Pythonの一時名の説明を今の動作に直す。
+
+- scripts/core/CONTEXT.md
+
+  追加したファイルを一覧へ載せる。
+
+---
+
+ver 0.7.116
+
+チームファイルの保存、改名、移動、削除、一覧をGodotへ移植しました（#138の第二段）。
+
+追加したファイル
+
+- godot/scripts/data/team_file_store.gd（.uidを含む）
+
+  チームファイルを保存、改名、移動、削除し、一覧を作る。
+
+- godot/scripts/data/team_identity.gd（.uidを含む）
+
+  チームの永続IDと、旧パスIDの別名を扱う。
+
+- godot/scripts/data/team_reference_updater.gd（.uidを含む）
+
+  改名や移動の後に、旧IDを新IDへ置き換える。
+
+- godot/tests/team_file_store_tests.gd（.uidを含む）
+
+  ファイル操作の結果と安全の条件をPythonと照合する。
+
+- scripts/tools/godot_team_file_fixture.py
+
+  Pythonの実処理から、照合に使う参照値を作る。
+
+- tests/test_godot_team_files.py
+
+  参照値の内容と、元のデータを変えないことを確かめる。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  チームファイル操作の検査を加える。
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧を作り直す。
+
+- tests/test_godot_runner.py
+
+  検査の実行順にチームファイル操作を加える。
+
+- doc/Godot移行.md
+
+  第二段の範囲、安全の条件、Pythonとの既知の差を書く。
+
+- doc/クラス一覧.md
+
+  追加した3クラスを載せる。
+
+- godot/README.md
+
+  移行の対応表へ第二段を加える。
+
+---
+
+ver 0.7.115
+
+チームを生成・再配置する3つの開発ツールを、共通のCLI契約に合わせました（#115）。
+
+追加したファイル
+
+- tests/test_developer_cli_write_tools.py
+
+  チーム生成と再配置の計画表示、衝突、途中失敗からの復旧を確かめる。
+
+変更したファイル
+
+- scripts/tools/generate_k_league_teams.py
+
+  書く前に全件の衝突を検査し、結果を共通の形で返す。計画表示では既存ファイルを警告で知らせる。
+
+- scripts/tools/generate_original_league_teams.py
+
+  --dry-run、--json、出力先の指定に対応する。--helpで生成が動く不具合を直す。
+
+- scripts/tools/reseed_k_league_teams.py
+
+  途中で失敗した時に元へ戻し、戻せない対象が残れば終了コード4で知らせる。
+
+- scripts/tools/cli_parser.py
+
+  --overwriteの説明をツールごとに変えられるようにする。
+
+- scripts/tools/cli_progress.py
+
+  バックアップの場所など、結果へ足す補足を持てるようにする。書込みの直後に中断しても、変更した対象を記録する。
+
+- scripts/tools/cli_runner.py
+
+  失敗した時も補足を結果に残す。出力先が安全と確かめる前に失敗したら、既存ファイルへ結果を書かない。
+
+- scripts/tools/migrate_stat_scale.py、scripts/tools/migrate_team_ids.py、scripts/tools/migrate_team_metadata.py
+
+  結果の出力先が移行の対象と重なる時は、変更の前に断る。
+
+- scripts/tools/__init__.py
+
+  pygameの起動文が標準出力のJSONに混ざらないようにする。
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧を作り直す。
+
+- doc/開発者CLI契約.md
+
+  生成と再配置の終了コード、上書き、復旧の扱いを書く。
+
+- doc/開発者ツール対応表.md
+
+  3つのツールを契約へ対応済みに変える。
+
+- doc/クラス一覧.md
+
+  出力先の衝突を表す例外クラスを載せる。
+
+- tests/test_godot_league_season.py
+
+  同点でPKになった入替戦だけで、両方の結果を確かめる。
+
+---
+
+ver 0.7.114
+
+トーナメント、入替戦、日付の進行、結果の記録、年度の切替をGodotへ移植しました（#136の第二段）。
+
+追加したファイル
+
+- godot/scripts/league/league_season_state.gd（.uidを含む）
+
+  リーグの進行状態を1か所で持つ。
+
+- godot/scripts/league/league_tournament_rules.gd（.uidを含む）
+
+  参加チーム、組み合わせ、次の回戦、PK戦の結果を決める。
+
+- godot/scripts/league/league_promotion_rules.gd（.uidを含む）
+
+  入替戦を作り、結果に応じて所属リーグを入れ替える。
+
+- godot/scripts/league/league_season_progress.gd（.uidを含む）
+
+  日付を進め、試合結果を記録し、年度を切り替える。
+
+- godot/tests/league_season_tests.gd（.uidを含む）
+
+  Pythonの結果と2620検査で照合する。
+
+- scripts/tools/godot_league_season_fixture.py
+
+  Pythonの実処理から24シナリオの照合データを作る。
+
+- tests/test_godot_league_season.py
+
+  照合データの内容と、元データを変えないことを確かめる。
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  リーグ進行の検査を登録。
+
+- tests/test_godot_runner.py
+
+  検査の登録数を更新。
+
+- scripts/tools/CONTEXT.md
+
+  照合データの生成器を反映。
+
+- doc/Godotリーグ進行.md
+
+  第二段の設計とPythonとの差を追記。
+
+- doc/Godot移行.md
+
+  #136の進捗を更新。
+
+- doc/クラス一覧.md
+
+  追加した4クラスを記載。
+
+- godot/README.md
+
+  リーグ進行の移植状況を更新。
+
+---
+
+ver 0.7.113
+
+実行中のPythonの版と証明書の状態を、読み取りだけで調べるツールを追加しました（#153）。
+
+追加したファイル
+
+- scripts/tools/python_trust_check.py
+
+  CPython・pip・certifiの版と、除去済みルート証明書の有無を調べ、JSONと終了コードで返す。
+
+- tests/test_python_trust_check.py
+
+  合格・版不足・未対応の系列・壊れた証明書・引数誤りの判定を確かめる。
+
+- doc/Python証明書対応.md
+
+  使い方、結果の見方、検査の範囲、起動時に強制しない理由を説明する。
+
+変更したファイル
+
+- doc/クラス一覧.md
+
+  PythonTrustCheckを追加。
+
+- doc/開発者ツール対応表.md
+
+  証明書の確認ツールを追加。
+
+- scripts/tools/CONTEXT.md
+
+  ツールの追加を反映。
+
+---
+
+ver 0.7.112
+
+リーグの日程と順位表の計算をGodotへ移植し、Pythonの結果と照合するようにしました（#136の第一段）。
+
+追加したファイル
+
+- godot/scripts/league/league_schedule_rules.gd
+
+  総当り・節日・複数所属の日程衝突・入替戦日を計算する
+
+- godot/scripts/league/league_standings_rules.gd
+
+  消化済みの試合から順位表を計算する
+
+- godot/tests/league_schedule_tests.gd / scripts/tools/godot_league_schedule_fixture.py
+
+  Pythonの参照結果を作り、Godotの計算と307検査で照合する
+
+- tests/test_godot_league_schedule.py
+
+  参照データの生成が決定的で、実クラスと一致することを確かめる
+
+- doc/Godotリーグ進行.md
+
+  リーグ進行の移植範囲と未移植の項目をまとめた設計書
+
+変更したファイル
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  Godotの検査の流れへリーグ日程の照合を追加した
+
+- godot/README.md / doc/Godot移行.md / doc/クラス一覧.md
+
+  対応表・進捗・クラス一覧へリーグ日程と順位表を追加した
+
+---
+
+ver 0.7.111
+
+「不動の体幹」を試合の接触処理へつなぎ、全40スキルが照合用の条件で実際に発動することを検査するようにしました（#133・#134）。
+
+追加したファイル
+
+- tests/test_godot_skill_coverage.py
+
+  全スキルが、表の定義以外の試合処理から参照されていることを確認する
+
+変更したファイル
+
+- godot/scripts/match/player_contact_system.gd / match_tick_schedule.gd
+
+  弾き飛ばしに「不動の体幹」で耐える判定を、通常の試合で使うようにした
+
+- scripts/tools/godot_contact_fixture.py / godot/tests/player_contact_tests.gd
+
+  耐える判定の発動・失敗と、奪取後の反撃の照合条件を追加
+
+- scripts/tools/godot_movement_fixture.py
+
+  「スイーパーキーパー」が発動する条件と、危険になって戻る条件を追加
+
+- tests/test_godot_fixtures.py
+
+  全スキルの実発動を確認し、同じfixtureを一度だけ作って使い回すようにした
+
+- doc/Godot移行.md / godot/README.md
+
+  スキル効果の照合範囲を追加し、未移植と書かれた古い説明を修正
+
+---
+
+ver 0.7.110
+
+チーム編集の正規化・検証・フォーメーション割当・ファイル名の安全化を、画面に依存しない処理としてGodotへ移植しました（#138の第一段）。
+
+追加したファイル
+
+- godot/scripts/data/team_editor_contract.gd
+
+  導出済みの編集項目と配置表を読む
+
+- godot/scripts/data/team_editor_normalizer.gd / team_editor_number.gd
+
+  編集用のチームデータと数値入力を、Pythonと同じ規則で整える
+
+- godot/scripts/data/team_editor_validator.gd / team_editor_issue.gd
+
+  保存前のチームデータを検証し、問題の場所と説明を返す
+
+- godot/scripts/data/team_editor_formation.gd
+
+  フォーメーションの配置と役割を選手へ割り当てる
+
+- godot/scripts/data/team_editor_filename.gd
+
+  チーム名とフォルダ名を安全な名前へ直す
+
+- godot/data/team_editor_contract.json
+
+  Pythonの定義から導出した編集項目と配置表
+
+- scripts/tools/godot_team_editor_contract.py
+
+  編集項目と配置表の導出と、古くなっていないかの検査
+
+- scripts/tools/godot_team_editor_fixture.py
+
+  Pythonの編集結果と、再現できない表記の差を検査用に書き出す
+
+- godot/tests/team_editor_tests.gd / tests/test_godot_team_editor.py
+
+  実GodotとPythonの両側で編集処理を検査する
+
+変更したファイル
+
+- godot/scripts/core/stat_scale.gd
+
+  数値の範囲と換算を、編集処理と共用できる関数に分けた
+
+- godot/scripts/data/uniform_decoder.gd
+
+  色の形式の確認を、文字列全体との一致に変更した
+
+- scripts/tools/godot_runner.py / tests/test_godot_runner.py
+
+  チーム検査に編集処理の検査を追加
+
+- godot/README.md / doc/Godot移行.md
+
+  対応表、進捗、既知の差、未移植の範囲を追加
+
+- doc/クラス一覧.md / doc/開発者ツール対応表.md / scripts/tools/CONTEXT.md
+
+  追加したクラスとツールを反映
+
+---
+
+ver 0.7.109
+
+変更したPythonファイルだけを、固定した版のRuffで整形確認する仕組みを、CIと手元の両方に加えました。
+
+追加したファイル
+
+- ruff.toml
+
+  整形の設定。行長127・Python 3.10・対象外フォルダと、Ruffの版を固定する
+
+- scripts/tools/check_changed_format.py
+
+  基準との分岐点から変更されたPythonを選び、新規ファイルと整形済みだったファイルだけを必須で確認する。もともと未整形のファイルは件数と名前を表示して通す
+
+- tests/test_check_changed_format.py
+
+  追加・変更・改名・削除・不正な基準・共通の祖先なし・Ruffの失敗と、基準側だけが先に進んだ場合を使い捨てリポジトリで確認する
+
+- doc/Python整形.md
+
+  整形の方針、操作、判定の規則、終了コードを説明する
+
+変更したファイル
+
+- .github/workflows/python-app.yml
+
+  全履歴を取得し、変更されたPythonの整形確認を追加
+
+- requirements-dev.txt
+
+  開発用にruff 0.16.8を追加
+
+- AGENTS.md
+
+  整形手順へのリンクを追加
+
+- docs/ENGINEERING.md
+
+  整形の確認コマンドを実在するものに更新
+
+- CONTEXT.md
+
+  追加したツールを反映して再生成
+
+---
+
+ver 0.7.108
+
+テストが利用者の実セーブ・設定を読み書きしないよう、保存先を一時フォルダへ向けました。
+
+追加したファイル
+
+- tests/conftest.py
+
+  全テストに自動適用し、リーグ・チーム編集の保存先定数と設定の既定保存先を一時フォルダへ向ける
+
+- tests/test_save_isolation.py
+
+  実際の Game() でセーブ・設定を操作しても、リポジトリ直下の状態JSONと league_save/・user_data/ が変わらないことを確認する
+
+変更したファイル
+
+- docs/ENGINEERING.md
+
+  テストの保存先隔離の仕組みと、新しい保存先を追加する時の手順を1段落追記
+
+---
+
+ver 0.7.107
+
+試合の再現性確認CLIの保存入力・レポート保存を回収し、新規保存の途中失敗で部分ファイルを残さないようにしました。
+
+追加したファイル
+
+- scripts/tools/match_repro_files.py
+
+  新規JSONを同じフォルダの一時ファイルへ全文書き、os.link で宛先へ排他的に付ける。既存先は上書きせず、途中失敗の一時ファイルは消す
+
+- tests/test_match_repro_cli.py、tests/test_match_repro_files.py
+
+  保存順・不一致レポート・既存ファイル保護・BOM入力の再読込と、新規保存の部分ファイル防止を確認
+
+変更したファイル
+
+- scripts/tools/match_repro_check.py
+
+  `--save-input` と `--save-report` を match_repro_files.write_new_json で保存するように変更
+
+- scripts/tools/match_repro_input.py
+
+  判断倍率の巨大整数を OverflowError にせず入力エラーとして拒否し、先発の各要素が辞書かを検査
+
+- tests/test_match_repro_input.py
+
+  先発の位置付き拒否、巨大整数の拒否、倍率境界の型保持の試験を追加
+
+- doc/開発者ツール対応表.md、scripts/tools/CONTEXT.md
+
+  保存の方針と生成文書を更新
+
+---
+
+ver 0.7.106
+
+スキルの発動基盤（#132）の検査を、却下理由・確率・旧名称まで広げました。スキルの数値や効果本体は変えていません。
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/tests/skill_tests.gd
+
+  却下理由7種の検査、知性・状況・実行の確率18組と重み付き確率の照合、旧名称の別名表の照合、知性による判断差と強力なスキルの低確率の検査を追加
+
+- scripts/tools/godot_skill_fixture.py
+
+  却下理由の決定的なケースと、理由ごとの対照ケース（同じ種・同じ状況で妨げている条件だけを外したもの）、確率の参照、旧名称の別名表を追加。却下ケースが発動した時、または対照ケースが発動しなかった時は理由名つきで生成を失敗させる
+
+- tests/test_godot_fixtures.py
+
+  却下理由の網羅、却下の結果、対照ケースの発動、確率・別名の参照の形を検査するテストを追加
+
+- doc/Godot移行.md、godot/README.md
+
+  #132の進捗と完了判定（条件→証拠のテスト名）を記録し、検査数を更新
+
+---
+
+ver 0.7.105
+
+開発者CLIの共通出力・終了コード・dry-run契約を定め、移行ツール3つに適用しました。
+
+追加したファイル
+
+- doc/開発者CLI契約.md
+
+  共通引数、JSON項目、終了コード、残りの適用対象を記載
+
+- scripts/tools/cli_exit_code.py、cli_issue.py、cli_progress.py、cli_result.py、cli_parser.py、cli_render.py、cli_runner.py、cli_atomic_write.py
+
+  共通の出力モデルと実行処理。cli_atomic_write.py は同じフォルダの一時ファイルへ書いてから置き換える原子的な書込み
+
+- tests/test_developer_cli_contract.py
+
+  実CLIと同一プロセスの契約テスト
+
+変更したファイル
+
+- scripts/tools/migrate_stat_scale.py、migrate_team_metadata.py、migrate_team_ids.py、cli_runner.py
+
+  `--json`、`--dry-run`、`--output` に対応し、失敗を分類。書込みは原子的な置換に変更し、途中失敗で元の内容を残すようにした
+
+- doc/開発者ツール対応表.md、doc/クラス一覧.md、AGENTS.md、scripts/tools/CONTEXT.md
+
+  契約の適用に合わせて更新
+
+---
+
+ver 0.7.104
+
+PR #102で失われた回帰テストを main のAPIに合わせて回収し、seed・AI評価・チューナーの確認を強めました。
+
+追加したファイル
+
+- tests/test_ai_evaluator_job.py
+- tests/test_team_tuner_seed_contract.py
+
+変更したファイル
+
+- tests/test_match_seed_contract.py
+- tests/test_league_simulation_session.py
+- tests/test_match_event_history.py
+- doc/versions.md
+
+---
+
+ver 0.7.103
+
+Godot移行（#131）: 監督の決定が次の再開で適用されSnapshotへ出ること、交代の制約、知性による判断差を回帰検査で確認できるようにしました
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/tests/manager_ai_tests.gd
+
+  知性による判断のぶれ、決定から適用・Snapshot・イベントまで、交代3回の上限と人数・GK枠の検査を追加
+
+- godot/scripts/match/substitution_system.gd
+
+  待ちの書込みが未移行という古い説明を修正
+
+- doc/Godot移行.md / doc/クラス一覧.md / AGENTS.md / godot/README.md / doc/versions.md
+
+  #131の完了判定・クラス・作業地図・対応表・変更履歴を更新
+
+---
+
+ver 0.7.102
+
+Godot移行（#130）: 知性による判断差と密集抑制を、Python参照と照合する指標と回帰検査で確認できるようにしました
+
+追加したファイル
+
+- scripts/tools/godot_intelligence_fixture.py
+
+  判断の正解数・危険罰則・混雑と押し離しの参照値をPython実装から生成
+
+- godot/tests/intelligence_tests.gd
+
+  参照値との一致と、知性・人数に対する方向性を実Godotで検査
+
+変更したファイル
+
+- scripts/tools/godot_runner.py
+
+  上記の検査を全件検査に追加
+
+- doc/Godot移行.md / doc/クラス一覧.md / scripts/tools/CONTEXT.md / godot/README.md / doc/versions.md
+
+  #130の指標・クラス・作業地図・変更履歴を更新
+
+---
+
+ver 0.7.101
+
+Python版の試合画面で芝と観客席に奥行きを加え、得点と試合情報を読みやすくしました。
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- scripts/app/rendering.py
+
+  芝の陰影とスタンドの照明を調整し、看板の装飾を抑えました。
+
+- scripts/app/match_hud_view.py
+
+  時計・得点・試合速度を上部にまとめ、右側の統計と操作欄を整理しました。
+
+---
+
+ver 0.7.100
+
+Godot移行（#129）: 再開準備中はその試合の時計だけ止まり、別会場の時計は進むことを実Godotで検査します
+
+追加したファイル
+
+- なし
+
+変更したファイル
+
+- godot/tests/boundary_restart_tests.gd
+
+  同じ入力の核を二つ作り、片方だけをスローインの準備へ入れて同じ回数STEPし、準備中の会場は試合時計が止まり演算経過は進むこと、別会場は準備中でなく試合時計が進むことを確認する`_check_independent_venues`を追加
+
+- doc/Godot移行.md / godot/README.md / doc/versions.md
+
+  #129の進捗と移行表に検査を追記
+
+---
+
+ver 0.7.99
+
+Godot移行（#130）: 全能力値がGodotの試合演算で参照されているかの対応表と回帰検査を追加しました
+
+追加したファイル
+
+- scripts/tools/godot_stat_usage.py
+
+  チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godot/Pythonの参照ファイルの対応表を生成・検査（--write / --check）
+
+- tests/test_godot_stat_usage.py
+
+  Godotで未参照の主キーが0件であること、旧キーの分類、表と生成結果の一致、合成入力での未参照検出を検査
+
+- doc/Godot能力値対応表.md
+
+  ツールが生成する能力キーと参照ファイルの対応表
+
+変更したファイル
+
+- doc/Godot移行.md / godot/README.md
+
+  #130の進捗と移行表へ対応表を記載
+
+- doc/クラス一覧.md / scripts/tools/CONTEXT.md
+
+  StatRowの登録と、生成物の再生成
+
+検証
+
+- pytest tests/test_godot_stat_usage.py tests/test_godot_team_contract.py: 12件通過。godot_stat_usage --check: PASS（Godotで未参照の主キー0件）
+- 静的解析一式（run_all）: 本変更に起因する失敗なし（upd-commanderはこのクラウド環境に開発用依存が無いため未実行）
+
+補足
+
+- 参照の有無を確かめる静的な検査です。作用の強さの一致は関数ごとの照合（各*_tests.gd）に任せます
+
 ver 0.7.98
 
 Godot移行（#130）: 既定の刻み表を登録したGodotの試合演算核で、キックオフから試合終了まで通しで進む実行スモークを追加しました

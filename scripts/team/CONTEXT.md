@@ -37,6 +37,9 @@ Forbidden / avoid:
 - rendering outside editor/uniform scope
 
 ## Current modules
+- `team_adjust_outcome.py`
+- `team_adjust_request.py`
+- `team_adjust_service.py`
 - `team_data.py`
 - `team_editor.py`
 - `team_editor_config.py`

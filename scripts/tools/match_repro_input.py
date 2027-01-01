@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 
 from scripts.core.simulation_runtime import FIXED_PHYSICS_DT
 
@@ -38,18 +37,31 @@ def _validate_settings(settings: object) -> None:
     if settings.get("venue_mode") not in ("HOME", "AWAY", "NEUTRAL"):
         raise ValueError("input venue_mode must be HOME, AWAY or NEUTRAL")
     multiplier = settings.get("ai_rethink_multiplier")
-    if type(multiplier) not in (int, float) or not math.isfinite(multiplier) or not 0.5 <= multiplier <= 3.0:
+    # 範囲比較だけでNaN・無限大も拒否し、巨大整数をfloatへ変換して例外を漏らさない。
+    if type(multiplier) not in (int, float) or not 0.5 <= multiplier <= 3.0:
         raise ValueError("input ai_rethink_multiplier must be finite and in 0.5..3.0")
 
 
+# {
+#   責務: [_restore_team: 記録のチーム識別・先発・色の形式を確認し色を演算用tupleへ戻す]
+#   処理: [1: 辞書と必須識別子を検証する; 2: 空でない先発配列と各要素が辞書かを確認する; 3: 必須色と存在する副色を検証しtupleへ戻す]
+#   引数: [team: 呼出し元が複製したチーム値; side: エラー文の対象名（home・away）]
+#   戻り値: [dict: 色を復元した同じ辞書。不正形式はValueError。選手能力の網羅検証ではない]
+# }
 def _restore_team(team: object, side: str) -> dict:
+    # 外部チームファイルの探索はせず、記録内の必要な形だけを検証する。
     if not isinstance(team, dict):
         raise ValueError(f"input {side} team must be an object")
     for key in ("id", "name", "short"):
         if not isinstance(team.get(key), str) or not team[key]:
             raise ValueError(f"input {side} team requires {key}")
-    if not isinstance(team.get("starters"), list) or not team["starters"]:
+    starters = team.get("starters")
+    if not isinstance(starters, list) or not starters:
         raise ValueError(f"input {side} team requires starters")
+    # 先頭だけでなく全要素を見て、どの位置が壊れたかを診断に含める。
+    for index, player in enumerate(starters):
+        if not isinstance(player, dict):
+            raise ValueError(f"input {side} starters[{index}] must be an object")
     for key in ("primary", "secondary"):
         if key == "secondary" and key not in team:
             continue

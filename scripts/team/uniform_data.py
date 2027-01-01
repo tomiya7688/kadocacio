@@ -7,6 +7,7 @@ import re
 from copy import deepcopy
 from pathlib import Path
 
+from scripts.core.atomic_file import atomic_write_text
 from scripts.core.paths import UNIFORMS_DIR
 
 
@@ -104,13 +105,20 @@ def safe_uniform_filename(value: object) -> str:
     return (stem or "ユニフォーム") + ".uniform.json"
 
 
+# {
+#   責務: [export_uniform: ユニフォームを共有用のJSONファイルとしてuniformsフォルダへ原子的に書き出す]
+#   処理: [1: フォルダを作る; 2: 名前を安全な形にして保存先を決める; 3: ユニフォームを正規化し、本文をJSON文字列にして一意な一時ファイル経由で置き換える]
+#   引数: [value: ユニフォームの内容; name: 表示名（ファイル名に使う）]
+#   戻り値: [Path: 書き出したファイルのパス]
+#   エラー: [ValueError: ユニフォームの内容が不正; OSError: 書込みの失敗]
+#   副作用: [uniformsフォルダにファイルを作成・置換する]
+# }
 def export_uniform(value: object, name: object) -> Path:
     UNIFORMS_DIR.mkdir(parents=True, exist_ok=True)
     path = UNIFORMS_DIR / safe_uniform_filename(name)
     payload = {"形式": UNIFORM_FORMAT, "バージョン": UNIFORM_VERSION, "ユニフォーム": normalize_uniform(value)}
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    # 既定の改行変換を残すため改行は指定せず、末尾の改行だけを付ける。
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return path
 
 

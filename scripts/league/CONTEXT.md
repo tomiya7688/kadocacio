@@ -39,12 +39,18 @@ Forbidden / avoid:
 
 ## Current modules
 - `league_auto_progress.py`
+- `league_definition_checker.py`
+- `league_definition_editor.py`
+- `league_definition_problem.py`
+- `league_definition_service.py`
 - `league_live_view.py`
 - `league_manager.py`
 - `league_rendering.py`
+- `league_rules.py`
 - `league_schedule_view.py`
 - `league_simulation_session.py`
 - `league_simulation_workers.py`
+- `league_template_entry.py`
 - `league_templates.py`
 - `league_worker_budget.py`
 - `save_migrations.py`

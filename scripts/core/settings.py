@@ -1,5 +1,6 @@
 # Shared constants and small coordinate helpers.
 
+from scripts.core.color_text import parse_hex_color
 from scripts.core.paths import TEAMS_DIR
 from scripts.core.simulation_geometry import Rect, Vec2
 from scripts.core.stat_scale import (
@@ -179,16 +180,6 @@ def grid_slot(position_x: int, position_y: int) -> tuple[str, float, float]:
     # The interval 0.10..0.50 excludes the fixed goalkeeper zone.
     longitudinal = 0.10 + (10 - position_y + 0.5) / 10.0 * 0.40
     return role, longitudinal, lateral
-
-
-def parse_hex_color(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
-    try:
-        value = value.strip().lstrip("#")
-        if len(value) != 6:
-            return fallback
-        return tuple(int(value[index:index + 2], 16) for index in (0, 2, 4))
-    except (AttributeError, ValueError):
-        return fallback
 
 
 def darken_color(color: tuple[int, int, int]) -> tuple[int, int, int]:

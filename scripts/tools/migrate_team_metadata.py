@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 
 from scripts.core.paths import PROJECT_ROOT
+from scripts.tools.cli_atomic_write import atomic_write_bytes
+from scripts.tools.cli_issue import CliIssue
+from scripts.tools.cli_parser import ContractArgumentParser
+from scripts.tools.cli_progress import CliProgress
+from scripts.tools.cli_runner import ensure_output_separate, run_mutation
 
 
 TEAMS_ROOT = PROJECT_ROOT / "teams"
@@ -74,11 +78,33 @@ def default_description(name: str, folder_name: str) -> str:
     )
 
 
-def migrate(*, dry_run: bool = False) -> list[Path]:
+# {
+#   責務: [_save_metadata: 改行の形式を保ち、同じフォルダの一時ファイル経由でチームJSONを置き換える]
+#   処理: [1: JSONの本文を作り、改行をline_endingに揃えてUTF-8のバイト列にする; 2: cli_atomic_writeで対象を置き換える（固定名の一時ファイルは使わない）]
+#   引数: [path: 対象ファイル; payload: 書く内容; line_ending: 改行の形式]
+#   戻り値: [None: 対象を置き換える。失敗はOSError]
+# }
+def _save_metadata(path: Path, payload: dict, line_ending: str) -> None:
+    # JSONの文字列に生の改行は入らないので、置換は本文の改行だけに効く。
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    atomic_write_bytes(path, text.replace("\n", line_ending).encode("utf-8"))
+
+
+# {
+#   責務: [migrate: 対象フォルダのチームへ略称と紹介文を追加する]
+#   処理: [1: 対象フォルダのJSONを名前順に読む; 2: 略称と紹介を補う; 3: 変化があれば記録し、dry-runでなければ置き換える]
+#   引数: [dry_run: 書かずに計画だけ作る; teams_root: チームの親フォルダ。省略時はリポジトリのteams; progress: 任意の処理位置と対象の記録]
+#   戻り値: [list: 変更した、または変更する予定のファイル。不正なJSONはValueError]
+# }
+def migrate(
+    *, dry_run: bool = False, teams_root: Path | None = None, progress: CliProgress | None = None
+) -> list[Path]:
+    progress = progress or CliProgress()
     changed: list[Path] = []
     for folder_name in TARGET_FOLDERS:
-        folder = TEAMS_ROOT / folder_name
+        folder = (teams_root or TEAMS_ROOT) / folder_name
         for path in sorted(folder.glob("*.json"), key=lambda item: item.name.casefold()):
+            progress.current = path
             raw = path.read_bytes()
             line_ending = "\r\n" if b"\r\n" in raw else "\n"
             payload = json.loads(raw.decode("utf-8-sig"))
@@ -90,22 +116,45 @@ def migrate(*, dry_run: bool = False) -> list[Path]:
             if info == before:
                 continue
             changed.append(path)
-            if not dry_run:
-                temporary = path.with_suffix(path.suffix + ".tmp")
-                with temporary.open("w", encoding="utf-8", newline=line_ending) as file:
-                    json.dump(payload, file, ensure_ascii=False, indent=2)
-                    file.write("\n")
-                temporary.replace(path)
+            if dry_run:
+                progress.changed.append(path)
+                continue
+            progress.record_write(path, lambda: _save_metadata(path, payload, line_ending))
     return changed
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Add team introductions and regional abbreviations.")
-    parser.add_argument("--dry-run", action="store_true")
-    args = parser.parse_args()
-    changed = migrate(dry_run=args.dry_run)
-    print(f"{'Would update' if args.dry_run else 'Updated'} {len(changed)} team files")
-    return 0
+# {
+#   責務: [main: チーム紹介と略称の移行を共通契約で実行する]
+#   処理: [1: 引数を解析; 2: 不在フォルダを警告にして移行を実行; 3: 結果を出力する]
+#   引数: [argv: 引数列。Noneならsys.argv]
+#   戻り値: [int: 終了コード]
+# }
+def main(argv: list[str] | None = None) -> int:
+    parser = ContractArgumentParser(
+        "migrate team-metadata", description="Add team introductions and regional abbreviations."
+    )
+    parser.add_argument("--teams-root", type=Path, default=TEAMS_ROOT, help="チームの親フォルダ")
+    args = parser.parse_args(argv)
+
+    # {
+    #   責務: [operation: 移行を実行して要約を作る]
+    #   処理: [1: 出力先が対象フォルダの中に無いことを確かめる; 2: 不在の対象フォルダを警告にする; 3: 移行を実行して件数と警告を返す]
+    #   引数: [progress: 処理位置と対象の記録]
+    #   戻り値: [tuple: 要約・説明・警告]
+    # }
+    def operation(progress: CliProgress):
+        ensure_output_separate(args.output, [], folders=[args.teams_root / name for name in TARGET_FOLDERS])
+        progress.output_checked = True
+        warnings = [
+            CliIssue("argument", str(args.teams_root / name), "missing-folder", "対象フォルダがありません")
+            for name in TARGET_FOLDERS
+            if not (args.teams_root / name).is_dir()
+        ]
+        changed = migrate(dry_run=args.dry_run, teams_root=args.teams_root, progress=progress)
+        verb = "Would update" if args.dry_run else "Updated"
+        return {}, f"{verb} {len(changed)} team files", warnings
+
+    return run_mutation("migrate team-metadata", args, operation)
 
 
 if __name__ == "__main__":

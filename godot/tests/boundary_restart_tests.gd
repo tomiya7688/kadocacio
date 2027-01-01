@@ -1,5 +1,6 @@
 # {
 #   責務: [boundary_restart_tests: 境界イベントからの再開開始と再開準備中の毎刻みの更新が、MatchKernel._step経由でPython実装と一致するかを実Godotで検査する]
+#   フィールド: []
 #   補足: [配置・能力の設定などはset_piece_tests.gdの関数を引き継いで使います。選手と判断の段階は何もしない検査用の段階、ボールの段階は実際のBallSimulationSystemです。得点（GOAL）とball_contactの解決は対象外（未配線）です]
 # }
 extends "res://tests/set_piece_tests.gd"
@@ -44,6 +45,7 @@ func _run() -> void:
 			_replay_boundary(data["input"] as Dictionary, item, index)
 			index += 1
 		_check_unresolved(data["input"] as Dictionary)
+		_check_independent_venues(data["input"] as Dictionary)
 	print("KADOCALCIO_BOUNDARY_RESTART_TESTS: %d assertions, %d failures; ball_contact resolver NOT migrated" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -210,3 +212,39 @@ func _check_unresolved(input: Dictionary) -> void:
 	_same(kernel.apply({"kind": "STEP", "dt": 0.05}), true, "unresolved/external_throw_in_step")
 	_same(state.ball_boundary == null and not state.throw_in.is_empty(), true, "unresolved/external_throw_in_started")
 	_same(state.clock.game_time, game_time, "unresolved/external_throw_in_clock_stopped")
+
+
+# {
+#   責務: [_check_independent_venues: 再開準備中の試合の時計だけが止まり、別会場の時計は進むことを確認します（一括停止しないことの検査）]
+#   処理: [1: 同じ入力から二つの核を作る; 2: 会場Aだけにスローインの境界を外から置く; 3: 両方のSTEPを交互に同じ回数実行する; 4: 会場Aは準備中でgame_timeが止まり演算経過は進むことを、会場Bは準備中でなくgame_timeが進むことを確認する]
+#   引数: [input: 正式試合入力（控え入り）]
+#   戻り値: [void]
+# }
+func _check_independent_venues(input: Dictionary) -> void:
+	var venue_a: MatchKernel = _kernel(input)
+	if venue_a == null:
+		return
+	var venue_b: MatchKernel = _kernel(input)
+	if venue_b == null:
+		return
+	var state_a: MatchState = venue_a._state
+	var state_b: MatchState = venue_b._state
+	state_a.clock.banner_timer = 0.0
+	state_b.clock.banner_timer = 0.0
+	# 会場Aだけにスローインの境界を外から置き、再開準備へ入れます。
+	var field: Dictionary = SetPieceSystem._field()
+	state_a.ball.owner = null
+	state_a.ball.position.set_values((field["left"] as float) + 300.0, (field["top"] as float) - 2.0)
+	state_a.ball_boundary = BallBoundaryEvent.new("THROW_IN", "HOME", (field["left"] as float) + 300.0, field["top"] as float)
+	var game_time_a: float = state_a.clock.game_time
+	var elapsed_a: float = state_a.clock.simulation_elapsed
+	var game_time_b: float = state_b.clock.game_time
+	# 両会場へSTEPを交互に同じ回数だけ適用します。
+	for _step_index: int in 5:
+		_same(venue_a.apply({"kind": "STEP", "dt": 0.05}), true, "venues/a_step[%d]" % _step_index)
+		_same(venue_b.apply({"kind": "STEP", "dt": 0.05}), true, "venues/b_step[%d]" % _step_index)
+	_same(BoundaryRestartSystem.is_waiting(state_a), true, "venues/a_waiting")
+	_same(state_a.clock.game_time, game_time_a, "venues/a_clock_stopped")
+	_same(state_a.clock.simulation_elapsed > elapsed_a, true, "venues/a_simulation_continues")
+	_same(BoundaryRestartSystem.is_waiting(state_b), false, "venues/b_not_waiting")
+	_same(state_b.clock.game_time > game_time_b, true, "venues/b_clock_advances")

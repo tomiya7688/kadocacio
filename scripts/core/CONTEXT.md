@@ -40,6 +40,8 @@ Forbidden / avoid:
 - game-specific editor behavior
 
 ## Current modules
+- `atomic_file.py`
+- `color_text.py`
 - `cpu_usage_limiter.py`
 - `match_operation.py`
 - `match_protocol.py`

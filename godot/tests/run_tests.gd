@@ -1,3 +1,8 @@
+# {
+#   責務: [run_tests.gd（SceneTree）: 画面の検査を順に実行し、失敗の数を終了コードへ反映します]
+#   フィールド: [_failures: 失敗した検査の数; _assertions: 実行した検査の数; _app: 起動画面（検査対象）; _output: 描画結果の出力先（窓表示の検査で使います）]
+#   補足: [窓表示の検査は--ui-window-testを付けた時だけ描画結果を取ります]
+# }
 extends SceneTree
 ## Native UI assertions. Windowed opt-in additionally captures real render output.
 
@@ -13,6 +18,12 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+# {
+#   責務: [_run: 表示方式・エンジンの版・メイン画面・既定の窓寸法を確かめ、一時データで起動画面を開いて各画面の検査を続けて行います]
+#   処理: [1: 窓表示の指定と表示方式が合うか確かめます; 2: エンジンの主版番号が4か確かめます; 3: メイン画面と窓の寸法・縦横比を確かめます; 4: 一時のデータ基準を設定して表示設定を検査します; 5: 起動画面を開き、メニューのフォーカス・経路・各画面を順に検査します]
+#   引数: []
+#   戻り値: [void: 失敗があれば終了コードを1にします]
+# }
 func _run() -> void:
 	var windowed: bool = OS.get_cmdline_user_args().has("--ui-window-test")
 	_expect(windowed != (DisplayServer.get_name() == "headless"), "expected display backend")
@@ -38,13 +49,18 @@ func _run() -> void:
 	_expect(_app.current_route == "league_editor", "Enter selects route")
 	await _key(KEY_ENTER)
 	_expect(_app.current_route == "menu", "Enter returns from unavailable route")
-	for route: String in ["league_start", "team_editor"]:
-		_app.show_route(route)
-		await _settle()
-		_expect(_app.page is MigrationNoticeView, "unavailable scene: " + route)
-		_expect((_app.page as MigrationNoticeView).back_button.has_focus(), "unavailable back focus")
-		await _key(KEY_ENTER)
-	_expect(_app.current_route == "menu", "all unavailable routes return")
+	_app.show_route("team_editor")
+	await _settle()
+	_expect(_app.page is GodotTeamEditorView and (_app.page as GodotTeamEditorView).list_panel.list.has_focus(), "team editor route")
+	_app.show_route("menu")
+	await _settle()
+	# 実データを基準にするため、リーグ戦の一覧は操作せず、開いて戻る経路だけを確かめます。
+	_app.show_route("league_start")
+	await _settle()
+	_expect(_app.page is GodotLeagueStartView, "league start screen opens")
+	(_app.page as GodotLeagueStartView).back_button.grab_focus()
+	await _key(KEY_ENTER)
+	_expect(_app.current_route == "menu", "league start returns to menu")
 	menu = _app.page as GodotMainMenuView
 	await _click(menu.route_buttons[3])
 	_expect(_app.current_route == "match_test", "mouse chooses match test")
@@ -134,6 +150,11 @@ func _test_preferences() -> void:
 	preferences.cpu_limit = 25
 	_expect(repository.save_preferences(path, preferences) == OK, "atomic save replaces existing config")
 	_expect(repository.load_preferences(path).cpu_limit == 25 and repository.diagnostic.is_empty(), "reload/reset diagnostic")
+	# 固定名の<path>.tmpに既存ファイルがあっても、保存でその内容を消さないことを確かめる。
+	var fixed_temporary: String = path + ".tmp"
+	_write(fixed_temporary, "keep")
+	_expect(repository.save_preferences(path, preferences) == OK and FileAccess.get_file_as_string(fixed_temporary) == "keep", "fixed temporary name is not overwritten")
+	_expect(DirAccess.remove_absolute(fixed_temporary) == OK, "remove fixed temporary decoy")
 	preferences = UiPreferences.from_payload({"CPU使用率上限": "nan", "リーグ裏試合モード": "unknown", "GPU描画": "false", "ウィンドウサイズ": "bad", "全画面": "true"})
 	_expect(preferences.cpu_limit == 100 and preferences.window_size_index == 1 and preferences.gpu_rendering and not preferences.fullscreen, "malformed preferences safe")
 	_expect(UiPreferences.from_payload({"CPU使用率上限": -10, "ウィンドウサイズ": -1}).cpu_limit == 10, "CPU lower clamp")

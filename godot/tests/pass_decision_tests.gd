@@ -202,6 +202,8 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 		_same(_id_of(chosen["target"] as PlayerState), expected["target"], label + ".target")
 		_same(_route_array(chosen["route"] as Dictionary), expected["route"], label + ".route")
 		_same(rng.random(), expected["rng_next"], label + ".rng")
+		if item.has("regression"):
+			_check_regression(item["regression"] as Dictionary, chosen, label)
 	elif kind == "pass_ball":
 		var candidate: PlayerState = players["%s:%d" % [side, int(item["candidate"] as float)]] as PlayerState
 		candidate.sent_off = false
@@ -262,6 +264,32 @@ func _replay(input: Dictionary, item: Dictionary, case_index: int) -> void:
 		else:
 			KeeperDistributionSystem.release_punt(state, keeper, target, rng)
 		_same(_observe(state, rng, baseline), expected["observed"], label + ".observed")
+
+
+# {
+#   責務: [_check_regression: 受け手に届かないロングパスとゴールライン角への不要な進出を選ばない回帰条件をGodotの選択結果で直接検査する]
+#   処理: [1: 期待する受け手; 2: 禁止の受け手; 3: 選んだ経路の受け手余裕と外周余白]
+#   引数: [rule: 回帰条件; chosen: 受け手選択の結果; label: 診断名]
+#   戻り値: [void]
+# }
+func _check_regression(rule: Dictionary, chosen: Dictionary, label: String) -> void:
+	var target: Variant = _id_of(chosen["target"] as PlayerState)
+	_same(target, rule["expect_target"], label + ".regression.target")
+	_assertions += 1
+	if rule.has("forbid") and target in (rule["forbid"] as Array):
+		_failures += 1
+		push_error(label + ": forbidden target " + str(target))
+	var route: Dictionary = chosen["route"] as Dictionary
+	if rule.has("min_receiver_margin"):
+		_assertions += 1
+		if route.is_empty() or (route["receiver_margin"] as float) < (rule["min_receiver_margin"] as float):
+			_failures += 1
+			push_error(label + ": receiver margin too small")
+	if rule.has("min_touchline_margin"):
+		_assertions += 1
+		if route.is_empty() or (route["touchline_margin"] as float) < (rule["min_touchline_margin"] as float):
+			_failures += 1
+			push_error(label + ": touchline margin too small")
 
 
 # {

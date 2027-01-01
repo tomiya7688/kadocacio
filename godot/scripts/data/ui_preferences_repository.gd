@@ -16,16 +16,16 @@ func load_preferences(path: String) -> UiPreferences:
 	return UiPreferences.from_payload(parsed["data"] as Dictionary)
 
 
+# {
+#   責務: [save_preferences: 画面設定を指定のパスへ、固定名の一時ファイルを使わずに書き出す]
+#   処理: [1: 保存先のフォルダを作る; 2: TeamFileStore.write_json_atomicで未使用の一時名から置き換える; 3: 置き換えの成否をErrorに直す]
+#   引数: [path: 保存先のOS絶対パス; preferences: 保存する画面設定]
+#   戻り値: [Error: OKは成功。フォルダ作成の失敗はそのErrorで、置き換えの失敗はERR_FILE_CANT_WRITE]
+#   補足: [write_json_atomicの詳しい失敗理由はErrorに含まれないため、呼び出し側は汎用の書込み失敗として扱います]
+# }
 func save_preferences(path: String, preferences: UiPreferences) -> Error:
 	var status: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	if status != OK:
 		return status
-	var temporary: String = path + ".tmp"
-	var file: FileAccess = FileAccess.open(temporary, FileAccess.WRITE)
-	if file == null:
-		return FileAccess.get_open_error()
-	file.store_string(JSON.stringify(preferences.to_payload(), "\t") + "\n")
-	file.flush()
-	var write_error: Error = file.get_error()
-	file.close()
-	return write_error if write_error != OK else DirAccess.rename_absolute(temporary, path)
+	var result: Dictionary = TeamFileStore.write_json_atomic(path, preferences.to_payload())
+	return OK if result["ok"] else ERR_FILE_CANT_WRITE

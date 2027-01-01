@@ -81,7 +81,8 @@ func _run() -> void:
 			_replay_slide(data["input"] as Dictionary, item)
 		for item: Dictionary in slide["knockbacks"] as Array:
 			_replay_knockback(data["input"] as Dictionary, item)
-	print("KADOCALCIO_SLIDE_TESTS: %d assertions, %d failures; tackle judgement, foul call and ball recovery NOT migrated" % [_assertions, _failures])
+		_replay_bands(slide["bands"] as Dictionary)
+	print("KADOCALCIO_SLIDE_TESTS: %d assertions, %d failures; tackle judgement (contest, foul call) and AI ball recovery NOT migrated" % [_assertions, _failures])
 	quit(1 if _failures > 0 else 0)
 
 
@@ -213,3 +214,24 @@ func _replay_knockback(input: Dictionary, item: Dictionary) -> void:
 	var direction: Array = item["direction"] as Array
 	BallPossessionSystem.release_knockback(state, actor, direction[0] as float, direction[1] as float, recovery)
 	_same(_knockback_snapshot(state, actor), item["result"], label + "/result")
+
+
+# {
+#   責務: [_replay_bands: スライディング開始距離の帯の定数と、距離ごとの開始可否を参照と比べます]
+#   処理: [1: 立ちタックルとスライディングの接触距離・帯の下限と上限を比べ; 2: 距離ごとに帯の内外を比べ; 3: 帯の下限が立ちタックルの届く距離より外であることを確かめる]
+#   引数: [bands: 帯の定数と距離ごとのケース]
+#   戻り値: [void]
+# }
+func _replay_bands(bands: Dictionary) -> void:
+	_same(PlayerBodySystem.STANDING_TACKLE_REACH, bands["standing_reach"], "band/standing_reach")
+	_same(PlayerBodySystem.SLIDE_TACKLE_REACH, bands["slide_reach"], "band/slide_reach")
+	_same(PlayerBodySystem.SLIDE_START_MIN_DISTANCE, bands["min"], "band/min")
+	_same(PlayerBodySystem.SLIDE_START_MAX_DISTANCE, bands["max"], "band/max")
+	for item: Dictionary in bands["cases"] as Array:
+		var distance: float = item["distance"] as float
+		var label: String = "band/%s" % distance
+		_same(PlayerBodySystem.slide_distance_in_band(distance), item["in_band"], label + "/in_band")
+		# 帯の内側なら、立ちタックルの届く距離より離れた位置からの開始になります。
+		_same(distance > PlayerBodySystem.STANDING_TACKLE_REACH, item["farther_than_tackle"], label + "/farther")
+		if PlayerBodySystem.slide_distance_in_band(distance):
+			_same(distance > PlayerBodySystem.STANDING_TACKLE_REACH, true, label + "/band_beyond_tackle_reach")

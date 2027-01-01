@@ -1,6 +1,6 @@
 # {
 #   責務: [SubstitutionSystem: 監督が書いた交代・戦術の待ちを、セットプレーの開始時に試合へ反映します]
-#   補足: [Pythonのexecute_substitutionとapply_pending_manager_changesと同じ順序・同じ乱数消費です。待ちを書くreview_manager_teamは#131の範囲で未移行です。alertness（選手ごとの警戒度）の引き継ぎとai_rethink_timerの初期化もPythonと同じに行います]
+#   補足: [Pythonのexecute_substitutionとapply_pending_manager_changesと同じ順序・同じ乱数消費です。待ちを書くreview_manager_teamはManagerAiSystemが担当します。alertness（選手ごとの警戒度）の引き継ぎとai_rethink_timerの初期化もPythonと同じに行います]
 # }
 class_name SubstitutionSystem
 extends RefCounted

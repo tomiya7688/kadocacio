@@ -6,9 +6,23 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
+from scripts.core.atomic_file import atomic_write_text
+from scripts.league.league_rules import TEMPLATE_NAME_MAX_LENGTH
+
 
 DEFAULT_TEMPLATE_ID = "default"
 DEFAULT_TEMPLATE_NAME = "標準テンプレート"
+
+
+# {
+#   責務: [template_display_name: テンプレートの表示名を決める（ゲームとCLIで共通）]
+#   処理: [1: テンプレート名があればその値を文字列にする; 2: 無ければ標準テンプレートは標準の名前、個別はIDを使う]
+#   引数: [template_id: テンプレートID; payload: 読んだ元のJSON内容]
+#   戻り値: [str: 表示名]
+# }
+def template_display_name(template_id: str, payload: dict) -> str:
+    fallback = DEFAULT_TEMPLATE_NAME if template_id == DEFAULT_TEMPLATE_ID else template_id
+    return str(payload.get("テンプレート名", fallback))
 
 
 def _read_payload(path: Path) -> dict:
@@ -34,7 +48,7 @@ def load_template_payload(template_id: str, default_path: Path, template_dir: Pa
     payload = _read_payload(path)
     return {
         "テンプレートID": template_id,
-        "テンプレート名": str(payload.get("テンプレート名", DEFAULT_TEMPLATE_NAME if template_id == DEFAULT_TEMPLATE_ID else path.stem)),
+        "テンプレート名": template_display_name(template_id, payload),
         "リーグ一覧": deepcopy(payload.get("リーグ一覧", [])),
         "トーナメント一覧": deepcopy(payload.get("トーナメント一覧", [])),
     }
@@ -62,7 +76,7 @@ def list_league_templates(default_path: Path, template_dir: Path) -> list[dict]:
             template_id = str(payload.get("テンプレートID", path.stem))
             if template_id == DEFAULT_TEMPLATE_ID or _template_path(template_id, template_dir) != path:
                 continue
-            name = str(payload.get("テンプレート名", path.stem)).strip()
+            name = template_display_name(template_id, payload).strip()
             leagues = payload.get("リーグ一覧", [])
             tournaments = payload.get("トーナメント一覧", [])
             if not name or not isinstance(leagues, list) or not isinstance(tournaments, list):
@@ -73,6 +87,15 @@ def list_league_templates(default_path: Path, template_dir: Path) -> list[dict]:
     return entries
 
 
+# {
+#   責務: [save_template_payload: リーグテンプレートの内容を保存先へ原子的に書き出す]
+#   処理: [1: 名前を整え空なら例外; 2: 保存先を決めフォルダを作る; 3: 本文をJSON文字列にしてから一意な一時ファイル経由で置き換える]
+#   引数: [template_id: テンプレートID（既定はDEFAULT_TEMPLATE_ID）; template_name: 表示名（40字で切る）;
+#          definitions: リーグ定義の一覧; tournaments: トーナメント定義の一覧;
+#          default_path: 既定テンプレートの保存先; template_dir: 個別テンプレートのフォルダ]
+#   戻り値: [None: 保存先を置き換える。失敗は例外かOSError]
+#   エラー: [ValueError: 名前が空]
+# }
 def save_template_payload(
     template_id: str,
     template_name: str,
@@ -82,7 +105,7 @@ def save_template_payload(
     template_dir: Path,
 ) -> None:
     template_id = str(template_id or DEFAULT_TEMPLATE_ID)
-    name = str(template_name).strip()[:40]
+    name = str(template_name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
     if not name:
         raise ValueError("テンプレート名が空です")
     target = default_path if template_id == DEFAULT_TEMPLATE_ID else _template_path(template_id, template_dir)
@@ -94,10 +117,7 @@ def save_template_payload(
     }
     if template_id != DEFAULT_TEMPLATE_ID:
         payload = {"テンプレートID": template_id, **payload}
-    temporary = target.with_suffix(".json.tmp")
-    with temporary.open("w", encoding="utf-8") as file:
-        json.dump(payload, file, ensure_ascii=False, indent=2)
-    temporary.replace(target)
+    atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def create_league_template(
@@ -106,7 +126,7 @@ def create_league_template(
     default_path: Path,
     template_dir: Path,
 ) -> str:
-    clean_name = str(name).strip()[:40]
+    clean_name = str(name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
     if not clean_name:
         raise ValueError("テンプレート名が空です")
     if any(entry["name"] == clean_name for entry in list_league_templates(default_path, template_dir)):
@@ -129,7 +149,7 @@ def rename_league_template(
     default_path: Path,
     template_dir: Path,
 ) -> None:
-    clean_name = str(name).strip()[:40]
+    clean_name = str(name).strip()[:TEMPLATE_NAME_MAX_LENGTH]
     if not clean_name:
         raise ValueError("テンプレート名が空です")
     if any(

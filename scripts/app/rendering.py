@@ -15,7 +15,7 @@ from scripts.core.settings import (
     AWAY_BLUE, CENTER_CIRCLE_RADIUS, CREAM, FIELD, GOAL_AREA_DEPTH, GOAL_AREA_WIDTH,
     GOAL_DEPTH, GOAL_HALF_HEIGHT, GOAL_HEIGHT, GOLD, HEIGHT, HOME_DARK, HOME_RED, INK,
     LINE, MUTED, PANEL, PAPER, PENALTY_AREA_DEPTH, PENALTY_AREA_WIDTH,
-    PENALTY_SPOT_DISTANCE, PITCH_1, PITCH_2, PLAYER_VISUAL_SCALE,
+    PENALTY_SPOT_DISTANCE, PLAYER_VISUAL_SCALE,
     WIDTH, clamp,
 )
 
@@ -161,11 +161,17 @@ class RendererMixin(LeagueRendererMixin):
             player.z + (z - player.z) * scale,
         )
 
+    # {
+    #   責務: [draw_stadium: 試合背景の照明と観客席を描く]
+    #   処理: [1: 屋根と照明を描画; 2: 観客と前面ボードを重ねる]
+    #   引数: []
+    #   戻り値: [None: 描画先だけを更新]
+    # }
     def draw_stadium(self) -> None:
         # Layered sky, roof and terraces give the pixel grandstand a cleaner
         # modern silhouette while spectators still occupy the one-person grid.
         for band in range(8):
-            color = (119 + band * 5, 170 + band * 5, 200 + band * 4)
+            color = (21 + band * 6, 48 + band * 9, 77 + band * 10)
             pygame.draw.rect(self.screen, color, (0, band * 14, PANEL.left, 15))
         pygame.draw.rect(self.screen, (24, 31, 41), (0, 45, PANEL.left, 28))
         pygame.draw.rect(self.screen, (52, 63, 75), (0, 72, PANEL.left, 9))
@@ -216,9 +222,35 @@ class RendererMixin(LeagueRendererMixin):
             aspect = sprite.get_width() / max(1, sprite.get_height())
             guest = pygame.transform.scale(sprite, (max(1, round(size * aspect)), size))
             self.screen.blit(guest, guest.get_rect(midbottom=(x, y + 4)))
-        pygame.draw.line(self.screen, (227, 189, 83), (0, 226), (PANEL.left, 226), 4)
-        pygame.draw.rect(self.screen, (90, 96, 96), (0, 230, PANEL.left, 17))
-        pygame.draw.line(self.screen, (195, 201, 196), (0, 230), (PANEL.left, 230), 2)
+        self.draw_stadium_lights()
+
+    # {
+    #   責務: [draw_stadium_lights: 観客席を上下から囲む照明を描く]
+    #   処理: [1: 屋根下の観客席に影を掛ける; 2: 照明と前面ボードを描画]
+    #   引数: []
+    #   戻り値: [None: 描画先だけを更新]
+    # }
+    def draw_stadium_lights(self) -> None:
+        # 固定サイズの影を再利用し、観客席だけを薄い紺色で抑える。
+        shade = getattr(self, "_stand_shade", None)
+        if shade is None:
+            shade = pygame.Surface((PANEL.left, 153))
+            shade.fill((9, 25, 44))
+            shade.set_alpha(84)
+            self._stand_shade = shade
+        self.screen.blit(shade, (0, 69))
+        # 投光器の光を細い連続線にまとめ、スコアの背後に収める。
+        pygame.draw.rect(self.screen, (42, 68, 83), (0, 52, PANEL.left, 7))
+        pygame.draw.rect(self.screen, (89, 129, 147), (0, 54, PANEL.left, 3))
+        pygame.draw.rect(self.screen, (203, 235, 237), (0, 55, PANEL.left, 1))
+        # ピッチ脇のボードは中央にだけワードマークを置く。
+        pygame.draw.rect(self.screen, (22, 62, 55), (0, 222, PANEL.left, HEIGHT - 222))
+        pygame.draw.rect(self.screen, (14, 33, 43), (0, 222, PANEL.left, 17))
+        pygame.draw.rect(self.screen, (88, 151, 147), (0, 222, PANEL.left, 1))
+        center = PANEL.left // 2
+        for x in (center - 176, center + 72):
+            pygame.draw.rect(self.screen, (60, 110, 114), (x, 230, 104, 1))
+        self.text("K A D O C A L C I O", 11, (188, 218, 214), (center, 230), bold=True, center=True)
 
     def draw_goal(self, goal_x: float, outward: float) -> None:
         front_top = (goal_x, FIELD.centery - GOAL_HALF_HEIGHT, GOAL_HEIGHT)
@@ -244,11 +276,47 @@ class RendererMixin(LeagueRendererMixin):
             self.world_line(net, (goal_x, FIELD.centery - GOAL_HALF_HEIGHT, z), (back_x, FIELD.centery - GOAL_HALF_HEIGHT, z), 1)
             self.world_line(net, (goal_x, FIELD.centery + GOAL_HALF_HEIGHT, z), (back_x, FIELD.centery + GOAL_HALF_HEIGHT, z), 1)
 
+    # {
+    #   責務: [draw_turf: 遠近投影に合わせて芝の刈り目とスタンドの影を描く]
+    #   処理: [1: 奥行きごとの色を選ぶ; 2: 刈り目の四隅を試合座標で指定する]
+    #   引数: []
+    #   戻り値: [None: 芝の範囲を描画]
+    # }
+    def draw_turf(self) -> None:
+        # 前後の屋根の影から中央の明るい芝へ。中央線で刈り目を切り替える。
+        bands = (
+            ((40, 132, 88), (34, 123, 82)),
+            ((43, 137, 90), (37, 128, 84)),
+            ((46, 141, 92), (40, 132, 86)),
+            ((48, 143, 93), (42, 134, 87)),
+            ((47, 142, 92), (41, 133, 86)),
+            ((45, 139, 90), (39, 130, 84)),
+            ((42, 136, 88), (36, 127, 82)),
+            ((39, 133, 86), (33, 124, 80)),
+        )
+        width = FIELD.width / 12
+        height = FIELD.height / len(bands)
+        # 各頂点の投影は一度だけ行い、隣り合う区画で共有する。
+        top = [self.project(FIELD.left + i * width, FIELD.top)[0] for i in range(13)]
+        for row, colors in enumerate(bands, start=1):
+            y = FIELD.top + row * height
+            bottom = [self.project(FIELD.left + i * width, y)[0] for i in range(13)]
+            for col in range(12):
+                corners = (top[col], top[col + 1], bottom[col + 1], bottom[col])
+                pygame.draw.polygon(self.screen, colors[col % 2], corners)
+            top = bottom
+
+    # {
+    #   責務: [draw_pitch: スタジアムにピッチと競技用の線を重ねる]
+    #   処理: [1: 外周と芝を描画; 2: ラインとゴールを投影]
+    #   引数: []
+    #   戻り値: [None: 試合背景を更新]
+    # }
     def draw_pitch(self) -> None:
         self.draw_stadium()
         border = 16
         self.world_polygon(
-            (43, 91, 60),
+            (25, 89, 67),
             [
                 (FIELD.left - border, FIELD.top - border, -1),
                 (FIELD.right + border, FIELD.top - border, -1),
@@ -256,14 +324,7 @@ class RendererMixin(LeagueRendererMixin):
                 (FIELD.left - border, FIELD.bottom + border, -1),
             ],
         )
-        stripe_width = FIELD.width / 10
-        for index in range(10):
-            x1 = FIELD.left + index * stripe_width
-            x2 = x1 + stripe_width + 0.5
-            self.world_polygon(
-                PITCH_1 if index % 2 == 0 else PITCH_2,
-                [(x1, FIELD.top, 0), (x2, FIELD.top, 0), (x2, FIELD.bottom, 0), (x1, FIELD.bottom, 0)],
-            )
+        self.draw_turf()
 
         z = 0.8
         self.world_line(LINE, (FIELD.left, FIELD.top, z), (FIELD.right, FIELD.top, z), 3)

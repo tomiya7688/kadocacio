@@ -3,8 +3,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from scripts.core.match_seed import league_fixture_seed
 from scripts.league.league_simulation_session import LeagueSimulationSession
-from scripts.league.league_simulation_workers import _run_synchronized_match_batch
+from scripts.league.league_simulation_workers import _run_headless_league_match, _run_synchronized_match_batch
 from scripts.match.match_result import MatchResult
 
 
@@ -35,6 +36,9 @@ class _FakeMatch:
         self.home = SimpleNamespace(score=0, shots=1, possession=0.5)
         self.away = SimpleNamespace(score=0, shots=1, possession=0.5)
         self.goal_scorers = []
+        self.restart_type = ""
+        self.restart_elapsed = 0.0
+        self.restart_counts = {}
 
     def start_new(self) -> None:
         return None
@@ -58,6 +62,42 @@ def _advance_fake_match(match: _FakeMatch) -> None:
 
 
 class LeagueSimulationSessionTests(unittest.TestCase):
+
+    # {
+    #   責務: [test_both_workers_pass_each_fixture_seed_to_constructor: 単独と同期バッチの両経路が各対戦seedを構築引数で渡すことを確認する]
+    #   処理: [1: IDだけが異なる二対戦を準備する; 2: 両ワーカー入口を模擬Matchと3固定更新で呼ぶ; 3: 呼出し順・構築seed・未完走の区別を照合する]
+    #   引数: []
+    #   戻り値: [None: 共通seedの未指定・対戦間の使い回し・終了状態の誤認は試験失敗。実プロセス間通信の試験ではない]
+    # }
+    def test_both_workers_pass_each_fixture_seed_to_constructor(self) -> None:
+        # 名前が同じ対戦でも、fixture IDごとのseedを各構築へ渡す必要がある。
+        jobs = [
+            {
+                "fixture": {"id": fixture_id},
+                "home_choice": {"name": "home"},
+                "away_choice": {"name": "away"},
+                "max_match_steps": 3,
+            }
+            for fixture_id in ("fixture-second", "fixture-first")
+        ]
+        for mode in ("headless", "synchronized"):
+            with self.subTest(mode=mode):
+                with patch("scripts.league.league_simulation_workers.Match", side_effect=_FakeMatch) as construct:
+                    with patch(
+                        "scripts.league.league_simulation_workers.advance_match_fixed", side_effect=_advance_fake_match
+                    ):
+                        if mode == "headless":
+                            results = [_run_headless_league_match(job) for job in jobs]
+                        else:
+                            results = _run_synchronized_match_batch(jobs, _SharedValue(-1.0), _Queue(), _Event())
+                self.assertEqual(construct.call_count, len(jobs))
+                self.assertEqual(len(results), len(jobs))
+                for call, job, result in zip(construct.call_args_list, jobs, results):
+                    self.assertEqual(call.kwargs["seed"], league_fixture_seed(job["fixture"]["id"], "home", "away"))
+                    self.assertEqual(result["fixture_id"], job["fixture"]["id"])
+                    self.assertEqual(result["engine_steps"], 3)
+                    self.assertFalse(result["fulltime"])
+                    self.assertEqual(result["finish_reason"], "step_limit")
     def test_display_progress_counts_finished_matches_inside_worker_batches(self) -> None:
         session = LeagueSimulationSession.__new__(LeagueSimulationSession)
         session.total = 3

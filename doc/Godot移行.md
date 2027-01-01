@@ -42,6 +42,8 @@
 | 23 | #142 90試合の実測・プロファイル・性能ゲート | #137, #141 |
 | 24 | #143 Windows配布・旧セーブ確認・Godotへ入口切替 | #138, #139, #140, #141, #142 |
 
+#135の第一段（3D表示と最小HUD）の設計と残件は [Godot試合表示](Godot試合表示.md) を参照します。
+
 ## #128 の進捗
 
 - 完了（予約キックの適用）: `pending_kick_apply_system.gd`（`PendingKickApplySystem`）が、Pythonの`update_pending_kick`の後半と`start_offside_free_kick`（#129）を移しました。接触時点に達した予約を、パス系（オフサイドなら受け手の位置から`FREE_KICK`を始め、「(受け手名)のオフサイド」を記録し案内「FREE KICK」0.72秒）・GKパント・シュート・クリアの既存の解放へ振り分けます。パス成功・パスのオフサイド・パント・シュート・クリア・保持者変更による取消しを、実エンジンの186条件でPython参照と照合しました（`pending_kick_apply_tests.gd`、誤差1e-9）。毎刻みの登録は後に`decisions`段階へ配線済みです（ver 0.7.97）。
@@ -70,7 +72,9 @@
 - 完了（追加）: スローインの開始と実行（`start_throw_in` / `update_throw_in`。`throw_in_system.gd`、168条件を刻みごとにPython参照と照合）。ゴールライン再開の開始は`start_goal_line_restart`、実行は`update_set_piece`で完了済み。
 - 完了（配線）: 試合カーネル（`MatchKernel._step`）が境界イベントを`BoundaryRestartSystem`で再開へ変換します（タッチラインの外は`start_throw_in`、ゴールラインの外は`start_goal_line_restart`でゴールキックかコーナー。Pythonと同じく場外になった刻みのうちに開始）。再開準備中の刻みは、Pythonの`update_step`と同じく時計を止め、`update_throw_in`→`update_set_piece`の順に一つだけ呼んで終えます。キック開始後に`approach`だけ残った`restart`（`type`が空）は準備中と見なしません。24条件（4辺・最後の接触HOME/AWAY/無し）を境界の刻みから再開準備の全刻みまでPython参照と照合しています（`boundary_restart_tests.gd`）。
 - 完了（得点）: 境界イベント`GOAL`を`BoundaryRestartSystem.resolve`が`GoalSystem.handle_goal`で解決します（得点・得点者名・自信の増減・イベント・`goal_scorers`の末尾8件・案内「GOAL  略称」2.2秒・保留中の監督変更・失点側のキックオフ再配置。再開の準備は始めません）。24条件（得点側・最後の接触が得点側/失点側/無し・既存の得点者0/3/7/8件・交代待ち）をPython参照と照合しています（`goal_tests.gd`）。
+- 完了（他会場の時計）: 再開準備中に止まるのはその試合の時計だけで、他会場を一括停止しないことを検査しました（ver 0.7.100）。`boundary_restart_tests.gd`の`_check_independent_venues`が、同じ入力の`MatchKernel`を二つ作り、片方だけをスローインの準備へ入れて同じ回数STEPします。準備中の会場は`game_time`が止まり`simulation_elapsed`は進むこと、別会場は準備中でなく`game_time`が進むことを確認します。時計は核ごとの`MatchState.clock`にあり、共有の停止状態を持ちません。
 - 残り（当時）: 接触候補（`ball_contact`）の解決器は未配線で、カーネルは従来どおりその刻みで停止します。後に`LooseBallSystem`が`BallContactSystem`を接続したため、既定の刻み表では接触候補を同じ刻みで解決します。`team`・`type`を持たない旧形の準備状態は、従来どおり登録段階（players・decisions・ball）を呼びます。
+- 完了判定（2026-12-23）: #129の完了条件を確認しました。全件Godotテストは41スイートで失敗0です（通し試合の検査の上限調整はPR #218）。実行スモーク（`godot_runner smoke`）は終了コード0です。再開時の時計停止は `boundary_restart_tests.gd`、最後の接触とカード・退場は `foul_tests.gd` で検査します。上の「残り（当時）」の接触候補の解決器は、接続済みです。監督AIは #131 の範囲です。
 
 ## #130 の進捗
 
@@ -82,11 +86,86 @@
 - 解消済み: 交代で入る選手の`venue_role`はチームの値を引き継ぎます（Pythonと一致）。試合開始時に会場区分から両チームの役割を決め、全選手へ写します（`match_setup.gd`の`apply_venue_roles`、検査は`venue_role_tests.gd`の216件）。
 - 実行スモーク（ver 0.7.98）: `godot/tests/match_full_run_tests.gd`が、公開チーム（`teams/kadoka_original_A`のAOBA UNITEDとLOAD SPIn、中立会場、seed 20260101）で`MatchKernel`へ既定の刻み表を登録し、0.05秒刻みでキックオフからFULLTIMEまで通しで進めます。途中で一度も拒否されないこと、ハーフタイムと試合終了のイベント、試合時計が5400秒に達すること、得点が0以上の整数であること、同じseedの2回で得点・イベント列（文と順序）・刻み数が一致することを検査します（例: 12,016刻み・2-1・イベント67件、1試合約30秒）。`godot_runner test`の`run_full_run_checks`から刻み表の検査の直後に実行します。試合全体のPython照合（オラクル）ではなく、得点数や試合内容がPython版と同じ分布になることは未確認です。
 
+- 能力値の対応表（ver 0.7.99）: `scripts/tools/godot_stat_usage.py`が、チーム契約の全能力キーを主キー・行動傾向・旧キーに分け、Godotの試合演算（`godot/scripts/match`・`godot/scripts/core`）とPython版の参照ファイルを[`Godot能力値対応表.md`](Godot能力値対応表.md)へ書き出します。旧キー（Kick・Speed・Stamina・Technique・Jump・Physical）は読込時に主キーへ変換されるため、対応する主キーを表に書きます。`tests/test_godot_stat_usage.py`が、Godotで未参照の主キーが0件であること・表が生成結果と一致することを回帰として検査します。参照の有無を文字列で確かめる静的な検査であり、能力値の作用の強さがPython版と同じかは関数ごとの照合（各`*_tests.gd`）に任せます。
+- 知性の判断差と密集抑制の指標（ver 0.7.102）: `scripts/tools/godot_intelligence_fixture.py`がPython版の判断式と実エンジンから参照値を作り、`godot/tests/intelligence_tests.gd`が一致（誤差1e-9）と方向性を検査します。`godot_runner test`に組み込みました。
+  - 判断差: seed 123・12,000回の二択で、正解数がPythonと一致し、知性0・0.5・1の順に正しく選びます（僅差0.08では高低の差が0.25超、明白な差0.20では低くても0.78超）。自陣の危険罰則は知性とともに大きくなります。
+  - 密集抑制: 保持者から165未満の味方0〜7人で混雑が0から1へ単調に上がります。混雑が3人以上で増えるほど、順位2の選手の目標はレーンへ大きく広がります。候補位置を味方0〜2人が占有するほどサポート価値が下がり、下げ幅と味方からの押し離し量は知性1が知性0より大きくなります。
+  - 画面非依存: 判断は`godot/scripts/match`のNodeを持たない型と`MatchState`のデータだけで行います。
+  - 限界: 指定した配置と判断関数の指標です。試合全体の行動分布の比較は #142・#143 で扱います。
+
 ## #131 の進捗
 
 - 完了（#131 監督AI）: Pythonの`manager_system.py`（`review_interval`・`tactic_target`・`choose_tactic`・`substitution_fatigue_threshold`）を`manager_decision_rules.gd`へ、`ManagerProfile`と`match_engine.manager_profile`を`manager_profile.gd`へ、`update_manager_ai`・`review_manager_team`・`role_rating`・`bench_role_rating`を`manager_ai_system.gd`へ移植しました。乱数は試合の一本をPythonと同じ順で消費します。待ちの適用（戦術の切替・交代の実行）は既存の`SubstitutionSystem.apply_pending_manager_changes`を流用し、二重に書いていません。`team_progress`は`PassDecisionSystem.team_progress`が既にあります。
 - 照合: `scripts/tools/godot_manager_fixture.py`が実Pythonエンジンで360条件（全戦術・各積極性と知性・空白だけの監督名・疲労と会場補正・控えの欠損や不正値・待ちの有無・交代回数・更新の連続）と判断式の単体960条件を作り、`manager_ai_tests.gd`が誤差1e-9で照合します（失敗0、乱数の次値も比較）。
 - 配線: `match_tick_schedule.gd`の`players`段階で、Pythonと同じ位置（タイマー減算の後・保持加算の前）へ登録しました。未配線は`update_pending_kick`のみでしたが、後に#128で`decisions`段階へ配線済みです。
+- 完了判定（確認済み）: 条件ごとの根拠は次のとおりです。
+  - 判断能力: 知性0..1を含む単体960条件と360条件の照合に加え、同じ状況を20通りの種で評価し、知性1は判断が一通り、知性0は複数通りになることを`manager_ai_tests.gd`で確認します。
+  - 交代の制約: 3回まで成功し4回目は拒否され、名簿は変わりません。3回使った後は監督も交代を準備しません。退場した選手は下げられません。GKを含む交代で人数とGK枠の数は変わりません（同じ検査）。
+  - 時計と適用タイミング: 通常更新で決まった戦術と交代はその場では適用されず、スローインの開始で適用されます。再開準備中は試合時計が止まり、監督AIは走りません（同じ検査）。セットプレー・スロー・得点での適用のPython照合は`set_piece_tests.gd`・`throw_in_tests.gd`・`goal_tests.gd`です。
+  - Snapshotとイベント: 適用後の`MatchKernel.observe()`に新しい戦術と入った選手が出て、準備・戦術・交代のイベントが順に並びます（同じ検査）。
+- 完了判定（未確認・対象外）: 交代回数と待ちはv1の観測契約（[`試合境界契約.md`](試合境界契約.md)）に無いため、Snapshotには含めません。試合全体のPython照合は#143の範囲で未実施です。GKを場の選手の控えと交代させない制限はPythonに無く、追加していません。
+
+## #132 の進捗
+
+- 完了判定（#132 スキル定義・発動・却下・クールダウン基盤）: 次の3条件を、実Godotの検査とPython参照で確かめました。
+  - 未保有・判定失敗・連続発動（クールダウン・検討間隔）・実行中・スタミナ不足・GK専用の非GKで効果が発生しない: `godot/tests/skill_tests.gd` の却下検査（`refused:` の診断名で、発動しないことと発動集計が増えないことを確認）。`scripts/tools/godot_skill_fixture.py` の `make_refusal_cases` が7理由を決定的に作り、理由ごとに同じ種・同じ状況で妨げている条件だけを外した対照ケース（`control_for`）が発動することを `skill_tests.gd` の `control_fires` で検査します。`tests/test_godot_fixtures.py` の `test_skill_fixture_covers_refusal_reasons_probability_and_aliases` が理由の網羅・却下の結果・対照の発動を確認します。変異確認: スタミナ判定を無効にした変異は却下ケースの発動で検出し、クールダウン判定を `should_activate` だけで無効にした変異は `Player.activate_skill` の判定で却下が保たれるため検出しません（両方の判定を外した変異は検出）。
+  - 全40スキルと旧名称に対応するコマンドと分類がある: `skill_tests.gd` の `table.size`・`table.<スキル名>.command|cooldown|weight` 検査。旧名称は `aliases` 検査で、`godot/data/team_contract.json` の `skill_aliases` と Python の `LEGACY_SKILL_ALIASES` が完全一致することを確かめ、各旧名称の新名称が `SkillRules.COMMAND` にあることを検査します。
+  - 強力なスキルの低確率と知性による判断差: `skill_tests.gd` の `probability(...)` 検査（知性・状況・実行の18組について基礎確率と全40スキルの重み付き確率をPythonと照合）、`intelligence.discriminates`（同じ状況で知性が高い方が基礎確率が高い）、`strong.rare`（フューチャーリードの重み付き確率が1%未満で、スプリントキャリーより低い）。
+- 追加した検査: 却下理由の明示、確率表、旧名称の対応。既存の検査は発動判定の結果をPython参照と比べるものでしたが、却下理由ごとの網羅と確率の順序は検査していませんでした。
+- 変更の範囲: 検査とfixtureのみです。スキルの数値・式・乱数の消費順は変えていません。Godot側の旧名称互換は既存の`team_payload_decoder.gd`（`TeamContract`の別名表）を使います。
+- 検証: 実Godot（4.7.2、`run_skill_checks`）で `KADOCALCIO_SKILL_TESTS: 23056 assertions, 0 failures`（終了コード0）。Python側は `tests/test_godot_fixtures.py`・`tests/test_skill_name_migration.py`・`tests/test_intelligence_scaling.py` の関連10件が成功。全件のGodotテストは実行していません（CIが行います）。
+- 範囲外: 個別スキルの効果本体は、次の「#133・#134 の進捗」で扱います。
+
+## #133・#134 の進捗
+
+- 完了判定（個別スキルの効果）: 全40スキルの効果を、対応する系の試合処理へ接続しました。シュート・パス系はキックの解放・結果判定・浮き球・セットプレー、守備・ドリブル・GK・状態系は移動・接触・タックル・保持者の判断・セーブが担当します。
+- 今回つないだ効果: 「不動の体幹」は処理だけがあり、通常の試合から呼ばれていませんでした。`PlayerContactSystem.resolve`が既定で使い、弾き飛ばしに耐える判定をPythonと同じ式・同じ乱数の順で行います。
+- 照合: 効果はPythonの実エンジンが作るfixtureと実Godotの結果を、位置・状態・乱数の状態まで比べます。`tests/test_godot_fixtures.py`は、効果を比べる8種のfixtureの生成中に、全40スキルが1回以上実際に発動したことを確認します。発動判定だけを調べる`godot_skill_fixture.py`は数えません。発動しないスキルがあると、その名前を出して失敗します。
+- 今回加えた条件: 「スイーパーキーパー」はどのfixtureでも発動していなかったため、発動して攻撃参加する条件と、参加中に相手が近づいて自陣へ戻る条件を、`godot_movement_fixture.py`へ足しました。
+- 接続漏れの検出: `tests/test_godot_skill_coverage.py`は、各スキルが表の定義以外の試合処理から参照されていることを確認します。
+- 捕球禁止: 強力なシュートの`catch_forbidden`は`shot_release_system.gd`が設定し、GKの接触とセーブのfixtureで照合します。
+- 能力値: スキルは試合中の一時的な状態だけを変え、選手定義の能力値は書き換えません。
+- 範囲外: 発動時の演出と音、旧Python版を含む数値バランスの変更は行っていません。
+
+## #136 の進捗
+
+- 完了（第一段・日程と順位表）: 総当りの組合せ、節日の割当て、複数所属チームの日程衝突の解消、入替戦の日、順位表の計算を、Node無しの`league_schedule_rules.gd`と`league_standings_rules.gd`へ移植しました。詳細は[Godotリーグ進行](Godotリーグ進行.md)です。
+- 照合: `scripts/tools/godot_league_schedule_fixture.py`がPythonの結果（総当り22・入替戦日40・日程96・順位144ケース）を作り、`league_schedule_tests.gd`が307検査で照合します（失敗0）。
+- 完了（第二段・トーナメント・入替戦・日付進行）: トーナメントの組合せと進行、入替戦の作成と結果、日付進行、結果記録、年度切替を、`league_tournament_rules.gd`・`league_promotion_rules.gd`・`league_season_progress.gd`・`league_season_state.gd`へ移植しました。保存はせず、変更の有無を代用品の保存回数で比べます。
+- 照合（第二段）: `scripts/tools/godot_league_season_fixture.py`が実際のPythonメソッドから24シナリオ・752操作の結果を作り、`league_season_tests.gd`が2620検査で照合します（失敗0）。
+- 完了（第三段・セーブ）: 形式の移行、状態との相互変換、一覧の診断、読込・保存・新規作成・削除、移行前のバックアップ、チームスナップショットの作成と復元を移植しました。壊れたセーブは上書きしません。
+- 照合（第三段）: `scripts/tools/godot_league_save_fixture.py`が一時フォルダで実際の`LeagueManager`を動かし、`run_league_save_checks.gd`が照合します。Godotが書いたセーブはPythonで読み直して確かめます。
+- 性能（第三段の続き）: 大きなセーブのJSONの読み書きを、正規表現による一括の字句検査と、断片の一括連結で速くしました。約7.3MBのセーブで、`load_save` は約13.1秒から約4.7秒になりました（詳細は[Godotリーグ進行](Godotリーグ進行.md)の「性能」）。
+- 完了（第四段・リーグ編集とテンプレート）: 開幕前後の編集を`league_editing.gd`（`LeagueEditing`）へ、テンプレートの一覧・読込み・保存・作成・改名・削除を`league_template_files.gd`（`LeagueTemplateFiles`）へ移植しました。失敗の返し方は関数で異なります。`LeagueEditing`の編集操作は失敗を文字列で返し、成功は空文字です。`LeagueTemplateFiles`の`load_template`・`save_template`・`create_template`は成功でも失敗でもDictionaryを返し、`ok`と`error`で判定します。`rename_template`・`delete_template`は文字列を返し、空なら成功です。テンプレートの書込みは`TeamFileStore.write_text_atomic`で、Pythonと同じく改行無し・Windowsで`CRLF`にします。
+- 移植した編集操作: リーグの追加・改名・削除・上位リーグ設定（`cycle_upper_league`を含む）、所属・優先リーグの割当て、大会の追加・改名・削除・設定、大会の対象リーグの切替え、試合日の変更、開幕済みの判定です。
+- 移植していない操作: 選択・表示の切替え（`toggle_league`、`toggle_tournament`、`toggle_watch`）と、チームファイル側の名前の一括書換え（`rename_team_reference`）です。どちらも画面または別の経路の責務で、この段の対象外です。
+- 照合（第四段）: `scripts/tools/godot_league_editor_fixture.py`が一時フォルダでPythonの`LeagueManager`とテンプレート関数を動かし、`godot/tests/run_league_editor_checks.gd`が操作列ごとに状態・結果文言・保存回数・書かれたファイルを照合します。検査は398件、失敗0です。
+- 既知の差（意図して残した差）: Pythonの`json.load`は標準外のJSONも読みますが、Godotは厳格に読みます。Pythonの例外文は、Godot側では固定の日本語文言に置き換えます。テンプレートが無い時の文言は「テンプレートが見つかりません」に統一します。
+- Pythonの指摘（直さず報告のみ）: 所属の振替えで、チームの`league`が空のままになります（`delete_league`。再現済み。所属は「Aリーグ」になり、`choices_by_id`の`league`は空です）。テンプレートIDは英数字と`_-`以外を黙って削除します（`../ok1`は`ok1.json`になり、ファイルの中と一覧のIDは`../ok1`のままです。再現済み）。
+- Pythonと同じにした注意点（Python側を動かして確認済み）: `configure_tournament`は、途中の検査で失敗しても、それまでに変えた値がメモリ上に残ります。画面から呼ぶ時は、全ての値を確かめてから渡します。
+- 確認して問題が無かった点: `rename_tournament`は`tournament_progress`の鍵を直接は直しませんが、続けて行う日程の作り直しで全体が作り直されるため、古い名前は残りません。
+- 完了（第五段・描画なしの1試合）: 試合の種の計算、1試合の計算、結果の記録を`league_match_simulator.gd`（`LeagueMatchSimulator`）へ移植しました。消化済みの試合は計算し直さず、最後まで進まなかった試合は記録しません。
+- 照合（第五段）: 種は`scripts/tools/godot_league_match_fixture.py`が作るPythonの結果と照合します。得点や統計がPythonの同じ試合と一致するかは、まだ照合していません。
+- 完了（第六段・セーブを選ぶ画面）: メニューの「リーグ戦を開始」で、セーブの一覧・新規開始・途中から再開・2回押しの削除を行う画面を`league_start_session.gd`（`LeagueStartSession`）と`league_start_view.gd`（`GodotLeagueStartView`）へ移植しました。画面を開くだけではファイルを書きません。`godot/tests/league_start_screen_tests.gd`が一時フォルダで操作を確かめます。
+- 未移植: リーグを進める画面（順位表・日程・日付進行の操作）です。複数の試合の並列処理・時計の同期・進み具合の表示は#137で扱います。このため #136 は続行中です。
+
+## #138 の進捗
+
+- 完了（第一段・編集サービス）: 画面に依存しない編集処理を移植しました。入力の正規化は`team_editor_normalizer.gd`、保存前の検証は`team_editor_validator.gd`、フォーメーションの割当は`team_editor_formation.gd`、ファイル名とフォルダ名の安全化は`team_editor_filename.gd`です。GUIとCLIが同じ処理を使えるよう、Nodeと入出力を持ちません。
+- 定義の正本: 必須項目・表示項目・配置表の正本はPythonです。`scripts/tools/godot_team_editor_contract.py`が`godot/data/team_editor_contract.json`へ導出し、古い場合は検査が止まります。能力値の換算は`StatScale`の1か所だけで行います。
+- 照合: `scripts/tools/godot_team_editor_fixture.py`がPythonの結果を作り、`team_editor_tests.gd`が374検査で照合します（失敗0）。入力を書き換えないことも確認します。
+- 既知の差: Godotは`11`と`11.0`を区別できません。`11.0`・`-0.0`・`1e16`以上の実数・配列や辞書を文字にした時の表記も、Pythonと異なります。差はfixtureの`known_differences`に分けて検査します。通常の保存データは整数と文字列なので、影響するのは手で書き換えたJSONだけです。
+- 完了（第二段・ファイル操作）: チームJSONの保存・改名・フォルダ移動・削除・フォルダ内の一覧を、画面に依存しないサービスへ移植しました。`team_file_store.gd`がPython参照の`save_editor_payload`・`delete_team_file`・`scan_team_directory`・`scan_team_files`を、`team_identity.gd`が永続IDと旧パスIDの別名を、`team_reference_updater.gd`が旧IDの置換を担当します。新規IDの生成は差し替え可能にし、試験で固定します。
+- 安全の条件: 操作はチームフォルダの中だけに限り、`..`・絶対パス・ドライブ指定・JSON以外の拡張子・途中のリンク（ジャンクションを含む）を拒否します。保存は未使用名の一時ファイルへ書き、読み直して内容の一致を確かめてから置き換えます。既存のファイルは保存先に置いたまま未使用名の複製へ写して内容の一致を確かめ、新しい内容の改名に成功してから複製を消します。改名に失敗して保存先が残っていれば、一時ファイルと複製を消して元の内容のまま失敗を返します。保存先が先に消されていた時は、複製を保存先へ戻します。戻せなかった時は元の内容が残る複製と一時ファイルの場所を`leftover`・説明文で返し、どちらも消しません。複製の削除だけが失敗した時は保存を成功とし、残した複製を`leftover`で返します。改名は新しいファイルの保存が成功してから旧ファイルを消します。旧ファイルは、新しい名前が一覧で同じ実体と判定できる時（大文字小文字だけの違いでWindowsのように一つしか残らない時）だけ消しません。大文字小文字だけ違う二つの名前が一覧に並ぶ環境では別のファイルとして扱い、上書きしません。消す前に、元がファイルとして存在することを確かめます（フォルダは消しません）。元が無い・フォルダの時は何も書かずに失敗します。同名の別ファイルは`名前 (2).json`のように番号を付けます。旧ID置換は呼び出し元が渡したファイルだけを対象にし、読めない・書けないファイルは理由を付けて返します。
+- 照合: `scripts/tools/godot_team_file_fixture.py`が一時フォルダでPythonの実処理を動かし、`team_file_store_tests.gd`が181検査で同じ操作をGodotで行って照合します（失敗0）。隠し項目（先頭のドットと Windows の隠し属性）は一覧に含め、Pythonと一致させます（`hidden_file_is_listed`・`hidden_folder_is_scanned`）。Godot の既定の列挙は隠し項目を含まないため、列挙では `include_hidden` を明示します。リンクの4検査は、Windowsで権限によりリンクを作れない時は飛ばして件数を出し、Linux CIでは必ず実行して失敗を検出します。書式はPythonの`json.dump(indent=2, ensure_ascii=False)`と同じ文字列で比べ、キーの順・日本語・改行のエスケープまで確かめます。保存したファイルは既存の`TeamJsonRepository`で読めることも確かめます。
+- 既知の差（第二段）: 整数値の実数は整数の表記で書きます（`11.0`は`11`）。Godotの読込は整数と実数を区別しないためです。読込失敗の説明文は、Pythonの解析器の文言と一致しません。リンクはルートの内側を指すものも拒否します（Pythonは内側への参照を受け入れることを実測で確認）。大文字小文字だけの改名は、同じ実体を消さない設計です（Pythonも今回の観測では残りました）。フォルダ名（`A.json/`）や壊れたリンクの名前は使用中として数え、`A (2).json`を選びます（Pythonの`path.exists()`と同じ）。保存元・削除対象の最後の項目がリンクなら拒否します。移行用の決定的ID（UUID5）は、保存の経路では使われないため移植していません。
+- 既知の差（第二段・書き込み）: 元のファイルが無い、またはフォルダの時、Godotは何も書かずに失敗します。Pythonは新しいファイルを書いてから元の削除で失敗するため、新しいファイルが残ります（`save_missing_or_folder_source`で照合）。Pythonも`scripts/core/atomic_file.py`で一意な一時名（`.<16桁の16進>.tmp`。長いチーム名でもファイル名の上限を超えないよう、保存先の名前を含めません）を作るため、一時名がフォルダなどで塞がれていても書込みは失敗せず、Godotと同じく未使用の一時名を選びます。この失敗は試験fixtureに含めず、複製・改名・戻しの失敗は`team_file_store_tests.gd`で複製と改名を差し替えて確かめます。削除は、フォルダを指定すると失敗します（Pythonも失敗するため一致）。
+- 完了（第三段・ひな形と修復）: 新規チームのひな形（初期・ランダム・目標値の3モード）と選手の追加を`team_editor_template.gd`へ、壊れたチームの修復を`team_editor_repair.gd`へ移植しました。生成プロファイルの配分は`team_editor_profile.gd`です。乱数は`PythonRandomStream`で引数として受け取り、Pythonと同じ消費順にします。
+- 照合（第三段）: `scripts/tools/godot_team_repair_fixture.py`がPythonの`create_team_template`・`add_default_player`・`repair_payload`の結果と、その後の乱数の値を作り、`run_team_repair_checks.gd`が628検査で照合します（失敗0）。修復の場合分けは59件、ひな形は合成データだけで作ります（ひな形175件、目標値の境界1e20・-1e20・2979.7を含む、選手追加3件、保存の往復6件。辞書でない入力の修復結果4件は、修復し直したものを保存して読み直し、能力値が変わらないことを確かめます）。チームの保存と読込は、`TeamFileStore`で一時フォルダへ保存し`TeamJsonRepository`で読めることを確かめます。
+- 既知の差（第三段）: `TeamEditorNumber.py_text`は整数値の実数を整数の表記で書きます（`2.0`は`2`）。Pythonの`str(2.0)`は`2.0`です。そのため、選手IDや名前、戦術などに小数の整数値を手で入れたJSONでは、修復の出力が一致しません（fixtureには未収録。通常の保存データは文字列か整数で、影響しません）。能力の`1e999`などの入力では、既存の正規化が`Exponent too high`の警告を出しますが、結果はPythonと一致します。
+- 完了（画面の第一段）: `team_editor.tscn` で、フォルダ移動、選択、ひな形からの新規作成、読めないファイルの理由表示、確認付きの削除、チーム情報・選手・能力値・スキル・陣形ひな形の編集、検証と自動修正、保存と改名、未保存の確認を行えます。状態と操作は画面から分け、`team_editor_session_tests.gd` と `team_editor_screen_tests.gd` で確かめます。詳細は[Godotチームエディタ](Godotチームエディタ.md)です。
+- 完了（画面の続き）: 陣形のクリック・ドラッグ・キーボード配置、ユニフォームの描画編集とプレビュー・色の抽出、増減ボタンの長押し、ランク指定の目標値を実装しました。ユニフォームの色見本は、Python正本の`editor_options.json`から`godot_team_editor_contract`が導出した`editor_options.uniform_palette`を読み、画面に色を直書きしません。詳細は[Godotチームエディタ](Godotチームエディタ.md)です。
+- 残件: 実OSの日本語入力の手動確認、チームチューナー（#140）です。このため #138 は続行中です。
 
 ## 移行時の契約
 

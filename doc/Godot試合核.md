@@ -72,3 +72,7 @@ Python側は `MatchSession(..., rng_factory=MatchRandomAudit)` で開発用監�
 保存出力は `user_data/logs/godot/match_kernel/{fixture,diff}.json`。ネイティブtraceは毎回新しい一時出力を使い、照合後に片付ける。`execution: simulation` は基盤を実行した意味、`scope: simulation_observations` はこの短い観測の一致。**`kernel_parity: not_evaluated` は維持**し、50tickの一致を全試合・AI・セーブ・90会場性能の互換認定にしない。Windows/Linux CIは同じ実エンジン入口を使用する。
 
 #125の弾道/境界/接触候補の接続は [`Godotボール物理.md`](Godotボール物理.md)。次は #126 の移動/スタミナ/ジャンプ/フィジカルを、この状態/固定更新/乱数へ接続する。接触の成否は#128、得点確定と再開は#129へ残す。
+
+### 連携相手の参照（選手間の弱参照）
+
+連携相手 `PlayerBodyState.combination_partner` は `WeakRef` で保持する。連携した2人が互いを強参照すると輪になり、試合を捨てても RefCounted が解放されないため（修正前は種1100・200刻みで30オブジェクトが残った）。選手はチーム状態（`TeamState.players`）が強参照で持つので、試合中に相手が消えることはない。呼出し側は従来どおり `combination_partner` を読み書きする。検査は `godot/tests/match_release_tests.gd`。

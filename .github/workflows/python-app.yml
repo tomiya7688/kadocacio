@@ -27,6 +27,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 変更範囲の基準コミットを手元に置くため、全履歴を取得する。
+          fetch-depth: 0
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
@@ -46,6 +49,12 @@ jobs:
 
       - name: Verify installed dependencies
         run: python -m pip check
+
+      - name: Check changed Python formatting
+        env:
+          # PRは基準SHA、pushは更新前SHA。空や全ゼロならモジュール側でHEAD^を使う。
+          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python -m scripts.tools.check_changed_format --base "$FORMAT_BASE"
 
       - name: Run repository checks
         run: python -m scripts.tools.static_analysis.run_all --keep-going

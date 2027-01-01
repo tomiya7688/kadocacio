@@ -144,6 +144,16 @@ func _below(limit: int) -> int:
 
 
 # {
+#   責務: [randrange: 0以上limit未満の整数を、Python の randrange(limit) と同じ棄却法で返します]
+#   処理: [1: limitが正の整数であることを確かめます; 2: 内部の棄却法で値を引きます]
+#   引数: [limit: 上限（含まない）。正の整数]
+#   戻り値: [int: 0以上limit未満の整数]
+# }
+func randrange(limit: int) -> int:
+	return _below(limit)
+
+
+# {
 #   責務: [uniform: 有限の両端を持つ区間へ一様乱数を写す]
 #   処理: [1: 両端が有限か検証する; 2: 一回のrandomを区間へ線形変換する]
 #   引数: [minimum: 区間の始点; maximum: 区間の終点。始点より小さくてもよい]
@@ -177,6 +187,54 @@ func choice(values: Array) -> Variant:
 	# 配列の並べ替えや追加のrandom呼出しをせず、参照順を固定する。
 	assert(not values.is_empty())
 	return values[_below(values.size())]
+
+
+# {
+#   責務: [shuffle: CPythonのrandom.shuffleと同じ乱数消費順で配列をその場で並べ替えます]
+#   処理: [1: 末尾の添字から先頭へ向けて順に、0以上の添字を一様に選びます; 2: 選んだ要素と入れ替えます]
+#   引数: [values: 並べ替える配列。その場で書き換えます]
+#   戻り値: [void: valuesの並びを変更します]
+# }
+func shuffle(values: Array) -> void:
+	# 添字1から末尾までを逆順に回し、Pythonと同じ_below呼出し順を保ちます。
+	for i: int in range(values.size() - 1, 0, -1):
+		var j: int = _below(i + 1)
+		var held: Variant = values[i]
+		values[i] = values[j]
+		values[j] = held
+
+
+# {
+#   責務: [sample: CPythonのrandom.sampleと同じ乱数消費順で重複なしの部分集合を選びます]
+#   処理: [1: 要素数が小さい場合は候補のコピーを詰め替えて選びます; 2: 大きい場合は選択済みの添字を引き直して選びます]
+#   引数: [values: 候補の配列。変更しません; count: 選ぶ個数。0以上values.size()以下]
+#   戻り値: [Array: 選ばれた要素を選択順に並べた配列]
+# }
+func sample(values: Array, count: int) -> Array:
+	var n: int = values.size()
+	assert(count >= 0 and count <= n, "Sample count must fit the population")
+	var result: Array = []
+	result.resize(count)
+	# CPythonの閾値計算と同じく、大きな個数では集合側の表を広げます。
+	var setsize: int = 21
+	if count > 5:
+		setsize += 1 << (2 * ceili(log(3.0 * count) / log(4.0)))
+	if n <= setsize:
+		var pool: Array = values.duplicate()
+		for i: int in count:
+			var j: int = _below(n - i)
+			result[i] = pool[j]
+			# 未選択の要素を空いた位置へ移し、次の候補から外します。
+			pool[j] = pool[n - i - 1]
+	else:
+		var selected: Dictionary = {}
+		for i: int in count:
+			var j: int = _below(n)
+			while selected.has(j):
+				j = _below(n)
+			selected[j] = true
+			result[i] = values[j]
+	return result
 
 
 # {

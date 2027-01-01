@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Sequence
@@ -51,14 +52,31 @@ def engine_command(engine: Path, project: Path, *args: str) -> list[str]:
     return [str(engine), "--path", str(project), *args]
 
 
+# {
+#   責務: [_print_safely: 標準出力の文字コードで表せない文字があっても、落ちずに出力します]
+#   処理: [1: 表せない文字だけをbackslashreplaceで置き換えます; 2: 出力します]
+#   引数: [text: 出力する文字列; end: 末尾に付ける文字列]
+#   戻り値: [None: 標準出力へ書きます]
+# }
+def _print_safely(text: str, end: str = "\n") -> None:
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), end=end)
+
+
+# {
+#   責務: [run_checked: Godotを実行し、終了コード・エラー行・完了の印で成否を判定します]
+#   処理: [1: 実行して出力を表示します; 2: 終了コードとエラー行を調べます; 3: 完了の印を確かめます]
+#   引数: [command: 実行する引数列; timeout: 制限時間（秒）; markers: 出力に必要な印]
+#   戻り値: [int: 成功は0、失敗は非0]
+# }
 def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
     """Godot can log import/script errors and still exit 0; fail on either."""
     result = subprocess.run(
         list(command), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=timeout, check=False,
     )
-    print(result.stdout, end="")
-    print(result.stderr, end="")
+    _print_safely(result.stdout, end="")
+    _print_safely(result.stderr, end="")
     output = result.stdout + result.stderr
     if result.returncode or ERROR_LINE.search(output):
         return result.returncode or 1
@@ -110,8 +128,239 @@ def run_smoke(engine: Path, project: Path, timeout: float, headless: bool) -> in
 
 
 # {
+#   責務: [_run_league_season_check: リーグ進行の照合を隔離fixtureで実行し、原本の不変を確かめます]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: 実行の後で原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: Godot照合の終了コード（成功は0）]
+# }
+def _run_league_season_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_season_fixture import write_fixture as write_league_season_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    # リーグ進行のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合します。
+    oracle, fingerprints = write_league_season_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_season_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SEASON_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_league_team_history_check: チーム別戦績の読み出しを隔離fixtureで照合し、原本の不変を確かめます]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: 実行の後で原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: Godot照合の終了コード（成功は0）]
+# }
+def _run_league_team_history_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_team_history_fixture import write_fixture as write_team_history_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_team_history_fixture()
+    try:
+        return run_checked(
+            engine_command(
+                engine,
+                project,
+                "--headless",
+                "--script",
+                "res://tests/league_team_history_tests.gd",
+                "--",
+                "--oracle",
+                str(oracle),
+            ),
+            timeout,
+            ("KADOCALCIO_LEAGUE_TEAM_HISTORY_TESTS:",),
+        )
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_league_save_check: リーグのセーブ処理を隔離fixtureで照合し、Godotの保存をPythonで読み返します]
+#   処理: [1: 参照fixtureを隔離領域へ書きます; 2: Godotの照合を実行します; 3: Godotが書いたセーブを参照で読み返し、原本の指紋を照合します]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: 成功は0、照合か読み返しの失敗は非0]
+# }
+def _run_league_save_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_save_fixture import verify_godot_saves, write_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_fixture()
+    try:
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_league_save_checks.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SAVE_TESTS:",))
+        if status:
+            return status
+        document = json.loads(oracle.read_text(encoding="utf-8"))
+        problems = verify_godot_saves(oracle.parent / "godot_saves", document)
+        for problem in problems:
+            _print_safely(f"FAIL: {problem}")
+        return 1 if problems else 0
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_team_editor_check: チーム編集処理の照合を隔離fixtureで実行し、原本の不変を確かめます]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_editor_tests.gd を実行します; 3: 実行の前後で原本の指紋を照合します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_editor_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_editor_fixture import write_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    # 編集用のfixtureは隔離フォルダへ書き、書き出し後の検査で原本の不変を照合してから終了します。
+    oracle, fingerprints = write_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_editor_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_EDITOR_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_team_rank_check: 能力ランクの換算と目標値の換算をPython参照のfixtureで照合します]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_rank_tests.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_rank_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_rank_fixture import write_fixture as write_rank_fixture
+
+    # 入力は契約とPython参照の値だけで、チーム原本は開かないため指紋の照合は行いません。
+    oracle = write_rank_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/team_rank_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_RANK_TESTS:",))
+
+
+# {
+#   責務: [_run_team_file_check: チームファイル操作の照合を隔離fixtureで実行し、原本の不変を確かめます]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_file_store_tests.gd を実行します; 3: 実行の前後で原本の指紋を照合します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_file_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_file_fixture import write_fixture as write_team_file_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    # チームファイル操作のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合してから実行します。
+    oracle, fingerprints = write_team_file_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_file_store_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_TEAM_FILE_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [_run_team_repair_check: チームのひな形・選手追加・修復の照合を、合成データの隔離fixtureで実行します]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: run_team_repair_checks.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_team_repair_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_repair_fixture import write_fixture as write_repair_fixture
+
+    # 入力は合成データだけで、チーム原本の場所は開かないため指紋の照合は行いません。
+    oracle = write_repair_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_team_repair_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_REPAIR_TESTS:",))
+
+
+# {
+#   責務: [_run_formation_uniform_check: 陣形とユニフォームの編集・入出力をPython参照のfixtureで照合する]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_formation_uniform_tests.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def _run_formation_uniform_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_formation_uniform_fixture import write_fixture as write_formation_fixture
+
+    # 入力は合成データと隔離フォルダだけで、チーム原本や実ユニフォームは開きません。
+    oracle = write_formation_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/team_formation_uniform_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_FORMATION_UNIFORM_TESTS:",))
+
+
+# {
+#   責務: [_run_team_screen_check: チームエディタの状態と画面の検査を、一時フォルダだけを使って順に実行します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: 状態、画面の順に実行し、失敗した時点で返します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、最初の非0終了コード]
+# }
+def _run_team_screen_check(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="team-editor-", dir=output_root) as temporary:
+        for script, marker in (
+            ("team_editor_session_tests.gd", "KADOCALCIO_TEAM_EDITOR_SESSION_TESTS:"),
+            ("team_editor_screen_tests.gd", "KADOCALCIO_TEAM_EDITOR_SCREEN_TESTS:"),
+            ("team_formation_screen_tests.gd", "KADOCALCIO_FORMATION_SCREEN_TESTS:"),
+        ):
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", f"res://tests/{script}", "--", "--data-root", temporary,
+            ), timeout, (marker,))
+            if status:
+                return status
+    return 0
+
+
+# {
+#   責務: [run_uniform_preview_checks: ユニフォームの試合表示プレビュー・色の抽出・増減ボタンの長押しの検査を、一時フォルダだけを使って実行します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: team_uniform_preview_tests.gd を --data-root 付きで実行します; 3: 検査の終了コードを返します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒（最低180秒）]
+#   戻り値: [int: 成功0、失敗は終了コード]
+# }
+def run_uniform_preview_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="uniform-preview-", dir=output_root) as temporary:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/team_uniform_preview_tests.gd",
+            "--", "--data-root", temporary,
+        ), max(timeout, 180.0), ("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",))
+
+
+# {
+#   責務: [_run_team_parser_checks: チームの検証・復号・保存庫の3検査を順に実行します]
+#   処理: [1: 検証、復号、保存庫の順にスクリプトを実行; 2: 失敗した時点で終了コードを返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、最初の非0終了コード]
+# }
+def _run_team_parser_checks(engine: Path, project: Path, timeout: float) -> int:
+    for script, marker in (
+        ("team_payload_validation_tests.gd", "KADOCALCIO_TEAM_VALIDATION_TESTS:"),
+        ("team_payload_decoder_tests.gd", "KADOCALCIO_TEAM_DECODER_TESTS:"),
+        ("team_json_repository_tests.gd", "KADOCALCIO_TEAM_REPOSITORY_TESTS:"),
+    ):
+        status = run_checked(engine_command(
+            engine, project, "--headless", "--script", f"res://tests/{script}",
+        ), timeout, (marker,))
+        if status:
+            return status
+    return 0
+
+
+# {
 #   責務: [run_team_checks: チーム関連のGodot検査を、オラクル後の原本検査と合わせて順に実行する]
-#   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ追加の3検査を順に実行]
+#   処理: [1: オラクルを生成し team_data_tests を実行; 2: finally で原本の不変性を確認; 3: 失敗がなければ後続の検査を順に実行]
+#   補足: [後続の検査は、検証・復号・保存庫・編集・チームファイル・修復・陣形とユニフォーム・編集画面の順です]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
 #   戻り値: [int: 全検査成功0、最初の非0終了コードをそのまま返す]
 # }
@@ -128,18 +377,98 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         assert_sources_unchanged(fingerprints)
     if status:
         return status
-    for script, marker in (
-        ("team_payload_validation_tests.gd", "KADOCALCIO_TEAM_VALIDATION_TESTS:"),
-        ("team_payload_decoder_tests.gd", "KADOCALCIO_TEAM_DECODER_TESTS:"),
-        ("team_json_repository_tests.gd", "KADOCALCIO_TEAM_REPOSITORY_TESTS:"),
-    ):
+    status = _run_team_parser_checks(engine, project, timeout)
+    if status:
+        return status
+    stages = (
+        _run_team_editor_check, _run_team_rank_check, _run_team_file_check, _run_team_repair_check,
+        _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
+    )
+    for stage in stages:
+        status = stage(engine, project, timeout)
+        if status:
+            return status
+    from scripts.tools.godot_league_schedule_fixture import write_fixture as write_league_schedule_fixture
+
+    # リーグ日程と順位表のfixtureも隔離フォルダへ書き、書き出し後に原本の不変を照合します。
+    oracle, fingerprints = write_league_schedule_fixture()
+    try:
         status = run_checked(engine_command(
-            engine, project, "--headless", "--script", f"res://tests/{script}",
-        ), timeout, (marker,))
+            engine, project, "--headless", "--script", "res://tests/league_schedule_tests.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_SCHEDULE_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+    if status:
+        return status
+    return _first_failure((
+        lambda: _run_league_season_check(engine, project, timeout),
+        lambda: _run_league_team_history_check(engine, project, timeout),
+        lambda: _run_league_save_check(engine, project, timeout),
+        lambda: _run_league_editor_check(engine, project, timeout),
+    ))
+
+
+# {
+#   責務: [_first_failure: 段を順に実行し、最初に失敗した段の終了コードを返します]
+#   処理: [1: 段を順に呼びます; 2: 0以外が出た時点で止めます; 3: 全段が成功なら0を返します]
+#   引数: [stages: 引数なしで終了コードを返す関数の列]
+#   戻り値: [int: 最初の失敗の終了コード。全て成功なら0]
+# }
+def _first_failure(stages: tuple) -> int:
+    for stage in stages:
+        status = stage()
         if status:
             return status
     return 0
 
+
+# {
+#   責務: [_run_league_editor_check: リーグの編集操作とテンプレートの読み書きを、一時フォルダのPython参照fixtureで照合します]
+#   処理: [1: 参照の操作列を書き出し原本の不変を確かめます; 2: Godotの検査を実行します; 3: 原本の指紋を照合します]
+#   引数: [engine: Godotの実行ファイル; project: Godotプロジェクト; timeout: 秒数の上限]
+#   戻り値: [int: 成功は0、照合の失敗は非0]
+# }
+def _run_league_editor_check(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_editor_fixture import write_fixture as write_league_editor_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_league_editor_fixture()
+    try:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_league_editor_checks.gd",
+            "--", "--oracle", str(oracle),
+        ), timeout, ("KADOCALCIO_LEAGUE_EDITOR_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
+
+
+# {
+#   責務: [run_match_view_checks: 3D観戦の進行・座標・HUD・画面遷移を、隔離フォルダで検査します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: match_view_tests.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def run_match_view_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="match-view-", dir=output_root) as temporary:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/match_view_tests.gd",
+            "--", "--data-root", temporary,
+        ), max(timeout, 180.0), ("KADOCALCIO_MATCH_VIEW_TESTS:",))
+
+
+# {
+#   責務: [run_match_release_checks: 試合を途中で捨てた後にオブジェクトが残らないかを、実エンジンで検査します]
+#   処理: [1: match_release_tests.gd を実行します; 2: 完了の印と失敗の有無で結果を判定します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_match_release_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_release_tests.gd",
+    ), max(timeout, 180.0), ("KADOCALCIO_MATCH_RELEASE_TESTS:",))
 
 def run_ui_checks(engine: Path, project: Path, timeout: float, headless: bool) -> int:
     from scripts.tools.godot_ui_contract import check_contract
@@ -285,6 +614,32 @@ def run_slide_checks(engine: Path, project: Path, timeout: float) -> int:
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/slide_tests.gd", "--", "--fixture", str(fixture),
     ), timeout, ("KADOCALCIO_SLIDE_TESTS:",))
+
+
+# {
+#   責務: [run_match_pose_checks: 選手の姿勢の計算がPythonのdraw_playerの投影の点と一致するかを実Godotで検査する]
+#   処理: [1: Pythonの描画の式を多数の入力で動かし参照値を作る; 2: 実エンジンでmatch_pose_tests.gdを実行する; 3: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_match_pose_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_pose_fixture import write_pose_fixture
+
+    fixture = write_pose_fixture()
+    return run_checked(
+        engine_command(
+            engine,
+            project,
+            "--headless",
+            "--script",
+            "res://tests/match_pose_tests.gd",
+            "--",
+            "--fixture",
+            str(fixture),
+        ),
+        timeout,
+        ("KADOCALCIO_MATCH_POSE_TESTS:",),
+    )
 
 
 # {
@@ -588,6 +943,21 @@ def run_movement_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_intelligence_checks: 知性による判断差と密集抑制の指標の参照値を生成し実Godotの演算と照合する]
+#   処理: [1: Pythonの判断式と実エンジンの配置指標でfixtureを生成; 2: 実エンジンでintelligence_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_intelligence_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_intelligence_fixture import write_intelligence_fixture
+
+    fixture, _ = write_intelligence_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/intelligence_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_INTELLIGENCE_TESTS:",))
+
+
+# {
 #   責務: [run_tick_schedule_checks: 毎刻みの配線の呼出し順と未配線の拒否を実Godotで検査する]
 #   処理: [1: 参照fixtureなしで match_tick_schedule_tests.gd を実行（順序と拒否の検査で、試合全体のPython照合ではない）]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -599,20 +969,95 @@ def run_tick_schedule_checks(engine: Path, project: Path, timeout: float) -> int
     ), timeout, ("KADOCALCIO_MATCH_TICK_SCHEDULE_TESTS:",))
 
 
-# 通し試合の検査は試合を2回回すため約60秒かかる。遅い環境でも収まるよう、既定の--timeout(60秒)より長い下限を設ける。
-FULL_RUN_MIN_TIMEOUT = 240.0
+# 通し試合の検査は実測約300秒（2026-12-23、単独実行）かかる。遅い環境でも収まるよう、既定の--timeout(60秒)より長い下限を設ける。
+FULL_RUN_MIN_TIMEOUT = 600.0
 
 
 # {
 #   責務: [run_full_run_checks: 既定の刻み表を登録した試合を、キックオフからFULLTIMEまで通しで進められるかを実Godotで検査する]
-#   処理: [1: 参照fixtureなしで match_full_run_tests.gd を実行（拒否・終了・決定性の検査で、試合全体のPython照合ではない）; 2: 上限秒は max(timeout, FULL_RUN_MIN_TIMEOUT) とし、通し試合2回分（約60秒）が時間切れにならないようにする]
-#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒（下限240秒未満なら240秒に引き上げる）]
+#   処理: [1: 参照fixtureなしで match_full_run_tests.gd を実行（拒否・終了・決定性の検査で、試合全体のPython照合ではない）; 2: 上限秒は max(timeout, FULL_RUN_MIN_TIMEOUT) とし、通し試合の実測約300秒（2026-12-23、単独実行）が時間切れにならないようにする]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒（下限600秒未満なら600秒に引き上げる）]
 #   戻り値: [int: 一致0、拒否・終了条件の不成立やエンジン失敗は非0]
 # }
 def run_full_run_checks(engine: Path, project: Path, timeout: float) -> int:
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/match_full_run_tests.gd",
     ), max(timeout, FULL_RUN_MIN_TIMEOUT), ("KADOCALCIO_MATCH_FULL_RUN_TESTS:",))
+
+
+# 描画なしのリーグ1試合（通し1回を含む）の検査。1試合の計算は数分かかるため、既定の--timeoutより長い下限を設ける。
+LEAGUE_MATCH_MIN_TIMEOUT = 1200.0
+
+
+# {
+#   責務: [run_league_match_simulator_checks: リーグ試合の描画なし計算（種・記録・消化済み・欠落・刻み上限・会場・通し1試合）をPython参照の種のfixtureで検査する]
+#   処理: [1: 種の期待値fixtureを書き出す; 2: Godotの検査を--oracle付きで実行する; 3: 終了コードを返す]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: 検査の終了コード（成功は0）]
+# }
+def run_league_match_simulator_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_match_fixture import write_fixture
+
+    oracle = write_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_match_simulator_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_MATCH_SIMULATOR_TESTS:",))
+
+
+# {
+#   責務: [run_league_start_checks: リーグ戦を開始する画面の一覧・新規・再開・削除・戻るを、一時フォルダだけを使って実Godotで検査する]
+#   処理: [1: ログ領域の下に一時フォルダを作る; 2: 一時フォルダをデータ基準にしてleague_start_screen_tests.gdを実行する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_league_start_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="league-start-", dir=output_root) as temporary:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_start_screen_tests.gd",
+            "--", "--data-root", temporary,
+        ), timeout, ("KADOCALCIO_LEAGUE_START_SCREEN_TESTS:",))
+
+
+# {
+#   責務: [run_league_progress_checks: リーグを進める画面の進行・中止・失敗・切替・年度またぎ・保存失敗・後始末を、一時フォルダだけを使って実Godotで検査する]
+#   処理: [1: ログ領域の下に一時フォルダを作る; 2: 一時フォルダをデータ基準にしてleague_progress_screen_tests.gdを実行する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_league_progress_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="league-progress-", dir=output_root) as temporary:
+        return run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/league_progress_screen_tests.gd",
+            "--", "--data-root", temporary,
+        ), timeout, ("KADOCALCIO_LEAGUE_PROGRESS_SCREEN_TESTS:",))
+
+
+# {
+#   責務: [run_league_auto_checks: リーグのオート進行の規則（Python照合）と進行・停止・失敗・観戦を、一時フォルダだけを使って実Godotで検査する]
+#   処理: [1: Pythonの実コードで参照値を作る; 2: 一時フォルダをデータ基準にしてleague_auto_tests.gdを実行する（観戦の待ちを含むため上限は250秒以上）; 3: 実行の後で原本の指紋を照合する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_league_auto_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_auto_fixture import write_fixture
+    from scripts.tools.godot_team_oracle import assert_sources_unchanged
+
+    oracle, fingerprints = write_fixture()
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="league-auto-", dir=output_root) as temporary:
+            return run_checked(engine_command(
+                engine, project, "--headless", "--script", "res://tests/league_auto_tests.gd",
+                "--", "--data-root", temporary, "--oracle", str(oracle),
+            ), max(timeout, 250.0), ("KADOCALCIO_LEAGUE_AUTO_TESTS:",))
+    finally:
+        assert_sources_unchanged(fingerprints)
 
 
 # {
@@ -643,6 +1088,21 @@ def run_manager_ai_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_prediction_checks: 勝敗予想（期待得点・勝ち分け・百分率・境界ケース）と支配率の丸めの参照値を生成し、実Godotの演算と照合する]
+#   処理: [1: Pythonの実エンジンで予想の境界ケースと丸めの参照値を作る; 2: 実エンジンでmatch_prediction_tests.gdを実行]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、不一致やエンジン失敗は非0]
+# }
+def run_prediction_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_prediction_fixture import write_prediction_fixture
+
+    fixture, _ = write_prediction_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/match_prediction_tests.gd", "--", "--fixture", str(fixture),
+    ), timeout, ("KADOCALCIO_PREDICTION_TESTS:",))
+
+
+# {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
 #   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
@@ -663,7 +1123,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_tick_schedule_checks, run_full_run_checks, run_venue_role_checks, run_manager_ai_checks):
+    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
         status = check(engine, project, timeout)
         if status:
             return status
@@ -673,8 +1133,8 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
 
 def positive_timeout(value: str) -> float:
     timeout = float(value)
-    if not 0 < timeout <= 300:
-        raise argparse.ArgumentTypeError("timeout must be in (0, 300] seconds")
+    if not 0 < timeout <= 900:
+        raise argparse.ArgumentTypeError("timeout must be in (0, 900] seconds")
     return timeout
 
 

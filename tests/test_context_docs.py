@@ -127,11 +127,12 @@ def test_parse_args_and_main_route_check_mode(monkeypatch):
     assert context_docs.parse_args([]).check is False
     assert context_docs.parse_args(["--check"]).check is True
 
+    # 実リポジトリのCONTEXT.mdを書かないよう、共通の書込み経路だけを差し替える。
     calls = []
     monkeypatch.setattr(
         context_docs,
-        "generate_context_docs",
-        lambda *, check=False: calls.append(check) or 0,
+        "run_mutation",
+        lambda command, args, operation: calls.append(args.check) or 0,
     )
     assert context_docs.main([]) == 0
     assert context_docs.main(["--check"]) == 0
