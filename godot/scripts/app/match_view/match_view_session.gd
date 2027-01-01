@@ -47,16 +47,16 @@ static func _choice_of(team: TeamDefinition) -> Dictionary:
 # {
 #   責務: [payload_for: STARTだけを含む試合入力を組み立てます]
 #   処理: [1: 契約の形式・版・固定刻みを使います; 2: 会場区分・刻み上限・種を設定します]
-#   引数: [home: ホームの選択データ; away: アウェイの選択データ; venue_mode: 会場区分; seed_text: 10進文字列の種]
+#   引数: [home: ホームの選択データ; away: アウェイの選択データ; venue_mode: 会場区分; seed_text: 10進文字列の種; ai_multiplier: AIの再判断倍率（裏の計算モードと同じ値を渡します）]
 #   戻り値: [Dictionary: MatchKernel.from_inputに渡す試合入力]
 # }
-static func payload_for(home: Dictionary, away: Dictionary, venue_mode: String, seed_text: String) -> Dictionary:
+static func payload_for(home: Dictionary, away: Dictionary, venue_mode: String, seed_text: String, ai_multiplier: float = AI_RETHINK_MULTIPLIER) -> Dictionary:
 	var values: Dictionary = MatchProtocol.values()
 	return {"format": values["input_format"], "version": values["version"],
 		"repro_input": {"format": "kadocalcio.match-repro-input", "version": 1,
 			"settings": {"fixed_physics_dt": values["max_dt"], "seed": seed_text,
 				"max_steps": LeagueMatchSimulator.DEFAULT_STEP_LIMIT, "venue_mode": venue_mode,
-				"ai_rethink_multiplier": AI_RETHINK_MULTIPLIER},
+				"ai_rethink_multiplier": ai_multiplier},
 			"teams": {"home": home, "away": away}, "commands": []},
 		"operations": [{"kind": "START"}]}
 

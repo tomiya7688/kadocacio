@@ -77,7 +77,7 @@ func _ready() -> void:
 	gpu.button_pressed = preferences.gpu_rendering
 	gpu.toggled.connect(_change_gpu)
 	form.add_child(gpu)
-	form.add_child(UiLayout.label("CPU上限・計算モードは試合核の移行後に適用します。現在は希望値の保存のみです。\nGodotの画面描画はGPUを使用します。この項目によるCPU描画への切替・GPU試合演算は未実装です。", 16))
+	form.add_child(UiLayout.label("CPU上限は裏の試合の並列数と稼働割合に、計算モードは裏の試合と観戦のAI判断頻度に適用します（次に計算を始める時から反映）。\nGodotの画面描画はGPUを使用します。GPUによる試合演算は未実装です。", 16))
 	status = UiLayout.label("Godot専用設定へ保存します。Python版の設定・チーム・セーブは変更しません。", 16)
 	column.add_child(status)
 	# リーグのオート進行中だけ見せます（観戦中もここから止められます）。

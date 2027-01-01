@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueStartSession: リーグ戦を開始する画面の状態です。セーブの一覧・新規作成・再開・削除の確認を、画面に依存せず扱います]
-#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
+#   フィールド: [batch: 裏の試合計算（画面をまたいで持ち、メニューへ戻る時に止めます）; store: セーブ置き場の操作（LeagueSaveStore）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
 #   補足: [一覧を開いただけではファイルを書きません。旧単独セーブの移行は行いません]
 # }
 class_name LeagueStartSession
@@ -13,6 +13,7 @@ const DELETED: String = "セーブデータを削除しました"
 var store: LeagueSaveStore
 var current_state: LeagueSeasonState = null
 var current_file: String = ""
+var batch: LeagueMatchBatch = null
 var pending_delete: String = ""
 
 
@@ -118,14 +119,27 @@ func request_delete(file_name: String) -> Dictionary:
 
 
 # {
+#   責務: [stop_batch: 裏の計算を中止して全スレッドを待ち合わせます（メニューへ移る・終了する時に呼びます）]
+#   処理: [1: 計算の組が無ければ何もしない; 2: batch.shutdownで中止と待ち合わせをする]
+#   引数: []
+#   戻り値: [void: 完了分の結果は記録されます]
+# }
+func stop_batch() -> void:
+	if batch != null:
+		batch.shutdown()
+
+
+# {
 #   責務: [open_progress: 読み込んだ状態を進める画面の状態を作ります]
-#   処理: [1: 保存先を現在のファイルに合わせます（後の作成失敗などで別の枠を指すことがあるためです）; 2: 同じ置き場と状態でセッションを作ります]
+#   処理: [1: 保存先を現在のファイルに合わせます（後の作成失敗などで別の枠を指すことがあるためです）; 2: 裏の計算を一つに保つため共有の計算を作るか再利用する; 3: 同じ置き場と状態でセッションを作る]
 #   引数: []
 #   戻り値: [LeagueProgressSession: 進行の状態（current_stateがある時だけ呼びます）]
 # }
 func open_progress() -> LeagueProgressSession:
 	store.save_path = store.save_dir.path_join(current_file)
-	return LeagueProgressSession.new(store, current_state)
+	if batch == null:
+		batch = LeagueMatchBatch.new(current_state, Callable())
+	return LeagueProgressSession.new(store, current_state, batch)
 
 
 # {

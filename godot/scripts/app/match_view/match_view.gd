@@ -21,6 +21,8 @@ var player_list: MatchPlayerList
 var _side_before_list: bool = true
 var _forecast: Dictionary = {}
 var _log_sequence: int = 0
+var league_session: LeagueProgressSession = null
+var other_matches: MatchOtherMatches = null
 
 
 # {
@@ -94,6 +96,11 @@ func _process(delta: float) -> void:
 func refresh(delta: float) -> void:
 	var was_result: bool = hud.result_panel.visible
 	frame = MatchFrameReader.read(session.kernel)
+	if league_session != null:
+		# 観戦中は他会場を表の試合の演算秒に合わせ、終わった結果を記録します。
+		league_session.watch_tick(frame.simulation_elapsed, frame.phase == "FULLTIME")
+		if other_matches != null and other_matches.visible:
+			other_matches.refresh_rows(_other_rows())
 	stage.show_frame(frame, delta)
 	hud.show_frame(frame, stage.follow.zoom())
 	_show_panels()
@@ -248,12 +255,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var key: int = (event as InputEventKey).keycode
 	var speeds: Array = MatchProtocol.values()["speeds"] as Array
+	if other_matches != null and other_matches.visible and _other_matches_key(key):
+		get_viewport().set_input_as_handled()
+		return
 	if key == KEY_P:
 		toggle_pause()
 	elif key >= KEY_1 and key < KEY_1 + speeds.size():
 		set_speed(int(speeds[key - KEY_1] as float))
 	elif key == KEY_L:
 		toggle_player_list()
+	elif key == KEY_O and league_session != null:
+		toggle_other_matches()
 	elif key == KEY_G and player_list.visible:
 		# 能力ランク表示は選手一覧の表示中だけ切り替えます（閉じている時のGは何もしません）。
 		player_list.toggle_rank_mode()
@@ -264,3 +276,59 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+# {
+#   責務: [toggle_other_matches: 他会場の速報を開閉します（リーグの観戦中だけ）]
+#   処理: [1: 初めて開く時に速報の画面を作って重ねる; 2: 表示中なら閉じ、そうでなければ今の速報を出す]
+#   引数: []
+#   戻り値: [void]
+# }
+func toggle_other_matches() -> void:
+	if league_session == null:
+		return
+	if other_matches == null:
+		other_matches = MatchOtherMatches.new()
+		add_child(other_matches)
+		other_matches.visible = false
+	if other_matches.visible:
+		other_matches.visible = false
+	else:
+		other_matches.show_rows(_other_rows())
+
+
+# {
+#   責務: [_other_matches_key: 速報を開いている間のキーを扱います（閉じる・スクロール）]
+#   処理: [1: OかEscなら閉じる; 2: 矢印・ページ・HomeとEndなら行を動かす; 3: それ以外は扱わない]
+#   引数: [key: 押されたキー]
+#   戻り値: [bool: 扱ったらtrue]
+# }
+func _other_matches_key(key: int) -> bool:
+	if key == KEY_O or key == KEY_ESCAPE:
+		other_matches.visible = false
+	elif key == KEY_UP:
+		other_matches.scroll_by(-1)
+	elif key == KEY_DOWN:
+		other_matches.scroll_by(1)
+	elif key == KEY_PAGEUP:
+		other_matches.scroll_by(-LeagueLiveRows.VISIBLE_ROWS)
+	elif key == KEY_PAGEDOWN:
+		other_matches.scroll_by(LeagueLiveRows.VISIBLE_ROWS)
+	elif key == KEY_HOME:
+		other_matches.scroll_by(-100000)
+	elif key == KEY_END:
+		other_matches.scroll_by(100000)
+	else:
+		return false
+	return true
+
+
+# {
+#   責務: [_other_rows: 他会場の表示用の速報を、確定結果を重ねて作ります]
+#   処理: [1: 計算の速報の複製を取る; 2: 直近の確定結果を重ねる]
+#   引数: []
+#   戻り値: [Array: 表示用の速報の配列]
+# }
+func _other_rows() -> Array:
+	return LeagueLiveRows.merged(league_session.batch.live_statuses(), league_session.state.last_results)
+
