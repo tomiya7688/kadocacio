@@ -61,6 +61,7 @@ func _run() -> void:
 	await _check_year_and_save_failure(app, view, saved)
 	await _check_shutdown(app)
 	await _check_watch(app, data_root.path_join("user_data/saves"))
+	await _check_watch_children(app)
 	await _check_watch_close_save(app, data_root.path_join("user_data/saves"))
 	await _check_close_recovery(app, data_root.path_join("user_data/saves"))
 	app.queue_free()
@@ -773,6 +774,105 @@ func _result_count(app: KadocalcioBootstrap, id: String) -> int:
 
 
 # {
+#   責務: [_check_watch_children: 実際の子プロセスで観戦中の他会場が進むこと、O キーの速報、途中でやめた時と閉じた時に子が残らないことを確かめます]
+#   処理: [1: 実際の計算（偽の計算なし）で観戦を始め、他会場の演算秒が進むことを待つ; 2: Oキーで速報を開き、行があることを確かめてから閉じる; 3: 途中でやめて子が残らないことを確かめる; 4: 観戦を始め直して閉じる要求で子が残らないことを確かめる]
+#   引数: [app: 起動した画面（リーグ開始の画面にある）]
+#   戻り値: [void]
+# }
+func _check_watch_children(app: KadocalcioBootstrap) -> void:
+	app.league_play = Callable()
+	var start: GodotLeagueStartView = app.page as GodotLeagueStartView
+	start.name_field.text = "子"
+	await _click(start.create_button)
+	await _click(start.progress_button)
+	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
+	await _click(view.competition_checks["league|Bリーグ"] as CheckBox)
+	await _reserve_and_advance(app)
+	var watching: GodotMatchView = app.page as GodotMatchView
+	var batch: LeagueMatchBatch = app._league_session.batch
+	await _wait_until(func() -> bool: return batch.is_busy() and batch.live_statuses().size() >= 1, 30000)
+	_expect(batch.is_synced() and batch.live_statuses().size() >= 1, "the other matches of the day start with the watch")
+	var before: float = _game_time_sum(batch)
+	await _wait_until(func() -> bool: return _game_time_sum(batch) > before + 1.0, 30000)
+	_expect(_game_time_sum(batch) > before + 1.0, "the other matches advance while the watched match plays")
+	var pids: Array = _child_pids(batch)
+	_expect(pids.size() >= 1 and _all_alive(pids), "the child processes run during the watch")
+	await _key(KEY_O)
+	_expect(watching.other_matches != null and watching.other_matches.visible and watching.other_matches._rows.size() >= 1, "O shows the other matches")
+	await _key(KEY_O)
+	_expect(watching.other_matches == null or not watching.other_matches.visible, "O hides the other matches")
+	await _leave_match(watching)
+	_expect(not batch.is_busy() and not _any_alive(pids), "leaving the watch leaves no child process")
+	await _click((app.page as GodotLeagueProgressView).watch_button)
+	watching = app.page as GodotMatchView
+	pids = []
+	await _wait_until(func() -> bool: return batch.is_busy() and batch.live_statuses().size() >= 1, 30000)
+	pids = _child_pids(batch)
+	_expect(pids.size() >= 1 and _all_alive(pids), "the children run again on a second watch")
+	var quits: Array = []
+	app.quit_action = func() -> void: quits.append(true)
+	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	_expect(quits.size() == 1 and not batch.is_busy() and not _any_alive(pids), "closing the app leaves no child process")
+	app.show_route("league_start")
+	await _settle()
+
+
+# {
+#   責務: [_game_time_sum: 他会場の演算秒の合計を返します（進み具合の確認用）]
+#   処理: [1: 速報の各行のgame_timeを足す]
+#   引数: [batch: 裏の試合計算]
+#   戻り値: [float: 演算秒の合計]
+# }
+func _game_time_sum(batch: LeagueMatchBatch) -> float:
+	var total: float = 0.0
+	for status_value: Variant in batch.live_statuses():
+		var game_time: float = (status_value as Dictionary).get("game_time", 0.0) as float
+		total += game_time
+	return total
+
+
+# {
+#   責務: [_child_pids: 計算の組が起動した子プロセスの番号を返します]
+#   処理: [1: 計算の組が無ければ空; 2: 起動の記録から番号を集める]
+#   引数: [batch: 裏の試合計算]
+#   戻り値: [Array: 子プロセスの番号]
+# }
+func _child_pids(batch: LeagueMatchBatch) -> Array:
+	var pids: Array = []
+	if batch._pool == null:
+		return pids
+	for stat_value: Variant in batch._pool.spawn_stats():
+		pids.append((stat_value as Dictionary)["pid"])
+	return pids
+
+
+# {
+#   責務: [_all_alive: 全ての子プロセスが生きているかを返します]
+#   処理: [1: 番号ごとに生存を調べる]
+#   引数: [pids: 子プロセスの番号]
+#   戻り値: [bool: 全て生きていればtrue]
+# }
+func _all_alive(pids: Array) -> bool:
+	for pid_value: Variant in pids:
+		if not WorkerProcess.pid_is_alive(pid_value as int):
+			return false
+	return true
+
+
+# {
+#   責務: [_any_alive: 生きている子プロセスが1つでもあるかを返します]
+#   処理: [1: 番号ごとに生存を調べる]
+#   引数: [pids: 子プロセスの番号]
+#   戻り値: [bool: 1つでも生きていればtrue]
+# }
+func _any_alive(pids: Array) -> bool:
+	for pid_value: Variant in pids:
+		if WorkerProcess.pid_is_alive(pid_value as int):
+			return true
+	return false
+
+
+# {
 #   責務: [_check_reservation: 予約の操作と規則、保存と再開後の表示を確かめます]
 #   処理: [1: 一覧で選んで予約・解除・付け替えます; 2: 対象外の試合を拒みます; 3: 一度メニューへ戻り、再開して予約が残ることを確かめます]
 #   引数: [app: 起動した画面; view: 進行画面; saved: セーブのパス]
@@ -893,7 +993,9 @@ func _check_same_input(app: KadocalcioBootstrap, id: String, watching: GodotMatc
 	var home: Dictionary = state.choices_by_id[str(fixture["home_id"])] as Dictionary
 	var away: Dictionary = state.choices_by_id[str(fixture["away_id"])] as Dictionary
 	var seed_text: String = LeagueMatchSimulator.fixture_seed_text(id, home["name"], away["name"])
-	var headless: Dictionary = LeagueMatchSimulator._payload(home, away, seed_text, LeagueMatchSimulator.DEFAULT_STEP_LIMIT, 1.0)
+	# 裏の計算と同じAI判断の倍率（計算モード）で比べます。
+	var multiplier: float = LeagueSimulationMode.ai_rethink_multiplier(app._league_session.batch.simulation_mode)
+	var headless: Dictionary = LeagueMatchSimulator._payload(home, away, seed_text, LeagueMatchSimulator.DEFAULT_STEP_LIMIT, multiplier)
 	var progress: LeagueProgressSession = app._league_session.open_progress()
 	var watched: Dictionary = progress.watch_payload(id)
 	_expect(progress.watch_payload("no such fixture").is_empty(), "only the reserved match has an input")
@@ -1008,13 +1110,14 @@ func _check_watched_playoff(app: KadocalcioBootstrap, saved: String) -> void:
 	_expect(quits.size() == 2 and state.fixture_by_id(id).get("watched") == true and _computed == 0, "closing after full time records without calculating")
 	var events: Array = state.promotion_events.filter(func(event: Dictionary) -> bool: return str(event.get("fixture_id")) == id)
 	_expect(state.fixture_by_id(id).get("home_penalties") != null and events.size() == 1, "the playoff is resolved once")
-	_expect(str(_saved(saved)["watch_fixture_id"]).is_empty() and (_saved(saved)["promotion_events"] as Array).size() == 1, "and saves")
+	# 保存には、この試合の入替戦の結果が1件だけ残り、状態の件数と一致することを確かめます（別の入替戦の結果も残るため、件数は全体で比べます）。
+	var saved_events: Array = (_saved(saved)["promotion_events"] as Array).filter(func(event: Dictionary) -> bool: return str(event.get("fixture_id")) == id)
+	_expect(str(_saved(saved)["watch_fixture_id"]).is_empty() and saved_events.size() == 1 and (_saved(saved)["promotion_events"] as Array).size() == state.promotion_events.size(), "and saves")
 	app.show_route("league_progress")
 	await _settle()
 	view = app.page as GodotLeagueProgressView
-	await _click(view.pending_button)
-	await _wait_until(func() -> bool: return not view.session.is_busy())
-	_expect(view.session.pending_fixtures().is_empty(), "the other playoff is calculated")
+	# 表の試合が最後まで進んだ時点で残りは最高速に切り替わるため、他の試合は観戦中に計算済みです（Python版と同じ）。
+	_expect(view.session.pending_fixtures().is_empty() and not view.session.is_busy(), "the other playoff was calculated during the watch")
 
 
 # {

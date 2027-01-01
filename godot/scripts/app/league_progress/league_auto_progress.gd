@@ -144,7 +144,7 @@ func wait_result(delta: float) -> bool:
 
 # {
 #   責務: [_begin: 1試合日を始めます。観戦する試合を選び、日付を進めて計算か観戦を始めます]
-#   処理: [1: 両チームがある試合から観戦する試合を選びます; 2: セッションに開始を依頼します; 3: 消化されるはずの試合を控えます（観戦する場合は、観戦する試合と開始後の現在日の試合だけです。過去の日の残りは次の段階で扱います）; 4: 保存に失敗すれば止めます]
+#   処理: [1: 両チームがある試合から観戦する試合を選びます; 2: セッションに開始を依頼します; 3: 消化されるはずの試合を控えます（観戦する場合は、観戦する試合と同じ日の試合だけです。他の日の残りは次の段階で扱います）; 4: 保存に失敗すれば止めます]
 #   引数: [session: セッション; fixtures: この段階の未消化の試合; advance: 日付を次の試合日へ進めるか]
 #   戻り値: [void]
 # }
@@ -154,11 +154,12 @@ func _begin(session: LeagueProgressSession, fixtures: Array, advance: bool) -> v
 	var watched_id: String = str(watched.get("id", ""))
 	matchdays += 1
 	session.auto_begin(watched_id, advance)
-	# 観戦の後に計算されるのは現在日の試合だけなので、日付を進めた後の現在日で控えます。
+	# 観戦の後に同時に計算されるのは観戦した試合の日の試合だけです。過去日の観戦は、残りの日を次の段階で計算します。
 	_expected.clear()
+	var watch_day: int = int(JsonValue.number(watched.get("day", session.state.day), 0.0)) if not watched.is_empty() else session.state.day
 	for fixture: Dictionary in fixtures:
 		var fixture_id: String = str(fixture.get("id", ""))
-		if watched.is_empty() or fixture_id == watched_id or int(JsonValue.number(fixture.get("day", 0), 0.0)) == session.state.day:
+		if watched.is_empty() or fixture_id == watched_id or int(JsonValue.number(fixture.get("day", 0), 0.0)) == watch_day:
 			_expected.append(fixture_id)
 	_stop_on_save_error(session)
 

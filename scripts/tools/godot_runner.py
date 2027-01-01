@@ -1214,6 +1214,34 @@ def run_league_match_simulator_checks(engine: Path, project: Path, timeout: floa
 
 
 # {
+#   責務: [run_league_parallel_checks: 裏試合の並列数・CPU割合・計算モード・他会場速報の規則をPython参照値と照合し、並列と逐次の試合結果の一致と中止・失敗の隔離を実Godotで検査する]
+#   処理: [1: Python参照値のfixtureを書き出す; 2: league_parallel_tests.gdを--oracle付きで実行する（刻み上限は検査用に短くしてあります）; 3: 終了コードを返す]
+#   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
+#   戻り値: [int: 検査の終了コード（成功は0）]
+# }
+def run_league_parallel_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_league_parallel_fixture import write_fixture
+
+    oracle = write_fixture()
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_parallel_tests.gd",
+        "--", "--oracle", str(oracle),
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_PARALLEL_TESTS:",))
+
+
+# {
+#   責務: [run_league_worker_process_checks: 計算用プロセスの通信・親の死亡・中止・異常終了からの回復・起動失敗の戻し・1/2/3プロセスの一致を実Godotで検査する]
+#   処理: [1: league_worker_process_tests.gdを実行する（刻み上限は検査用に短くしてあります）; 2: 終了コードを返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 検査全体の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_league_worker_process_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_worker_process_tests.gd",
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS:",))
+
+
+# {
 #   責務: [run_league_start_checks: リーグ戦を開始する画面の一覧・新規・再開・削除・戻るを、一時フォルダだけを使って実Godotで検査する]
 #   処理: [1: ログ領域の下に一時フォルダを作る; 2: 一時フォルダをデータ基準にしてleague_start_screen_tests.gdを実行する]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]

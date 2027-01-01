@@ -57,6 +57,11 @@ var _match_setup: Dictionary = {}
 #   戻り値: [void: 画面を作ります]
 # }
 func _ready() -> void:
+	if WorkerLaunch.is_child():
+		# 計算用プロセスとして起動された時は、画面・設定・利用者データに触れず仕事だけを行います。
+		var code: int = WorkerChildMain.new().run(WorkerLaunch.child_kind())
+		get_tree().quit(code)
+		return
 	get_tree().auto_accept_quit = false
 	theme = MenuTheme.build()
 	preferences = _repository.load_preferences(MigrationPaths.preferences_path())
@@ -89,12 +94,15 @@ func _ready() -> void:
 
 
 # {
-#   責務: [_process: オート中の観戦が終わったら、結果を短い間見せてから進行画面へ戻ります]
-#   処理: [1: オート中のリーグの観戦で、設定画面が閉じている時だけ扱います; 2: 進行が拒否された試合はオートを止めて画面に残します; 3: 結果欄が出て規定の秒がたてば、手動の「戻る」と同じ処理で記録して戻ります]
+#   責務: [_process: 進行画面を外れている間の裏の計算を記録し、オート中の観戦が終わったら、結果を短い間見せてから進行画面へ戻ります]
+#   処理: [0: 裏の計算中で進行画面でなければ、終わった結果を記録する; 1: オート中のリーグの観戦で、設定画面が閉じている時だけ扱います; 2: 進行が拒否された試合はオートを止めて画面に残します; 3: 結果欄が出て規定の秒がたてば、手動の「戻る」と同じ処理で記録して戻ります]
 #   引数: [delta: 経過秒]
 #   戻り値: [void]
 # }
 func _process(delta: float) -> void:
+	# 進行画面を外していても、裏の計算の結果を記録します（観戦中は観戦画面の時計が進めます）。
+	if _league_session != null and _league_session.is_batch_busy() and not page is GodotLeagueProgressView:
+		_league_session.poll_batch()
 	if not auto_progress.running or _league_match == null or not page is GodotMatchView or settings.visible:
 		return
 	var watching: GodotMatchView = page as GodotMatchView
@@ -162,6 +170,8 @@ func _close_window() -> void:
 			_unsaved_watch_error = watch_session.save_error
 			_show_unsaved_watch_error()
 			return
+	if _league_session != null:
+		_league_session.stop_batch()
 	quit_action.call()
 
 
@@ -205,6 +215,9 @@ func show_route(route: String) -> void:
 		_unsaved_watch_error = ""
 		_unsaved_watch_shown = false
 		auto_progress.stop(null, LeagueAutoProgress.STOPPED)
+	if route != "match_view" and route != "league_progress" and _league_session != null:
+		# リーグの画面を離れる時は、裏の計算の子プロセスを止めて待ち合わせてから手放します（観戦へ移る時は続けます）。
+		_league_session.stop_batch()
 	if route == "menu":
 		_league_session = null
 	if page is GodotMatchTestView:
@@ -247,6 +260,7 @@ func show_route(route: String) -> void:
 	elif page is GodotLeagueProgressView:
 		var progress_session: LeagueProgressSession = _league_session.open_progress()
 		progress_session.batch.play = league_play
+		progress_session.configure_simulation(preferences.cpu_limit, preferences.simulation_mode)
 		progress_session.auto_running = auto_progress.running
 		(page as GodotLeagueProgressView).auto = auto_progress
 		(page as GodotLeagueProgressView).session = progress_session
@@ -271,6 +285,8 @@ func show_route(route: String) -> void:
 		watching.skip_completed.connect(_on_skip_completed)
 		watching.rematch_requested.connect(_rematch)
 		if _league_match != null:
+			# 観戦中の他会場の計算を、表の試合の演算秒に合わせるため進行の状態を渡します。
+			watching.league_session = _league_session.open_progress()
 			# 観戦画面は共通なので、戻る先の文言だけをリーグ向けに差し替えます。
 			watching.back_requested.connect(_return_from_league_match)
 			watching.hud.back_button.accessibility_name = "リーグの進行画面へ戻る"
@@ -327,13 +343,18 @@ func start_match(session: MatchViewSession) -> void:
 func watch_league_fixture(fixture_id: String) -> void:
 	if settings.visible or not page is GodotLeagueProgressView:
 		return
-	var payload: Dictionary = (page as GodotLeagueProgressView).session.watch_payload(fixture_id)
+	var progress_session: LeagueProgressSession = (page as GodotLeagueProgressView).session
+	# 観戦の試合と他会場の計算で、設定の上限と再判断倍率をそろえます。
+	progress_session.configure_simulation(preferences.cpu_limit, preferences.simulation_mode)
+	var payload: Dictionary = progress_session.watch_payload(fixture_id)
 	if payload.is_empty():
 		if auto_progress.running:
 			var progress_view: GodotLeagueProgressView = page as GodotLeagueProgressView
 			auto_progress.stop(progress_view.session, LeagueAutoProgress.UNSTARTABLE)
 			progress_view.refresh()
 		return
+	# 同じ日の他会場を、観戦の演算秒に合わせて裏で並列に進め始めます。
+	progress_session.begin_watch(fixture_id)
 	var match_session: MatchViewSession = MatchViewSession.from_payload(payload)
 	if not auto_progress.running:
 		# 以前の停止の文を、この観戦の後に出し直さないようにします。
@@ -393,6 +414,9 @@ func _abort_match() -> void:
 		return
 	_league_match = null
 	_league_match_id = ""
+	# 途中でやめた観戦の他会場の計算も止めます（完了分だけ記録し、残りは未消化のまま）。
+	if _league_session != null:
+		_league_session.stop_watch_batch()
 	show_route("league_progress")
 	var progress: GodotLeagueProgressView = page as GodotLeagueProgressView
 	if auto_progress.running:

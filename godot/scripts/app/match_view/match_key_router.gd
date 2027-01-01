@@ -63,6 +63,12 @@ func handle_unhandled(event: InputEvent) -> bool:
 	var key: int = _pressed_key(event)
 	if key < 0:
 		return false
+	# 他会場の速報を開いている間は、そのキー（閉じる・スクロール）を先に扱います。
+	if _view.other_matches != null and _view.other_matches.visible and _view._other_matches_key(key):
+		return true
+	if key == KEY_O and _view.league_session != null:
+		_view.toggle_other_matches()
+		return true
 	var speeds: Array = MatchProtocol.values()["speeds"] as Array
 	var list_open: bool = _view.player_list.visible
 	if key == KEY_P:
