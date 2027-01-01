@@ -46,7 +46,7 @@ Pythonを使わず直接起動することも可能: `& $env:GODOT_BIN --path go
 | `Match.update_loose_ball` / ボール所有・こぼれ球 | `ball_flight_system.gd` / `ball_boundary_system.gd` / `ball_contact_query.gd` / `ball_possession_system.gd` / `ball_simulation_system.gd` | 弾道/境界/接触候補とボール状態変更。接触の成否・AI・再開は未移行 |
 | `stamina_system.py` / `jump_system.py` / `physical_system.py` | `stamina_rules.gd` / `jump_rules.gd` / `physical_rules.gd` | #126の純粋な計算式のみ（Python参照値と照合）。移動・転倒・接触の状態遷移は未移行 |
 | `player.py` の身体部分（スタミナ更新・ジャンプ・転倒・弾き飛ばし） | `player_body_state.gd` / `player_body_system.gd` | #126。操作列ごとにPython参照と照合。通常接触・スキル・スライディング開始は未移行 |
-| `Match.resolve_player_collisions` | `player_contact_system.gd` | #126。重なり解消とタックル限定の弾き飛ばし・再接触禁止をPython参照と刻みごとに照合。技能で耐える判定とタックル成否は未移行 |
+| `Match.resolve_player_collisions` | `player_contact_system.gd` | #126。重なり解消とタックル限定の弾き飛ばし・再接触禁止をPython参照と刻みごとに照合。不動の体幹による耐える判定は試合刻みの配線（`MatchTickSchedule._resolve_collisions`）から照合済み。他の技能による耐えとタックル成否は未移行 |
 | `Match.begin_kick` / `update_pending_kick` / `choose_pass_outcome` / `choose_shot_outcome` / `player_commands.py` | `pending_kick_system.gd` / `kick_outcome_rules.gd` / `command_specs.gd` / `player_body_system.gd`（キックモーション・行動発行） | #127の第一段。モーション開始から接触時点までの予約と、パス・シュートの結果分類をPython参照と照合。弾道の解放・目標選択・オフサイド判定の本体は未移行 |
 | `Match._release_pass` / `_release_shot` / `_release_clear` / `clear_destination` | `pass_release_system.gd` / `shot_release_system.gd` / `clear_release_system.gd` / `plane_math.gd` | #127の第二段。弾道・結果・種類・集計を200条件でPython参照と照合（スキル分岐・連携走計画を含む） |
 | `Match.update_pending_kick`（解放の適用） / `start_offside_free_kick` | `pending_kick_apply_system.gd` | #128・#129。接触時点に達した予約を、パス（オフサイドなら`FREE_KICK`再開・「(受け手)のオフサイド」・案内FREE KICK）・GKパント・シュート・クリアの既存の解放へ振り分け。パス・オフサイド・パント・シュート・クリア・保持者変更の取消しを実エンジンの96+24+30+24+12条件で照合 |
