@@ -12,6 +12,8 @@ AI_SCRIPT = "res://scripts/evaluator/ai_evaluator_cli.gd"
 REPRO_SCRIPT = "res://scripts/evaluator/match_repro_cli.gd"
 AI_MARKER = "KADOCALCIO_AI_EVALUATOR_CLI"
 REPRO_MARKER = "KADOCALCIO_MATCH_REPRO_CLI"
+LEAGUE_SCRIPT = "res://scripts/evaluator/league_evaluator_cli.gd"
+LEAGUE_MARKER = "KADOCALCIO_LEAGUE_EVALUATOR_CLI"
 TEAM_HOME = "熊本"
 TEAM_AWAY = "多摩"
 
@@ -28,7 +30,11 @@ def _run(engine: Path, project: Path, timeout: float, script: str, args: list[st
 
     completed = subprocess.run(
         engine_command(engine, project, "--headless", "--script", script, "--", *args),
-        capture_output=True, text=True, timeout=timeout, check=False, encoding="utf-8",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+        encoding="utf-8",
     )
     return completed.returncode, completed.stdout, completed.stderr
 
@@ -40,7 +46,7 @@ def _run(engine: Path, project: Path, timeout: float, script: str, args: list[st
 #   戻り値: [dict: 読んだJSON]
 # }
 def _json_from_output(text: str) -> dict:
-    return json.loads(text[text.index("{"):])
+    return json.loads(text[text.index("{") :])
 
 
 # {
@@ -56,12 +62,12 @@ def _digest(path: Path) -> str:
 # {
 #   責務: [_expect_case: 一つの起動の結果が期待どおりかを照合し、違えば表示します]
 #   処理: [1: 終了コードを照合する; 2: 条件（真偽）が偽なら失敗として表示する]
-#   引数: [name: 検査名; code: 実際の終了コード; expected: 期待の終了コード; ok: 追加の条件の結果; detail: 追加の表示内容]
+#   引数: [name: 検査名; code: 実際の終了コード; expected: 期待の終了コード; ok: 追加の条件の結果; detail: 追加の表示内容; marker: 表示の接頭辞]
 #   戻り値: [int: 失敗の件数]
 # }
-def _expect_case(name: str, code: int, expected: int, ok: bool, detail: str = "") -> int:
+def _expect_case(name: str, code: int, expected: int, ok: bool, detail: str = "", marker: str = AI_MARKER) -> int:
     if code != expected or not ok:
-        print(f"{AI_MARKER}_FAILURE: {name} 終了コード {code}（期待 {expected}） {detail}")
+        print(f"{marker}_FAILURE: {name} 終了コード {code}（期待 {expected}） {detail}")
         return 1
     return 0
 
@@ -77,8 +83,21 @@ def run_ai_evaluator_cli_checks(engine: Path, project: Path, timeout: float) -> 
     failures = 0
     with tempfile.TemporaryDirectory(prefix="ai-evaluator-cli-") as folder:
         root = Path(folder)
-        base = ["--team", TEAM_HOME, "--opponent", TEAM_AWAY, "--values", "0,2750", "--matches", "1",
-                "--game-minutes", "1", "--output-dir", str(root), "--json"]
+        base = [
+            "--team",
+            TEAM_HOME,
+            "--opponent",
+            TEAM_AWAY,
+            "--values",
+            "0,2750",
+            "--matches",
+            "1",
+            "--game-minutes",
+            "1",
+            "--output-dir",
+            str(root),
+            "--json",
+        ]
         code, out, _ = _run(engine, project, timeout, AI_SCRIPT, ["--dry-run", *base])
         plan = _json_from_output(out) if code == 0 else {}
         failures += _expect_case("dry-run", code, 0, plan.get("summary", {}).get("kind") == "planned")
@@ -89,8 +108,9 @@ def run_ai_evaluator_cli_checks(engine: Path, project: Path, timeout: float) -> 
         files = sorted(root.glob("ai_evaluation_*.json"))
         first_digest = _digest(files[0]) if files else ""
         summary = _json_from_output(out).get("summary", {}) if code == 0 else {}
-        failures += _expect_case("正常", code, 0, len(files) == 1 and summary.get("measured_matches") == 2,
-                                 f"JSON件数 {len(files)}")
+        failures += _expect_case(
+            "正常", code, 0, len(files) == 1 and summary.get("measured_matches") == 2, f"JSON件数 {len(files)}"
+        )
         code, out, _ = _run(engine, project, timeout, AI_SCRIPT, [*base[:-1], "--wall-seconds", "0.000001", "--json"])
         summary = _json_from_output(out).get("summary", {}) if code == 0 else {}
         failures += _expect_case("時間切れ", code, 0, summary.get("truncated_matches") == 2)
@@ -119,11 +139,13 @@ def run_match_repro_cli_checks(engine: Path, project: Path, timeout: float) -> i
         root = Path(folder)
         input_path = root / "input.json"
         report_path = root / "report.json"
-        code, out, _ = _run(engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial",
-                                                                     "--save-input", str(input_path)])
+        code, out, _ = _run(
+            engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial", "--save-input", str(input_path)]
+        )
         result = _json_from_output(out) if code == 0 else {}
-        failures += _expect_case("短い試合の一致", code, 0, result.get("same_state") is True
-                                 and result.get("headless_repeat_same") is True)
+        failures += _expect_case(
+            "短い試合の一致", code, 0, result.get("same_state") is True and result.get("headless_repeat_same") is True
+        )
         code, _, _ = _run(engine, project, timeout, REPRO_SCRIPT, [*short])
         failures += _expect_case("途中で止まった試合", code, 1, True)
         code, _, err = _run(engine, project, timeout, REPRO_SCRIPT, ["--venue", "X"])
@@ -140,11 +162,87 @@ def run_match_repro_cli_checks(engine: Path, project: Path, timeout: float) -> i
         failures += _expect_case("Python版での読み直し", 0, 0, python_ok)
         _run(engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial", "--save-report", str(report_path)])
         first_digest = _digest(report_path) if report_path.exists() else ""
-        code_again, _, err = _run(engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial", "--save-report", str(report_path)])
-        failures += _expect_case("報告の上書き防止", code_again, 2,
-                                 bool(first_digest) and _digest(report_path) == first_digest, err[:200])
+        code_again, _, err = _run(
+            engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial", "--save-report", str(report_path)]
+        )
+        failures += _expect_case(
+            "報告の上書き防止", code_again, 2, bool(first_digest) and _digest(report_path) == first_digest, err[:200]
+        )
     print(f"{REPRO_MARKER}: 5件の起動の照合、失敗{failures}件")
     return 1 if failures else 0
 
 
 __all__ = ("run_ai_evaluator_cli_checks", "run_match_repro_cli_checks")
+
+
+# {
+#   責務: [run_league_evaluator_cli_checks: リーグ評価CLIを実プロセスで起動し、dry-run・入力の誤り・再開の誤り・子プロセスによる未完走の記録（終了コード4）・既存の出力の保護を確かめます]
+#   処理: [1: dry-runで保存先が作られないことを照合する; 2: 並列・リーグ・再開先の誤りを終了コード2と分類名で照合する; 3: 壊れたチェックポイントを終了コード1で照合する; 4: 刻みの上限を小さくした1日の実行を子プロセスで動かし、終了コード4・errors.jsonl・試合の行が残らないことを照合する; 5: 既存の --output を上書きしないことを照合する]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
+#   戻り値: [int: 失敗の件数（0なら成功）]
+#   副作用: [一時フォルダへ保存先と報告を書きます（リーグの保存・原本は読み書きしません）]
+# }
+def run_league_evaluator_cli_checks(engine: Path, project: Path, timeout: float) -> int:
+    failures = 0
+    with tempfile.TemporaryDirectory(prefix="league-evaluator-cli-") as folder:
+        root = Path(folder)
+        base = ["--output-dir", str(root), "--json"]
+        code, out, _ = _run(engine, project, timeout, LEAGUE_SCRIPT, ["--dry-run", *base])
+        plan = _json_from_output(out) if code == 0 else {}
+        failures += _expect_case(
+            "dry-run", code, 0, plan.get("summary", {}).get("dry_run") is True and not any(root.iterdir()), "", LEAGUE_MARKER
+        )
+        code, out, _ = _run(engine, project, timeout, LEAGUE_SCRIPT, ["--processes", "0", *base])
+        issues = _json_from_output(out).get("errors", []) if code == 2 else []
+        failures += _expect_case(
+            "--processes の誤り", code, 2, bool(issues) and issues[0].get("rule") == "invalid-processes", "", LEAGUE_MARKER
+        )
+        code, out, _ = _run(engine, project, timeout, LEAGUE_SCRIPT, ["--leagues", "存在しないリーグ", *base])
+        issues = _json_from_output(out).get("errors", []) if code == 2 else []
+        failures += _expect_case(
+            "リーグ名の誤り", code, 2, bool(issues) and issues[0].get("rule") == "unknown-league", "", LEAGUE_MARKER
+        )
+        code, out, _ = _run(engine, project, timeout, LEAGUE_SCRIPT, ["--resume", str(root / "なし"), *base])
+        issues = _json_from_output(out).get("errors", []) if code == 2 else []
+        failures += _expect_case(
+            "再開先の不在", code, 2, bool(issues) and issues[0].get("rule") == "resume-not-found", "", LEAGUE_MARKER
+        )
+        broken = root / "broken"
+        broken.mkdir()
+        (broken / "checkpoint.json").write_text("{}", encoding="utf-8")
+        code, _, _ = _run(engine, project, timeout, LEAGUE_SCRIPT, ["--resume", str(broken), *base])
+        failures += _expect_case("壊れたチェックポイント", code, 1, True, "", LEAGUE_MARKER)
+        output = root / "result.json"
+        output.write_text("既存", encoding="utf-8")
+        code, out, _ = _run(engine, project, timeout, LEAGUE_SCRIPT, ["--dry-run", "--output", str(output), *base])
+        failures += _expect_case(
+            "既存の --output を上書きしない", code, 2, output.read_text(encoding="utf-8") == "既存", "", LEAGUE_MARKER
+        )
+        code, out, _ = _run(
+            engine,
+            project,
+            timeout,
+            LEAGUE_SCRIPT,
+            ["--processes", "1", "--max-matchdays", "1", "--step-limit", "20", "--hours", "0", *base],
+        )
+        runs = sorted(root.glob("league_eval_*"))
+        run_dir = runs[0] if runs else root
+        errors = (
+            [json.loads(line) for line in (run_dir / "errors.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+            if (run_dir / "errors.jsonl").exists()
+            else []
+        )
+        incomplete = [row for row in errors if row.get("event") == "match_incomplete_after_retry"]
+        matches_path = run_dir / "matches.jsonl"
+        failures += _expect_case(
+            "未完走の記録（子プロセス）",
+            code,
+            4,
+            bool(incomplete)
+            and all(row.get("fixture_id") and row.get("finish_reason") for row in incomplete)
+            and not (matches_path.exists() and matches_path.read_text(encoding="utf-8").strip()),
+            f"記録 {len(incomplete)}件",
+            LEAGUE_MARKER,
+        )
+    print(f"{LEAGUE_MARKER}: 7件の起動の照合、失敗{failures}件")
+    return 1 if failures else 0

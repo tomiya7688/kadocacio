@@ -76,7 +76,9 @@ Forbidden / avoid:
 - `godot_kick_fixture.py`
 - `godot_league_auto_fixture.py`
 - `godot_league_editor_fixture.py`
+- `godot_league_evaluator_fixture.py`
 - `godot_league_match_fixture.py`
+- `godot_league_parallel_fixture.py`
 - `godot_league_save_fixture.py`
 - `godot_league_schedule_fixture.py`
 - `godot_league_season_fixture.py`
