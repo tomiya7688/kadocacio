@@ -161,6 +161,7 @@ func _test_spectator_crowd() -> void:
 #   戻り値: [void]
 # }
 func _test_picture_occlusion() -> void:
+	# 手前は1席、奥は2席にして、前後を逆に除外した場合も人数で検出します。
 	var ordinary: Array[Dictionary] = [
 		{"position": Vector2i(144, 115), "color_index": 0},
 		{"position": Vector2i(152, 115), "color_index": 1},
@@ -174,11 +175,13 @@ func _test_picture_occlusion() -> void:
 	var picture_root: Node3D = pictured.build(
 		ordinary, rare, MatchSpectatorCrowd.SPECTATOR_COLORS, {"kadoka": GradientTexture2D.new()}
 	)
+	# 画像では同じ席と同列・手前の近接席を除き、奥2席と遠い1席が残ります。
 	_expect(pictured.instance_count() == 3, "picture clears same and front rows within its width")
 	_expect(pictured.rare_count() == 1, "pictured rare spectator is retained")
 	picture_root.free()
 	var fallback: MatchCrowdView = MatchCrowdView.new()
 	var fallback_root: Node3D = fallback.build(ordinary, rare, MatchSpectatorCrowd.SPECTATOR_COLORS)
+	# 箱表示では同じ席だけを除き、残る5席を描画します。
 	_expect(fallback.instance_count() == 5, "box fallback only clears the occupied seat")
 	fallback_root.free()
 
