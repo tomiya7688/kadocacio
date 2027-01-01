@@ -190,6 +190,54 @@ func choice(values: Array) -> Variant:
 
 
 # {
+#   責務: [shuffle: CPythonのrandom.shuffleと同じ乱数消費順で配列をその場で並べ替えます]
+#   処理: [1: 末尾の添字から先頭へ向けて順に、0以上の添字を一様に選びます; 2: 選んだ要素と入れ替えます]
+#   引数: [values: 並べ替える配列。その場で書き換えます]
+#   戻り値: [void: valuesの並びを変更します]
+# }
+func shuffle(values: Array) -> void:
+	# 添字1から末尾までを逆順に回し、Pythonと同じ_below呼出し順を保ちます。
+	for i: int in range(values.size() - 1, 0, -1):
+		var j: int = _below(i + 1)
+		var held: Variant = values[i]
+		values[i] = values[j]
+		values[j] = held
+
+
+# {
+#   責務: [sample: CPythonのrandom.sampleと同じ乱数消費順で重複なしの部分集合を選びます]
+#   処理: [1: 要素数が小さい場合は候補のコピーを詰め替えて選びます; 2: 大きい場合は選択済みの添字を引き直して選びます]
+#   引数: [values: 候補の配列。変更しません; count: 選ぶ個数。0以上values.size()以下]
+#   戻り値: [Array: 選ばれた要素を選択順に並べた配列]
+# }
+func sample(values: Array, count: int) -> Array:
+	var n: int = values.size()
+	assert(count >= 0 and count <= n, "Sample count must fit the population")
+	var result: Array = []
+	result.resize(count)
+	# CPythonの閾値計算と同じく、大きな個数では集合側の表を広げます。
+	var setsize: int = 21
+	if count > 5:
+		setsize += 1 << (2 * ceili(log(3.0 * count) / log(4.0)))
+	if n <= setsize:
+		var pool: Array = values.duplicate()
+		for i: int in count:
+			var j: int = _below(n - i)
+			result[i] = pool[j]
+			# 未選択の要素を空いた位置へ移し、次の候補から外します。
+			pool[j] = pool[n - i - 1]
+	else:
+		var selected: Dictionary = {}
+		for i: int in count:
+			var j: int = _below(n)
+			while selected.has(j):
+				j = _below(n)
+			selected[j] = true
+			result[i] = values[j]
+	return result
+
+
+# {
 #   責務: [gauss: CPythonと同じ生成順とキャッシュで正規乱数を返す]
 #   処理: [1: 平均と偏差が有限か検証する; 2: キャッシュがなければ一様乱数二個から二値を作る; 3: 一値を保持または消費し平均と偏差を適用する]
 #   引数: [mean: 分布の平均; deviation: 標準正規乱数に掛ける有限の係数]

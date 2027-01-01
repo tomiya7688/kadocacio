@@ -22,6 +22,38 @@ ver num.num.num
 
 ---
 
+ver 0.7.146
+
+Godotの観戦表示用にPython版と同じ観客とレア観客の抽選を追加しました
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_spectator_crowd.gd
+
+  観客席から通常の観客（色つき）とレア観客を抽選する処理
+
+- godot/scripts/app/match_view/match_spectator_crowd.gd.uid
+
+  Godotのスクリプト識別子
+
+変更したファイル
+
+- godot/scripts/core/python_random_stream.gd
+
+  Pythonの random.sample と random.shuffle と同じ乱数消費の抽選と並べ替え
+
+- godot/tests/match_view_tests.gd
+
+  観客・レア観客・抽選と並べ替えをPython参照値と照合する検査
+
+- doc/Godot試合表示.md
+
+  観客の抽選の計算と検証範囲を記載
+
+- AGENTS.md / godot/README.md / doc/クラス一覧.md
+
+  観客の抽選の実装箇所、移行範囲、クラスの責務を記載
+
 ver 0.7.145
 
 Godotの観戦表示用にPython版と同じ観客席配置を追加しました
