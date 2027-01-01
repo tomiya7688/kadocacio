@@ -32,6 +32,15 @@ var roam: SimulationCoordinate = SimulationCoordinate.new()
 var _tactical_cache_key: Variant = null
 var _tactical_cache_raw_key: Variant = null
 var _tactical_cache_value: Variant = null
+# 生の入力（戦術・個人戦術・規律・忠誠）の照合値。配列を作らず比べるため4つの値に分けて持ちます。
+var _tactical_raw_set: bool = false
+var _tactical_raw_tactic: String = ""
+var _tactical_raw_personal: String = ""
+var _tactical_raw_discipline: float = 0.0
+var _tactical_raw_loyalty: float = 0.0
+# 行動傾向の選手別キャッシュ（傾向名→値）。定義が変わった時は_behavior_cache_definitionと比べて作り直します。
+var _behavior_cache: Dictionary = {}
+var _behavior_cache_definition: Object = null
 # {
 #   フィールド: [alertness: 相手選手のidentityから警戒度（float）への辞書。初期値は空でPythonのplayer.py 105行と同じ; ai_rethink_timer: 判断を見直すまでの残り秒。初期値は0.0でPythonのplayer.py 193行と同じ]
 #   補足: [交代でalertnessは相手側へ引き継がれ、戦術変更でai_rethink_timerは0.0へ戻ります]
@@ -52,6 +61,21 @@ var ai_cached_locomotion: String = "WALK"
 var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
 var contact_jump_accuracy: float
+# {
+#   責務: [係数キャッシュ: 疲労係数と会場係数の入力の値と結果を控えます]
+#   補足: [入力（スタミナ・最大値・耐性・会場の役割・精神値・不屈の状態）が今と同じ時だけ結果を返す。試験などが能力値を直接書き換えても値の比較で正しく更新される]
+# }
+var _fatigue_key_valid: bool = false
+var _fatigue_key_stamina: float = 0.0
+var _fatigue_key_max: float = 0.0
+var _fatigue_key_res: float = 0.0
+var _fatigue_value: float = 0.0
+var _venue_key_valid: bool = false
+var _venue_key_role: String = ""
+var _venue_key_mental: float = 0.0
+var _venue_key_steel: bool = false
+var _venue_value: float = 0.0
+
 # 身体状態（スタミナ以外の移動・ジャンプ・転倒）は別クラスへ分離する。
 var body: PlayerBodyState = PlayerBodyState.new()
 
@@ -92,14 +116,15 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 
 # {
 #   責務: [reset_tactical_cache: 戦術係数の選手別キャッシュを無効にします（Pythonの監督による戦術変更時の初期化と同じ）]
-#   処理: [1: _tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueをnullへ戻す]
+#   処理: [1: _tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueをnullへ戻し、生の入力の照合値も無効にする]
 #   引数: []
 #   戻り値: [void]
-#   副作用: [3つのキャッシュ項目を消す。監督AIによる呼び出しは#131で配線する]
+#   副作用: [キャッシュ項目と生の入力の照合値を消す。監督AIによる呼び出しは#131で配線する]
 # }
 func reset_tactical_cache() -> void:
 	_tactical_cache_key = null
 	_tactical_cache_raw_key = null
+	_tactical_raw_set = false
 	_tactical_cache_value = null
 
 

@@ -75,23 +75,23 @@ static func try_keeper_claim_from_dribbler(state: MatchState, keeper: PlayerStat
 			or not point_in_own_penalty_area(keeper.direction, ball.position.x, ball.position.y) \
 			or ball.position.z > 24.0 * PLAYER_VISUAL_SCALE:
 		return false
-	var distance: float = PlaneMath.distance(PlaneMath.point_of(keeper.position), PlaneMath.point_of(owner.position))
+	var distance: float = sqrt((keeper.position.x - owner.position.x) * (keeper.position.x - owner.position.x) + (keeper.position.y - owner.position.y) * (keeper.position.y - owner.position.y))  # PlaneMath.distance の展開
 	var claim_range: float = KEEPER_BALL_REACH * 0.92
 	if distance > claim_range:
 		return false
-	var stopping: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "GoalStopping"))
-	var trapping: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "TrapTechnique"))
+	var stopping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float))
+	var trapping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["TrapTechnique"] as float))
 	var intelligence: float = PlayerBodySystem.effective_intelligence(keeper)
 	var claim_quality: float = stopping * 0.55 + trapping * 0.23 + intelligence * 0.22
-	var owner_control: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "DribbleTechnique")) * 0.70
-	owner_control += PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "DribblePhysical")) * 0.30
+	var owner_control: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["DribbleTechnique"] as float)) * 0.70
+	owner_control += PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["DribblePhysical"] as float)) * 0.30
 	var contest: float = clampf((0.50 + claim_quality) / maxf(0.48, 0.54 + owner_control), 0.46, 1.75)
 	var contact_rate: float = (1.20 + claim_quality * 2.35) * contest
 	PlayerBodySystem.issue_action(keeper, "SAVE", PlaneMath.point_of(owner.position), 0.18, true)
 	PlayerBodySystem.use_technique(keeper, "SAVE", 0.18)
 	if (rng.call("random") as float) >= dt * contact_rate:
 		return false
-	var incoming_speed: float = maxf(35.0, PlaneMath.length(PlaneMath.point_of(owner.velocity)))
+	var incoming_speed: float = maxf(35.0, sqrt(owner.velocity.x * owner.velocity.x + owner.velocity.y * owner.velocity.y))  # PlaneMath.length の展開
 	if resolve_keeper_contact(state, keeper, incoming_speed, false, rng, corner):
 		state.events.append("%sが足元へ飛び込みボールを確保" % keeper.definition.name, state.clock)
 		return true
@@ -109,8 +109,8 @@ static func resolve_keeper_contact(state: MatchState, keeper: PlayerState, incom
 	if not keeper_can_use_hands(state, keeper):
 		return false
 	var ball: BallState = state.ball
-	var stopping: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "GoalStopping"))
-	var trapping: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "TrapTechnique"))
+	var stopping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float))
+	var trapping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["TrapTechnique"] as float))
 	var intelligence: float = PlayerBodySystem.effective_intelligence(keeper)
 	var catch_allowed: bool = not ball.catch_forbidden
 	var utilities: Dictionary = {

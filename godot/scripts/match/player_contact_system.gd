@@ -79,11 +79,11 @@ static func _normalize(x: float, y: float) -> Array:
 #   副作用: [乱数を1回(uniform)消費します]
 # }
 static func _score(state: MatchState, player: PlayerState, rng: Object) -> float:
-	var dribble: float = PlayerBodySystem.stat(player, "DribblePhysical") if state.ball.owner == player else 0.0
+	var dribble: float = (player.definition.normalized_stats["DribblePhysical"] as float) if state.ball.owner == player else 0.0
 	var speed: float = sqrt(player.velocity.x * player.velocity.x + player.velocity.y * player.velocity.y)
 	var base: float = PhysicalRules.collision_strength(
-		PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "CollisionPhysical")),
-		PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PhysicalPlayQuality")),
+		PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["CollisionPhysical"] as float)),
+		PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PhysicalPlayQuality"] as float)),
 		speed, PlayerBodySystem.effective_stat(player, dribble))
 	return base * (rng.call("uniform", 0.90, 1.10) as float)
 
@@ -106,9 +106,25 @@ static func resolve(state: MatchState, rng: Object, resist_skill: Callable = Cal
 			if not player.sent_off:
 				players.append(player)
 	var touching: Dictionary = {}
-	for index: int in players.size():
-		for other_index: int in range(index + 1, players.size()):
+	var count: int = players.size()
+	# 選手の位置を倍精度の配列に写し、組の距離の判定は配列から読む（_resolve_pair が動かした後は写し直す）
+	var xs: PackedFloat64Array = PackedFloat64Array()
+	var ys: PackedFloat64Array = PackedFloat64Array()
+	xs.resize(count)
+	ys.resize(count)
+	for index: int in count:
+		xs[index] = players[index].position.x
+		ys[index] = players[index].position.y
+	for index: int in count:
+		for other_index: int in range(index + 1, count):
+			var dx: float = xs[other_index] - xs[index]
+			var dy: float = ys[other_index] - ys[index]
+			if absf(dx) >= contact_distance or absf(dy) >= contact_distance:
+				continue
 			_resolve_pair(state, rng, resist, players[index], players[other_index], contact_distance, field, touching)
+			for k: int in count:
+				xs[k] = players[k].position.x
+				ys[k] = players[k].position.y
 	for key: String in state.knockback_contacts.keys():
 		if not touching.has(key):
 			state.knockback_contacts.erase(key)
@@ -167,8 +183,8 @@ static func _resolve_pair(state: MatchState, rng: Object, resist_skill: Callable
 # }
 static func resist_with_stable_core(loser: PlayerState, relative_speed: float, rng: Object, state: MatchState) -> bool:
 	var body_execution: float = IntelligenceRules.blended_judgment(
-		PlayerBodySystem.effective_stat(loser, PlayerBodySystem.stat(loser, "CollisionPhysical")) * 0.65
-		+ PlayerBodySystem.effective_stat(loser, PlayerBodySystem.stat(loser, "PhysicalPlayQuality")) * 0.35,
+		PlayerBodySystem.effective_stat(loser, (loser.definition.normalized_stats["CollisionPhysical"] as float)) * 0.65
+		+ PlayerBodySystem.effective_stat(loser, (loser.definition.normalized_stats["PhysicalPlayQuality"] as float)) * 0.35,
 		PlayerBodySystem.effective_intelligence(loser), 0.72)
 	var situation: float = clampf(0.42 + relative_speed / 520.0, 0.42, 0.88)
 	return SkillSystem.try_activate(state, loser, "不動の体幹", situation, body_execution, rng, 0.46)

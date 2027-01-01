@@ -109,8 +109,8 @@ static func arrange_corner_players(state: MatchState, attacking: TeamState, rng:
 			attack_pool.append(player)
 	var attack_keys: Dictionary = {}
 	for player: PlayerState in attack_pool:
-		var heading: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "HeadingJudgment"))
-		var jump: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpHeight"))
+		var heading: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["HeadingJudgment"] as float))
+		var jump: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["JumpHeight"] as float))
 		attack_keys[player.identity] = [float(ATTACK_ROLE_RANK.get((player.definition.slot as Array)[0], 3) as int), -(heading + jump),
 			-PlayerBodySystem.behavior(player, "goal_poaching")]
 	var attack_candidates: Array[PlayerState] = _sorted_stable(attack_pool, attack_keys)
@@ -124,7 +124,7 @@ static func arrange_corner_players(state: MatchState, attacking: TeamState, rng:
 			defend_pool.append(player)
 	var defend_keys: Dictionary = {}
 	for player: PlayerState in defend_pool:
-		var heading: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "HeadingJudgment"))
+		var heading: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["HeadingJudgment"] as float))
 		defend_keys[player.identity] = [float(DEFEND_ROLE_RANK.get((player.definition.slot as Array)[0], 3) as int),
 			-(PlayerBodySystem.behavior(player, "shot_blocking") + heading), -PlayerBodySystem.behavior(player, "interception")]
 	var defend_candidates: Array[PlayerState] = _sorted_stable(defend_pool, defend_keys)
