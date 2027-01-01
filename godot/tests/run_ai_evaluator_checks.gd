@@ -135,6 +135,10 @@ func _check_plans(oracle: Dictionary) -> void:
 		_expect((plan["jobs"] as Array).size() == TeamEditorNumber.as_int(expected["jobs"]), "計画 %s の仕事数" % str(name))
 		_expect(is_equal_approx(TeamEditorNumber.as_float(plan["target_game_time"]), TeamEditorNumber.as_float(expected["target_game_time"] if expected["target_game_time"] != null else -1.0)), "計画 %s の目標時間" % str(name))
 		_expect(TeamEditorNumber.as_int(plan["requested_process_count"]) == TeamEditorNumber.as_int(expected["requested_process_count"]), "計画 %s の並列数" % str(name))
+		_expect(TeamEditorNumber.as_int(plan["process_count"]) == TeamEditorNumber.as_int(expected["process_count"]), "計画 %s の実際の本数（CPU上限後）" % str(name))
+		_expect(absf(TeamEditorNumber.as_float(plan["duty_cycle"]) - TeamEditorNumber.as_float(expected["duty_cycle"])) < 0.000001, "計画 %s の稼働割合" % str(name))
+		for job_value: Variant in plan["jobs"] as Array:
+			_expect(absf(TeamEditorNumber.as_float((job_value as Dictionary)["cpu_duty_cycle"]) - TeamEditorNumber.as_float(expected["duty_cycle"])) < 0.000001, "計画 %s の仕事の稼働割合" % str(name))
 		_expect(str((plan["target"] as Dictionary)["name"]) == str(expected["target_team"]), "計画 %s の対象チーム" % str(name))
 
 

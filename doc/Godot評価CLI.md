@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: Python版の `scripts/tools/ai_evaluator.py`（能力値を変えて試合を繰り返し、得点・勝率・AIの行動の違いをJSON/CSVに出す）と `scripts/tools/match_repro_check.py`（同じ入力で画面なしと画面ありの試合が一致するかを調べる）を、Godotの試合計算で動く2つのCLIとして移植します。
-- 状態: 実装し、Godot内の検査（`run_ai_evaluator_checks`・`run_match_repro_checks`）と、CLIを実際に起動する検査が通っています。
+- 状態: 実装し、Godot内の検査（`run_ai_evaluator_checks`・`run_match_repro_checks`）と、CLIを実際に起動する検査が通っています。並列（子プロセス）とCPU上限は、汎用の親 `WorkerJobPool` で動きます（後述）。
 - 範囲: 評価CLIは能力値の比較・計画・集計・JSON/CSV出力です。再現確認CLIは画面なしの2回の一致と、画面ありの描画データ読み取りとの一致です。
 - 配布: Pythonが無くても、Godot本体と `--script` の引数だけで動きます。計算・集計・出力はGDScript側にあります。
 - 最終確認日: 2027-01-01
@@ -81,9 +81,9 @@ Godotは起動時に版の表示（`Godot Engine v4.7.2...`）を標準出力へ
 | `--game-minutes` | 15 | 試合の目標時間（分）。下限は1分、上限は90分（5400秒）に収めます |
 | `--full-match` | 偽 | 完走まで動かします（刻みの上限18000） |
 | `--wall-seconds` | 30 | 実時間の上限（秒）。超えた試合は途中打ち切りとして記録します |
-| `--processes` | 1 | 並列数（数字または `auto`）。2以上でも今は1件ずつ計算します（後述） |
+| `--processes` | 1 | 要求する並列数（数字または `auto`）。CPU上限で絞った後の本数で子プロセスが計算します（後述） |
 | `--max-processes` | 8 | 並列数の上限 |
-| `--cpu-limit` | 100 | CPU上限（％）。記録のみで、今は絞りません |
+| `--cpu-limit` | 100 | CPU上限（％）。並列の本数と1本の稼働割合を絞ります（後述） |
 | `--seed` | 72401 | 乱数の種。試合ごとに連番を使います |
 | `--output-dir` | 利用者データの `logs/ai_evaluation` | 保存先フォルダ |
 | `--dry-run` | 偽 | 計画だけを表示します。試合を動かさず、何も書きません |
@@ -163,11 +163,28 @@ dry-runで入力が正しければ0です。
 | 保存 | `_free_output_paths`・`_write_outputs` | `cli_output_files.gd`・`ai_evaluator_report.gd` |
 | 出来事の比較 | `compare_matches`・`_first_event_difference` | `match_repro_compare.gd`（履歴の要約は SHA-256） |
 | 終了コード | 0・1・2・3 | 0・1・2・3（4は未使用） |
+| 並列計算の親 | `ProcessPoolExecutor`（spawn） | `godot/scripts/worker/worker_job_pool.gd`（`WorkerJobPool`、汎用） |
+| CPU上限の式 | `limited_worker_count`・`worker_duty_cycle` | `league_worker_budget.gd`（`LeagueWorkerBudget`、同じ式） |
+
+## 並列計算とCPU上限
+
+- 本数: 要求された並列数（`requested_process_count`）を、仕事の数と `--max-processes` で抑えます。さらに `--cpu-limit` で絞り、実際の本数を `process_count` に記録します（Python版の `limited_worker_count` と同じ式）。
+- 稼働割合: 1本の稼働割合（`worker_duty_cycle`）は `worker_duty_cycle` と同じ式で決め、仕事の辞書の `cpu_duty_cycle` に入れて子へ渡します。1試合の刻みごとに、その割合に合うように短く眠ります（Python版の `cpu_duty_cycle` と同じ扱いです）。
+- 本数1: 今までと同じく、同じプロセス内で1件ずつ計算します。
+- 本数2以上: 汎用の親 `WorkerJobPool` が子プロセスへ1件ずつ配ります。子は `ai_evaluator`（`AiEvaluatorJob.run`）を1件計算し、結果を番号つきで返します。結果は入力と同じ順番に並べ直すので、本数を変えても集計は変わりません。
+- 代替: 子を起動できない時は、残りを同じプロセス内で1件ずつ計算し、標準エラーと `warnings` に「計算用プロセスを起動できないため」の注意を出します。この時の `process_count` は1です。
+- 時間だけが変わります: 稼働割合と本数は、試合の結果（得点・刻み数・出来事）を変えません。実時間の上限（`--wall-seconds`）で打ち切られた試合だけは、時間の違いで結果が変わることがあります。
+
+### 汎用の親（WorkerJobPool）
+
+- 場所: `godot/scripts/worker/worker_job_pool.gd`。試合以外の計算（チームチューナーなど）も同じ親を使えます。
+- 使い方: `WorkerJobPool.new(種類, 本数, 稼働割合, 代替の計算関数)` を作り、`begin(仕事の配列)` の後で `poll()` が真を返すまで呼びます。`results()` は入力と同じ順番の結果を返し、`cancel()` と `dispose()` は子を残しません。
+- 種類: 子の側は `WorkerJobRegistry` の表で決めます。1件を関数で計算する種類は `WorkerFunctionSession` を使い、`ai_evaluator` がこれに当たります。
+- 障害: 子が落ちた仕事は1回だけやり直し、2回目は `{"error": ...}` の結果にして他の仕事は続けます。起動回数には上限（仕事の数×2＋本数＋2）があります。
+- 同じ箱の再利用: `begin` を繰り返せます。各 `begin` は前の仕事の子を全て終わらせてから始めます。
 
 ## 未対応の点
 
-- 並列計算: `--processes` が2以上でも、今は1件ずつ計算します。結果の `warnings` と標準エラーに「今は1件ずつ計算します」と書きます。別プロセスの仕組み（`godot/scripts/worker/`）が入ったら、`ai_evaluator_job_runner.gd` を差し替えます。
-- CPU上限: `--cpu-limit` は記録するだけで、計算を絞りません（実効の占有率は1.0です）。
 - 乱数: Godot版は乱数の内部状態を比べません。比べるのは試合の状態と出来事の履歴です。
 - 描画: 再現確認の「画面あり」は、描画データの読み取り（`MatchFrameReader`・`MatchPlayback`）を動かします。実際の画面ノードは動かしません。
 - 同数の行動の並び: Python版は集合の順で並べるため同数の並びが定まりません。Godot版は名前順にします。比べるときは鍵で読んでください。
@@ -181,7 +198,8 @@ dry-runで入力が正しければ0です。
 
 | 検査 | 内容 | 件数 |
 |---|---|---|
-| `run_ai_evaluator_checks` | 値・並列数・能力名・計画・書き換え・集計をPython版と照合し、CLIを起動（正常・入力誤り・dry-run・時間切れ・上書きしない・並列の注意） | Godot内の照合95件・CLI 6件 |
+| `run_ai_evaluator_checks` | 値・並列数・能力名・計画（CPU上限による本数と稼働割合を含む）・書き換え・集計をPython版と照合し、CLIを起動（正常・入力誤り・dry-run・時間切れ・上書きしない・並列2の起動） | Godot内の照合180件・CLI 6件 |
+| `run_league_worker_process_checks` | 子の通信・親の死亡・中止・異常終了からの回復・起動失敗の戻し・1/2/3プロセスの一致に加え、AI評価の仕事を汎用の親で動かし、順番・落ちた子の隔離・再試行・代替・稼働割合・中止後の後始末を照合 | Godot内の照合65件（子の試験の全体。AI評価の仕事の検査を含みます。この検査は `check_order` に未登録で、`--one` では呼べません） |
 | `run_match_repro_checks` | 入力記録の検査・出来事の最初の違い・短い試合の一致、CLIを起動（一致・途中で止まった試合・会場の誤り・入力の保存と読み直し・報告の上書き防止） | Godot内の照合26件・CLI 5件 |
 
 Python側の分岐は、`tests/test_godot_ai_evaluator_fixture.py`・`tests/test_godot_match_repro_fixture.py`・`tests/test_godot_evaluator_cli_checks.py` で100%（分岐）を確かめます。

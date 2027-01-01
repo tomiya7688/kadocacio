@@ -1,7 +1,7 @@
 # {
 #   責務: [AiEvaluatorJob: 評価の仕事1件（1試合）を描画なしで動かし、結果の行を作ります]
-#   処理: [1: 会場NEUTRALの試合入力を作りカーネルを起動する; 2: 終了条件（全試合・目標時間・刻み上限・実時間上限）まで毎刻みSTEPし、観測を集める; 3: 得点・シュート・支配・スタミナと行動の集計を1行にまとめる]
-#   補足: [Python版 _run_evaluation_job と同じ評価の形です。刻み上限は全試合でも18000とし、上限に達した試合は途中打ち切り（max_steps）として記録します]
+#   処理: [1: 会場NEUTRALの試合入力を作りカーネルを起動する; 2: 終了条件（全試合・目標時間・刻み上限・実時間上限）まで毎刻みSTEPし、刻みごとにCPU上限の抑え役で稼働割合に合わせて眠る; 3: 観測を集め、得点・シュート・支配・スタミナと行動の集計を1行にまとめる]
+#   補足: [Python版 _run_evaluation_job と同じ評価の形です。刻み上限は全試合でも18000とし、上限に達した試合は途中打ち切り（max_steps）として記録します。稼働割合（cpu_duty_cycle）は時間だけを変え、刻みの結果は変えません（実時間の打ち切りだけは例外です）]
 # }
 class_name AiEvaluatorJob
 extends RefCounted
@@ -14,7 +14,7 @@ const MAX_STEPS: int = 18000
 # {
 #   責務: [run: 仕事1件を動かして結果の行（辞書）を返します]
 #   処理: [1: 対象と相手を会場に合わせてホーム・アウェイに置く; 2: 起動・刻み表の登録を行う（失敗はerrorに入れて返す）; 3: 終了条件まで毎刻み進め、一定刻みごとに集計する; 4: 行の辞書（status・simulation・metrics）を作る]
-#   引数: [job: 仕事の辞書（target・opponent・value・seed・target_is_home・wall_time_limit・target_game_time）]
+#   引数: [job: 仕事の辞書（target・opponent・value・seed・target_is_home・wall_time_limit・target_game_time・cpu_duty_cycle（無ければ1.0））]
 #   戻り値: [Dictionary: value・seed・target_is_home・status（measured／truncated）・simulation・metrics。起動に失敗した時は error を持つ]
 #   副作用: [試合の計算のみ。ファイルは書きません]
 # }
@@ -39,6 +39,7 @@ static func run(job: Dictionary) -> Dictionary:
 	var dt: float = MatchProtocol.values()["max_dt"] as float
 	var wall_seconds: float = TeamEditorNumber.as_float(job["wall_time_limit"])
 	var target_time: float = TeamEditorNumber.as_float(job["target_game_time"])
+	var limiter: LeagueCpuLimiter = LeagueCpuLimiter.new(TeamEditorNumber.as_float(job.get("cpu_duty_cycle", 1.0)))
 	var started: int = Time.get_ticks_usec()
 	var deadline: int = started + TeamEditorNumber.as_int(wall_seconds * 1000000.0) if wall_seconds > 0.0 else -1
 	var steps: int = 0
@@ -56,6 +57,8 @@ static func run(job: Dictionary) -> Dictionary:
 		if not kernel.apply({"kind": "STEP", "dt": dt}):
 			return _failed(job, "刻み %d で拒否: %s" % [steps + 1, kernel.error])
 		steps += 1
+		# CPU上限の稼働割合に合わせて短く眠ります（刻みの結果は変わりません）。
+		limiter.throttle()
 		telemetry.observe_control(state)
 		if steps % SAMPLE_EVERY_STEPS == 0:
 			telemetry.sample(state)

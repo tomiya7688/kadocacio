@@ -34,7 +34,13 @@ def _synthetic_team(name: str) -> dict:
     def record(number: int) -> dict:
         return {"name": f"選手{number}", "number": number, "raw": {"インテリジェンス": "2750", "スピード": "1000"}}
 
-    return {"id": f"synthetic:{name}", "name": name, "short": name[:2], "starters": [record(1), record(2)], "bench": [record(12)]}
+    return {
+        "id": f"synthetic:{name}",
+        "name": name,
+        "short": name[:2],
+        "starters": [record(1), record(2)],
+        "bench": [record(12)],
+    }
 
 
 # {
@@ -45,9 +51,18 @@ def _synthetic_team(name: str) -> dict:
 # }
 def _plan_namespace(**overrides: object) -> argparse.Namespace:
     values = {
-        "team": "", "opponent": "", "parameter": "インテリジェンス", "values": "0,2750,5500", "matches": 2,
-        "game_minutes": 15.0, "full_match": False, "wall_seconds": 30.0, "processes": "1", "max_processes": 8,
-        "cpu_limit": 100, "seed": 72401,
+        "team": "",
+        "opponent": "",
+        "parameter": "インテリジェンス",
+        "values": "0,2750,5500",
+        "matches": 2,
+        "game_minutes": 15.0,
+        "full_match": False,
+        "wall_seconds": 30.0,
+        "processes": "1",
+        "max_processes": 8,
+        "cpu_limit": 100,
+        "seed": 72401,
     }
     values.update(overrides)
     return argparse.Namespace(**values)
@@ -67,6 +82,18 @@ def _error_case(call) -> dict:
 
 
 # {
+#   責務: [_full_process_count: CPU上限で絞る前の要求された本数（Pythonの _plan の full_process_count と同じ式）を返します]
+#   処理: [1: auto なら論理コア数から1を引いた数（0なら1）; 2: 数字なら要求の数; 3: 上限と仕事の数で絞り、1以上にする]
+#   引数: [namespace: 計画の引数; job_count: 仕事の数]
+#   戻り値: [int: 要求された本数]
+# }
+def _full_process_count(namespace: argparse.Namespace, job_count: int) -> int:
+    if namespace.processes == "auto":
+        return max(1, min(FIXED_CPU_COUNT - 1 or 1, namespace.max_processes, job_count))
+    return max(1, min(int(namespace.processes), namespace.max_processes, job_count))
+
+
+# {
 #   責務: [_plan_case: 合成チームの一覧で計画を作り、判定に使う項目だけを辞書にします]
 #   処理: [1: 発見の関数と端末の値を固定して計画を作る; 2: 計画の項目（値・種・仕事の数・目標時間・並列数）を取り出す]
 #   引数: [namespace: 引数の名前空間]
@@ -75,18 +102,31 @@ def _error_case(call) -> dict:
 def _plan_case(namespace: argparse.Namespace) -> dict:
     choices = [_synthetic_team(name) for name in SYNTHETIC_TEAMS]
     settings = PerformanceSettings(cpu_limit_percent=100)
-    with patch.object(ai_evaluator, "discover_team_choices", return_value=choices), \
-            patch.object(ai_evaluator, "load_performance_settings", return_value=settings), \
-            patch.object(ai_evaluator.os, "cpu_count", return_value=FIXED_CPU_COUNT):
+    with (
+        patch.object(ai_evaluator, "discover_team_choices", return_value=choices),
+        patch.object(ai_evaluator, "load_performance_settings", return_value=settings),
+        patch.object(ai_evaluator.os, "cpu_count", return_value=FIXED_CPU_COUNT),
+    ):
         case = _error_case(lambda: ai_evaluator._plan(namespace))
     if not case["ok"]:
         return {"ok": False, "rule": case["rule"], "input": vars(namespace)}
     plan = case["value"]
     return {
-        "ok": True, "rule": "", "input": vars(namespace), "parameter": plan["parameter"], "values": plan["values"], "seeds": plan["seeds"],
-        "jobs": len(plan["jobs"]), "target_game_time": plan["target_game_time"], "cpu_count": plan["cpu_count"],
-        "cpu_limit_percent": plan["cpu_limit_percent"], "requested_process_count": plan["process_count"],
-        "target_team": plan["target"]["name"], "opponent_team": plan["opponent"]["name"],
+        "ok": True,
+        "rule": "",
+        "input": vars(namespace),
+        "parameter": plan["parameter"],
+        "values": plan["values"],
+        "seeds": plan["seeds"],
+        "jobs": len(plan["jobs"]),
+        "target_game_time": plan["target_game_time"],
+        "cpu_count": plan["cpu_count"],
+        "cpu_limit_percent": plan["cpu_limit_percent"],
+        "requested_process_count": _full_process_count(namespace, len(plan["jobs"])),
+        "process_count": plan["process_count"],
+        "duty_cycle": plan["duty_cycle"],
+        "target_team": plan["target"]["name"],
+        "opponent_team": plan["opponent"]["name"],
     }
 
 
@@ -98,8 +138,11 @@ def _plan_case(namespace: argparse.Namespace) -> dict:
 # }
 def _variant_case(value: int) -> dict:
     variant = ai_evaluator._with_parameter(_synthetic_team(SYNTHETIC_TEAMS[0]), "インテリジェンス", value)
-    return {"name": variant["name"], "starter": variant["starters"][0]["raw"]["インテリジェンス"],
-            "bench": variant["bench"][0]["raw"]["インテリジェンス"]}
+    return {
+        "name": variant["name"],
+        "starter": variant["starters"][0]["raw"]["インテリジェンス"],
+        "bench": variant["bench"][0]["raw"]["インテリジェンス"],
+    }
 
 
 # {
@@ -123,12 +166,34 @@ def _stable_summary(rows: list[dict]) -> dict:
 # }
 def _aggregate_rows() -> list[dict]:
     def row(index: int, fulltime: bool) -> dict:
-        metrics = {key: float(index + position) for position, key in enumerate(
-            ("goals_for", "goals_against", "shots_for", "shots_against", "possession_share", "remaining_stamina",
-             "action_diversity", "active_ratio", "average_nearest_teammate_distance", "crowded_player_ratio",
-             "average_team_width", "average_distance_to_ball", "takeaways", "turnovers"))}
+        metrics = {
+            key: float(index + position)
+            for position, key in enumerate(
+                (
+                    "goals_for",
+                    "goals_against",
+                    "shots_for",
+                    "shots_against",
+                    "possession_share",
+                    "remaining_stamina",
+                    "action_diversity",
+                    "active_ratio",
+                    "average_nearest_teammate_distance",
+                    "crowded_player_ratio",
+                    "average_team_width",
+                    "average_distance_to_ball",
+                    "takeaways",
+                    "turnovers",
+                )
+            )
+        }
         metrics["command_counts"] = {"IDLE": index + 1, "WALK": 2}
-        return {"value": 0, "status": "measured", "simulation": {"fulltime": fulltime, "elapsed_seconds": 1.5 + index}, "metrics": metrics}
+        return {
+            "value": 0,
+            "status": "measured",
+            "simulation": {"fulltime": fulltime, "elapsed_seconds": 1.5 + index},
+            "metrics": metrics,
+        }
 
     return [row(0, True), row(2, False)]
 
@@ -148,17 +213,41 @@ def document() -> dict:
         "stat_max": PLAYER_STAT_MAX,
         "values": {text: _error_case(lambda text=text: ai_evaluator._parse_values(text)) for text in VALUE_CASES},
         "processes": {text: _error_case(lambda text=text: ai_evaluator._parse_processes(text)) for text in PROCESS_CASES},
-        "parameters": {name: _error_case(lambda name=name: ai_evaluator._canonical_parameter(name)) for name in PARAMETER_CASES},
+        "parameters": {
+            name: _error_case(lambda name=name: ai_evaluator._canonical_parameter(name)) for name in PARAMETER_CASES
+        },
         "parameter_aliases": parameter_aliases,
         "synthetic_teams": list(SYNTHETIC_TEAMS),
         "plans": {
             "default": _plan_case(_plan_namespace(team=SYNTHETIC_TEAMS[0], opponent=SYNTHETIC_TEAMS[1])),
-            "full_match_four_processes": _plan_case(_plan_namespace(
-                team=SYNTHETIC_TEAMS[0], opponent=SYNTHETIC_TEAMS[2], full_match=True, processes="4", matches=3)),
+            "full_match_four_processes": _plan_case(
+                _plan_namespace(
+                    team=SYNTHETIC_TEAMS[0], opponent=SYNTHETIC_TEAMS[2], full_match=True, processes="4", matches=3
+                )
+            ),
             "unknown_team": _plan_case(_plan_namespace(team="存在しない")),
             "bad_matches": _plan_case(_plan_namespace(matches=0)),
             "bad_processes": _plan_case(_plan_namespace(processes="0")),
             "bad_value": _plan_case(_plan_namespace(values="6000")),
+            "cpu_limit_halves_four_processes": _plan_case(
+                _plan_namespace(team=SYNTHETIC_TEAMS[0], opponent=SYNTHETIC_TEAMS[1], processes="4", matches=3, cpu_limit=50)
+            ),
+            "cpu_limit_duty_one_process": _plan_case(
+                _plan_namespace(team=SYNTHETIC_TEAMS[0], opponent=SYNTHETIC_TEAMS[1], processes="1", cpu_limit=50)
+            ),
+            "cpu_limit_three_processes": _plan_case(
+                _plan_namespace(team=SYNTHETIC_TEAMS[0], opponent=SYNTHETIC_TEAMS[2], processes="3", matches=2, cpu_limit=50)
+            ),
+            "cpu_limit_eight_processes": _plan_case(
+                _plan_namespace(
+                    team=SYNTHETIC_TEAMS[0],
+                    opponent=SYNTHETIC_TEAMS[1],
+                    processes="8",
+                    matches=3,
+                    values="0,2750,5500",
+                    cpu_limit=10,
+                )
+            ),
         },
         "variants": {str(value): _variant_case(value) for value in (0, 2750, 5500, 6000, -5)},
         "aggregate": {"rows": _aggregate_rows(), "summary": _stable_summary(_aggregate_rows())},

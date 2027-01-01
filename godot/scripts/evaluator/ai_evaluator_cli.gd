@@ -1,6 +1,6 @@
 # {
 #   責務: [AiEvaluatorCli: 引数を読み、描画なしの試合で選手パラメータの差を比べ、JSONとCSVを書いて終了コードでプロセスを終えます]
-#   処理: [1: 引数を解釈する（誤りは2）; 2: 対象・相手・パラメータ・比較値・並列数を検査して計画を作る（誤りは2）; 3: dry-runなら計画だけを表示する; 4: 仕事を動かし、比較値ごとに集計して報告を作る; 5: 重ならない名前でJSONとCSVを書く; 6: 結果を表示して終了コードを返す]
+#   処理: [1: 引数を解釈する（誤りは2）; 2: 対象・相手・パラメータ・比較値・並列数を検査して計画を作る（誤りは2）; 3: dry-runなら計画だけを表示する; 4: 仕事を本数と稼働割合で動かし、比較値ごとに集計して報告を作る; 5: 重ならない名前でJSONとCSVを書く; 6: 結果を表示して終了コードを返す]
 #   補足: [使い方: godot --headless --path godot --script res://scripts/evaluator/ai_evaluator_cli.gd -- --team 名前 --opponent 名前 --parameter インテリジェンス --values 0,2750,5500 [--matches 2] [--json] [--dry-run]。終了コード: 0=成功・dry-run、2=入力の誤り、3=実行・保存の失敗。既存のファイルは上書きしません]
 # }
 extends SceneTree
@@ -53,15 +53,17 @@ static func run(args: PackedStringArray) -> int:
 
 # {
 #   責務: [_execute: 計画どおりに仕事を動かし、集計したJSONとCSVを重ならない名前で書きます]
-#   処理: [1: 並列の要求を記録し、2以上なら「今は1件ずつ」と明記する; 2: 仕事を動かす; 3: 行の誤りを実行失敗にする; 4: 集計と報告を作る; 5: 保存先を作り、JSONとCSVを書く; 6: 成功の結果を表示する]
+#   処理: [1: 仕事を本数（CPU上限で絞った後）と稼働割合で動かす; 2: 行の誤りを実行失敗にする; 3: 実際の本数と代替の説明を計画と警告に入れる; 4: 集計と報告を作る; 5: 保存先を作り、JSONとCSVを書く; 6: 成功の結果を表示する]
 #   引数: [plan: 計画; numbers: 検査済みの数値; parsed: 解釈済みの引数; output_dir: 保存先; stem: 名前の基; json_mode: JSON表示か]
 #   戻り値: [int: 終了コード]
-#   副作用: [試合を計算し、保存先フォルダの作成とJSON・CSVの書込みを行います]
+#   副作用: [試合を計算し、保存先フォルダの作成とJSON・CSVの書込みを行います。代替へ落ちた時は標準エラーへ一行書きます]
 # }
 static func _execute(plan: Dictionary, numbers: Dictionary, parsed: CliOptions, output_dir: String, stem: String, json_mode: bool) -> int:
-	var warnings: Array = _serial_warnings(plan)
-	var jobs: Array = (plan["jobs"] as Array).duplicate()
-	var rows: Array = AiEvaluatorJobRunner.run_all(jobs)
+	var outcome: Dictionary = AiEvaluatorJobRunner.run_all(plan["jobs"] as Array, TeamEditorNumber.as_int(plan["process_count"]), TeamEditorNumber.as_float(plan["duty_cycle"]))
+	var rows: Array = outcome["rows"] as Array
+	var warnings: Array = _notice_warnings(str(outcome["notice"]))
+	var actual_plan: Dictionary = plan.duplicate()
+	actual_plan["process_count"] = outcome["process_count"]
 	for row_value: Variant in rows:
 		var row: Dictionary = row_value as Dictionary
 		if row.has("error"):
@@ -70,7 +72,7 @@ static func _execute(plan: Dictionary, numbers: Dictionary, parsed: CliOptions, 
 	var grouped: Dictionary = AiEvaluatorAggregate.grouped(rows, values)
 	var options: Dictionary = {"parameter": parsed.text("parameter", "インテリジェンス"),
 		"game_minutes": numbers["game_minutes"], "wall_seconds": numbers["wall_seconds"]}
-	var report: Dictionary = AiEvaluatorReport.build(plan, rows, grouped, options, _created_at())
+	var report: Dictionary = AiEvaluatorReport.build(actual_plan, rows, grouped, options, _created_at())
 	var paths: Dictionary = CliOutputFiles.free_pair(output_dir, stem)
 	var mkdir_error: Error = DirAccess.make_dir_recursive_absolute(output_dir)
 	if mkdir_error != OK:
@@ -93,17 +95,17 @@ static func _execute(plan: Dictionary, numbers: Dictionary, parsed: CliOptions, 
 
 
 # {
-#   責務: [_serial_warnings: 並列を要求された時に「今は1件ずつ計算する」の警告を作り、標準エラーにも明記します]
-#   処理: [1: 要求された並列数が2以上か調べる; 2: 2以上なら警告の一件を作り、標準エラーへ一行書く; 3: 警告の配列を返す]
-#   引数: [plan: 計画]
+#   責務: [_notice_warnings: 子プロセスを起動できず同じプロセス内で計算した時に、警告の一件を作り、標準エラーにも書きます]
+#   処理: [1: 説明が空なら警告なし; 2: 説明があれば警告の一件を作り、標準エラーへ一行書く; 3: 警告の配列を返す]
+#   引数: [notice: 代替へ落ちた時の説明（無ければ空文字）]
 #   戻り値: [Array: 警告の配列（無ければ空）]
-#   副作用: [並列を要求された時は標準エラーへ一行書きます]
+#   副作用: [代替へ落ちた時は標準エラーへ一行書きます]
 # }
-static func _serial_warnings(plan: Dictionary) -> Array:
-	if TeamEditorNumber.as_int(plan["requested_process_count"]) < 2:
+static func _notice_warnings(notice: String) -> Array:
+	if notice.is_empty():
 		return []
-	printerr("注意: --processes は %s ですが、今は1件ずつ計算します（並列の計算は未対応）" % str(plan["processes_text"]))
-	return [CliResult.issue("execution", "--processes", "serial-only", "今は1件ずつ計算します（並列の計算は未対応）")]
+	printerr("注意: " + notice)
+	return [CliResult.issue("execution", "--processes", "process-fallback", notice)]
 
 
 # {
@@ -122,7 +124,6 @@ static func _dry_run(plan: Dictionary, output_dir: String, stem: String) -> Dict
 		"process_count": plan["process_count"], "cpu_limit_percent": plan["cpu_limit_percent"],
 	}
 	var warnings: Array = [CliResult.issue("output", output_dir, "dry-run-no-output", "dry-runのためJSONとCSVは書きません")]
-	warnings.append_array(_serial_warnings(plan))
 	var artifacts: Array = [{"path": paths["json"], "action": "would_modify"}, {"path": paths["csv"], "action": "would_modify"}]
 	return CliResult.make(COMMAND, CliExitCode.SUCCESS, summary, warnings, [], artifacts)
 

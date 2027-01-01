@@ -1,5 +1,5 @@
 # {
-#   責務: [LeagueWorkerProcessTests: 計算用プロセスの試験です。通信の形式、親の死亡、中止、異常終了からの回復、起動失敗の戻し、1・2・3プロセスの一致を確かめます]
+#   責務: [LeagueWorkerProcessTests: 計算用プロセスの試験です。通信の形式、親の死亡、中止、異常終了からの回復、起動失敗の戻し、1・2・3プロセスの一致を確かめます。汎用の親（WorkerJobPool）で動くAI評価の仕事も同じ子で確かめます]
 #   フィールド: [STEP_LIMIT: 試験に使う刻み上限（全体の時間を抑えるため短くします）; MATCH_FILES: 公開チームの選択データのファイル名; _assertions: 検査数; _failures: 失敗数; _teams: 読み込んだ公開チーム]
 #   補足: [子プロセスは実行中のエンジン自身です。並列と逐次の一致は同じGodot内で検査します]
 # }
@@ -13,6 +13,8 @@ const MATCH_FILES: Array[String] = [
 ]
 const COMPARED_KEYS: Array[String] = ["home_score", "away_score", "home_shots", "away_shots", "home_possession",
 	"away_possession", "goal_scorers", "game_time", "engine_steps", "fulltime", "finish_reason"]
+const AI_GAME_SECONDS: float = 30.0
+const AI_FULL_MATCH: float = -1.0
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -59,6 +61,7 @@ func _run() -> void:
 	_check_pid_liveness_methods()
 	_check_crash_recovery()
 	_check_launch_failure_falls_back()
+	_check_ai_pool()
 	print("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -326,3 +329,162 @@ func _check_launch_failure_falls_back() -> void:
 	for key: Variant in baseline.keys():
 		var same: bool = got.has(key) and _same(baseline[key] as Dictionary, got[key] as Dictionary)
 		_expect(same, "fallback equals processes: %s" % str(key))
+
+
+# {
+#   責務: [_ai_jobs: AI評価の仕事を試験用に作ります（試合の長さは目標秒で決め、実時間の打ち切りは使いません）]
+#   処理: [1: 公開チームの先頭2件を対象と相手にする; 2: 比較値と種を変えた仕事を並べる; 3: 稼働割合は1.0にする]
+#   引数: [count: 仕事の数; game_seconds: 目標の試合時間（負なら全試合）]
+#   戻り値: [Array: AiEvaluatorJob.run に渡す仕事の辞書の配列]
+# }
+func _ai_jobs(count: int, game_seconds: float) -> Array:
+	var jobs: Array = []
+	for index: int in range(count):
+		jobs.append({"target": _teams[0].duplicate(true), "opponent": _teams[1].duplicate(true), "value": 2750 * index,
+			"seed": 72401 + index, "target_is_home": index % 2 == 0, "wall_time_limit": 0.0,
+			"target_game_time": game_seconds, "cpu_duty_cycle": 1.0})
+	return jobs
+
+
+# {
+#   責務: [_drive: 汎用の親を完了（または待ち時間の上限）まで poll します]
+#   処理: [1: poll が真を返すまで短く待って繰り返す; 2: 上限の時間を過ぎたら打ち切る]
+#   引数: [pool: 汎用の親]
+#   戻り値: [void]
+# }
+func _drive(pool: WorkerJobPool) -> void:
+	var started: int = Time.get_ticks_msec()
+	while not pool.poll() and Time.get_ticks_msec() - started < WAIT_MSEC:
+		OS.delay_msec(5)
+
+
+# {
+#   責務: [_ai_pool_run: AI評価の仕事を汎用の親で最後まで動かし、結果と使った親を返します]
+#   処理: [1: 親を作って設定を入れる; 2: 仕事を渡して完了まで動かす; 3: 結果と親を辞書にする（破棄は呼び出し側）]
+#   引数: [jobs: 仕事; workers: 子の本数; duty: 稼働割合; extra: 子へ渡す追加の引数; engine: 子の実行ファイル（空なら今のエンジン）]
+#   戻り値: [Dictionary: results（仕事の順の結果）・pool（使った親）]
+# }
+func _ai_pool_run(jobs: Array, workers: int, duty: float, extra: PackedStringArray, engine: String = "") -> Dictionary:
+	var pool: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_AI_EVALUATOR, workers, duty, Callable(AiEvaluatorJob, "run"))
+	if not engine.is_empty():
+		pool.engine_path = engine
+	pool.child_extra_args = extra
+	pool.begin(jobs)
+	_drive(pool)
+	return {"results": pool.results(), "pool": pool}
+
+
+# {
+#   責務: [_without_timing: 行から実時間の欄（elapsed_seconds）を外した複製を返します（実時間は一致しないため比べません）]
+#   処理: [1: 複製を作る; 2: 計算の時間の欄を消す]
+#   引数: [row: 行の辞書]
+#   戻り値: [Dictionary: 時間の欄を除いた行]
+# }
+func _without_timing(row: Dictionary) -> Dictionary:
+	var copy: Dictionary = row.duplicate(true)
+	if copy.has("simulation"):
+		(copy["simulation"] as Dictionary).erase("elapsed_seconds")
+	return copy
+
+
+# {
+#   責務: [_same_rows: 2つの行の並びが、順番も全項目（実時間を除く）も一致するかを返します]
+#   処理: [1: 件数を比べる; 2: 番号ごとに時間を除いて比べる]
+#   引数: [got: 得られた行; expected: 基準の行]
+#   戻り値: [bool: 一致すればtrue]
+# }
+func _same_rows(got: Array, expected: Array) -> bool:
+	if got.size() != expected.size():
+		return false
+	for index: int in range(got.size()):
+		if _without_timing(got[index] as Dictionary) != _without_timing(expected[index] as Dictionary):
+			return false
+	return true
+
+
+# {
+#   責務: [_pids_gone: 番号の子が全て終わっているかを返します]
+#   処理: [1: 番号ごとに生存を確かめる; 2: 1つでも生きていれば偽]
+#   引数: [pids: 子の番号の配列]
+#   戻り値: [bool: 全て終わっていればtrue]
+# }
+func _pids_gone(pids: Array) -> bool:
+	for pid_value: Variant in pids:
+		if WorkerProcess.pid_is_alive(pid_value as int):
+			return false
+	return true
+
+
+# {
+#   責務: [_check_ai_pool: AI評価の仕事を汎用の親で動かし、本数・順番・落ちた子の隔離・再試行・代替・稼働割合・中止と終了後の後始末を確かめます]
+#   処理: [1: 逐次の結果を基準にする; 2: 1・2・3本が基準と一致し、終わった後に子が残らないことを見る; 3: 同じ親で2回目の仕事を行えることを見る; 4: 常に落ちる仕事だけが error になり他は続くことを見る; 5: 一度だけ落ちた仕事の再試行が基準と一致することを見る; 6: 起動できない時は同じプロセス内で計算し説明を残すことを見る; 7: 稼働割合を下げても結果が同じことを見る; 8: 中止で子が残らないことを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_ai_pool() -> void:
+	var jobs: Array = _ai_jobs(4, AI_GAME_SECONDS)
+	var baseline: Array = AiEvaluatorJobRunner.run_all(jobs, 1, 1.0)["rows"] as Array
+	_expect(baseline.size() == jobs.size(), "AI sequential returns every job")
+	for workers: int in [1, 2, 3]:
+		var run: Dictionary = _ai_pool_run(jobs, workers, 1.0, PackedStringArray())
+		var pool: WorkerJobPool = run["pool"] as WorkerJobPool
+		_expect(_same_rows(run["results"] as Array, baseline), "AI %d processes equal sequential in every field and order" % workers)
+		_expect(pool.running_count() == 0 and _pids_gone(pool.spawned_pids()), "AI %d processes leave no child after the jobs end" % workers)
+		pool.dispose()
+	var reused: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_AI_EVALUATOR, 2, 1.0, Callable(AiEvaluatorJob, "run"))
+	reused.begin(jobs)
+	_drive(reused)
+	reused.begin(jobs)
+	_drive(reused)
+	_expect(_same_rows(reused.results(), baseline), "the same pool runs begin twice with equal results")
+	reused.dispose()
+	var isolated: Dictionary = _ai_pool_run(jobs, 2, 1.0, PackedStringArray(["--crash-fixture=1"]))
+	var isolated_rows: Array = isolated["results"] as Array
+	_expect((isolated_rows[1] as Dictionary).has("error"), "a job whose child always crashes ends with an error row")
+	for index: int in [0, 2, 3]:
+		_expect(_without_timing(isolated_rows[index] as Dictionary) == _without_timing(baseline[index] as Dictionary), "other jobs survive a crashed child: %d" % index)
+	(isolated["pool"] as WorkerJobPool).dispose()
+	var flag: String = ProjectSettings.globalize_path("user://ai_worker_crash_once.flag")
+	var file: FileAccess = FileAccess.open(flag, FileAccess.WRITE)
+	_expect(file != null, "AI crash flag can be written")
+	if file != null:
+		file.store_string("once")
+		file.close()
+	var retried: Dictionary = _ai_pool_run(jobs, 2, 1.0, PackedStringArray(["--crash-once-file=" + flag]))
+	_expect(_same_rows(retried["results"] as Array, baseline), "a job whose child crashed once is retried and equals the baseline")
+	_expect(not FileAccess.file_exists(flag), "the AI crash happened once and the flag was consumed")
+	(retried["pool"] as WorkerJobPool).dispose()
+	var missing: Dictionary = _ai_pool_run(jobs, 2, 1.0, PackedStringArray(), "/nonexistent/kadocalcio-engine")
+	var missing_pool: WorkerJobPool = missing["pool"] as WorkerJobPool
+	_expect(_same_rows(missing["results"] as Array, baseline), "the fallback computes every job in this process and equals the baseline")
+	_expect(not missing_pool.notice().is_empty() and _pids_gone(missing_pool.spawned_pids()), "the fallback leaves a notice and no started child survives")
+	missing_pool.dispose()
+	var throttled: Dictionary = _ai_pool_run(jobs, 2, 0.5, PackedStringArray())
+	_expect(_same_rows(throttled["results"] as Array, baseline), "a lower CPU duty keeps every field equal (processes)")
+	(throttled["pool"] as WorkerJobPool).dispose()
+	var serial_throttled: Array = AiEvaluatorJobRunner.run_all(jobs, 1, 0.5)["rows"] as Array
+	_expect(_same_rows(serial_throttled, baseline), "a lower CPU duty keeps every field equal (sequential)")
+	_check_ai_cancel()
+
+
+# {
+#   責務: [_check_ai_cancel: 長い仕事の途中で中止しても、子が残らず、未完了の枠が残ることを確かめます]
+#   処理: [1: 全試合の仕事を2本の親で始める; 2: 中止する; 3: 子が残らないこと・中止の印・未完了の枠を見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_ai_cancel() -> void:
+	var pool: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_AI_EVALUATOR, 2, 1.0, Callable(AiEvaluatorJob, "run"))
+	pool.begin(_ai_jobs(4, AI_FULL_MATCH))
+	_expect(pool.running_count() == 2, "two children run before cancel")
+	var pids: Array = pool.spawned_pids()
+	pool.cancel()
+	_expect(pool.is_cancelled() and pool.running_count() == 0, "cancel leaves no child in the pool")
+	_expect(_pids_gone(pids), "no child survives cancel")
+	var unfinished: int = 0
+	for row_value: Variant in pool.results():
+		if str((row_value as Dictionary).get("error", "")) == WorkerJobPool.UNFINISHED_ERROR:
+			unfinished += 1
+	_expect(unfinished == 4, "jobs that were not finished stay unfinished after cancel")
+	pool.dispose()
+
