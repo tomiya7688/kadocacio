@@ -164,6 +164,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_movement_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_intelligence_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_distribution_root_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_legacy_adoption_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))

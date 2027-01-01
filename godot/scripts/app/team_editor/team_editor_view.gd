@@ -40,7 +40,7 @@ var _leave_pending: bool = false
 # }
 func _ready() -> void:
 	if session == null:
-		session = TeamEditorSession.new(TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor")))
+		session = TeamEditorSession.new(TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"), MigrationPaths.user_root()))
 	var compact: Theme = MenuTheme.build()
 	compact.default_font_size = 16
 	# CheckBox既定の押下枠は余白が無く、選択時に印と文字が重なるため、他の状態と同じ枠にします。

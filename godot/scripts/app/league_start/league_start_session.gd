@@ -1,7 +1,7 @@
 # {
 #   責務: [LeagueStartSession: リーグ戦を開始する画面の状態です。セーブの一覧・新規作成・再開・削除の確認を、画面に依存せず扱います]
-#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
-#   補足: [一覧を開いただけではファイルを書きません。旧単独セーブの移行は行いません]
+#   フィールド: [store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態; adoption_notice: 旧単独セーブの引き継ぎの結果の文（無ければ空）（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
+#   補足: [一覧を開いただけではファイルを書きません。旧単独セーブは、自動セーブが無い時に限り自動セーブへ複製し、元のファイルは変えません]
 # }
 class_name LeagueStartSession
 extends RefCounted
@@ -16,24 +16,51 @@ var templates: LeagueEditorSession
 var current_state: LeagueSeasonState = null
 var current_file: String = ""
 var pending_delete: String = ""
+var adoption_notice: String = ""
+# 旧版（Python版）の単独セーブの名前。置き場の直下にあります。
+const LEGACY_NAME: String = "league_state.json"
 
 
 # {
 #   責務: [_init: データ基準からセーブ置き場・テンプレート・選択肢を組み立てます]
 #   処理: [1: 標準テンプレートの保存先を決めます（user_data/config/leagues.json があればそれ、無ければ leagues.json）; 2: テンプレートを読みます; 3: 選択肢を作り、セーブ置き場を作ります]
-#   引数: [data_root: データ基準のOS絶対パス; catalog: 読込済みのチーム一覧（nullなら選択肢は空）; preferred_template: 最初に選ぶテンプレートID（一覧に無ければ標準）]
+#   引数: [data_root: 同梱データの基準のOS絶対パス; catalog: 読込済みのチーム一覧（nullなら選択肢は空）; preferred_template: 最初に選ぶテンプレートID（一覧に無ければ標準）; user_root: 利用者データの親（空ならdata_rootと同じ）]
 #   戻り値: [void: ファイルは作りません]
 # }
-func _init(data_root: String, catalog: TeamCatalog, preferred_template: String = "") -> void:
-	var config: String = data_root.path_join("user_data/config")
+func _init(data_root: String, catalog: TeamCatalog, preferred_template: String = "", user_root: String = "") -> void:
+	var base: String = user_root if not user_root.is_empty() else data_root
+	var config: String = base.path_join("user_data/config")
 	var default_path: String = config.path_join("leagues.json")
 	if not FileAccess.file_exists(default_path):
 		default_path = data_root.path_join("leagues.json")
 	var template: Dictionary = LeagueTemplateFiles.load_competition("", default_path, config.path_join("league_templates"))
-	store = LeagueSaveStore.new(data_root.path_join("user_data/saves"), template, base_choices(catalog))
-	templates = LeagueEditorSession.new(LeagueEditorLocations.new(data_root), base_choices(catalog))
+	store = LeagueSaveStore.new(base.path_join("user_data/saves"), template, base_choices(catalog))
+	adoption_notice = _adopt_legacy(base.path_join("user_data/saves"))
+	templates = LeagueEditorSession.new(LeagueEditorLocations.new(data_root, user_root), base_choices(catalog))
 	if not preferred_template.is_empty() and _contains(templates.entries, preferred_template):
 		templates.open_template(preferred_template)
+
+
+# {
+#   責務: [_adopt_legacy: 旧版の単独セーブを、自動セーブが無い時に限り自動セーブとして複製し、結果の文を返します]
+#   処理: [1: 旧ファイルか自動セーブが無ければ何もしない; 2: 保存の部品で複製する（元は変えず、上書きしない）; 3: 複製後の自動セーブに診断があれば壊れている旨を文にする; 4: 成功の文を返す]
+#   引数: [saves_dir: セーブ置き場のOS絶対パス]
+#   戻り値: [String: 利用者へ示す文（何もしなければ空）]
+#   副作用: [自動セーブが無く旧ファイルがある時だけ、自動セーブを1つ作ります]
+#   エラー: [複製に失敗したら、その理由を文に含めます（画面は開いたままです）]
+# }
+func _adopt_legacy(saves_dir: String) -> String:
+	var legacy: String = saves_dir.path_join(LEGACY_NAME)
+	var target: String = saves_dir.path_join(LeagueSaveFiles.DEFAULT_NAME + ".json")
+	if not FileAccess.file_exists(legacy) or FileAccess.file_exists(target):
+		return ""
+	var failure: String = store.adopt_legacy_state(legacy)
+	if not failure.is_empty():
+		return "旧版のセーブを引き継げませんでした（元のファイルは変更していません）: %s" % failure
+	for info: Dictionary in store.list_saves():
+		if str(info["file_name"]) == target.get_file() and not (info["errors"] as Array).is_empty():
+			return "旧版のセーブを自動セーブへ引き継ぎましたが、壊れていて読めません（元のファイルは変更していません）: %s" % str((info["errors"] as Array)[0])
+	return "旧版のセーブを自動セーブへ引き継ぎました（元のファイルは変更していません）"
 
 
 # {

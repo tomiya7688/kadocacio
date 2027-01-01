@@ -32,7 +32,7 @@ var back_button: Button
 # }
 func _ready() -> void:
 	if session == null:
-		session = LeagueStartSession.new(MigrationPaths.data_root(), null)
+		session = LeagueStartSession.new(MigrationPaths.data_root(), null, "", MigrationPaths.user_root())
 	var column: VBoxContainer = UiLayout.page(self, HEADING)
 	# 新規作成に使うテンプレートを選びます（編集画面と同じ帯。保存と読込は出しません）
 	template_bar = LeagueEditorTemplateBar.new(session.templates, true)
@@ -75,6 +75,9 @@ func _ready() -> void:
 	save_list.item_selected.connect(_on_item_selected)
 	back_button.pressed.connect(back_requested.emit)
 	refresh()
+	# 旧版のセーブを引き継いだ結果は、一覧の表示の後で案内欄に出します。
+	if not session.adoption_notice.is_empty():
+		message_label.text = session.adoption_notice
 
 
 # {

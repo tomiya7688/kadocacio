@@ -1,0 +1,117 @@
+name: Godot distribution
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "godot/**"
+      - "teams/**"
+      - "assets/**"
+      - "leagues.json"
+      - "scripts/tools/godot_distribution.py"
+      - "scripts/tools/godot_runner.py"
+      - "tests/test_godot_distribution.py"
+      - ".github/workflows/godot-distribution.yml"
+  pull_request:
+    paths:
+      - "godot/**"
+      - "teams/**"
+      - "assets/**"
+      - "leagues.json"
+      - "scripts/tools/godot_distribution.py"
+      - "scripts/tools/godot_runner.py"
+      - "tests/test_godot_distribution.py"
+      - ".github/workflows/godot-distribution.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-distribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Download pinned official engine and verify checksum
+        shell: pwsh
+        env:
+          ARCHIVE: Godot_v4.7.2-stable_win64.exe.zip
+          BINARY: Godot_v4.7.2-stable_win64_console.exe
+          SHA256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content godot/engine_version.txt -Raw).Trim()
+          $archivePath = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
+          $engineDir = Join-Path $env:RUNNER_TEMP 'godot-engine'
+          Invoke-WebRequest "https://github.com/godotengine/godot-builds/releases/download/$version-stable/$env:ARCHIVE" -OutFile $archivePath
+          if ((Get-FileHash $archivePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:SHA256) { throw 'Godot checksum mismatch' }
+          Expand-Archive -LiteralPath $archivePath -DestinationPath $engineDir
+          "GODOT_BIN=$(Join-Path $engineDir $env:BINARY)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build Windows distribution (export, bundle, inspect, zip)
+        run: python -m scripts.tools.godot_distribution build --target windows --out dist
+
+      - name: Upload Windows distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: kadocalcio-godot-windows
+          path: |
+            dist/Kadocacio-*-windows.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    # 配布物は zip から展開し、Python・編集用Godot・リポジトリのファイルを使わずに自己検査します。
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kadocalcio-godot-windows
+          path: downloaded
+
+      - name: Expand the zip into a folder with Japanese and spaces and run the EXE (default data roots)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem -Path downloaded -Filter 'Kadocacio-*-windows.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'zip が見つかりません' }
+          $base = Join-Path $env:RUNNER_TEMP 'カドカルチョ 自己検査'
+          New-Item -ItemType Directory -Path $base -Force | Out-Null
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $base
+          $game = Join-Path $base 'Kadocacio'
+          $exe = Join-Path $game 'Kadocacio.exe'
+          if (-not (Test-Path $exe)) { throw "EXE がありません: $exe" }
+          $process = Start-Process -FilePath $exe -ArgumentList @('--headless', '--', '--kadocalcio-smoke') -WorkingDirectory $game -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) { throw "自己検査の終了コードが $($process.ExitCode) です" }
+          $report = Get-Content -Raw -Encoding utf8 (Join-Path $game 'user_data/logs/distribution_smoke.json') | ConvertFrom-Json
+          $report.checks | ForEach-Object { Write-Host ("{0}: {1} {2}" -f $_.name, $(if ($_.ok) { 'OK' } else { 'NG' }), $_.detail) }
+          if (-not $report.ok) { throw '自己検査が失敗しました' }
+          Write-Host "SMOKE PASS (default roots): $game"
+
+      - name: Run the EXE with KADOCALCIO_DATA_ROOT set to an ASCII temp folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $game = Join-Path $env:RUNNER_TEMP 'カドカルチョ 自己検査\Kadocacio'
+          $exe = Join-Path $game 'Kadocacio.exe'
+          $dataRoot = Join-Path $env:RUNNER_TEMP 'kadocalcio-data-root'
+          Remove-Item -Recurse -Force $dataRoot -ErrorAction SilentlyContinue
+          Copy-Item -Recurse -Force $game $dataRoot
+          $env:KADOCALCIO_DATA_ROOT = $dataRoot
+          $process = Start-Process -FilePath $exe -ArgumentList @('--headless', '--', '--kadocalcio-smoke') -WorkingDirectory $game -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) { throw "自己検査の終了コードが $($process.ExitCode) です" }
+          $report = Get-Content -Raw -Encoding utf8 (Join-Path $dataRoot 'user_data/logs/distribution_smoke.json') | ConvertFrom-Json
+          if (-not $report.ok) { throw '環境変数の指定での自己検査が失敗しました' }
+          Write-Host "SMOKE PASS (KADOCALCIO_DATA_ROOT): $dataRoot"

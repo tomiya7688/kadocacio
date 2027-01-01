@@ -24,7 +24,7 @@ ver num.num.num
 
 ver 0.7.148
 
-Godotでチームチューナー・観客席と審判・試合中の操作を使えるようにし、試合計算を速くしました
+Godotでチームチューナー・観客席と審判・試合中の操作を使えるようにし、試合計算を速くし、Windows配布物を作れるようにしました
 
 追加したファイル
 
@@ -211,6 +211,46 @@ Godotでチームチューナー・観客席と審判・試合中の操作を使
 - tests/test_godot_team_tuner.py
 
   照合用データの道具の検査
+
+- .github/workflows/godot-distribution.yml
+
+  Windows配布物の書き出しと自己検査のCI
+
+- doc/Godot配布.md
+
+  Godot版の配布の設計書
+
+- docs/README.md
+
+  設計書の入口
+
+- godot/export_presets.cfg
+
+  WindowsとLinuxの書き出し設定
+
+- godot/scripts/app/distribution_smoke.gd
+
+  配布版の自己検査
+
+- godot/scripts/data/distribution_roots.gd
+
+  配布版の読込み元と保存先を決める
+
+- godot/tests/distribution_roots_tests.gd
+
+  保存先の決め方の検査
+
+- godot/tests/league_legacy_adoption_tests.gd
+
+  旧版の単独セーブの引き継ぎの検査
+
+- scripts/tools/godot_distribution.py
+
+  配布物の書き出し・検査・zip作成の道具
+
+- tests/test_godot_distribution.py
+
+  配布の道具の検査
 
 変更したファイル
 
@@ -453,6 +493,50 @@ Godotでチームチューナー・観客席と審判・試合中の操作を使
 - godot/README.md
 
   画面の適用範囲を更新
+
+- godot/scripts/app/league_editor/league_editor_locations.gd
+
+  利用者データの保存先を分けた
+
+- godot/scripts/app/league_editor/league_editor_view.gd
+
+  利用者データの保存先を渡す
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  保存先を分け、旧版の単独セーブを引き継ぐ
+
+- godot/scripts/app/league_start/league_start_view.gd
+
+  利用者データの保存先を渡す
+
+- godot/scripts/app/team_editor/team_editor_locations.gd
+
+  利用者データの保存先を分けた
+
+- godot/scripts/data/migration_paths.gd
+
+  配布版の読込み元と保存先に対応
+
+- scripts/tools/CONTEXT.md
+
+  道具の索引を更新
+
+- .claude/agents/implementer.md
+
+  CIと同じ整形検査を手順へ追加
+
+- .claude/agents/implementer-sonnet.md
+
+  CIと同じ整形検査を手順へ追加
+
+- .claude/agents/implementer-opus.md
+
+  CIと同じ整形検査を手順へ追加
+
+- .claude/skills/start-finish-checklist/SKILL.md
+
+  整形検査と索引の更新を確認項目へ追加
 
 ver 0.7.147
 

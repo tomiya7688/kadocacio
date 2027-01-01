@@ -1,24 +1,26 @@
 # {
 #   責務: [TeamEditorLocations: チームエディタが開ける場所（書込先と読み取り専用）と、改名時に旧IDを置き換える参照ファイルを決めます]
-#   フィールド: [data_root: データの基準フォルダ; write_root: 保存と削除を許すチームフォルダ; read_only_roots: 開くだけのチームフォルダ一覧]
+#   フィールド: [data_root: 同梱データの基準フォルダ; user_base: 利用者データの親フォルダ; write_root: 保存と削除を許すチームフォルダ; read_only_roots: 開くだけのチームフォルダ一覧]
 # }
 class_name TeamEditorLocations
 extends RefCounted
 
 var data_root: String = ""
+var user_base: String = ""
 var write_root: String = ""
 var read_only_roots: PackedStringArray = PackedStringArray()
 
 
 # {
 #   責務: [_init: 基準フォルダと配布形態から、書込先と読み取り専用の場所を決めます]
-#   処理: [1: 書込先をMigrationPathsで決めます; 2: もう一方のチームフォルダがあれば読み取り専用にします]
-#   引数: [root: データの基準フォルダ（検査では一時フォルダ）; exported: 書き出した配布版ならtrue]
+#   処理: [1: 利用者の親が空なら同梱の基準と同じにします; 2: 書込先をMigrationPathsで決めます; 3: もう一方のチームフォルダがあれば読み取り専用にします]
+#   引数: [root: 同梱データの基準フォルダ（検査では一時フォルダ）; exported: 書き出した配布版ならtrue; user_root: 利用者データの親（空なら root と同じ）]
 #   戻り値: [void: フォルダは作りません]
 # }
-func _init(root: String = "", exported: bool = false) -> void:
+func _init(root: String = "", exported: bool = false, user_root: String = "") -> void:
 	data_root = root.replace("\\", "/").simplify_path()
-	write_root = MigrationPaths.team_write_root(data_root, exported)
+	user_base = (user_root if not user_root.is_empty() else root).replace("\\", "/").simplify_path()
+	write_root = MigrationPaths.team_write_root(user_base, exported)
 	var other: String = data_root.path_join("teams" if exported else "user_data/teams")
 	if DirAccess.dir_exists_absolute(other):
 		read_only_roots.append(other)
@@ -43,7 +45,7 @@ func roots() -> PackedStringArray:
 #   戻り値: [bool: 同じIDの保存ファイルが隠れる場所ならtrue]
 # }
 func shadows_write_root(index: int) -> bool:
-	return index > 0 and roots()[index] == data_root.path_join("user_data/teams")
+	return index > 0 and roots()[index] == user_base.path_join("user_data/teams")
 
 
 # {
@@ -53,7 +55,7 @@ func shadows_write_root(index: int) -> bool:
 #   戻り値: [PackedStringArray: チームフォルダの絶対パス。書込先が最優先なら空]
 # }
 func priority_roots() -> PackedStringArray:
-	var first: String = data_root.path_join("user_data/teams")
+	var first: String = user_base.path_join("user_data/teams")
 	return PackedStringArray() if write_root == first else PackedStringArray([first])
 
 
@@ -66,14 +68,14 @@ func priority_roots() -> PackedStringArray:
 func reference_files() -> PackedStringArray:
 	var parent: String = write_root.get_base_dir()
 	var files: PackedStringArray = PackedStringArray([
-		data_root.path_join("user_data/config/leagues.json"),
-		data_root.path_join("user_data/saves/league_state.json"),
+		user_base.path_join("user_data/config/leagues.json"),
+		user_base.path_join("user_data/saves/league_state.json"),
 		parent.path_join("leagues.json"),
 		parent.path_join("league_state.json"),
 	])
 	for folder: String in [
-		data_root.path_join("user_data/config/league_templates"),
-		data_root.path_join("user_data/saves"),
+		user_base.path_join("user_data/config/league_templates"),
+		user_base.path_join("user_data/saves"),
 		parent.path_join("league_templates"),
 		parent.path_join("league_save"),
 	]:

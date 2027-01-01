@@ -77,10 +77,15 @@ func _ready() -> void:
 	settings.abort_requested.connect(_abort_from_settings)
 	if not _repository.diagnostic.is_empty():
 		settings.status.text = _repository.diagnostic
+	elif not MigrationPaths.fallback_notice().is_empty():
+		settings.status.text = MigrationPaths.fallback_notice()
 	_apply_display()
 	print("KADOCALCIO_BOOTSTRAP_READY")
 	if OS.get_cmdline_user_args().has("--smoke-exit"):
 		_request_exit.call_deferred()
+	if DistributionSmoke.requested(OS.get_cmdline_user_args()):
+		var smoke_start: Callable = DistributionSmoke.start.bind(self)
+		smoke_start.call_deferred()
 
 
 # {
@@ -219,7 +224,7 @@ func show_route(route: String) -> void:
 		_pending_session = null
 	elif page is GodotLeagueEditorView:
 		var league_editor: GodotLeagueEditorView = page as GodotLeagueEditorView
-		var editor_session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root()), LeagueStartSession.base_choices(catalog))
+		var editor_session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root(), MigrationPaths.user_root()), LeagueStartSession.base_choices(catalog))
 		league_editor.session = editor_session
 		_editor_template_id = editor_session.template_id
 		_editor_template_pending = true
@@ -228,13 +233,13 @@ func show_route(route: String) -> void:
 			_editor_template_pending = true
 		)
 	elif page is GodotTeamEditorView:
-		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
+		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"), MigrationPaths.user_root())
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
 		# チューナーの同時実行数は、設定のCPU上限の値を使います。
 		(page as GodotTeamEditorView).cpu_limit_percent = preferences.cpu_limit
 	elif page is GodotLeagueStartView:
 		if _league_session == null:
-			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog, _editor_template_id)
+			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog, _editor_template_id, MigrationPaths.user_root())
 		else:
 			_league_session.refresh_templates(_editor_template_id if _editor_template_pending else "")
 		_editor_template_pending = false

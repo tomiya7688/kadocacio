@@ -1252,6 +1252,30 @@ def run_venue_role_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_distribution_root_checks: 配布版の同梱データと利用者データの場所の決め方を、引数と一時領域だけで実Godotに検査する]
+#   処理: [1: distribution_roots_tests.gd を実行する（EXEや既定の保存先には触れない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_distribution_root_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/distribution_roots_tests.gd",
+    ), timeout, ("KADOCALCIO_DISTRIBUTION_ROOT_TESTS:",))
+
+
+# {
+#   責務: [run_legacy_adoption_checks: 旧版の単独セーブを、リーグ開始で自動セーブへ引き継ぐ条件と結果を、一時領域だけで実Godotに検査する]
+#   処理: [1: league_legacy_adoption_tests.gd を実行する（既定の保存先には触れない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_legacy_adoption_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_legacy_adoption_tests.gd",
+    ), timeout, ("KADOCALCIO_LEGACY_ADOPTION_TESTS:",))
+
+
+# {
 #   責務: [run_manager_ai_checks: 監督AI（見直し間隔・戦術の目標と選択・交代の評価・待ちの書込み）の参照値を生成し実Godotの演算と照合する]
 #   処理: [1: Pythonの実エンジンで監督AIを多数の条件で動かしfixtureを生成; 2: 実エンジンでmanager_ai_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -1302,7 +1326,7 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     if status:
         return status
     # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks):
+    for check in (run_team_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks):
         status = check(engine, project, timeout)
         if status:
             return status
