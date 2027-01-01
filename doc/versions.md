@@ -286,6 +286,10 @@ Godotでチームチューナー・観客席と審判・試合中の操作を使
 
   観客席と模様の部品で使う形と材質を追加
 
+- godot/scripts/app/match_view/match_pitch_builder.gd
+
+  芝・線・ゴールを少ない描画命令にまとめ、不要な影を切った
+
 - godot/scripts/app/match_view/match_player_node.gd
 
   胸・腕・脚の模様を表示
