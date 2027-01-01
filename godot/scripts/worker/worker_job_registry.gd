@@ -1,14 +1,15 @@
 # {
 #   責務: [WorkerJobRegistry: 仕事の種類から計算用の処理への対応を1箇所にまとめる表です（新しい仕事はここへ1行足します）]
-#   フィールド: [KIND_LEAGUE_MATCH: リーグの試合の計算の種類; KIND_AI_EVALUATOR: AI評価の1試合の計算の種類]
+#   フィールド: [KIND_LEAGUE_MATCH: リーグの試合の計算の種類; KIND_AI_EVALUATOR: AI評価の1試合の計算の種類; KIND_TEAM_TUNER: チームチューナーの1試合の評価の種類]
 #   処理: [1: 種類を受け取る; 2: 対応する WorkerChildSession を作る; 3: 未知の種類は null を返す]
-#   補足: [チームチューナーの評価（TeamTunerMatchRunner.evaluate_job）も同じ表に足します。1件を関数で計算する種類は WorkerFunctionSession を使います]
+#   補足: [チームチューナーの評価（TeamTunerMatchRunner.evaluate_job）も同じ表にあります。1件を関数で計算する種類は WorkerFunctionSession を使います]
 # }
 class_name WorkerJobRegistry
 extends RefCounted
 
 const KIND_LEAGUE_MATCH: String = "league_match"
 const KIND_AI_EVALUATOR: String = "ai_evaluator"
+const KIND_TEAM_TUNER: String = "team_tuner"
 
 
 # {
@@ -27,4 +28,8 @@ static func create_session(kind: String) -> WorkerChildSession:
 			# AI評価も親と同じ順に共有の遅延読込みを済ませ、子の中で1件ずつ計算します。
 			LeagueThreadWarmup.prepare()
 			return WorkerFunctionSession.new(Callable(AiEvaluatorJob, "run"))
+		KIND_TEAM_TUNER:
+			# チューナーの試合も親と同じ順に共有の静的な契約を読み込み、子の中で1件ずつ計算します。
+			TeamTunerWorkerPool.prewarm()
+			return WorkerFunctionSession.new(Callable(TeamTunerMatchRunner, "evaluate_job"))
 	return null
