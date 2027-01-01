@@ -131,3 +131,69 @@ func setup_request() -> Dictionary:
 		return {}
 	return {"home_id": home.selected_team.team_id, "away_id": away.selected_team.team_id, "venue": venue_label.text,
 		"venue_mode": MatchViewSession.VENUE_MODES[venue.selected]}
+
+
+# {
+#   責務: [selection: 今選んでいる2チームと会場を、画面を作り直しても戻せる形で返します]
+#   処理: [1: 未選択のチームはIDを空にします; 2: 会場の番号を添えます]
+#   引数: []
+#   戻り値: [Dictionary: home_id・away_id（未選択は空文字）・venue（会場の番号）]
+# }
+func selection() -> Dictionary:
+	return {"home_id": home.selected_team.team_id if home.selected_team != null else "",
+		"away_id": away.selected_team.team_id if away.selected_team != null else "",
+		"venue": venue.selected}
+
+
+# {
+#   責務: [restore_selection: 前に選んだチームと会場を戻します（見つからないチームは既定のまま）]
+#   処理: [1: 空なら何もしない; 2: 両チームをIDで選ぶ; 3: 会場を戻して表示を合わせる]
+#   引数: [memory: selectionが返した値]
+#   戻り値: [void]
+# }
+func restore_selection(memory: Dictionary) -> void:
+	if memory.is_empty():
+		return
+	var home_id: String = memory.get("home_id", "") as String
+	var away_id: String = memory.get("away_id", "") as String
+	if not home_id.is_empty():
+		home.select_team_id(home_id)
+	if not away_id.is_empty():
+		away.select_team_id(away_id)
+	venue.select(clampi(memory.get("venue", 1) as int, 0, venue.item_count - 1))
+	_update_venue()
+
+
+# {
+#   責務: [_input: 試合テストのチーム・会場の選択（Q/E・A/D・V）と開始（Enter）のキーを扱います]
+#   処理: [1: 表示中の押下だけを扱います; 2: 検索欄で文字を打っている時と変換中は譲ります; 3: Q/Eで自チーム、A/Dで相手チーム、Vで会場を替えます; 4: ボタンにフォーカスが無いEnterで開始を試みます]
+#   引数: [event: 入力イベント]
+#   戻り値: [void: 扱ったキーは消費します]
+# }
+func _input(event: InputEvent) -> void:
+	var viewport: Viewport = get_viewport()
+	if not is_visible_in_tree() or not event is InputEventKey or not event.is_pressed() or event.is_echo():
+		return
+	var focus: Control = get_viewport().gui_get_focus_owner()
+	var key: int = (event as InputEventKey).keycode
+	if key == KEY_ENTER or key == KEY_KP_ENTER:
+		# ボタンが受けるEnterと、変換中の検索欄のEnterは譲ります。
+		if focus is BaseButton or (focus is LineEdit and (focus as LineEdit).has_ime_text()):
+			return
+		start_match()
+	elif focus is LineEdit:
+		return
+	elif key == KEY_Q:
+		home.cycle(-1)
+	elif key == KEY_E:
+		home.cycle(1)
+	elif key == KEY_A:
+		away.cycle(-1)
+	elif key == KEY_D:
+		away.cycle(1)
+	elif key == KEY_V:
+		venue.select((venue.selected + 1) % venue.item_count)
+		_update_venue()
+	else:
+		return
+	viewport.set_input_as_handled()

@@ -165,6 +165,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_operation_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
@@ -445,6 +446,27 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_VIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_match_operation_checks_run_each_script_in_its_own_root: 試合中の操作の検査が検査ごとに別の隔離フォルダで、失敗時に後続を止めて実行されることを確かめる]
+    #   処理: [1: 実行を模擬して2本の引数と隔離フォルダを確かめる; 2: 1本目の失敗で止まることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 登録の誤りは試験失敗]
+    # }
+    def test_match_operation_checks_run_each_script_in_its_own_root(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_operation_checks(Path("engine"), Path("project"), 5), 0)
+        calls = [call.args for call in checked.call_args_list]
+        self.assertEqual(2, len(calls))
+        scripts = [command[command.index("--script") + 1] for command, _, _ in calls]
+        self.assertEqual(["res://tests/match_operation_tests.gd", "res://tests/match_operation_layout_tests.gd"], scripts)
+        roots = [command[-1] for command, _, _ in calls]
+        self.assertNotEqual(roots[0], roots[1])
+        self.assertEqual(240.0, calls[0][1])
+        self.assertEqual(("KADOCALCIO_MATCH_OPERATION_LAYOUT_TESTS:",), calls[1][2])
+        with patch.object(runner, "run_checked", side_effect=[4, 0]) as failing:
+            self.assertEqual(4, runner.run_match_operation_checks(Path("engine"), Path("project"), 5))
+        self.assertEqual(1, failing.call_count)
 
     # {
     #   責務: [test_match_release_checks_run_the_release_script: 試合を捨てた後の検査が正しい検査スクリプトと完了の印で実行されることを確かめる]

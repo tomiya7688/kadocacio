@@ -26,6 +26,8 @@ var back_button: Button
 var result_panel: PanelContainer
 var result_label: Label
 var result_back_button: Button
+# スキップ中の進み具合の文です。空のときは案内を出しません。
+var skip_text: String = ""
 
 
 # {
@@ -215,6 +217,8 @@ func show_frame(frame: MatchFrame, zoom: float) -> void:
 	_announce(clock_label, clock, "試合時計 " + clock)
 	if result_panel.visible:
 		banner_label.text = ""
+	elif not skip_text.is_empty():
+		banner_label.text = skip_text
 	else:
 		banner_label.text = "一時停止" if frame.paused else (frame.banner if frame.banner_timer > 0 else "")
 	var pause_text: String = "再開 (P)" if frame.paused else "一時停止 (P)"
@@ -227,6 +231,29 @@ func show_frame(frame: MatchFrame, zoom: float) -> void:
 	_announce(zoom_label, "ズーム %d%%" % roundi(zoom * 100.0), "ズーム %d%%" % roundi(zoom * 100.0))
 	if frame.phase == "FULLTIME":
 		show_result("試合終了\n%s  %d - %d  %s" % [home_label.text, frame.home_score, frame.away_score, away_label.text])
+
+
+# {
+#   責務: [set_skip_progress: スキップ中の進み具合を案内欄へ出し、終わりなら案内を消します]
+#   処理: [1: 負の値なら案内を消す; 2: 0以上なら百分率の文を作って表示する]
+#   引数: [ratio: 0〜1の進み具合。負の値は終了]
+#   戻り値: [void]
+# }
+func set_skip_progress(ratio: float) -> void:
+	skip_text = "" if ratio < 0.0 else "スキップ中 %d%%" % roundi(ratio * 100.0)
+	banner_label.text = skip_text
+
+
+# {
+#   責務: [set_operation_enabled: 一時停止と速度の操作を有効・無効にします（結果欄が出ている間は有効にしません）]
+#   処理: [1: 結果欄が出ていなければ有効・無効を合わせる; 2: 結果欄が出ていれば無効のままにする]
+#   引数: [enabled: 有効にするならtrue]
+#   戻り値: [void]
+# }
+func set_operation_enabled(enabled: bool) -> void:
+	var usable: bool = enabled and not result_panel.visible
+	pause_button.disabled = not usable
+	speed_select.disabled = not usable
 
 
 # {
