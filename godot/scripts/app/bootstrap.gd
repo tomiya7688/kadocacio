@@ -51,6 +51,11 @@ var _repository: UiPreferencesRepository = UiPreferencesRepository.new()
 #   戻り値: [void: 画面を作ります]
 # }
 func _ready() -> void:
+	if WorkerLaunch.is_child():
+		# 計算用プロセスとして起動された時は、画面・設定・利用者データに触れず仕事だけを行います。
+		var code: int = WorkerChildMain.new().run(WorkerLaunch.child_kind())
+		get_tree().quit(code)
+		return
 	get_tree().auto_accept_quit = false
 	theme = MenuTheme.build()
 	preferences = _repository.load_preferences(MigrationPaths.preferences_path())

@@ -29,6 +29,7 @@ var _pool: LeagueMatchPool = null
 var _clock: LeagueSyncClock = null
 var _failures: PackedStringArray = []
 var _recorded: int = 0
+var _notice: String = ""
 var _cancelled: bool = false
 
 
@@ -205,6 +206,7 @@ func finish_fast() -> void:
 func poll() -> bool:
 	if _pool == null:
 		return false
+	_pool.pump()
 	var running: bool = _pool.is_running()
 	var changed: bool = false
 	for envelope_value: Variant in _pool.drain():
@@ -212,6 +214,7 @@ func poll() -> bool:
 		changed = true
 	if not running:
 		_pool.join_all()
+		_notice = _pool.notice()
 		_pool = null
 		_clock = null
 		_finish()
@@ -232,6 +235,7 @@ func shutdown() -> void:
 	_pool.join_all()
 	for envelope_value: Variant in _pool.drain():
 		_apply(envelope_value as Dictionary)
+	_notice = _pool.notice()
 	_pool = null
 	_clock = null
 	_finish()
@@ -341,3 +345,6 @@ func _finish() -> void:
 		summary = "%d試合の結果を反映しました" % _recorded
 	cancelling = false
 	watching = false
+	if not _notice.is_empty():
+		summary += "（%s）" % _notice
+		_notice = ""

@@ -1,0 +1,25 @@
+# {
+#   責務: [WorkerJobRegistry: 仕事の種類から計算用の処理への対応を1箇所にまとめる表です（新しい仕事はここへ1行足します）]
+#   フィールド: [KIND_LEAGUE_MATCH: リーグの試合の計算の種類]
+#   処理: [1: 種類を受け取る; 2: 対応する WorkerChildSession を作る; 3: 未知の種類は null を返す]
+#   補足: [チームチューナーの評価（TeamTunerMatchRunner.evaluate_job）も同じ表に足します]
+# }
+class_name WorkerJobRegistry
+extends RefCounted
+
+const KIND_LEAGUE_MATCH: String = "league_match"
+
+
+# {
+#   責務: [create_session: 仕事の種類に対応する計算用の処理を作ります]
+#   処理: [1: 種類で分岐する; 2: 試合の処理なら共有の遅延読込みを先に済ませる; 3: 対応する処理を new する; 4: 未知の種類は null]
+#   引数: [kind: 仕事の種類]
+#   戻り値: [WorkerChildSession: 作った処理。未知の種類は null]
+# }
+static func create_session(kind: String) -> WorkerChildSession:
+	match kind:
+		KIND_LEAGUE_MATCH:
+			# 子の中でも親と同じ順に共有の遅延読込みを済ませ、計算結果のわずかな違いを防ぎます。
+			LeagueThreadWarmup.prepare()
+			return LeagueMatchChildSession.new()
+	return null

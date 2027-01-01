@@ -50,6 +50,31 @@ func take_job() -> Dictionary:
 
 
 # {
+#   責務: [requeue: 失敗した仕事を待ち行列の先頭へ戻し、やり直せるようにします]
+#   処理: [1: 鍵を取る; 2: 先頭へ入れる; 3: 鍵を返す]
+#   引数: [job: 仕事の辞書]
+#   戻り値: [void]
+# }
+func requeue(job: Dictionary) -> void:
+	_mutex.lock()
+	_jobs.push_front(job)
+	_mutex.unlock()
+
+
+# {
+#   責務: [pending_count: 待ち行列に残っている仕事の数を返します]
+#   処理: [1: 鍵を取って件数を数える]
+#   引数: []
+#   戻り値: [int: 残りの件数]
+# }
+func pending_count() -> int:
+	_mutex.lock()
+	var count: int = _jobs.size()
+	_mutex.unlock()
+	return count
+
+
+# {
 #   責務: [is_cancelled: 中止が要求されたかを返します（計算スレッドから呼びます）]
 #   処理: [1: 排他して印を読む]
 #   引数: []
