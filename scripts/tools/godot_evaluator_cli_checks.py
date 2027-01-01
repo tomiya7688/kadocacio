@@ -1,0 +1,150 @@
+"""Godot版の評価CLIと再現確認CLIを実プロセスで起動し、終了コード・出力・上書きしない保存を確かめます。試合は短い刻みに絞り、1起動を60秒以内に収めます。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+AI_SCRIPT = "res://scripts/evaluator/ai_evaluator_cli.gd"
+REPRO_SCRIPT = "res://scripts/evaluator/match_repro_cli.gd"
+AI_MARKER = "KADOCALCIO_AI_EVALUATOR_CLI"
+REPRO_MARKER = "KADOCALCIO_MATCH_REPRO_CLI"
+TEAM_HOME = "熊本"
+TEAM_AWAY = "多摩"
+
+
+# {
+#   責務: [_run: Godotの評価CLIか再現確認CLIを一度起動し、終了コードと標準出力・標準エラーを返します]
+#   処理: [1: 共通の起動コマンドを作る; 2: 時間の上限つきで実行する; 3: 終了コードと出力を返す]
+#   引数: [engine: 固定版の実行ファイル; project: Godotプロジェクト; timeout: 上限秒; script: 起動するスクリプト（res://の形）; args: CLIの引数]
+#   戻り値: [tuple[int, str, str]: 終了コード・標準出力・標準エラー]
+#   副作用: [Godotを一度起動します。引数の保存先以外には書きません]
+# }
+def _run(engine: Path, project: Path, timeout: float, script: str, args: list[str]) -> tuple[int, str, str]:
+    from scripts.tools.godot_runner import engine_command
+
+    completed = subprocess.run(
+        engine_command(engine, project, "--headless", "--script", script, "--", *args),
+        capture_output=True, text=True, timeout=timeout, check=False, encoding="utf-8",
+    )
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+# {
+#   責務: [_json_from_output: Godotの起動の版表示の後ろにあるJSONの一つを読みます]
+#   処理: [1: 最初の「{」から末尾までを取り出す; 2: JSONとして読んで辞書を返す]
+#   引数: [text: 標準出力]
+#   戻り値: [dict: 読んだJSON]
+# }
+def _json_from_output(text: str) -> dict:
+    return json.loads(text[text.index("{"):])
+
+
+# {
+#   責務: [_digest: ファイルの内容のSHA-256を返します（上書きされていないことの確認に使います）]
+#   処理: [1: バイト列を読む; 2: ハッシュの16進数を返す]
+#   引数: [path: 対象のファイル]
+#   戻り値: [str: SHA-256の16進数]
+# }
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# {
+#   責務: [_expect_case: 一つの起動の結果が期待どおりかを照合し、違えば表示します]
+#   処理: [1: 終了コードを照合する; 2: 条件（真偽）が偽なら失敗として表示する]
+#   引数: [name: 検査名; code: 実際の終了コード; expected: 期待の終了コード; ok: 追加の条件の結果; detail: 追加の表示内容]
+#   戻り値: [int: 失敗の件数]
+# }
+def _expect_case(name: str, code: int, expected: int, ok: bool, detail: str = "") -> int:
+    if code != expected or not ok:
+        print(f"{AI_MARKER}_FAILURE: {name} 終了コード {code}（期待 {expected}） {detail}")
+        return 1
+    return 0
+
+
+# {
+#   責務: [run_ai_evaluator_cli_checks: 評価CLIの正常・入力誤り・dry-run・時間切れ・上書きしない・並列の注意を確かめます]
+#   処理: [1: dry-runを起動して計画の種類を照合する; 2: 入力誤りの終了コードと分類名を照合する; 3: 短い試合を2件動かし、JSONとCSVの存在と件数を照合する; 4: 時間切れで途中打ち切りになることを照合する; 5: 同じ保存先で再実行し、既存のJSONが変わらないことを照合する; 6: 並列の要求で標準エラーに注意が出ることを照合する]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
+#   戻り値: [int: 失敗の件数（0なら成功）]
+#   副作用: [一時フォルダへJSONとCSVを書きます（チームの原本は読むだけです）]
+# }
+def run_ai_evaluator_cli_checks(engine: Path, project: Path, timeout: float) -> int:
+    failures = 0
+    with tempfile.TemporaryDirectory(prefix="ai-evaluator-cli-") as folder:
+        root = Path(folder)
+        base = ["--team", TEAM_HOME, "--opponent", TEAM_AWAY, "--values", "0,2750", "--matches", "1",
+                "--game-minutes", "1", "--output-dir", str(root), "--json"]
+        code, out, _ = _run(engine, project, timeout, AI_SCRIPT, ["--dry-run", *base])
+        plan = _json_from_output(out) if code == 0 else {}
+        failures += _expect_case("dry-run", code, 0, plan.get("summary", {}).get("kind") == "planned")
+        code, out, _ = _run(engine, project, timeout, AI_SCRIPT, ["--team", TEAM_HOME, "--values", "6000", "--json"])
+        issues = _json_from_output(out).get("errors", []) if code == 2 else []
+        failures += _expect_case("入力誤り", code, 2, bool(issues) and issues[0].get("rule") == "invalid-value")
+        code, out, _ = _run(engine, project, timeout, AI_SCRIPT, base)
+        files = sorted(root.glob("ai_evaluation_*.json"))
+        first_digest = _digest(files[0]) if files else ""
+        summary = _json_from_output(out).get("summary", {}) if code == 0 else {}
+        failures += _expect_case("正常", code, 0, len(files) == 1 and summary.get("measured_matches") == 2,
+                                 f"JSON件数 {len(files)}")
+        code, out, _ = _run(engine, project, timeout, AI_SCRIPT, [*base[:-1], "--wall-seconds", "0.000001", "--json"])
+        summary = _json_from_output(out).get("summary", {}) if code == 0 else {}
+        failures += _expect_case("時間切れ", code, 0, summary.get("truncated_matches") == 2)
+        code, out, _ = _run(engine, project, timeout, AI_SCRIPT, base)
+        files = sorted(root.glob("ai_evaluation_*.json"))
+        failures += _expect_case("上書きしない", code, 0, len(files) == 3 and _digest(files[0]) == first_digest)
+        code, _, err = _run(engine, project, timeout, AI_SCRIPT, [*base, "--processes", "2"])
+        failures += _expect_case("並列の注意", code, 0, "1件ずつ" in err)
+    print(f"{AI_MARKER}: 6件の起動の照合、失敗{failures}件")
+    return 1 if failures else 0
+
+
+# {
+#   責務: [run_match_repro_cli_checks: 再現確認CLIの一致・不一致・入力の誤り・保存の上書き防止と、Python版による入力の読み直しを確かめます]
+#   処理: [1: 短い試合で一致と終了コード0を照合する; 2: 途中で止めて完走していなければ終了コード1になることを照合する; 3: 会場の誤りを終了コード2で拒否することを照合する; 4: 入力を保存し、Python版の検査で読めることを照合する; 5: 保存先の報告を二度目に書くと拒否され、最初の内容が変わらないことを照合する]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
+#   戻り値: [int: 失敗の件数（0なら成功）]
+#   副作用: [一時フォルダへ入力と報告を書きます]
+# }
+def run_match_repro_cli_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.match_repro_input import restore_input_record
+
+    failures = 0
+    short = ["--max-steps", "300", "--render-every", "25"]
+    with tempfile.TemporaryDirectory(prefix="match-repro-cli-") as folder:
+        root = Path(folder)
+        input_path = root / "input.json"
+        report_path = root / "report.json"
+        code, out, _ = _run(engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial",
+                                                                     "--save-input", str(input_path)])
+        result = _json_from_output(out) if code == 0 else {}
+        failures += _expect_case("短い試合の一致", code, 0, result.get("same_state") is True
+                                 and result.get("headless_repeat_same") is True)
+        code, _, _ = _run(engine, project, timeout, REPRO_SCRIPT, [*short])
+        failures += _expect_case("途中で止まった試合", code, 1, True)
+        code, _, err = _run(engine, project, timeout, REPRO_SCRIPT, ["--venue", "X"])
+        failures += _expect_case("会場の誤り", code, 2, "エラー" in err)
+        saved = json.loads(input_path.read_text(encoding="utf-8")) if input_path.exists() else {}
+        failures += _expect_case("入力の保存", 0 if saved else 1, 0, bool(saved))
+        python_ok = False
+        if saved:
+            try:
+                restore_input_record(saved)
+                python_ok = True
+            except ValueError:
+                python_ok = False
+        failures += _expect_case("Python版での読み直し", 0, 0, python_ok)
+        _run(engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial", "--save-report", str(report_path)])
+        first_digest = _digest(report_path) if report_path.exists() else ""
+        code_again, _, err = _run(engine, project, timeout, REPRO_SCRIPT, [*short, "--allow-partial", "--save-report", str(report_path)])
+        failures += _expect_case("報告の上書き防止", code_again, 2,
+                                 bool(first_digest) and _digest(report_path) == first_digest, err[:200])
+    print(f"{REPRO_MARKER}: 5件の起動の照合、失敗{failures}件")
+    return 1 if failures else 0
+
+
+__all__ = ("run_ai_evaluator_cli_checks", "run_match_repro_cli_checks")

@@ -175,6 +175,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_stand_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_visual_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_ai_evaluator_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_repro_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
