@@ -191,7 +191,8 @@ func _test_session() -> void:
 		var options: Dictionary = {"time_limit": row["time_limit"], "include_hidden": true, "stagnant_limit": TeamEditorNumber.as_int(row["stagnant"]),
 			"evaluation_mode": str(row["mode"]), "speed_evaluation_minutes": TeamTunerField.number(row["speed_minutes"]),
 			"adaptive_opponent_limit": TeamEditorNumber.as_int(row["limit"]), "speed_max_trials": TeamEditorNumber.as_int(row["speed_max"]),
-			"match_seconds": 5400.0, "worker_count": 2}
+			"match_seconds": 5400.0, "worker_count": 2,
+			"worker_match_time_limit": 8.0}  # Python参照の値（既定は実測に合わせて変えたため、照合では明示する）
 		_clock_now = 0.0
 		var rng: PythonRandomStream = PythonRandomStream.new(str(TeamEditorNumber.as_int(row["seed"])))
 		var session: TeamTunerSession = TeamTunerSession.new(payload, row["opponents"] as Array, targets, categories, options, rng, Callable(self, "_clock"))

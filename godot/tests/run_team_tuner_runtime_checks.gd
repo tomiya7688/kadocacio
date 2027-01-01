@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_test_stop_before_match()
 	_test_sampling_reads_body_actions()
 	_test_wall_time_limit_stops_match()
+	_test_default_limit_completes_full_match()
 	_test_all_failed_candidates_finish()
 	_test_time_limit_stops_pool()
 	_test_time_limit_stops_driver()
@@ -211,8 +212,8 @@ func _session(extra: Dictionary) -> TeamTunerSession:
 
 
 # {
-#   責務: [_test_wall_time_limit_stops_match: 試合の壁時計の上限を過ぎたら、時間で止めてerrorを返すことを確かめます]
-#   処理: [1: 完走に長い時間がかかる試合に1秒の上限を付けて評価する; 2: errorで時間上限の中断を返すことを確かめる; 3: 上限の後すぐに戻ることを確かめる]
+#   責務: [_test_wall_time_limit_stops_match: 試合の壁時計の上限を過ぎたら、途中までを採点して返し（errorにせず）完走数を0にすることを確かめます]
+#   処理: [1: 完走に長い時間がかかる試合に0.5秒の上限を付けて評価する; 2: errorが無く、採点（score・metrics）と timed_out が付き、completed_matches が0であることを確かめる; 3: 上限の後すぐに戻ることを確かめる]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -222,9 +223,38 @@ func _test_wall_time_limit_stops_match() -> void:
 	var started: int = Time.get_ticks_msec()
 	var result: Dictionary = TeamTunerMatchRunner.evaluate_job(job)
 	var elapsed_ms: int = Time.get_ticks_msec() - started
-	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 壁時計の上限の試合 %dms（結果=%s）" % [elapsed_ms, str(result.get("error", "なし"))])
-	_expect(str(result.get("error", "")) == "時間上限で中断", "壁時計の上限を過ぎたら時間で止めてerrorを返す")
+	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 壁時計の上限の試合 %dms（timed_out=%s 完走=%s 刻み=%s）" % [elapsed_ms, str(result.get("timed_out", "なし")), str(result.get("completed_matches", "なし")), str(result.get("steps", ""))])
+	_expect(not result.has("error"), "壁時計の上限では失敗（error）にせず、途中までを返す")
+	var timed_out: bool = result.get("timed_out", false) as bool
+	_expect(timed_out, "壁時計の上限で止めたことを timed_out で示す")
+	_expect(TeamEditorNumber.as_int(result.get("completed_matches", -1)) == 0, "壁時計で止めた試合は完走数に数えない")
+	_expect(result.has("score") and result.has("metrics"), "途中までの試合も採点（score・metrics）を持つ")
 	_expect(elapsed_ms < 2500, "壁時計の上限の後はすぐ戻る（%dms）" % elapsed_ms)
+
+
+# {
+#   責務: [_test_default_limit_completes_full_match: 上限を何も指定しない既定の設定（収束まで・精度重視）で、90分の実試合が1つ完走することを確かめます]
+#   処理: [1: 既定の設定の探索を作り、1候補の仕事（相手1・会場2）を得る; 2: 先頭の仕事（ホーム）を1試合として評価する; 3: 既定の上限が仕事に入っていること、完走・採点を確かめる; 4: 結果を探索へ渡し、完走数が1以上になることを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   補足: [手元で約20秒。上限（既定の180秒）に当たって止まるとこの試験は失敗します]
+# }
+func _test_default_limit_completes_full_match() -> void:
+	var session: TeamTunerSession = _session({})
+	var jobs: Array = session.begin_candidate()
+	_expect(not jobs.is_empty(), "既定の設定で候補の仕事が作られる")
+	if jobs.is_empty():
+		return
+	var job: Dictionary = jobs[0] as Dictionary
+	_expect(is_equal_approx(TeamTunerField.number(job.get("wall_time_limit", 0.0)), TeamTunerSession.DEFAULT_WORKER_MATCH_TIME_LIMIT), "既定の壁時計の上限が仕事に入る")
+	var started: int = Time.get_ticks_msec()
+	var result: Dictionary = TeamTunerMatchRunner.evaluate_job(job)
+	var elapsed_ms: int = Time.get_ticks_msec() - started
+	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 既定の上限での90分の試合 %dms（完走=%s 刻み=%s）" % [elapsed_ms, str(result.get("completed_matches", "なし")), str(result.get("steps", ""))])
+	var full_timed_out: bool = result.get("timed_out", true) as bool
+	_expect(not result.has("error") and not full_timed_out, "既定の上限の中で90分の試合が止まらずに終わる")
+	session.accept_results([result])
+	_expect(session.completed_matches >= 1, "完走した試合が探索の完走数に入る（%d）" % session.completed_matches)
 
 
 # {

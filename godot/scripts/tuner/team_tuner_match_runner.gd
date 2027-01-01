@@ -1,7 +1,7 @@
 # {
 #   責務: [TeamTunerMatchRunner: 探索の候補1件・相手1チーム・会場1つの試合を、描画なしで刻み上限まで進めて採点します（Python _simulate_tuner_job の1試合分）]
 #   フィールド: [STEP_SAMPLE_INTERVAL: 行動を標本にする刻み間隔（Pythonの18刻みと同じ）; IDLE_COMMANDS: 標本から外す行動（待機・位置へ戻る・位置を保つ）; DEFAULT_MATCH_SECONDS: 試合の既定の長さ（秒）; MIN_EVALUATION_SECONDS: 評価区間の下限（秒）; WALL_CHECK_STEPS: 壁時計の上限を見る刻み間隔（時計読みの負担を抑えます）]
-#   補足: [状態を共有しないので、裏のスレッドから同時に呼べます。通常は刻み上限で止めるため、同じ種なら何台で動かしても結果が一致します。壁時計の上限（wall_time_limit）を過ぎた時だけ時間で止め、その試合はerrorを返して勝敗として採用させません（Pythonの worker_deadline と同じ扱いです）]
+#   補足: [状態を共有しないので、裏のスレッドから同時に呼べます。通常は刻み上限で止めるため、同じ種なら何台で動かしても結果が一致します。壁時計の上限（wall_time_limit）を過ぎた時は、そこまでの試合を採点して返し、completed_matches だけを0にします（Pythonの worker_deadline と同じ扱いです。完走しないので、採点は残りますが完走の数には入りません）。中止だけはerrorを返して採用させません]
 # }
 class_name TeamTunerMatchRunner
 extends RefCounted
@@ -17,10 +17,10 @@ const TUNER_CHOICE_ID: String = "memory:tuner-worker"
 
 # {
 #   責務: [evaluate_job: 仕事1件（候補・相手・会場・種）を1試合として計算し、採点の結果を返します]
-#   処理: [1: 候補と相手の選択データを作り、会場に応じて並べる; 2: 種と刻み上限から試合入力を作り、STARTと刻み表を登録する; 3: 完走・評価区間の終わり・刻み上限まで毎刻みSTEPし、拒否と中止は即座に止める; 4: 18刻みごとに対象チームの行動を標本にする; 5: WALL_CHECK_STEPSごとに壁時計の上限を過ぎたら止める; 6: 終了時の状態から採点と指標を作る]
+#   処理: [1: 候補と相手の選択データを作り、会場に応じて並べる; 2: 種と刻み上限から試合入力を作り、STARTと刻み表を登録する; 3: 完走・評価区間の終わり・刻み上限まで毎刻みSTEPし、拒否と中止は即座に止める; 4: 18刻みごとに対象チームの行動を標本にする; 5: WALL_CHECK_STEPSごとに壁時計の上限を過ぎたら、そこで止めて途中までを採点する（失敗にしない）; 6: 終了時の状態から採点と指標を作る（壁時計で止めた時は完走数を0にする）]
 #   引数: [job: candidate（チームデータ）・opponent（相手の選択データ）・opponent_key・is_home・fixture_seed（整数）・target_game_time（評価区間の秒）・match_seconds・step_limit・wall_time_limit（壁時計の上限の秒。0以下なら時間では止めない。1秒未満は1秒として扱う）; should_stop: 中止の確認（trueで中止。空なら確認しない）]
-#   戻り値: [Dictionary: score・metrics・completed_matches（0か1）・fixture_count・evaluation_target・opponent_key・steps・game_time。失敗時は error を持ちます（拒否・中止）]
-#   エラー: [試合入力の作成・START・刻み表の登録・STEPが拒否された時は error に理由を入れます。中止時は error="中止"。壁時計の上限を過ぎた時は error="時間上限で中断"]
+#   戻り値: [Dictionary: score・metrics・completed_matches（完走した時だけ1、それ以外は0）・fixture_count・evaluation_target・opponent_key・steps・game_time・timed_out（壁時計の上限で止めた時だけtrue）。失敗時は error を持ちます（拒否・中止）]
+#   エラー: [試合入力の作成・START・刻み表の登録・STEPが拒否された時は error に理由を入れます。中止時は error="中止"。壁時計の上限を過ぎた時は error を入れず、途中までの採点（timed_out=true・completed_matches=0）を返します]
 # }
 static func evaluate_job(job: Dictionary, should_stop: Callable = Callable()) -> Dictionary:
 	var match_seconds: float = TeamTunerField.number(job.get("match_seconds", DEFAULT_MATCH_SECONDS), DEFAULT_MATCH_SECONDS)
@@ -45,20 +45,24 @@ static func evaluate_job(job: Dictionary, should_stop: Callable = Callable()) ->
 	var sample: Dictionary = {"counts": {}, "active": 0, "samples": 0}
 	var wall_seconds: float = TeamTunerField.number(job.get("wall_time_limit", 0.0), 0.0)
 	var wall_deadline_us: int = Time.get_ticks_usec() + int(maxf(1.0, wall_seconds) * 1000000.0) if wall_seconds > 0.0 else -1
+	var timed_out: bool = false
 	while state.clock.state != "FULLTIME" and state.clock.game_time < target_time and steps < step_limit:
 		if should_stop.is_valid() and should_stop.call():
 			return _failure("中止")
 		if wall_deadline_us >= 0 and steps % WALL_CHECK_STEPS == 0 and Time.get_ticks_usec() >= wall_deadline_us:
-			return _failure("時間上限で中断")
+			timed_out = true
+			break
 		if not kernel.apply({"kind": "STEP", "dt": dt}):
 			return _failure("刻み %d で拒否: %s" % [steps + 1, kernel.error])
 		steps += 1
 		if steps % STEP_SAMPLE_INTERVAL == 0:
 			_sample_team(state, is_home, sample)
-	var completed: bool = state.clock.state == "FULLTIME" or state.clock.game_time >= target_time
+	# 壁時計で止めた試合は完走として数えない（Pythonの completed_matches と同じ扱い。採点は残します）
+	var completed: bool = not timed_out and (state.clock.state == "FULLTIME" or state.clock.game_time >= target_time)
 	var scored: Dictionary = _score(state, is_home, match_seconds, sample)
 	scored["opponent_key"] = str(job.get("opponent_key", ""))
 	scored["completed_matches"] = 1 if completed else 0
+	scored["timed_out"] = timed_out
 	scored["fixture_count"] = 1
 	scored["evaluation_target"] = target_time
 	scored["steps"] = steps
