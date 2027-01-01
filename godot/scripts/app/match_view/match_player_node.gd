@@ -1,7 +1,7 @@
 # {
 #   責務: [MatchPlayerNode: 四角い選手1人（脚・胴・腕・頭・縦線の目・背番号・影・速い走りの線）の3D部品を持ち、読み取り値の姿勢を反映します]
-#   フィールド: [torso: 胴; legs・arms: 左右の脚と腕; trail: 速い走りの後ろの線; head: 頭と縦線の目（位置だけ動かし回転させない）; number_label: 背番号; shadow: 地面の影; owner_label: 保持者の頭上の名前と行動; stamina_back・stamina_fill: 保持者の体力バーの背景と中身]
-#   補足: [寸法はPythonのdraw_playerの値にPLAYER_VISUAL_SCALEを掛けたものです。姿勢の点はMatchPlayerPoseが求め、部品は起動時に作ったものの位置・向き・寸法（transform）だけを毎フレーム変えます。部品や材質は毎フレーム作りません]
+#   フィールド: [torso: 胴; legs・arms: 左右の脚と腕; trail: 速い走りの後ろの線; head: 頭と縦線の目（位置だけ動かし回転させない）; number_label: 背番号; shadow: 地面の影; owner_label: 保持者の頭上の名前と行動; stamina_back・stamina_fill: 保持者の体力バーの背景と中身; pattern_front・pattern_back: 胴の前後の画素模様（水平の時は上と下の面。チームで共有する材質。模様が無い時は作らない）]
+#   補足: [寸法はPythonのdraw_playerの値にPLAYER_VISUAL_SCALEを掛けたものです。姿勢の点はMatchPlayerPoseが求め、部品は起動時に作ったものの位置・向き・寸法（transform）だけを毎フレーム変えます。部品や材質は毎フレーム作りません。腕と脚は模様の座標を持つ箱（MatchLimbMesh）で、チームの部位ごとの材質を選手で共有します]
 # }
 class_name MatchPlayerNode
 extends Node3D
@@ -27,6 +27,13 @@ const STAMINA_BAR_HEIGHT: float = 5.0
 const STAMINA_BAR_GAP: float = 9.0
 # 向きの長さがこれ未満（3D単位）なら、既定の向きを使います。
 const WORLD_EPS: float = 1e-10
+# 胴の面から模様の板をずらす量（試合座標の0.2。同じ面での重なりを避けるための表示だけの値）。
+const PATTERN_OFFSET: float = 0.2 * MatchPitchSpace.UNIT
+# 部位の名前（模様の辞書の鍵）。インデックス0が左、1が右です。
+const CHEST_PART: String = "胸"
+const TORSO_PART: String = "胴"
+const ARM_PARTS: Array[String] = ["左腕", "右腕"]
+const LEG_PARTS: Array[String] = ["左脚", "右脚"]
 
 var torso: MeshInstance3D
 var legs: Array[MeshInstance3D] = []
@@ -38,17 +45,19 @@ var shadow: MeshInstance3D
 var owner_label: Label3D
 var stamina_back: MeshInstance3D
 var stamina_fill: MeshInstance3D
+var pattern_front: MeshInstance3D
+var pattern_back: MeshInstance3D
 # 選手の足元の試合座標（_localの基準。試合座標のx・y）。
 var _origin: Vector2 = Vector2.ZERO
 
 
 # {
 #   責務: [setup: チームの色で選手の部品を作ります]
-#   処理: [1: 影を作ります; 2: 胴・脚・腕・速い走りの線を単位の箱で作ります; 3: 頭と縦線の目を作ります; 4: 背番号・保持者の文字と体力バーを作ります]
-#   引数: [primary: 胴と腕の色; secondary: 脚の色; number_color: 背番号の色]
+#   処理: [1: 影を作ります（地面の影は影を落とさない）; 2: 胴・脚・腕・速い走りの線を作ります（脚と腕は部位の材質、無ければ単色）; 3: 頭と縦線の目を作ります; 4: 背番号・保持者の文字と体力バーを作ります（影を落とさない）; 5: 胸の模様があれば胴の前後に板を置きます]
+#   引数: [primary: 胴と腕の色; secondary: 脚の色; number_color: 背番号の色; materials: 部位名から材質への辞書（模様の無い部位は含まない）]
 #   戻り値: [void]
 # }
-func setup(primary: Color, secondary: Color, number_color: Color) -> void:
+func setup(primary: Color, secondary: Color, number_color: Color, materials: Dictionary = {}) -> void:
 	var scale_factor: float = MatchPitchSpace.PLAYER_VISUAL_SCALE
 	var disc: CylinderMesh = CylinderMesh.new()
 	disc.top_radius = 10.5 * scale_factor * MatchPitchSpace.UNIT
@@ -58,16 +67,18 @@ func setup(primary: Color, secondary: Color, number_color: Color) -> void:
 	shadow.mesh = disc
 	shadow.material_override = MatchMeshes.material(Color(0.078, 0.176, 0.114), true)
 	shadow.position.y = 1.2 * MatchPitchSpace.UNIT
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shadow)
 	var shirt: Material = MatchMeshes.material(primary)
 	var shorts: Material = MatchMeshes.material(secondary)
-	torso = _part(shirt)
+	torso = _part(materials.get(TORSO_PART, shirt) as Material)
 	for index: int in 2:
-		legs.append(_part(shorts))
-		arms.append(_part(shirt))
+		legs.append(_limb(materials.get(LEG_PARTS[index], shorts) as Material))
+		arms.append(_limb(materials.get(ARM_PARTS[index], shirt) as Material))
 	var trail_surface: StandardMaterial3D = MatchMeshes.material(Color(secondary.r, secondary.g, secondary.b, TRAIL_ALPHA))
 	trail_surface.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	trail = _part(trail_surface)
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	trail.visible = false
 	head = Node3D.new()
 	add_child(head)
@@ -84,6 +95,7 @@ func setup(primary: Color, secondary: Color, number_color: Color) -> void:
 	number_label.outline_modulate = EYE if number_color.get_luminance() > 0.5 else Color.WHITE
 	number_label.pixel_size = 10.0 * MatchPitchSpace.UNIT / 48.0
 	number_label.modulate = number_color
+	number_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(number_label)
 	owner_label = Label3D.new()
 	owner_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -94,9 +106,46 @@ func setup(primary: Color, secondary: Color, number_color: Color) -> void:
 	owner_label.pixel_size = 14.0 * MatchPitchSpace.UNIT / 26.0
 	owner_label.modulate = Color8(255, 250, 232)
 	owner_label.visible = false
+	owner_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(owner_label)
 	stamina_back = _add_stamina_bar(Color8(28, 33, 43), 0)
 	stamina_fill = _add_stamina_bar(Color8(73, 190, 103), 1)
+	var chest: Material = materials.get(CHEST_PART) as Material
+	if chest != null:
+		pattern_front = _pattern_plate(chest)
+		pattern_back = _pattern_plate(chest)
+
+
+# {
+#   責務: [_pattern_plate: 胴の面に貼る模様の板を1枚作ります（寸法は置く時に決めます）]
+#   処理: [1: 1辺1の板を作る; 2: 材質を付けて子へ追加し、既定では隠す]
+#   引数: [surface: 模様の材質（チームで共有する）]
+#   戻り値: [MeshInstance3D: 追加した板]
+# }
+func _pattern_plate(surface: Material) -> MeshInstance3D:
+	var plate: QuadMesh = QuadMesh.new()
+	plate.size = Vector2.ONE
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.mesh = plate
+	instance.material_override = surface
+	instance.visible = false
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+	return instance
+
+
+# {
+#   責務: [_limb: 腕・脚の1本を、模様の座標を持つ単位の箱として子に作ります（寸法と位置は後から transform で決めます）]
+#   処理: [1: MatchLimbMeshの共有メッシュを使う; 2: 材質を付けて子へ追加する]
+#   引数: [surface: 部位の材質（チームで共有する）]
+#   戻り値: [MeshInstance3D: 追加した箱]
+# }
+func _limb(surface: Material) -> MeshInstance3D:
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.mesh = MatchLimbMesh.unit()
+	instance.material_override = surface
+	add_child(instance)
+	return instance
 
 
 # {
@@ -168,6 +217,7 @@ func show_state(player: MatchFramePlayer, elapsed: float) -> void:
 		_place_segment(trail, _local(points["trail_a"] as Vector3), _local(points["trail_b"] as Vector3), TRAIL_WIDTH * MatchPitchSpace.UNIT, fallback)
 	head.position = _local(points["head"] as Vector3)
 	number_label.position = _local(pose["chest"] as Vector3)
+	_place_pattern(torso.transform, horizontal, forward)
 	var number_text: String = str(player.number)
 	if number_label.text != number_text:
 		number_label.text = number_text
@@ -237,6 +287,36 @@ func _place_quad(part: MeshInstance3D, lower_left: Vector3, lower_right: Vector3
 	var height: float = absf(along.dot(axis_y))
 	var basis: Basis = Basis(axis_x * width, axis_y * height, axis_z * TORSO_DEPTH * MatchPitchSpace.UNIT)
 	part.transform = Transform3D(basis, _above_ground(basis, (lower_mid + upper_mid) * 0.5))
+
+
+# {
+#   責務: [_place_pattern: 胴の前後に模様の板を、胴の面に合わせて置きます（直立は体の前後、水平は上と下の面）]
+#   処理: [1: 水平姿勢なら上の面（空を向く側）を前、下の面を後ろにし、肩の側を上の行にして置く; 2: 直立なら胴の軸から体の向きに合う面を選ぶ; 3: 前は向きの面、後ろは反対の面に、読める向きで置く]
+#   引数: [torso_transform: 胴の変換; horizontal: 水平姿勢か; forward: 体の向きの単位ベクトル]
+#   戻り値: [void]
+# }
+func _place_pattern(torso_transform: Transform3D, horizontal: bool, forward: Vector2) -> void:
+	if pattern_front == null:
+		return
+	pattern_front.visible = true
+	pattern_back.visible = true
+	var across: float = torso_transform.basis.x.length()
+	var height: float = torso_transform.basis.y.length()
+	var depth: float = torso_transform.basis.z.length()
+	var up: Vector3 = torso_transform.basis.y.normalized()
+	var toward: Vector3 = torso_transform.basis.z.normalized()
+	var normal: Vector3 = toward
+	if horizontal:
+		# 水平の胴は上の面（空を向く側）を前にする。上の行は肩の側（胴の軸の向き）
+		normal = toward if toward.y >= 0.0 else -toward
+	else:
+		var facing: Vector3 = Vector3(forward.x, 0.0, forward.y)
+		normal = toward if toward.dot(facing) >= 0.0 else -toward
+	var right: Vector3 = up.cross(normal)
+	var offset: Vector3 = normal * (depth * 0.5 + PATTERN_OFFSET)
+	var origin: Vector3 = torso_transform.origin
+	pattern_front.transform = Transform3D(Basis(right * across, up * height, normal), origin + offset)
+	pattern_back.transform = Transform3D(Basis(-right * across, up * height, -normal), origin - offset)
 
 
 # {

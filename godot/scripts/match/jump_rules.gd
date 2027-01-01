@@ -56,13 +56,13 @@ static func prediction_error_scales(quality: float, mistake_error: float) -> Arr
 #   副作用: [乱数を2回(gauss)消費します]
 # }
 static func execute_plan(desired_height: float, height_ability: float, accuracy_ability: float, speed_ability: float, mistake_error: float, rng: Object) -> Array:
-	var maximum: float = maximum_height(height_ability)
+	var maximum: float = (18.0 + clampf(float(height_ability), 0.0, 1.0) * 74.0)  # 展開: maximum_height
 	var desired: float = maxf(7.0, minf(maximum, desired_height))
 	var accuracy: float = clampf(accuracy_ability, 0.0, 1.0)
 	var height_sigma: float = (1.0 - accuracy) * (5.0 + desired * 0.24) * mistake_error
 	var actual_height: float = maxf(5.0, minf(maximum, desired + (rng.call("gauss", 0.0, height_sigma) as float)))
 	var timing_sigma: float = (1.0 - accuracy) * 0.12 * mistake_error
-	var actual_time: float = apex_time(speed_ability) * maxf(0.76, minf(1.28, 1.0 + (rng.call("gauss", 0.0, timing_sigma) as float)))
+	var actual_time: float = (0.64 - clampf(float(speed_ability), 0.0, 1.0) * 0.40) * maxf(0.76, minf(1.28, 1.0 + (rng.call("gauss", 0.0, timing_sigma) as float)))  # 展開: apex_time
 	return [actual_height, actual_time]
 
 

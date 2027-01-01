@@ -39,29 +39,31 @@ static func defensive_intercept_target(state: MatchState, player: PlayerState, o
 	for receiver: PlayerState in receivers:
 		var receiver_point: Array = PlaneMath.point_of(receiver.position)
 		var lane: Array = PlaneMath.sub(receiver_point, owner_point)
-		var lane_squared: float = PlaneMath.dot(lane, lane)
+		var lane_squared: float = ((lane[0] as float) * (lane[0] as float) + (lane[1] as float) * (lane[1] as float))  # PlaneMath.dot の展開
 		if lane_squared < 16.0:
 			continue
-		var fraction: float = OffBallSystem._clamp(PlaneMath.dot(PlaneMath.sub(player_point, owner_point), lane) / lane_squared, 0.20, 0.78)
+		# 展開: _clamp
+		var fraction: float = (maxf(0.20, minf(0.78, float((((player_point[0] as float) - (owner_point[0] as float)) * (lane[0] as float) + ((player_point[1] as float) - (owner_point[1] as float)) * (lane[1] as float)) / lane_squared))))  # PlaneMath.dot の展開
 		var intercept_point: Array = PlaneMath.add(owner_point, PlaneMath.scale(lane, fraction))
-		var arrival_distance: float = PlaneMath.distance(player_point, intercept_point)
-		var receiver_progress: float = OffBallSystem._clamp((receiver.position.x - owner.position.x) * owner_team.direction / 280.0, -0.25, 1.0)
-		var goal_threat: float = OffBallSystem._clamp(1.0 - PlaneMath.distance(receiver_point, own_goal) / 760.0, 0.0, 1.0)
+		var arrival_distance: float = sqrt(((player_point[0] as float) - (intercept_point[0] as float)) * ((player_point[0] as float) - (intercept_point[0] as float)) + ((player_point[1] as float) - (intercept_point[1] as float)) * ((player_point[1] as float) - (intercept_point[1] as float)))  # PlaneMath.distance の展開
+		var receiver_progress: float = (maxf(-0.25, minf(1.0, float((receiver.position.x - owner.position.x) * owner_team.direction / 280.0))))
+		# 展開: _clamp
+		var goal_threat: float = (maxf(0.0, minf(1.0, float(1.0 - sqrt(((receiver_point[0] as float) - (own_goal[0] as float)) * ((receiver_point[0] as float) - (own_goal[0] as float)) + ((receiver_point[1] as float) - (own_goal[1] as float)) * ((receiver_point[1] as float) - (own_goal[1] as float))) / 760.0))))  # PlaneMath.distance の展開
 		var receiver_space: float = 180.0
 		var first: bool = true
 		for defender: PlayerState in team.players:
 			if defender == player or defender.sent_off:
 				continue
-			var gap: float = PlaneMath.distance(receiver_point, PlaneMath.point_of(defender.position))
+			var gap: float = sqrt(((receiver_point[0] as float) - defender.position.x) * ((receiver_point[0] as float) - defender.position.x) + ((receiver_point[1] as float) - defender.position.y) * ((receiver_point[1] as float) - defender.position.y))  # PlaneMath.distance の展開
 			receiver_space = gap if first else minf(receiver_space, gap)
 			first = false
 		var claimed: int = 0
 		for teammate: PlayerState in team.players:
 			if teammate != player and teammate.body.action_command == "INTERCEPT_PASS" \
-					and PlaneMath.distance(PlaneMath.point_of(teammate.body.command_target), intercept_point) < 82.0:
+					and sqrt((teammate.body.command_target.x - (intercept_point[0] as float)) * (teammate.body.command_target.x - (intercept_point[0] as float)) + (teammate.body.command_target.y - (intercept_point[1] as float)) * (teammate.body.command_target.y - (intercept_point[1] as float))) < 82.0:  # PlaneMath.distance の展開
 				claimed += 1
 		var score: float = receiver_progress * 72.0 + goal_threat * 94.0
-		score += OffBallSystem._clamp(receiver_space / 180.0, 0.0, 1.0) * 34.0
+		score += (maxf(0.0, minf(1.0, float(receiver_space / 180.0)))) * 34.0  # 展開: _clamp
 		score += (player.alertness.get(receiver.identity, 0.50) as float) * 42.0
 		score -= arrival_distance * (0.34 + (1.0 - interception) * 0.18)
 		score -= claimed * (38.0 + intelligence * 54.0)
@@ -104,21 +106,21 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 			if teammate == player or PassDecisionSystem.is_keeper(teammate) or teammate.sent_off:
 				continue
 			var teammate_shape: Array = MovementSystem.shape_position(state, teammate, false)
-			var displacement: float = PlaneMath.distance(PlaneMath.point_of(teammate.position), teammate_shape)
-			var cover_distance: float = PlaneMath.distance(PlaneMath.point_of(player.position), teammate_shape)
+			var displacement: float = sqrt((teammate.position.x - (teammate_shape[0] as float)) * (teammate.position.x - (teammate_shape[0] as float)) + (teammate.position.y - (teammate_shape[1] as float)) * (teammate.position.y - (teammate_shape[1] as float)))
+			var cover_distance: float = sqrt((player.position.x - (teammate_shape[0] as float)) * (player.position.x - (teammate_shape[0] as float)) + (player.position.y - (teammate_shape[1] as float)) * (player.position.y - (teammate_shape[1] as float)))  # PlaneMath.distance の展開
 			if displacement > 180.0 and cover_distance < 220.0:
 				var value: float = displacement - cover_distance * 0.35
 				if best.is_empty() or value > (best[0] as float):
 					best = [value, teammate_shape, displacement, cover_distance]
 		if not best.is_empty():
 			var cover_execution: float = TackleSystem.behavior_quality(player, "zone_marking")
-			var situation: float = OffBallSystem._clamp(0.30 + ((best[2] as float) - 180.0) / 300.0 + (220.0 - (best[3] as float)) / 550.0, 0.30, 0.76)
+			var situation: float = (maxf(0.30, minf(0.76, float(0.30 + ((best[2] as float) - 180.0) / 300.0 + (220.0 - (best[3] as float)) / 550.0))))  # 展開: _clamp
 			if SkillSystem.try_activate(state, player, VACANT_COVER, situation, cover_execution, rng, 1.0):
 				return ["SKILL_VACANT_COVER", best[1], "DASH" if PlayerBodySystem.can_dash(player, "COVER") else "WALK"]
 	var owner_has_passed: bool = (owner.position.x - player.position.x) * owner_team.direction > 24.0
 	if CarrySkillRules.can_consider_skill(player, RECOVERY_CHASE) and owner_has_passed and distance < 145.0:
 		var chase_execution: float = IntelligenceRules.blended_judgment(
-			PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed")), intelligence, 0.70)
+			PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["DashSpeed"] as float)), intelligence, 0.70)
 		if SkillSystem.try_activate(state, player, RECOVERY_CHASE, 0.48 + (145.0 - distance) / 330.0, chase_execution, rng, 1.15):
 			player.body.chasing_timer = 1.15
 			return ["SKILL_RECOVERY_CHASE", owner_point, "DASH"]
@@ -137,12 +139,12 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 		"INTERCEPT_PASS": 0.16 + intercept * 0.72 + (0.08 if is_presser else 0.0),
 	}
 	if goal_emergency > 0.35:
-		var close_enough: float = OffBallSystem._clamp(1.15 - distance / 460.0, 0.0, 1.0)
+		var close_enough: float = (maxf(0.0, minf(1.0, float(1.15 - distance / 460.0))))  # 展開: _clamp
 		utilities["BLOCK_SHOT"] += goal_emergency * (0.38 + close_enough * 0.34)
 		utilities["PRESS"] += goal_emergency * close_enough * 0.42
 		utilities["COVER"] -= goal_emergency * 0.16
 		utilities["MARK"] -= goal_emergency * 0.08
-	utilities["PRESS"] -= OffBallSystem._clamp(distance / 520.0, 0.0, 0.28)
+	utilities["PRESS"] -= (maxf(0.0, minf(0.28, float(distance / 520.0))))  # 展開: _clamp
 	var stamina_conservation: float = PlayerBodySystem.conservation(player)
 	if stamina_conservation > 0.0:
 		var conservation: float = stamina_conservation * (1.0 - goal_emergency * 0.94)
@@ -151,8 +153,8 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 	var command: String = IntelligenceRules.choose_utility_action(utilities, intelligence, rng)
 	if command == "PRESS" and CarrySkillRules.can_consider_skill(player, RELENTLESS_PRESS) and distance < 155.0:
 		var press_execution: float = IntelligenceRules.blended_judgment(
-			press * 0.58 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "StealTechnique")) * 0.42, intelligence, 0.72)
-		if SkillSystem.try_activate(state, player, RELENTLESS_PRESS, 0.36 + press * 0.34 + OffBallSystem._clamp((155.0 - distance) / 240.0, 0.0, 0.24),
+			press * 0.58 + PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["StealTechnique"] as float)) * 0.42, intelligence, 0.72)
+		if SkillSystem.try_activate(state, player, RELENTLESS_PRESS, 0.36 + press * 0.34 + (maxf(0.0, minf(0.24, float((155.0 - distance) / 240.0)))),  # 展開: _clamp
 				press_execution, rng, 0.95):
 			player.body.demon_press_timer = 0.95
 			command = "SKILL_RELENTLESS_PRESS"
@@ -174,20 +176,20 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 		target = [owner.position.x + owner.velocity.x * lead, owner.position.y + owner.velocity.y * lead]
 		if rank > 0:
 			var side: float = -1.0 if (player.definition.position_x + rank) % 2 != 0 else 1.0
-			var stale: float = OffBallSystem._clamp((state.possession_stagnation - 1.0) / 4.0, 0.0, 1.0)
+			var stale: float = (maxf(0.0, minf(1.0, float((state.possession_stagnation - 1.0) / 4.0))))  # 展開: _clamp
 			target = [(target[0] as float) + -owner_team.direction * (18 + mini(3, rank) * 9),
 				(target[1] as float) + side * (34 + mini(3, rank) * 15 + stale * 20.0)]
 		locomotion = "DASH"
 	elif command == "BLOCK_SHOT":
-		target = OffBallSystem.lerp_point(owner_point, own_goal, OffBallSystem._clamp(0.12 + block * 0.15, 0.12, 0.27))
+		target = OffBallSystem.lerp_point(owner_point, own_goal, (maxf(0.12, minf(0.27, float(0.12 + block * 0.15)))))  # 展開: _clamp
 		locomotion = "DASH" if danger > 0.58 else "WALK"
 	else:
 		target = defensive_intercept_target(state, player, owner, rng)
 		locomotion = "DASH"
 	if not PlayerBodySystem.can_dash(player, command, goal_emergency > 0.46):
 		locomotion = "WALK"
-	target = [OffBallSystem._clamp(target[0] as float, (f[0] as float) + 20.0, (f[2] as float) - 20.0),
-		OffBallSystem._clamp(target[1] as float, (f[1] as float) + 20.0, (f[3] as float) - 20.0)]
+	target = [(maxf(float((f[0] as float) + 20.0), minf(float((f[2] as float) - 20.0), float(target[0] as float)))),
+		(maxf(float((f[1] as float) + 20.0), minf(float((f[3] as float) - 20.0), float(target[1] as float))))]  # 展開: _clamp
 	return [command, target, locomotion]
 
 

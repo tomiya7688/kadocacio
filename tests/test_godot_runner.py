@@ -5,10 +5,12 @@ import io
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 from scripts.tools import godot_runner as runner
@@ -132,6 +134,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "check_scripts", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ui_checks", return_value=test_status))
                 stack.enter_context(patch.object(runner, "run_team_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_team_tuner_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_team_tuner_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_kernel_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ball_checks", return_value=0))
@@ -162,10 +166,15 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_movement_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_intelligence_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_distribution_root_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_legacy_adoption_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_operation_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_stand_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_visual_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
@@ -194,7 +203,7 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("fixture.json", command)
 
     def test_execute_stops_after_failed_team_parity(self):
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_team_tuner_screen_checks", return_value=0), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -240,7 +249,7 @@ class GodotRunnerTests(unittest.TestCase):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     runner.run_match_checks(Path("engine"), Path("project"), 5)
                 unchanged.assert_called_once_with({})
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_team_tuner_screen_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -449,6 +458,22 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual(5.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_POSE_TESTS:",), markers)
 
+    def test_match_stand_checks_run_the_stand_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_stand_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_stand_tests.gd", command)
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_STAND_TESTS:",), markers)
+
+    def test_match_visual_checks_run_the_visual_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_visual_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_visual_tests.gd", command)
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_VISUAL_TESTS:",), markers)
+
     def test_match_view_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_match_view_checks(Path("engine"), Path("project"), 5), 3)
@@ -457,6 +482,27 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_VIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_match_operation_checks_run_each_script_in_its_own_root: 試合中の操作の検査が検査ごとに別の隔離フォルダで、失敗時に後続を止めて実行されることを確かめる]
+    #   処理: [1: 実行を模擬して2本の引数と隔離フォルダを確かめる; 2: 1本目の失敗で止まることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 登録の誤りは試験失敗]
+    # }
+    def test_match_operation_checks_run_each_script_in_its_own_root(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_operation_checks(Path("engine"), Path("project"), 5), 0)
+        calls = [call.args for call in checked.call_args_list]
+        self.assertEqual(2, len(calls))
+        scripts = [command[command.index("--script") + 1] for command, _, _ in calls]
+        self.assertEqual(["res://tests/match_operation_tests.gd", "res://tests/match_operation_layout_tests.gd"], scripts)
+        roots = [command[-1] for command, _, _ in calls]
+        self.assertNotEqual(roots[0], roots[1])
+        self.assertEqual(240.0, calls[0][1])
+        self.assertEqual(("KADOCALCIO_MATCH_OPERATION_LAYOUT_TESTS:",), calls[1][2])
+        with patch.object(runner, "run_checked", side_effect=[4, 0]) as failing:
+            self.assertEqual(4, runner.run_match_operation_checks(Path("engine"), Path("project"), 5))
+        self.assertEqual(1, failing.call_count)
 
     # {
     #   責務: [test_match_release_checks_run_the_release_script: 試合を捨てた後の検査が正しい検査スクリプトと完了の印で実行されることを確かめる]
@@ -480,6 +526,30 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root: チューナー画面の検査が一時フォルダを渡し、専用の表示で成否を判定することを確かめる]
+    #   処理: [1: run_checked を差し替えて呼ぶ; 2: 実行のスクリプト・--data-root・終了の表示を確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root(self):
+        with patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 3)
+        # 最初の失敗で止まるため、最初の検査（決まった結果の画面）だけが呼ばれます。
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/team_tuner_screen_tests.gd", command)
+        self.assertEqual("--data-root", command[-2])
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:",), markers)
+        self.assertEqual(1, checked.call_count)
+
+    def test_team_tuner_screen_checks_also_run_the_real_match_script_in_order(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 0)
+        scripts = [call.args[0][call.args[0].index("--script") + 1] for call in checked.call_args_list]
+        self.assertEqual(["res://tests/team_tuner_screen_tests.gd", "res://tests/team_tuner_parallel_screen_tests.gd"], scripts)
+        self.assertEqual(("KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS:",), checked.call_args_list[1].args[2])
 
     # {
     #   責務: [test_match_view_dimensions_follow_python_settings: Godotの3D寸法とカメラの定数がPythonの正本と一致することを確かめる]
@@ -553,6 +623,146 @@ class GodotRunnerTests(unittest.TestCase):
         for error in (ValueError("missing"), OSError("denied"), subprocess.TimeoutExpired("engine", 5)):
             with self.subTest(error=error), patch.object(runner, "resolve_engine", side_effect=error):
                 self.assertEqual(runner.main([]), 2)
+
+
+# {
+#   責務: [GodotParallelChecksTests: --jobs の並列実行（順番・失敗の集め方・時間切れ・子プロセスの終了・--one）を確かめる]
+#   フィールド: []
+# }
+class GodotParallelChecksTests(unittest.TestCase):
+    @staticmethod
+    def _fake(name):
+        def check(engine, project, timeout):
+            return 0
+        check.__name__ = name
+        return check
+
+    def test_tuner_checks_follow_the_full_run_checks(self):
+        names = [check.__name__ for check in runner.check_order()]
+        self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_checks"))
+        self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_screen_checks"))
+        self.assertTrue(runner.SERIAL_CHECK_NAMES <= set(names))
+
+    def test_positive_jobs_rejects_less_than_one(self):
+        self.assertEqual(runner.positive_jobs("3"), 3)
+        with self.assertRaises(argparse.ArgumentTypeError):
+            runner.positive_jobs("0")
+
+    def test_run_checks_parallel_runs_all_and_lists_every_failure(self):
+        checks = [self._fake("run_a_checks"), self._fake("run_b_checks"), self._fake("run_team_checks"), self._fake("run_c_checks")]
+        statuses = {"run_a_checks": 3, "run_b_checks": 0, "run_team_checks": 5, "run_c_checks": 0}
+        started = []
+
+        def fake_run(name, engine, project, timeout, wall_limit):
+            started.append(name)
+            return runner.CheckRun(name, statuses[name], 1.5, "出力\n")
+
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            status = runner.run_checks_parallel(checks, Path("engine"), Path("project"), 5, 1, runner_fn=fake_run)
+        self.assertEqual(status, 3)
+        self.assertEqual(sorted(started), sorted(statuses))
+        self.assertIn("== run_a_checks: FAIL（終了コード 3）", output.getvalue())
+        self.assertIn("失敗した検査: run_a_checks, run_team_checks", output.getvalue())
+        self.assertIn("所要時間（遅い順）", output.getvalue())
+
+    def test_run_checks_parallel_passes_when_all_pass_and_puts_team_checks_last(self):
+        checks = [self._fake("run_team_checks"), self._fake("run_a_checks"), self._fake("run_b_checks")]
+        order = []
+
+        def fake_run(name, engine, project, timeout, wall_limit):
+            order.append(name)
+            self.assertEqual(wall_limit, 5 * runner.CHECK_WALL_FACTOR)
+            return runner.CheckRun(name, 0, 0.25, "done")
+
+        with patch("sys.stdout", io.StringIO()):
+            self.assertEqual(runner.run_checks_parallel(checks, Path("engine"), Path("project"), 5, 2, runner_fn=fake_run), 0)
+        self.assertEqual(order[-1], "run_team_checks")
+        self.assertEqual(sorted(order), sorted(["run_team_checks", "run_a_checks", "run_b_checks"]))
+
+    def test_run_check_process_returns_status_and_output(self):
+        with patch.object(runner, "child_command", return_value=[sys.executable, "-c", "print('ok')"]):
+            run = runner.run_check_process("run_x_checks", Path("engine"), Path("project"), 5, 30)
+        self.assertEqual((run.status, run.name), (0, "run_x_checks"))
+        self.assertIn("ok", run.output)
+
+    # {
+    #   責務: [run_check_process の時間切れ経路: 上限を超えた子を止め、時間切れとして失敗にすることを確かめる]
+    #   処理: [1: _kill_tree を子を止める代役に差し替える; 2: 時間切れの結果と出力を確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の合否だけを返します]
+    # }
+    def test_run_check_process_kills_the_child_on_timeout(self):
+        # 木ごと止める処理（_kill_tree）はOSごとに別の手順なので、ここでは子を直接止める代役に差し替えます。
+        # 手順そのものは、上の _kill_tree の試験でOSごとに確かめます。
+        def kill_child(process):
+            # Popen.kill は POSIX で signal.SIGKILL を使うため、OSを問わない terminate を使います。
+            process.terminate()
+
+        with patch.object(runner, "child_command", return_value=[sys.executable, "-c", "import time; time.sleep(60)"]), patch.object(runner, "_kill_tree", side_effect=kill_child) as kill:
+            run = runner.run_check_process("run_slow_checks", Path("engine"), Path("project"), 5, 0.5)
+        kill.assert_called_once()
+        self.assertEqual(run.status, runner.CHILD_FAILURE_STATUS)
+        self.assertLess(run.seconds, 30)
+        self.assertIn("時間切れ", run.output)
+
+    def test_kill_tree_uses_taskkill_on_windows(self):
+        process = subprocess.Popen([sys.executable, "-c", "pass"])
+        process.wait()
+        with patch.object(runner.subprocess, "run") as taskkill:
+            runner._kill_tree(process, windows=True)
+        self.assertEqual(taskkill.call_args.args[0][:2], ["taskkill", "/F"])
+
+    # {
+    #   責務: [_kill_tree のPOSIX手順: プロセスグループへSIGKILLを送り、終了済みなら何もしないことを確かめる]
+    #   処理: [1: os.killpg と signal.SIGKILL を差し替えて番号を確かめる; 2: ProcessLookupError が出ても落ちないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の合否だけを返します]
+    # }
+    def test_kill_tree_sends_sigkill_to_the_group_and_ignores_finished_groups_on_posix(self):
+        # Windowsには os.killpg と signal.SIGKILL が無いので、どのOSでも動くようにそれらを差し替えて確かめます。
+        # 実在のプロセスグループを狙わないよう、存在しない番号の偽の子プロセスを使います。
+        process = SimpleNamespace(pid=4321)
+        with patch.object(runner.os, "killpg", create=True) as killpg, patch.object(runner.signal, "SIGKILL", 9, create=True):
+            runner._kill_tree(process, windows=False)
+            killpg.assert_called_once_with(4321, 9)
+            killpg.side_effect = ProcessLookupError()
+            runner._kill_tree(process, windows=False)
+            self.assertEqual(killpg.call_count, 2)
+
+    def test_run_one_check_runs_the_named_check_or_fails(self):
+        fake = self._fake("run_fake_checks")
+        with patch.object(runner, "check_order", return_value=(fake,)):
+            self.assertEqual(runner.run_one_check("run_fake_checks", Path("engine"), Path("project"), 5), 0)
+            with self.assertRaises(ValueError):
+                runner.run_one_check("run_missing_checks", Path("engine"), Path("project"), 5)
+
+    def test_cli_passes_jobs_only_when_given_and_runs_one_check(self):
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["test", "--timeout", "5", "--jobs", "3"]), 0)
+            execute.assert_called_once_with("test", Path("engine"), runner.GODOT_PROJECT, 5, False, jobs=3)
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "run_one_check", return_value=5) as one, patch.object(runner, "validate_engine") as validate:
+            self.assertEqual(runner.main(["--one", "run_x_checks", "--timeout", "5"]), 5)
+            one.assert_called_once_with("run_x_checks", Path("engine"), runner.GODOT_PROJECT, 5)
+            validate.assert_not_called()
+        with self.assertRaises(SystemExit):
+            runner.main(["test", "--jobs", "0"])
+
+    def test_child_command_runs_one_check_in_a_module_process(self):
+        command = runner.child_command("run_x_checks", Path("engine"), Path("project"), 5)
+        self.assertEqual(command[1:3], ["-m", "scripts.tools.godot_runner"])
+        self.assertEqual(command[-2:], ["--one", "run_x_checks"])
+
+    def test_execute_stops_when_the_parallel_run_fails(self):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_checks_parallel", return_value=4), patch.object(runner, "check_error_detection") as detection:
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=3), 4)
+            detection.assert_not_called()
+
+    def test_execute_with_jobs_uses_the_parallel_runner(self):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_checks_parallel", return_value=0) as parallel, patch.object(runner, "check_error_detection", return_value=0), patch.object(runner, "run_smoke", return_value=0):
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=2), 0)
+            parallel.assert_called_once()
+            self.assertEqual(parallel.call_args.args[4], 2)
 
 
 if __name__ == "__main__":

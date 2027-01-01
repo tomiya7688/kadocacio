@@ -33,6 +33,10 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 	frame.home_possession = state.home.possession
 	frame.away_possession = state.away.possession
 	frame.simulation_elapsed = state.clock.simulation_elapsed
+	frame.referee = Vector2(state.referee_position.x, state.referee_position.y)
+	frame.referee_active = state.referee_active
+	frame.referee_card = state.referee_card
+	frame.referee_walking = _referee_walking(state)
 	frame.kickoff_preview = state.clock.state == "PLAYING" and state.clock.banner == "KICK OFF" and state.clock.banner_timer > 0.0 and state.clock.game_time <= 0.0001
 	frame.ball = Vector3(state.ball.position.x, state.ball.position.y, state.ball.position.z)
 	for team: TeamState in [state.home, state.away]:
@@ -62,6 +66,20 @@ static func read(kernel: MatchKernel) -> MatchFrame:
 				item.stamina_ratio = clampf(PlayerBodySystem.stamina_ratio(player), 0.0, 1.0)
 			frame.players.append(item)
 	return frame
+
+
+# {
+#   責務: [_referee_walking: 審判が提示の最中に目標へ向かって歩いているかを返します]
+#   処理: [1: 提示中でなければ歩かない; 2: 目標までの距離が1単位を超えるかを確かめる]
+#   引数: [state: 試合の状態]
+#   戻り値: [bool: 歩いている最中ならtrue]
+# }
+static func _referee_walking(state: MatchState) -> bool:
+	if not state.referee_active:
+		return false
+	var dx: float = state.referee_target.x - state.referee_position.x
+	var dy: float = state.referee_target.y - state.referee_position.y
+	return dx * dx + dy * dy > 1.0
 
 
 # {

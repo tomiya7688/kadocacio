@@ -53,7 +53,7 @@ static func open_space_target(state: MatchState, player: PlayerState, origin: Ar
 	var opponents: Array[PlayerState] = PassDecisionSystem.opponents_of(state, player)
 	for index: int in opponents.size():
 		var delta: Array = PlaneMath.sub(PlaneMath.point_of(opponents[index].position), origin)
-		indexed.append([PlaneMath.dot(delta, delta), index, opponents[index]])
+		indexed.append([((delta[0] as float) * (delta[0] as float) + (delta[1] as float) * (delta[1] as float)), index, opponents[index]])  # PlaneMath.dot の展開
 	# 距離の二乗の小さい順に並べ、同値は名簿順のままにします（Pythonの安定ソートと同じ）。
 	indexed.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as float) < (b[0] as float) or ((a[0] as float) == (b[0] as float) and (a[1] as int) < (b[1] as int)))
 	var close: Array[PlayerState] = []
@@ -74,20 +74,21 @@ static func open_space_target(state: MatchState, player: PlayerState, origin: Ar
 		var openness: float = 160.0
 		var first: bool = true
 		for opponent: PlayerState in close:
-			var gap: float = PlaneMath.distance(candidate, PlaneMath.point_of(opponent.position))
+			var gap: float = sqrt(((candidate[0] as float) - opponent.position.x) * ((candidate[0] as float) - opponent.position.x) + ((candidate[1] as float) - opponent.position.y) * ((candidate[1] as float) - opponent.position.y))  # PlaneMath.distance の展開
 			if first or gap < openness:
 				openness = gap
 				first = false
 		var friendly_clearance: float = 180.0
 		first = true
 		for teammate: PlayerState in teammates:
-			var gap: float = PlaneMath.distance(candidate, PlaneMath.point_of(teammate.position))
+			var gap: float = sqrt(((candidate[0] as float) - teammate.position.x) * ((candidate[0] as float) - teammate.position.x) + ((candidate[1] as float) - teammate.position.y) * ((candidate[1] as float) - teammate.position.y))  # PlaneMath.distance の展開
 			if first or gap < friendly_clearance:
 				friendly_clearance = gap
 				first = false
 		var target_claims: int = 0
 		for teammate: PlayerState in teammates:
-			if PlaneMath.distance(PlaneMath.point_of(teammate.target), candidate) < 96.0 \
+			# PlaneMath.distance の展開
+			if sqrt((teammate.target.x - (candidate[0] as float)) * (teammate.target.x - (candidate[0] as float)) + (teammate.target.y - (candidate[1] as float)) * (teammate.target.y - (candidate[1] as float))) < 96.0 \
 					and teammate.body.action_command in ["SUPPORT", "TRIANGLE_SUPPORT", "OVERLAP", "DIAGONAL_RUN", "RUN_INTO_SPACE"]:
 				target_claims += 1
 		var progress: float = PassDecisionSystem.team_progress(player.direction, candidate[0] as float)
@@ -124,7 +125,7 @@ static func shot_lane_quality(owner: PlayerState, opponents: Array[PlayerState])
 				first = false
 		qualities.append(clampf(clearance / 92.0, 0.0, 1.0))
 	var center_quality: float = qualities[1]
-	var judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShootingTechnique")),
+	var judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["ShootingTechnique"] as float)),
 		PlayerBodySystem.effective_intelligence(owner), 0.60)
 	return center_quality + (maxf(qualities[0], maxf(qualities[1], qualities[2])) - center_quality) * (0.18 + judgment * 0.78)
 
@@ -219,17 +220,17 @@ static func choose_owner_carry_skill(state: MatchState, player: PlayerState, nea
 		return {}
 	var dribbling: float = 0.0
 	if not dribble_skills.is_empty():
-		dribbling = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribbleTechnique")), intelligence, 0.72)
+		dribbling = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["DribbleTechnique"] as float)), intelligence, 0.72)
 	var passing: float = 0.0
 	if post_ready:
-		passing = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PassingTechnique")), intelligence, 0.70)
+		passing = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PassingTechnique"] as float)), intelligence, 0.70)
 	var options: Dictionary = {}
 	if ILLUSION_STEP in dribble_skills and 18.0 < opponent_distance and opponent_distance < 92.0:
 		options[ILLUSION_STEP] = 0.38 + dribbling * 0.40 + player.confidence * 0.16
 	if HEEL_REVERSE_TURN in dribble_skills and 22.0 < opponent_distance and opponent_distance < 76.0:
 		options[HEEL_REVERSE_TURN] = 0.42 + dribbling * 0.34 + clampf((76.0 - opponent_distance) / 110.0, 0.0, 0.22)
 	if post_ready and opponent_distance < 64.0:
-		options[PIVOT_KEEP] = 0.38 + passing * 0.32 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribblePhysical")) * 0.22
+		options[PIVOT_KEEP] = 0.38 + passing * 0.32 + PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["DribblePhysical"] as float)) * 0.22
 	if TIGHT_TOUCH in dribble_skills and opponent_distance < 92.0:
 		options[TIGHT_TOUCH] = 0.34 + dribbling * 0.46
 	if SPRINT_CARRY in dribble_skills and opponent_distance > 92.0:
@@ -243,7 +244,7 @@ static func choose_owner_carry_skill(state: MatchState, player: PlayerState, nea
 	if selected == PIVOT_KEEP:
 		execution = passing
 	elif selected == ENERGY_KEEP:
-		execution = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "StaminaManagement"))
+		execution = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["StaminaManagement"] as float))
 	if not SkillSystem.try_activate(state, player, selected, options[selected] as float, execution, rng, 1.05):
 		return {}
 	var escape_side: Array = PlaneMath.safe_normalize(PlaneMath.sub(here, PlaneMath.point_of(nearest_opponent.position)))

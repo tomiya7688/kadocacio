@@ -31,7 +31,7 @@ var body: LeagueEditorBody
 # }
 func _ready() -> void:
 	if session == null:
-		session = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root()), [])
+		session = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root(), MigrationPaths.user_root()), [])
 	actions = LeagueEditorActions.new(session)
 	var compact: Theme = MenuTheme.build()
 	compact.default_font_size = 16

@@ -7,11 +7,16 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from contextlib import ExitStack
+from typing import Callable, Sequence
 
 from scripts.core.paths import PROJECT_ROOT, USER_LOG_DIR
 
@@ -282,6 +287,157 @@ def _run_team_repair_check(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_team_tuner_checks: チューナーの純粋計算・採点・調整サービス・探索の流れを、Python参照fixtureで照合します]
+#   処理: [1: 隔離フォルダへfixtureを書き出します; 2: run_team_tuner_checks.gd を実行します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は終了コードをそのまま返す]
+# }
+def run_team_tuner_checks(engine: Path, project: Path, timeout: float) -> int:
+    from scripts.tools.godot_team_tuner_fixture import write_fixture as write_tuner_fixture
+
+    # 入力は合成データと公開の既定設定だけで、チーム原本は開かないため指紋の照合は行いません。
+    oracle = write_tuner_fixture()
+    code = run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/run_team_tuner_checks.gd",
+        "--", "--oracle", str(oracle),
+    ), timeout, ("KADOCALCIO_TEAM_TUNER_TESTS:",))
+    if code != 0:
+        return code
+    return run_team_tuner_runtime_checks(engine, project, timeout)
+
+
+# {
+#   責務: [run_team_tuner_runtime_checks: 実試合の評価・裏の実行・中止の試験を行い、続けて CLI を実プロセスで起動して4種の終了コードを確かめます]
+#   処理: [1: 読み取り専用のチームファイルを選び、隔離フォルダへ入力を書く; 2: run_team_tuner_runtime_checks.gd を実行する; 3: CLIを0・2・3・4の入力で起動し、終了コードを照合する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は失敗した検査の終了コード（CLIの不一致は1）]
+#   副作用: [隔離フォルダ（一時）へ入力JSONを書きます。チームファイルは読むだけです]
+# }
+def run_team_tuner_runtime_checks(engine: Path, project: Path, timeout: float) -> int:
+    team = PROJECT_ROOT / "teams" / "kadoka_original_B" / "熊本ファイアーズ.json"
+    opponent = PROJECT_ROOT / "teams" / "kadoka_original_B" / "多摩グリーンズ.json"
+    with tempfile.TemporaryDirectory(prefix="team-tuner-runtime-") as folder:
+        root = Path(folder)
+        code = run_checked(engine_command(
+            engine, project, "--headless", "--script", "res://tests/run_team_tuner_runtime_checks.gd",
+            "--", "--team", str(team), "--opponent", str(opponent),
+        ), timeout, ("KADOCALCIO_TEAM_TUNER_RUNTIME:",))
+        if code != 0:
+            return code
+        return _run_team_tuner_cli_exit_checks(engine, project, timeout, root, team, opponent)
+
+
+# {
+#   責務: [_is_team_output: CLIの出力の最良案が、対象チームと同じ選手の人数のチームかを返します]
+#   処理: [1: 出力JSONの最良案を読む; 2: 対象チームの選手の人数と比べる]
+#   引数: [output_path: 出力JSON; team: 対象チームのファイル]
+#   戻り値: [bool: 同じ人数のチームならtrue]
+# }
+def _is_team_output(output_path: Path, team: Path) -> bool:
+    best = json.loads(output_path.read_text(encoding="utf-8")).get("best_payload")
+    players = json.loads(team.read_text(encoding="utf-8")).get("選手一覧", [])
+    return isinstance(best, dict) and len(best.get("選手一覧", [])) == len(players)
+
+
+# {
+#   責務: [_run_team_tuner_cli_exit_checks: CLIを実プロセスで起動し、終了コード0・2・3・4を確かめます（個人対象を含む）]
+#   処理: [1: 短い試合の入力（成功）・存在しないチームの入力（入力誤り）・合図ファイルのある入力（中止）・刻み上限1の入力（完走0）を書く; 2: それぞれ起動して終了コードを照合する; 3: 成功の時は出力JSONの最良案があることを確かめる]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 上限秒; root: 隔離フォルダ; team: 候補のチーム; opponent: 相手のチーム]
+#   戻り値: [int: 全て一致すれば0、一つでも違えば1]
+# }
+def _run_team_tuner_cli_exit_checks(engine: Path, project: Path, timeout: float, root: Path, team: Path, opponent: Path) -> int:
+    base = {"team": str(team), "opponents": [str(opponent)], "scope": "team", "trials": 2, "workers": 2,
+            "seed": "7", "mode": "accuracy", "step_limit": 4000, "match_seconds": 120, "stagnant_limit": 3}
+    cancel = root / "cancel.flag"
+    cancel.write_text("中止", encoding="utf-8")
+    cases = (
+        ("成功", dict(base), None, 0),
+        ("入力誤り", {"team": str(root / "missing.json"), "opponents": []}, None, 2),
+        ("途中中止", dict(base), cancel, 3),
+        ("完走0", dict(base, step_limit=1), None, 4),
+        ("個人成功", dict(base, scope="player", player_index=0), None, 0),
+        ("個人範囲外", dict(base, scope="player", player_index=9999), None, 2),
+    )
+    failures = 0
+    for name, source, cancel_path, expected in cases:
+        input_path = root / f"{name}.json"
+        output_path = root / f"{name}.out.json"
+        input_path.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+        args = ["--input", str(input_path), "--output", str(output_path)]
+        if cancel_path is not None:
+            args += ["--cancel", str(cancel_path)]
+        completed = subprocess.run(engine_command(
+            engine, project, "--headless", "--script", "res://scripts/tuner/team_tuner_cli.gd", "--", *args,
+        ), capture_output=True, text=True, timeout=timeout, check=False)
+        if completed.returncode != expected:
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 終了コード {completed.returncode}（期待 {expected}）")
+        elif expected == 0 and not _is_team_output(output_path, team):
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 出力に最良案（チーム）がありません")
+    failures += _check_output_guard(engine, project, timeout, root, team, opponent)
+    print(f"KADOCALCIO_TEAM_TUNER_CLI: 4件の終了コード照合と出力先の検査、失敗{failures}件")
+    return 1 if failures else 0
+
+
+# {
+#   責務: [_check_output_guard: 出力先が入力・チーム・相手のファイルと同じ時（表記を変えた場合も含む）、何も書かず終了コード2になることを確かめます]
+#   処理: [1: チーム・相手のコピーを作る; 2: 「./」を含む表記の出力先を指定して起動する; 3: 終了コードが2で、コピーの中身が変わっていないことを確かめる]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 上限秒; root: 隔離フォルダ; team: 候補のチーム; opponent: 相手のチーム]
+#   戻り値: [int: 失敗の件数]
+# }
+def _check_output_guard(engine: Path, project: Path, timeout: float, root: Path, team: Path, opponent: Path) -> int:
+    failures = 0
+    base = {"scope": "team", "trials": 1, "workers": 1, "seed": "7", "mode": "accuracy",
+            "step_limit": 4000, "match_seconds": 120, "stagnant_limit": 3}
+    for label in ("チーム", "相手"):
+        copy = root / f"guard_{label}.json"
+        if label == "チーム":
+            shutil.copyfile(team, copy)
+            source = dict(base, team=str(copy), opponents=[str(opponent)])
+        else:
+            shutil.copyfile(opponent, copy)
+            source = dict(base, team=str(team), opponents=[str(copy)])
+        before = copy.read_bytes()
+        input_path = root / f"guard_{label}_input.json"
+        input_path.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+        alias = f"{root}/./{copy.name}"
+        completed = subprocess.run(engine_command(
+            engine, project, "--headless", "--script", "res://scripts/tuner/team_tuner_cli.gd", "--",
+            "--input", str(input_path), "--output", alias,
+        ), capture_output=True, text=True, timeout=timeout, check=False)
+        if completed.returncode != 2 or copy.read_bytes() != before:
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: 出力先が{label}のファイルと同じ時に書き換えました（終了コード {completed.returncode}）")
+    return failures
+
+
+# {
+#   責務: [run_team_tuner_screen_checks: チューナー画面の状態・操作・離脱・適用と取消し・配置を、一時フォルダだけを使って検査します]
+#   処理: [1: ログ領域の下に一時フォルダを作ります; 2: team_tuner_screen_tests.gd を --data-root 付きで実行します; 3: 検査の終了コードを返します]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗は終了コード]
+# }
+def run_team_tuner_screen_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    # 試合の評価は画面の検査の中で決まった結果に置き換え、保存先は一時フォルダだけに限ります。
+    with tempfile.TemporaryDirectory(prefix="team-tuner-", dir=output_root) as temporary:
+        # 決まった結果の画面の検査の次に、刻み上限を小さくした実試合の検査を行います。最初の失敗で止めます。
+        for script, marker in (
+            ("team_tuner_screen_tests.gd", "KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:"),
+            ("team_tuner_parallel_screen_tests.gd", "KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS:"),
+        ):
+            status = run_checked(engine_command(
+                engine, project, "--headless", "--script", f"res://tests/{script}",
+                "--", "--data-root", temporary,
+            ), timeout, (marker,))
+            if status:
+                return status
+    return 0
+
+
+# {
 #   責務: [_run_formation_uniform_check: 陣形とユニフォームの編集・入出力をPython参照のfixtureで照合する]
 #   処理: [1: 隔離フォルダへfixtureを書き出します; 2: team_formation_uniform_tests.gd を実行します]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -382,7 +538,7 @@ def run_team_checks(engine: Path, project: Path, timeout: float) -> int:
         return status
     stages = (
         _run_team_editor_check, _run_team_rank_check, _run_team_file_check, _run_team_repair_check,
-        _run_formation_uniform_check, _run_team_screen_check, run_uniform_preview_checks,
+        _run_formation_uniform_check, _run_team_screen_check, run_team_tuner_screen_checks, run_uniform_preview_checks,
     )
     for stage in stages:
         status = stage(engine, project, timeout)
@@ -457,6 +613,30 @@ def run_match_view_checks(engine: Path, project: Path, timeout: float) -> int:
             engine, project, "--headless", "--script", "res://tests/match_view_tests.gd",
             "--", "--data-root", temporary,
         ), max(timeout, 180.0), ("KADOCALCIO_MATCH_VIEW_TESTS:",))
+
+
+# {
+#   責務: [run_match_operation_checks: 試合中の操作（スキップと通常再生の一致、中断の確認、キー、選択の保持、再戦、描画の重なり）を、検査ごとに別の一時フォルダで実Godotに検査させます]
+#   処理: [1: ExitStackで検査ごとの一時フォルダを作る; 2: 操作の検査と描画の検査を順に実行する; 3: 最初の失敗の終了コードを返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は最初の非0終了コード]
+# }
+def run_match_operation_checks(engine: Path, project: Path, timeout: float) -> int:
+    output_root = USER_LOG_DIR / "godot"
+    output_root.mkdir(parents=True, exist_ok=True)
+    statuses: list[int] = []
+    for script, marker in (
+        ("res://tests/match_operation_tests.gd", "KADOCALCIO_MATCH_OPERATION_TESTS:"),
+        ("res://tests/match_operation_layout_tests.gd", "KADOCALCIO_MATCH_OPERATION_LAYOUT_TESTS:"),
+    ):
+        with ExitStack() as stack:
+            temporary = stack.enter_context(tempfile.TemporaryDirectory(prefix="match-operation-", dir=output_root))
+            statuses.append(run_checked(engine_command(
+                engine, project, "--headless", "--script", script, "--", "--data-root", temporary,
+            ), max(timeout, 240.0), (marker,)))
+        if statuses[-1]:
+            return statuses[-1]
+    return 0
 
 
 # {
@@ -639,6 +819,34 @@ def run_match_pose_checks(engine: Path, project: Path, timeout: float) -> int:
         ),
         timeout,
         ("KADOCALCIO_MATCH_POSE_TESTS:",),
+    )
+
+
+# {
+#   責務: [run_match_stand_checks: 観客席の配置・レア観客の除外・照明の設定を実Godotで検査する]
+#   処理: [1: 実エンジンでmatch_stand_tests.gdを実行する; 2: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、失敗やエンジン失敗は非0]
+# }
+def run_match_stand_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(
+        engine_command(engine, project, "--headless", "--script", "res://tests/match_stand_tests.gd"),
+        timeout,
+        ("KADOCALCIO_MATCH_STAND_TESTS:",),
+    )
+
+
+# {
+#   責務: [run_match_visual_checks: 審判・胸の模様・レア観客の画像・スタンドの部品数、描画が試合の状態を変えないことを実Godotで検査する]
+#   処理: [1: 実エンジンでmatch_visual_tests.gdを実行する; 2: 完了の印と失敗の有無で判定する]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 一致0、失敗やエンジン失敗は非0]
+# }
+def run_match_visual_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(
+        engine_command(engine, project, "--headless", "--script", "res://tests/match_visual_tests.gd"),
+        timeout,
+        ("KADOCALCIO_MATCH_VISUAL_TESTS:",),
     )
 
 
@@ -1095,6 +1303,30 @@ def run_venue_role_checks(engine: Path, project: Path, timeout: float) -> int:
 
 
 # {
+#   責務: [run_distribution_root_checks: 配布版の同梱データと利用者データの場所の決め方を、引数と一時領域だけで実Godotに検査する]
+#   処理: [1: distribution_roots_tests.gd を実行する（EXEや既定の保存先には触れない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_distribution_root_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/distribution_roots_tests.gd",
+    ), timeout, ("KADOCALCIO_DISTRIBUTION_ROOT_TESTS:",))
+
+
+# {
+#   責務: [run_legacy_adoption_checks: 旧版の単独セーブを、リーグ開始で自動セーブへ引き継ぐ条件と結果を、一時領域だけで実Godotに検査する]
+#   処理: [1: league_legacy_adoption_tests.gd を実行する（既定の保存先には触れない）]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
+# }
+def run_legacy_adoption_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/league_legacy_adoption_tests.gd",
+    ), timeout, ("KADOCALCIO_LEGACY_ADOPTION_TESTS:",))
+
+
+# {
 #   責務: [run_manager_ai_checks: 監督AI（見直し間隔・戦術の目標と選択・交代の評価・待ちの書込み）の参照値を生成し実Godotの演算と照合する]
 #   処理: [1: Pythonの実エンジンで監督AIを多数の条件で動かしfixtureを生成; 2: 実エンジンでmanager_ai_tests.gdを実行]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -1124,13 +1356,173 @@ def run_prediction_checks(engine: Path, project: Path, timeout: float) -> int:
     ), timeout, ("KADOCALCIO_PREDICTION_TESTS:",))
 
 
+# 一つの検査の待ち時間の上限は --timeout の何倍か（複数のGodot実行を含む検査があるため）。
+CHECK_WALL_FACTOR = 4
+# 時間切れ・起動失敗の終了コードです（Godotの失敗と同じ2）。
+CHILD_FAILURE_STATUS = 2
+# 同じ時間を測る・同じ保存先（user:// や user_data/）へ書く検査は、他と同時に動かさずに最後に一つずつ動かします。
+SERIAL_CHECK_NAMES = frozenset({
+    "run_team_checks",
+    "run_full_run_checks",
+    "run_team_tuner_checks",
+    "run_team_tuner_screen_checks",
+    "run_league_match_simulator_checks",
+    "run_league_start_checks",
+    "run_league_progress_checks",
+    "run_league_auto_checks",
+    "run_legacy_adoption_checks",
+    "run_distribution_root_checks",
+    "run_match_release_checks",
+})
+
+
+@dataclass(frozen=True)
+class CheckRun:
+    """一つの検査の結果です。"""
+
+    name: str
+    status: int
+    seconds: float
+    output: str
+
+
+# {
+#   責務: [child_command: 一つの検査を別のPythonプロセスで動かす引数を作ります]
+#   処理: [1: 同じ道具を --one 付きで呼ぶ引数を並べる]
+#   引数: [name: 検査の関数名; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒]
+#   戻り値: [list[str]: 子プロセスへ渡す引数]
+# }
+def child_command(name: str, engine: Path, project: Path, timeout: float) -> list[str]:
+    return [sys.executable, "-m", "scripts.tools.godot_runner", "--engine", str(engine), "--timeout", str(timeout), "--one", name]
+
+
+# {
+#   責務: [_kill_tree: 子プロセスと、その下で動くGodotをまとめて止めます]
+#   処理: [1: Windowsは taskkill /T で木ごと止める; 2: それ以外はプロセスグループへSIGKILLを送る（既に終わっていれば何もしない）]
+#   引数: [process: 止める子プロセス; windows: Windowsの手順を使うか（既定は実行環境）]
+#   戻り値: [None: 子プロセスを止めます]
+#   副作用: [プロセスを終了させます]
+# }
+def _kill_tree(process: subprocess.Popen, windows: bool = os.name == "nt") -> None:
+    if windows:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+# {
+#   責務: [run_check_process: 一つの検査を別プロセスで動かし、時間と出力を集めます]
+#   処理: [1: 新しいプロセスグループで起動する; 2: 待ち時間の上限まで待つ; 3: 上限を超えたら木ごと止めて失敗にする; 4: 結果を返す]
+#   引数: [name: 検査の関数名; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒; wall_limit: 一検査の待ち時間の上限秒]
+#   戻り値: [CheckRun: 終了コード・所要秒・出力（時間切れは2）]
+#   副作用: [子プロセスとGodotを起動し、時間切れでは止めて回収します]
+# }
+def run_check_process(name: str, engine: Path, project: Path, timeout: float, wall_limit: float) -> CheckRun:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    started = time.monotonic()
+    process = subprocess.Popen(
+        child_command(name, engine, project, timeout), cwd=str(PROJECT_ROOT), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **options,
+    )
+    try:
+        output, _ = process.communicate(timeout=wall_limit)
+        status = process.returncode
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        output, _ = process.communicate()
+        status = CHILD_FAILURE_STATUS
+        output += f"\nFAIL: 時間切れ（{wall_limit:g}秒）\n"
+    return CheckRun(name, status, time.monotonic() - started, output)
+
+
+# {
+#   責務: [_print_run: 終わった一つの検査の結果を、まとめて表示します]
+#   処理: [1: 見出し（結果と所要秒）を出す; 2: 出力をそのまま出す]
+#   引数: [run: 表示する結果]
+#   戻り値: [None: 標準出力へ書きます]
+# }
+def _print_run(run: CheckRun) -> None:
+    label = "OK" if run.status == 0 else f"FAIL（終了コード {run.status}）"
+    _print_safely(f"== {run.name}: {label} {run.seconds:.1f}秒")
+    _print_safely(run.output, end="" if run.output.endswith("\n") else "\n")
+
+
+# {
+#   責務: [run_checks_parallel: 検査を最大 jobs 個まで同時に動かし、失敗を全て並べて終了コードを返します]
+#   処理: [1: 直列の組以外を jobs 個の並列で動かす; 2: 終わった検査ごとに表示する; 3: 直列の組を一つずつ動かす（失敗があっても全て動かす）; 4: 遅い順の一覧と失敗した検査の名前を出す; 5: 一覧の順で最初の失敗の終了コードを返す]
+#   引数: [checks: 依存順の検査関数の組; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒; jobs: 同時に動かす数; runner_fn: 一検査を動かす関数（試験で差し替える）]
+#   戻り値: [int: 全て成功なら0、最初の失敗の終了コード]
+#   副作用: [子プロセスを起動し、標準出力へ結果を書きます]
+# }
+def run_checks_parallel(
+    checks: Sequence[Callable[..., int]], engine: Path, project: Path, timeout: float, jobs: int,
+    runner_fn: Callable[..., CheckRun] = run_check_process,
+) -> int:
+    names = [check.__name__ for check in checks]
+    wall_limit = timeout * CHECK_WALL_FACTOR
+    runs: list[CheckRun] = []
+
+    def attempt(name: str) -> CheckRun:
+        return runner_fn(name, engine, project, timeout, wall_limit)
+
+    def collect(run: CheckRun) -> None:
+        runs.append(run)
+        _print_run(run)
+
+    started = time.monotonic()
+    parallel = [name for name in names if name not in SERIAL_CHECK_NAMES]
+    serial = [name for name in names if name in SERIAL_CHECK_NAMES]
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for future in as_completed([pool.submit(attempt, name) for name in parallel]):
+            collect(future.result())
+    for name in serial:
+        collect(attempt(name))
+    _print_safely(f"合計 {time.monotonic() - started:.1f}秒（同時 {jobs}）")
+    _print_safely("所要時間（遅い順）:")
+    for run in sorted(runs, key=lambda item: item.seconds, reverse=True):
+        _print_safely(f"  {run.seconds:8.1f}秒 {run.name}")
+    failed = [run for run in runs if run.status]
+    if not failed:
+        return 0
+    _print_safely("失敗した検査: " + ", ".join(run.name for run in sorted(failed, key=lambda run: names.index(run.name))))
+    return min(failed, key=lambda run: names.index(run.name)).status
+
+
+# {
+#   責務: [run_one_check: 名前で一つの検査だけを実行します（並列の子プロセス用）]
+#   処理: [1: 検査の一覧から同じ名前の関数を探す; 2: 見つかれば実行して終了コードを返す; 3: 無ければ例外にする]
+#   引数: [name: 検査の関数名; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一回のGodot実行の上限秒]
+#   戻り値: [int: 検査の終了コード]
+#   エラー: [ValueError: 一覧に無い名前の時]
+# }
+def run_one_check(name: str, engine: Path, project: Path, timeout: float) -> int:
+    for check in check_order():
+        if check.__name__ == name:
+            return check(engine, project, timeout)
+    raise ValueError(f"検査が見つかりません: {name}")
+
+
+# {
+#   責務: [check_order: 完全な検査の依存順の一覧を返します（呼び出し時に名前を解決するため、差し替えの試験も効きます）]
+#   処理: [1: 依存順に並べた検査関数を一つの組にして返す]
+#   引数: []
+#   戻り値: [tuple: 検査関数の組（順番が依存順）]
+# }
+def check_order() -> tuple[Callable[..., int], ...]:
+    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks)
+
+
 # {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
 #   処理: [1: run以外で構文を検査; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
-#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定]
+#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定; jobs: 同時に動かす検査の数（1は従来どおり直列）]
 #   戻り値: [int: 実行した検査の終了コード]
 # }
-def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool) -> int:
+def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool, jobs: int = 1) -> int:
     if mode == "run":
         options = ["--headless"] if headless else []
         return subprocess.call(engine_command(engine, project, *options))
@@ -1144,11 +1536,17 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
     status = run_ui_checks(engine, project, timeout, True)
     if status:
         return status
-    # 参照照合は依存順に並べ、最初の失敗で止めます。
-    for check in (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_editor_screen_checks, run_league_progress_checks, run_league_auto_checks, run_venue_role_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_pose_checks, run_match_release_checks):
-        status = check(engine, project, timeout)
+    checks = check_order()
+    if jobs > 1:
+        status = run_checks_parallel(checks, engine, project, timeout, jobs)
         if status:
             return status
+    else:
+        # 参照照合は依存順に並べ、最初の失敗で止めます。
+        for check in checks:
+            status = check(engine, project, timeout)
+            if status:
+                return status
     status = check_error_detection(engine, project, timeout)
     return status or run_smoke(engine, project, timeout, True)
 
@@ -1160,17 +1558,31 @@ def positive_timeout(value: str) -> float:
     return timeout
 
 
+def positive_jobs(value: str) -> int:
+    jobs = int(value)
+    if jobs < 1:
+        raise argparse.ArgumentTypeError("jobs must be at least 1")
+    return jobs
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", nargs="?", default="run", choices=("run", "check", "test", "smoke", "ui-test"))
     parser.add_argument("--engine", help="Pinned Godot executable (or set GODOT_BIN)")
     parser.add_argument("--headless", action="store_true", help="Run/smoke/ui-test without a window; test is always headless")
     parser.add_argument("--timeout", type=positive_timeout, default=60.0, help="Per-check timeout, not normal gameplay")
+    parser.add_argument("--jobs", type=positive_jobs, default=1, help="test: checks to run at once (1 = serial, as before)")
+    parser.add_argument("--one", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         engine = resolve_engine(args.engine)
+        if args.one:
+            # 並列の子プロセス用: 一つの検査だけを動かします（Godotの版は親が検査済み）。
+            return run_one_check(args.one, engine, GODOT_PROJECT, args.timeout)
         print(f"Godot: {validate_engine(engine, GODOT_PROJECT)} ({engine})", flush=True)
-        return execute(args.mode, engine, GODOT_PROJECT, args.timeout, args.headless)
+        # 既定（--jobs 1）の呼び出しは従来どおり、引数を増やしません。
+        options = {} if args.jobs == 1 else {"jobs": args.jobs}
+        return execute(args.mode, engine, GODOT_PROJECT, args.timeout, args.headless, **options)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"GODOT FAILED: {error}")
         return 2

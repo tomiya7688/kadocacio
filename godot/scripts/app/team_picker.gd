@@ -42,6 +42,34 @@ func _filter(query: String) -> void:
 	_select(0 if not _indices.is_empty() else -1)
 
 
+# {
+#   責務: [cycle: 一覧の中で前後のチームへ選択を送ります（端では反対側へ回ります）]
+#   処理: [1: 一覧が空なら何もしない; 2: 今の位置から段数だけずらし、一覧の長さで回します]
+#   引数: [step: 正で次、負で前]
+#   戻り値: [void]
+# }
+func cycle(step: int) -> void:
+	if _indices.is_empty():
+		return
+	var chosen: PackedInt32Array = list.get_selected_items()
+	var current: int = chosen[0] if not chosen.is_empty() else -1
+	_select(posmod(current + step, _indices.size()))
+
+
+# {
+#   責務: [select_team_id: 一覧の中から指定のIDのチームを選びます（見つからなければ何もしません）]
+#   処理: [1: 表示中の一覧を先頭から探す; 2: 一致した項目を選ぶ]
+#   引数: [team_id: 選ぶチームのID]
+#   戻り値: [bool: 選べたらtrue]
+# }
+func select_team_id(team_id: String) -> bool:
+	for item: int in _indices.size():
+		if teams[_indices[item]].team_id == team_id:
+			_select(item)
+			return true
+	return false
+
+
 func _select(item: int) -> void:
 	selected_team = teams[_indices[item]] if item >= 0 else null
 	if selected_team == null:

@@ -641,6 +641,9 @@ func _check_watch_interruptions() -> void:
 	var watching: GodotMatchView = await _watch_started()
 	var id: String = _app._league_match_id
 	await _click(watching.hud.back_button)
+	# 途中の「戻る」は確認欄を出します。確認欄で中断した時だけ、記録せずに戻ります。
+	_expect(watching.is_leave_open() and _app.current_route == "match_view", "back while running asks first")
+	await _click(watching._abort_dialog.abort_button)
 	await _frames(20)
 	_expect(_app.current_route == "league_progress" and not _app.auto_progress.running and not _fixture_played(_app, id), "leaving midway stops auto without recording")
 	_expect(_view().session.message.contains(LeagueAutoProgress.UNRECORDED), "midway message: " + _view().session.message)

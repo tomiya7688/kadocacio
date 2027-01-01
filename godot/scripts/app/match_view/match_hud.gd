@@ -9,6 +9,8 @@ signal pause_pressed
 signal speed_selected(value: int)
 signal zoom_requested(step: int)
 signal back_pressed
+# 結果欄の「もう一度」が押された時に出します（リーグの観戦では表示しません）。
+signal rematch_pressed
 
 var scoreboard: PanelContainer
 var controls: PanelContainer
@@ -26,6 +28,9 @@ var back_button: Button
 var result_panel: PanelContainer
 var result_label: Label
 var result_back_button: Button
+var result_rematch_button: Button
+# スキップ中の進み具合の文です。空のときは案内を出しません。
+var skip_text: String = ""
 
 
 # {
@@ -124,8 +129,8 @@ func _build_result() -> void:
 	result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	result_panel.offset_left = -330
 	result_panel.offset_right = 330
-	result_panel.offset_top = -110
-	result_panel.offset_bottom = 110
+	result_panel.offset_top = -150
+	result_panel.offset_bottom = 150
 	var column: VBoxContainer = VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_theme_constant_override("separation", 20)
@@ -137,6 +142,11 @@ func _build_result() -> void:
 	result_back_button.accessibility_name = "結果画面からチーム選択へ戻る"
 	result_back_button.pressed.connect(back_pressed.emit)
 	column.add_child(result_back_button)
+	result_rematch_button = UiLayout.button("もう一度（R）")
+	result_rematch_button.accessibility_name = "同じ組合せでもう一度試合を始める"
+	result_rematch_button.pressed.connect(rematch_pressed.emit)
+	result_rematch_button.hide()
+	column.add_child(result_rematch_button)
 	result_panel.hide()
 
 
@@ -215,6 +225,8 @@ func show_frame(frame: MatchFrame, zoom: float) -> void:
 	_announce(clock_label, clock, "試合時計 " + clock)
 	if result_panel.visible:
 		banner_label.text = ""
+	elif not skip_text.is_empty():
+		banner_label.text = skip_text
 	else:
 		banner_label.text = "一時停止" if frame.paused else (frame.banner if frame.banner_timer > 0 else "")
 	var pause_text: String = "再開 (P)" if frame.paused else "一時停止 (P)"
@@ -227,6 +239,29 @@ func show_frame(frame: MatchFrame, zoom: float) -> void:
 	_announce(zoom_label, "ズーム %d%%" % roundi(zoom * 100.0), "ズーム %d%%" % roundi(zoom * 100.0))
 	if frame.phase == "FULLTIME":
 		show_result("試合終了\n%s  %d - %d  %s" % [home_label.text, frame.home_score, frame.away_score, away_label.text])
+
+
+# {
+#   責務: [set_skip_progress: スキップ中の進み具合を案内欄へ出し、終わりなら案内を消します]
+#   処理: [1: 負の値なら案内を消す; 2: 0以上なら百分率の文を作って表示する]
+#   引数: [ratio: 0〜1の進み具合。負の値は終了]
+#   戻り値: [void]
+# }
+func set_skip_progress(ratio: float) -> void:
+	skip_text = "" if ratio < 0.0 else "スキップ中 %d%%" % roundi(ratio * 100.0)
+	banner_label.text = skip_text
+
+
+# {
+#   責務: [set_operation_enabled: 一時停止と速度の操作を有効・無効にします（結果欄が出ている間は有効にしません）]
+#   処理: [1: 結果欄が出ていなければ有効・無効を合わせる; 2: 結果欄が出ていれば無効のままにする]
+#   引数: [enabled: 有効にするならtrue]
+#   戻り値: [void]
+# }
+func set_operation_enabled(enabled: bool) -> void:
+	var usable: bool = enabled and not result_panel.visible
+	pause_button.disabled = not usable
+	speed_select.disabled = not usable
 
 
 # {

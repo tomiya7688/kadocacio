@@ -9,7 +9,7 @@ tools: Read, Write, Edit, NotebookEdit, Bash, PowerShell, Glob, Grep, mcp__codeg
 - 依頼された対象だけを実装する。範囲を勝手に広げない。
 - 依頼文の検証コマンドを実行し、終了コードで成否を判定する。
 - 変更した宣言の直前に、日本語のJSON風コメント（責務・処理・引数・戻り値）を書く。
-- 整形は変更したファイルだけに行う。
+- 整形は変更したファイルだけに行う。Python を変えた時は、CIと同じ `python3 -m scripts.tools.check_changed_format --base origin/main` を報告前に通す。
 - commit・push・PR は、依頼がある時だけ行う。
 - 秘密・認証ファイルを読まない。
 - 別のエージェントを起動しない。

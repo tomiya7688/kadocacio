@@ -53,7 +53,7 @@ static func shape_position(state: MatchState, player: PlayerState, has_possessio
 	var zone_near: float = (team.zone_near - 0.5) / 10.0
 	var zone_far: float = (team.zone_far - 0.5) / 10.0
 	var base_progress: float = zone_near + (zone_far - zone_near) * player.zone_rank
-	base_progress = _clamp(base_progress + (settings["bias"] as float) * (0.30 + player.tactical_loyalty * 0.70), zone_near, zone_far)
+	base_progress = (maxf(float(zone_near), minf(float(zone_far), float(base_progress + (settings["bias"] as float) * (0.30 + player.tactical_loyalty * 0.70)))))  # 展開: _clamp
 	var ball_progress: float = _clamp(PassDecisionSystem.team_progress(team.direction, state.ball.position.x), 0.0, 1.0)
 	var zone_shift: float
 	if ball_progress < zone_near:
@@ -68,25 +68,26 @@ static func shape_position(state: MatchState, player: PlayerState, has_possessio
 		zone_shift += 0.012 * (settings["push"] as float)
 		if (state.counterattack_timer.get(team.side, 0.0) as float) > 0.0:
 			zone_shift += 0.075
-	var flexible_progress: float = _clamp(base_progress * 0.45 + ball_progress * 0.55, 0.045, 0.955)
+	var flexible_progress: float = (maxf(0.045, minf(0.955, float(base_progress * 0.45 + ball_progress * 0.55))))  # 展開: _clamp
 	base_progress = flexible_progress + (base_progress - flexible_progress) * player.position_awareness
 	var roam_scale: float = 1.18 - player.position_awareness * 0.52
-	var target_progress: float = _clamp(base_progress + zone_shift + player.roam.x * roam_scale / width, 0.045, 0.955)
+	var target_progress: float = (maxf(0.045, minf(0.955, float(base_progress + zone_shift + player.roam.x * roam_scale / width))))  # 展開: _clamp
 	var catenaccio_quality: float = 0.0
 	if not has_possession and (state.catenaccio_timer.get(team.side, 0.0) as float) > 0.0:
 		catenaccio_quality = IntelligenceRules.blended_judgment(
-			(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "StealTechnique"))
-				+ PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PhysicalPlayQuality"))) * 0.5,
+			(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["StealTechnique"] as float))
+				+ PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PhysicalPlayQuality"] as float))) * 0.5,
 			PlayerBodySystem.effective_intelligence(player), 0.64)
-		target_progress = _clamp(target_progress - 0.045 - catenaccio_quality * 0.075, 0.035, 0.955)
+		target_progress = (maxf(0.035, minf(0.955, float(target_progress - 0.045 - catenaccio_quality * 0.075))))  # 展開: _clamp
 	var base_x: float = progress_to_world_x(team.direction, target_progress)
 	var base_y: float = top + (slot[2] as float) * height
 	var width_scale: float = settings["width"] as float
-	var role_lateral: float = {"DF": 1.0, "MF": 0.85, "FW": 0.70}.get(slot[0], 0.8) as float
+	# 役割の横幅係数は毎回辞書を作らず、条件分岐で同じ値を返します（未知の役割は0.8）。
+	var role_lateral: float = 1.0 if slot[0] == "DF" else (0.85 if slot[0] == "MF" else (0.70 if slot[0] == "FW" else 0.8))
 	var ball_lateral_shift: float = (state.ball.position.y - center_y) * (settings["lateral"] as float) * role_lateral * (0.35 + player.zone_awareness * 0.65)
 	var y: float = center_y + (base_y - center_y) * width_scale + ball_lateral_shift + player.roam.y * roam_scale
 	if catenaccio_quality > 0.0:
 		y += (center_y - y) * (0.10 + catenaccio_quality * 0.20)
 	var result: SimulationCoordinate = SimulationCoordinate.new()
-	result.set_values(_clamp(base_x, left + 20.0, right - 20.0), _clamp(y, top + 18.0, bottom - 18.0))
+	result.set_values((maxf(float(left + 20.0), minf(float(right - 20.0), float(base_x)))), (maxf(float(top + 18.0), minf(float(bottom - 18.0), float(y)))))  # 展開: _clamp
 	return result
