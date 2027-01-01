@@ -43,11 +43,11 @@ static func prepare_keeper_read(state: MatchState, keeper: PlayerState, rng: Obj
 	else:
 		flight_time = maxf(0.0, (goal_x - ball.position.x) / ball.velocity.x)
 		true_y = ball.position.y + ball.velocity.y * flight_time
-	var stopping: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_GoalStopping)
+	var stopping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float))
 	if body.skill_command == "IDLE":
 		var early_window: float = clampf(flight_time / 1.20, 0.0, 1.0)
 		var super_execution: float = IntelligenceRules.blended_judgment(
-			stopping * 0.62 + PlayerBodySystem.effective_stat(keeper, keeper.ns_JumpJudgment) * 0.38,
+			stopping * 0.62 + PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["JumpJudgment"] as float)) * 0.38,
 			PlayerBodySystem.effective_intelligence(keeper), 0.76)
 		var super_duration: float = maxf(0.82, minf(1.55, flight_time + 0.32))
 		if SkillSystem.try_activate(state, keeper, "先読みセーブ", 0.38 + early_window * 0.46 + ball.shot_deception * 0.10,
@@ -104,18 +104,18 @@ static func keeper_save(state: MatchState, rng: Object, corner: Dictionary = Kee
 	var guardian_consider_range: float = 50.0 * scale
 	if distance < guardian_consider_range and keeper.body.skill_command == "IDLE":
 		var guardian_execution: float = IntelligenceRules.blended_judgment(
-			PlayerBodySystem.effective_stat(keeper, keeper.ns_GoalStopping) * 0.72
-			+ PlayerBodySystem.effective_stat(keeper, keeper.ns_JumpAccuracy) * 0.28,
+			PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float)) * 0.72
+			+ PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["JumpAccuracy"] as float)) * 0.28,
 			PlayerBodySystem.effective_intelligence(keeper), 0.76)
 		guardian = SkillSystem.try_activate(state, keeper, "セービングオーラ",
 			0.40 + clampf((guardian_consider_range - distance) / maxf(1.0, guardian_consider_range), 0.0, 0.42),
 			guardian_execution, rng, 0.72)
 	var contact_radius: float = (48.0 if guardian else 32.0) * scale
-	var reach_extra: float = 88.0 if guardian else (70.0 if PlayerBodySystem.airborne(keeper) else 54.0)
+	var reach_extra: float = 88.0 if guardian else (70.0 if (keeper.body.z > 0.5) else 54.0)  # 展開: airborne
 	var keeper_reach: float = keeper.body.z + reach_extra * scale
 	if distance >= contact_radius or ball.position.z > keeper_reach:
 		return false
-	var stopping: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_GoalStopping)
+	var stopping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float))
 	var read_error: float = absf(keeper.body.keeper_read_y - ball.position.y)
 	var read_alignment: float = 1.0 - clampf(read_error / 145.0, 0.0, 0.82)
 	var save_chance: float = 0.28 + stopping * 0.48 + read_alignment * 0.18 + keeper.skill * 0.07

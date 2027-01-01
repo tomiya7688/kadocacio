@@ -59,12 +59,12 @@ static func review_team(state: MatchState, team: TeamState, rng: ObservedMatchRa
 			state.events.append("%s監督が戦術変更を準備" % profile.name, state.clock)
 
 	if team.pending_substitution == null and team.substitutions_used < 3 and not team.bench.is_empty() and match_progress >= 0.12:
-		var threshold: float = ManagerDecisionRules.substitution_fatigue_threshold(profile, match_progress)
+		var threshold: float = (clampf(0.30 + profile.substitution_aggression * 0.39 + float(match_progress) * 0.12, 0.30, 0.81))  # 展開: substitution_fatigue_threshold
 		var best_utility: float = 0.0
 		var best_outgoing: PlayerState = null
 		var best_reserve: Dictionary = {}
 		for outgoing: PlayerState in team.players:
-			var ratio: float = PlayerBodySystem.stamina_ratio(outgoing)
+			var ratio: float = (outgoing.stamina / outgoing.stamina_max if outgoing.stamina_max > 0.0 else 0.0)  # 展開: stamina_ratio
 			if outgoing.sent_off or ratio >= threshold:
 				continue
 			var role: String = (outgoing.definition.slot as Array)[0] as String
@@ -99,7 +99,7 @@ static func role_rating(player: PlayerState) -> float:
 	var keys: Array = ROLE_ATTRIBUTES.get(role, DEFAULT_ATTRIBUTES) as Array
 	var total: float = 0.0
 	for key: String in keys:
-		var value: float = PlayerBodySystem.behavior(player, "shot_blocking") if key == "ShotBlocking" else PlayerBodySystem.stat(player, key)
+		var value: float = PlayerBodySystem.behavior(player, "shot_blocking") if key == "ShotBlocking" else (player.definition.normalized_stats[key] as float)  # 展開: stat
 		total += PlayerBodySystem.effective_stat(player, value)
 	return total / float(keys.size())
 

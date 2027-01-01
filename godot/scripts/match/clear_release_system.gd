@@ -23,9 +23,9 @@ static func destination(state: MatchState, owner: PlayerState, target: PlayerSta
 	var center_y: float = top + floorf((field[3] as float) / 2.0)
 	var direction: int = (state.home if owner.identity.begins_with("HOME:") else state.away).direction
 	if target != null:
-		var lead: float = 42.0 + PlayerBodySystem.effective_stat(target, target.ns_DashSpeed) * 46.0
+		var lead: float = 42.0 + PlayerBodySystem.effective_stat(target, (target.definition.normalized_stats["DashSpeed"] as float)) * 46.0
 		return [clampf(target.position.x + direction * lead, left + 45.0, right - 45.0), clampf(target.position.y, top + 45.0, bottom - 45.0)]
-	var reach: float = 245.0 + KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, owner.ns_PassPower)) * 180.0
+	var reach: float = 245.0 + KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassPower"] as float))) * 180.0  # 展開: kick_power_output
 	return [owner.position.x + direction * reach, clampf(center_y + (rng.call("uniform", -250.0, 250.0) as float), top + 40.0, bottom - 40.0)]
 
 
@@ -37,7 +37,7 @@ static func destination(state: MatchState, owner: PlayerState, target: PlayerSta
 #   副作用: [ボール・受け手の行動・カウンター残り秒・通知・判断待ち・乱数を更新します]
 # }
 static func release(state: MatchState, owner: PlayerState, target_player: PlayerState, rng: Object) -> void:
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, owner.ns_PassPower))
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassPower"] as float)))  # 展開: kick_power_output
 	var side: String = "HOME" if owner.identity.begins_with("HOME:") else "AWAY"
 	var target: PlayerState = target_player
 	if target != null and (target.sent_off or not target.identity.begins_with(side + ":")):

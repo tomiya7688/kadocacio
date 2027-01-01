@@ -122,9 +122,9 @@ static func goal_urgency_base(state: MatchState, team: TeamState, point: Variant
 	var own_goal_x: float = (f[0] as float) if team.direction == 1 else (f[2] as float)
 	var opponent_goal_x: float = (f[2] as float) if team.direction == 1 else (f[0] as float)
 	var lateral: float = absf((at[1] as float) - (f[5] as float))
-	var centrality: float = _clamp(1.0 - maxf(0.0, lateral - GOAL_HALF_HEIGHT * 0.55) / 235.0, 0.0, 1.0)
-	var attacking: float = _clamp(1.0 - absf((at[0] as float) - opponent_goal_x) / 490.0, 0.0, 1.0) * centrality
-	var defending: float = _clamp(1.0 - absf((at[0] as float) - own_goal_x) / 490.0, 0.0, 1.0) * centrality
+	var centrality: float = (maxf(0.0, minf(1.0, float(1.0 - maxf(0.0, lateral - GOAL_HALF_HEIGHT * 0.55) / 235.0))))
+	var attacking: float = (maxf(0.0, minf(1.0, float(1.0 - absf((at[0] as float) - opponent_goal_x) / 490.0)))) * centrality
+	var defending: float = (maxf(0.0, minf(1.0, float(1.0 - absf((at[0] as float) - own_goal_x) / 490.0)))) * centrality  # 展開: _clamp
 	var attack_bonus: float = 0.0
 	var defense_bonus: float = 0.0
 	var vx: float = state.ball.velocity.x
@@ -146,10 +146,11 @@ static func goal_urgency_for_player(base: Array, at: Array, player: PlayerState)
 	var attacking: float = base[0] as float
 	var defending: float = base[1] as float
 	if player != null:
-		var reachable: float = _clamp(1.10 - sqrt((player.position.x - (at[0] as float)) * (player.position.x - (at[0] as float)) + (player.position.y - (at[1] as float)) * (player.position.y - (at[1] as float))) / 660.0, 0.12, 1.0)  # PlaneMath.distance の展開
+		# 展開: _clamp
+		var reachable: float = (maxf(0.12, minf(1.0, float(1.10 - sqrt((player.position.x - (at[0] as float)) * (player.position.x - (at[0] as float)) + (player.position.y - (at[1] as float)) * (player.position.y - (at[1] as float))) / 660.0))))  # PlaneMath.distance の展開
 		attacking *= reachable
 		defending *= reachable
-	return [_clamp(attacking + (base[2] as float), 0.0, 1.0), _clamp(defending + (base[3] as float), 0.0, 1.0)]
+	return [(maxf(0.0, minf(1.0, float(attacking + (base[2] as float))))), (maxf(0.0, minf(1.0, float(defending + (base[3] as float)))))]  # 展開: _clamp
 
 
 # {
@@ -207,7 +208,7 @@ static func attacking_support_context(state: MatchState, player: PlayerState, ow
 	for teammate: PlayerState in teammates:
 		if sqrt((teammate.position.x - (owner_point[0] as float)) * (teammate.position.x - (owner_point[0] as float)) + (teammate.position.y - (owner_point[1] as float)) * (teammate.position.y - (owner_point[1] as float))) < 165.0:  # PlaneMath.distance の展開
 			nearby += 1
-	var congestion: float = _clamp((nearby - 2) / 5.0, 0.0, 1.0)
+	var congestion: float = (maxf(0.0, minf(1.0, float((nearby - 2) / 5.0))))  # 展開: _clamp
 	if state.support_context_cache != null:
 		var table: Dictionary = {}
 		for index: int in ranked.size():
@@ -231,8 +232,8 @@ static func support_location_value(state: MatchState, player: PlayerState, owner
 		var current_distance: float = sqrt((teammate.position.x - (target[0] as float)) * (teammate.position.x - (target[0] as float)) + (teammate.position.y - (target[1] as float)) * (teammate.position.y - (target[1] as float)))
 		var target_distance: float = sqrt((teammate.target.x - (target[0] as float)) * (teammate.target.x - (target[0] as float)) + (teammate.target.y - (target[1] as float)) * (teammate.target.y - (target[1] as float)))  # PlaneMath.distance の展開
 		nearest_friend = minf(nearest_friend, minf(current_distance, target_distance))
-		var current_claim: float = _clamp((100.0 - current_distance) / 70.0, 0.0, 1.0)
-		var moving_claim: float = _clamp((92.0 - target_distance) / 64.0, 0.0, 1.0)
+		var current_claim: float = (maxf(0.0, minf(1.0, float((100.0 - current_distance) / 70.0))))
+		var moving_claim: float = (maxf(0.0, minf(1.0, float((92.0 - target_distance) / 64.0))))  # 展開: _clamp
 		if teammate.body.action_command in SUPPORT_COMMANDS:
 			moving_claim *= 1.18
 		occupancy += maxf(current_claim, moving_claim * 0.88)
@@ -246,12 +247,12 @@ static func support_location_value(state: MatchState, player: PlayerState, owner
 		var lane: float = PlaneMath.lane_distance(PlaneMath.point_of(opponent.position), owner_point, target)
 		opponent_clearance = gap if index == 0 else minf(opponent_clearance, gap)
 		lane_clearance = lane if index == 0 else minf(lane_clearance, lane)
-	var availability: float = _clamp((nearest_friend - 42.0) / 115.0, 0.0, 1.0)
+	var availability: float = (maxf(0.0, minf(1.0, float((nearest_friend - 42.0) / 115.0))))  # 展開: _clamp
 	var value: float = 0.16 + availability * 0.30
-	value += _clamp(opponent_clearance / 180.0, 0.0, 1.0) * 0.15
-	value += _clamp(lane_clearance / 125.0, 0.0, 1.0) * 0.13
+	value += (maxf(0.0, minf(1.0, float(opponent_clearance / 180.0)))) * 0.15
+	value += (maxf(0.0, minf(1.0, float(lane_clearance / 125.0)))) * 0.13  # 展開: _clamp
 	value -= occupancy * (0.30 + PlayerBodySystem.effective_intelligence(player) * 0.20)
-	return [_clamp(value, -1.15, 0.72), occupancy]
+	return [(maxf(-1.15, minf(0.72, float(value)))), occupancy]  # 展開: _clamp
 
 
 # {
@@ -295,13 +296,13 @@ static func nearest_opponent_to(state: MatchState, player: PlayerState) -> Playe
 # }
 static func spread_attacking_target(state: MatchState, player: PlayerState, owner: PlayerState, target: Array, support_rank: int, congestion: float) -> Array:
 	var f: Array = field()
-	var stagnation: float = _clamp((state.possession_stagnation - 1.2) / 4.8, 0.0, 1.0)
+	var stagnation: float = (maxf(0.0, minf(1.0, float((state.possession_stagnation - 1.2) / 4.8))))  # 展開: _clamp
 	var spread_need: float = maxf(congestion, stagnation)
 	var rx: float = target[0] as float
 	var ry: float = target[1] as float
 	var grid_x: int = player.definition.position_x
 	if support_rank >= 2 and spread_need > 0.0:
-		var width_ratio: float = _clamp((grid_x - 1) / 14.0, 0.0, 1.0)
+		var width_ratio: float = (maxf(0.0, minf(1.0, float((grid_x - 1) / 14.0))))  # 展開: _clamp
 		var width_lane: float = (f[1] as float) + 42.0 + width_ratio * ((f[6] as float) - 84.0)
 		ry += (width_lane - ry) * (0.34 + spread_need * 0.46)
 		var lane_role: int = (grid_x + support_rank) % 3
@@ -331,7 +332,7 @@ static func spread_attacking_target(state: MatchState, player: PlayerState, owne
 	var scale: float = 0.34 + PlayerBodySystem.effective_intelligence(player) * 0.30
 	rx += push_x * scale
 	ry += push_y * scale
-	return [_clamp(rx, (f[0] as float) + 20.0, (f[2] as float) - 20.0), _clamp(ry, (f[1] as float) + 20.0, (f[3] as float) - 20.0)]
+	return [(maxf(float((f[0] as float) + 20.0), minf(float((f[2] as float) - 20.0), float(rx)))), (maxf(float((f[1] as float) + 20.0), minf(float((f[3] as float) - 20.0), float(ry))))]  # 展開: _clamp
 
 
 # {
@@ -378,7 +379,7 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	var support: Array = attacking_support_context(state, player, owner)
 	var support_rank: int = support[0] as int
 	var friendly_congestion: float = support[1] as float
-	var stale_possession: float = _clamp((state.possession_stagnation - 1.2) / 4.8, 0.0, 1.0)
+	var stale_possession: float = (maxf(0.0, minf(1.0, float((state.possession_stagnation - 1.2) / 4.8))))  # 展開: _clamp
 	var grid_x: int = player.definition.position_x
 	var side: float = -1.0 if grid_x <= 8 else 1.0
 	if support_rank == 1:
@@ -393,14 +394,14 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	if CarrySkillRules.can_consider_skill(player, BACKLINE_HUNTER) and player_role in ["FW", "MF"] and attacking_progress >= 0.54:
 		var marker: PlayerState = nearest_opponent_to(state, player)
 		var behind: Array = [marker.position.x + player.direction * (38.0 + PlayerBodySystem.behavior(player, "goal_poaching") * 48.0), marker.position.y + 0.0]
-		var shadow_situation: float = _clamp((attacking_progress - 0.48) * 1.5, 0.0, 1.0)
+		var shadow_situation: float = (maxf(0.0, minf(1.0, float((attacking_progress - 0.48) * 1.5))))  # 展開: _clamp
 		shadow_situation += _clamp((110.0 - distance(player, marker)) / 220.0, 0.0, 0.34)
 		var shadow_execution: float = TackleSystem.behavior_quality(player, "lose_mark", "ShootingTechnique")
 		if SkillSystem.try_activate(state, player, BACKLINE_HUNTER, shadow_situation, shadow_execution, rng, 1.15):
 			behind[1] = (behind[1] as float) + (-1.0 if grid_x <= 8 else 1.0) * 34.0
 			player.body.shadow_striker_timer = 3.0
-			behind[0] = _clamp(behind[0] as float, (f[0] as float) + 20.0, (f[2] as float) - 20.0)
-			behind[1] = _clamp(behind[1] as float, (f[1] as float) + 24.0, (f[3] as float) - 24.0)
+			behind[0] = (maxf(float((f[0] as float) + 20.0), minf(float((f[2] as float) - 20.0), float(behind[0] as float))))
+			behind[1] = (maxf(float((f[1] as float) + 24.0), minf(float((f[3] as float) - 24.0), float(behind[1] as float))))  # 展開: _clamp
 			return ["SKILL_BACKLINE_HUNTER", behind, "DASH"]
 	var numerical_target: Array = shape
 	var number_edge: int = -1
@@ -441,7 +442,7 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	utilities["SUPPORT"] += support_value[0] as float
 	utilities["TRIANGLE_SUPPORT"] += triangle_value[0] as float
 	var duplicate_pressure: float = maxf(support_value[1] as float, triangle_value[1] as float)
-	var redistribute: float = _clamp(duplicate_pressure * 0.34 + friendly_congestion * 0.20 + stale_possession * 0.30, 0.0, 0.78)
+	var redistribute: float = (maxf(0.0, minf(0.78, float(duplicate_pressure * 0.34 + friendly_congestion * 0.20 + stale_possession * 0.30))))  # 展開: _clamp
 	utilities["RUN_INTO_SPACE"] += redistribute * 0.46
 	utilities["DIAGONAL_RUN"] += redistribute * 0.38
 	utilities["LOSE_MARK"] += redistribute * 0.28

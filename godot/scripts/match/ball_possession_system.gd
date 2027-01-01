@@ -112,7 +112,7 @@ static func change_owner(state: MatchState, player: PlayerState, rng: Object, of
 	state.decision_timer = rng.call("uniform", 0.42, 0.9) as float
 	var conservation: float = PlayerBodySystem.conservation(player)
 	if conservation > 0.0:
-		state.decision_timer *= 1.0 - conservation * (0.48 + player.ns_StaminaManagement * 0.28)
+		state.decision_timer *= 1.0 - conservation * (0.48 + (player.definition.normalized_stats["StaminaManagement"] as float) * 0.28)
 	var field: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
 	var left: float = field[0] as float
 	var top: float = field[1] as float
@@ -129,8 +129,8 @@ static func change_owner(state: MatchState, player: PlayerState, rng: Object, of
 		PlayerBodySystem.adjust_confidence(player, 0.014)
 		PlayerBodySystem.adjust_confidence(previous_owner, -0.010)
 		var counter_quality: float = IntelligenceRules.blended_judgment(
-			PlayerBodySystem.effective_stat(player, player.ns_PassingTechnique) * 0.52
-			+ PlayerBodySystem.effective_stat(player, player.ns_DashSpeed) * 0.48,
+			PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PassingTechnique"] as float)) * 0.52
+			+ PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["DashSpeed"] as float)) * 0.48,
 			PlayerBodySystem.effective_intelligence(player), 0.66)
 		if SkillSystem.try_activate(state, player, "奪取カウンター", 0.70, counter_quality, rng, 0.78):
 			state.counterattack_timer[PassDecisionSystem.team_of(state, player).side] = 4.6

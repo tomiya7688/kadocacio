@@ -220,7 +220,7 @@ static func _mean(values: Array[float], fallback: float) -> float:
 #   戻り値: [float: 実効能力]
 # }
 static func _e(player: PlayerState, key: String) -> float:
-	return PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, key))
+	return PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[key] as float))  # 展開: stat
 
 
 # {

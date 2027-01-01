@@ -79,12 +79,12 @@ static func try_keeper_claim_from_dribbler(state: MatchState, keeper: PlayerStat
 	var claim_range: float = KEEPER_BALL_REACH * 0.92
 	if distance > claim_range:
 		return false
-	var stopping: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_GoalStopping)
-	var trapping: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_TrapTechnique)
+	var stopping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float))
+	var trapping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["TrapTechnique"] as float))
 	var intelligence: float = PlayerBodySystem.effective_intelligence(keeper)
 	var claim_quality: float = stopping * 0.55 + trapping * 0.23 + intelligence * 0.22
-	var owner_control: float = PlayerBodySystem.effective_stat(owner, owner.ns_DribbleTechnique) * 0.70
-	owner_control += PlayerBodySystem.effective_stat(owner, owner.ns_DribblePhysical) * 0.30
+	var owner_control: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["DribbleTechnique"] as float)) * 0.70
+	owner_control += PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["DribblePhysical"] as float)) * 0.30
 	var contest: float = clampf((0.50 + claim_quality) / maxf(0.48, 0.54 + owner_control), 0.46, 1.75)
 	var contact_rate: float = (1.20 + claim_quality * 2.35) * contest
 	PlayerBodySystem.issue_action(keeper, "SAVE", PlaneMath.point_of(owner.position), 0.18, true)
@@ -109,8 +109,8 @@ static func resolve_keeper_contact(state: MatchState, keeper: PlayerState, incom
 	if not keeper_can_use_hands(state, keeper):
 		return false
 	var ball: BallState = state.ball
-	var stopping: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_GoalStopping)
-	var trapping: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_TrapTechnique)
+	var stopping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["GoalStopping"] as float))
+	var trapping: float = PlayerBodySystem.effective_stat(keeper, (keeper.definition.normalized_stats["TrapTechnique"] as float))
 	var intelligence: float = PlayerBodySystem.effective_intelligence(keeper)
 	var catch_allowed: bool = not ball.catch_forbidden
 	var utilities: Dictionary = {

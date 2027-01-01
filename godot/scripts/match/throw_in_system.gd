@@ -127,7 +127,7 @@ static func update_throw_in(state: MatchState, dt: float, rng: ObservedMatchRand
 		return
 	if readiness < 0.58 and (state.throw_in["elapsed"] as float) < 3.8:
 		return
-	var throw_skill: float = PlayerBodySystem.effective_stat(thrower, thrower.ns_ThrowInSkill)
+	var throw_skill: float = PlayerBodySystem.effective_stat(thrower, (thrower.definition.normalized_stats["ThrowInSkill"] as float))
 	var long_throw: bool = throw_skill >= 0.70
 	var maximum_distance: float = 175.0 + throw_skill * (315.0 if long_throw else 185.0)
 	var target: Variant = SetPieceSystem.choose_open_set_piece_target(state, thrower, throw_skill, maximum_distance, rng)
@@ -145,7 +145,7 @@ static func update_throw_in(state: MatchState, dt: float, rng: ObservedMatchRand
 	var offset: Array = PlaneMath.sub(destination, [spot.x, spot.y])
 	var direction: Array = PlaneMath.safe_normalize(offset)
 	var distance: float = sqrt((offset[0] as float) * (offset[0] as float) + (offset[1] as float) * (offset[1] as float))  # PlaneMath.length の展開
-	var pass_power: float = PlayerBodySystem.effective_stat(thrower, thrower.ns_PassPower)
+	var pass_power: float = PlayerBodySystem.effective_stat(thrower, (thrower.definition.normalized_stats["PassPower"] as float))
 	var speed: float = clampf(165.0 + distance * 0.31 + throw_skill * 108.0 + pass_power * 28.0, 180.0, 430.0 if long_throw else 345.0)
 	var gravity: float = (MatchProtocol.values()["ball_rules"] as Dictionary)["gravity"] as float
 	var ball: BallState = state.ball

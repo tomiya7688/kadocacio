@@ -68,11 +68,11 @@ static func resolve_touch(state: MatchState, candidate: BallContactCandidate, rn
 	var keeper_hands_legal: bool = candidate.hands_legal
 	var is_keeper: bool = PassDecisionSystem.is_keeper(player)
 	var scale: float = (MatchProtocol.values()["ball_rules"] as Dictionary)["visual_scale"] as float
-	var airborne: bool = PlayerBodySystem.airborne(player)
+	var airborne: bool = (player.body.z > 0.5)  # 展開: airborne
 	var body: PlayerBodyState = player.body
 	if not is_keeper and airborne and body.technique_command == "HEADER" and body.heading_purpose in HEADER_PURPOSES:
 		var head_height: float = body.z + 45.0 * scale
-		var contact_tolerance: float = (13.0 + PlayerBodySystem.effective_stat(player, player.ns_JumpAccuracy) * 17.0) * scale
+		var contact_tolerance: float = (13.0 + PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["JumpAccuracy"] as float)) * 17.0) * scale
 		if absf(ball.position.z - head_height) <= contact_tolerance:
 			AerialSystem.header_ball(state, player, rng)
 			return true
@@ -83,8 +83,8 @@ static func resolve_touch(state: MatchState, candidate: BallContactCandidate, rn
 		# keeper_saveがこの接触を一度解決済みです。
 		return false
 	var team: TeamState = PassDecisionSystem.team_of(state, player)
-	var trap_ability: float = PlayerBodySystem.effective_stat(player, player.ns_TrapTechnique)
-	var mistake_ability: float = PlayerBodySystem.effective_stat(player, player.ns_MistakeAvoidance)
+	var trap_ability: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["TrapTechnique"] as float))
+	var mistake_ability: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["MistakeAvoidance"] as float))
 	var fatigue: float = PlayerBodySystem.fatigue_factor(player)
 	if intended == player and not is_keeper and body.skill_command == "IDLE":
 		if _receiver_skill_shot(state, player, trap_ability, incoming_speed, rng):
@@ -97,7 +97,7 @@ static func resolve_touch(state: MatchState, candidate: BallContactCandidate, rn
 	var control: float
 	if keeper_hands_legal:
 		command = "SAVE"
-		var stopping: float = PlayerBodySystem.effective_stat(player, player.ns_GoalStopping)
+		var stopping: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["GoalStopping"] as float))
 		control = clampf(0.50 + stopping * 0.43 - incoming_speed / 1650.0, 0.12, 0.96)
 		control *= PlayerBodySystem.technique_success_factor(player)
 	elif is_keeper:
@@ -111,11 +111,11 @@ static func resolve_touch(state: MatchState, candidate: BallContactCandidate, rn
 	elif intended != null and team != PassDecisionSystem.team_of(state, intended):
 		command = "INTERCEPT_PASS"
 		control = TrapRules.trap_success_chance(trap_ability, mistake_ability, fatigue, incoming_speed, ball.position.z,
-			PlayerBodySystem.effective_stat(player, player.ns_PassInterception))
+			PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PassInterception"] as float)))
 	elif intended == null and last_touch != null and PassDecisionSystem.team_of(state, last_touch) != team and incoming_speed > 250.0:
 		command = "BLOCK_SHOT"
 		control = TrapRules.trap_success_chance(trap_ability, mistake_ability, fatigue, incoming_speed, ball.position.z,
-			PlayerBodySystem.effective_stat(player, player.ns_PassInterception) * 0.60)
+			PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PassInterception"] as float)) * 0.60)
 	else:
 		command = "RECOVER_LOOSE_BALL"
 		control = clampf(0.62 + trap_ability * 0.27 - incoming_speed / 1900.0, 0.22, 0.96)
@@ -178,7 +178,7 @@ static func _receiver_skill_shot(state: MatchState, player: PlayerState, trap_ab
 	var goal_x: float = right if player.direction == 1 else left
 	var goal_distance: float = absf(goal_x - player.position.x)
 	var attacking_progress: float = PassDecisionSystem.team_progress(player.direction, player.position.x)
-	var shooting: float = PlayerBodySystem.effective_stat(player, player.ns_ShootingTechnique)
+	var shooting: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["ShootingTechnique"] as float))
 	var quality: float = IntelligenceRules.blended_judgment(shooting * 0.58 + trap_ability * 0.42, PlayerBodySystem.effective_intelligence(player), 0.72)
 	var options: Dictionary = {}
 	if SkillSystem.holds(player, DIRECT_VOLLEY) and 6.0 <= ball.position.z and ball.position.z <= 72.0 and incoming_speed > 72.0 and goal_distance < 390.0 and attacking_progress > 0.58:
@@ -219,7 +219,7 @@ static func _one_touch_relay(state: MatchState, player: PlayerState, last_touch:
 	if direct_target == null or direct_target == last_touch:
 		return false
 	var execution: float = IntelligenceRules.blended_judgment(
-		PlayerBodySystem.effective_stat(player, player.ns_PassingTechnique) * 0.58 + trap_ability * 0.42,
+		PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["PassingTechnique"] as float)) * 0.58 + trap_ability * 0.42,
 		PlayerBodySystem.effective_intelligence(player), 0.70)
 	var situation: float = clampf(0.66 - incoming_speed / 1300.0 + ball.eye_contact_bonus * 0.34, 0.24, 0.78)
 	if not SkillSystem.try_activate(state, player, ONE_TOUCH_RELAY, situation, execution, rng, 0.48):
