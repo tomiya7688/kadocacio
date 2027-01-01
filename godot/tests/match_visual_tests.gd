@@ -47,6 +47,7 @@ func _run() -> void:
 	_test_referee_walk()
 	_test_pattern_pixels()
 	_test_pattern_sharing()
+	_test_horizontal_pattern()
 	_test_limb_patterns()
 	_test_limb_uv_and_winding()
 	_test_referee_matches_player_body()
@@ -197,6 +198,50 @@ func _test_pattern_sharing() -> void:
 	_expect(stage.players[2].pattern_front == null, "a team without a pattern keeps the plain colour")
 	_expect(first.arms[0].material_override == second.arms[0].material_override and first.legs[1].material_override == second.legs[1].material_override, "players of one team share the limb materials too")
 	_expect(first.arms[0].mesh == second.arms[0].mesh, "players share the limb mesh")
+	stage.free()
+
+
+# {
+#   責務: [_test_horizontal_pattern: 水平姿勢の胴にも胸の模様が直立と同じ材質で貼られ、肩の側が上の行になることを確かめます]
+#   処理: [1: 滑る選手と直立の選手を表示する; 2: 水平の胴の前後の板が見え、直立と同じ材質か確かめる; 3: 板の上向きが肩の向きと一致するか確かめる; 4: 上の面が空を向き、右の向きが見る人の左右の規則に合うか確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_horizontal_pattern() -> void:
+	var home: Dictionary = {"primary": [222, 68, 66], "secondary": [101, 25, 39], "uniform_data": _uniform(PATTERN_TOKENS)}
+	var away: Dictionary = {"primary": [66, 132, 213], "secondary": [27, 61, 115], "uniform_data": {}}
+	var stage: MatchStage = MatchStage.new()
+	get_root().add_child(stage)
+	stage.setup(MatchTeamColors.from_choices(home, away))
+	var frame: MatchFrame = MatchFrame.new()
+	var sliding: MatchFramePlayer = MatchFramePlayer.new()
+	sliding.side = "HOME"
+	sliding.number = 7
+	sliding.slide_timer = 1.0
+	sliding.slide_direction = Vector2(1.0, 0.0)
+	frame.players.append(sliding)
+	var standing: MatchFramePlayer = MatchFramePlayer.new()
+	standing.side = "HOME"
+	standing.number = 8
+	standing.position = Vector3(50.0, 0.0, 0.0)
+	frame.players.append(standing)
+	stage.show_frame(frame, 0.016)
+	var node: MatchPlayerNode = stage.players[0]
+	var upright: MatchPlayerNode = stage.players[1]
+	var front: MeshInstance3D = node.pattern_front
+	var back: MeshInstance3D = node.pattern_back
+	_expect(front.visible and back.visible, "a sliding torso shows both chest plates")
+	_expect(front.material_override == upright.pattern_front.material_override and back.material_override == upright.pattern_back.material_override, "the horizontal torso shares the upright chest material")
+	var points: Dictionary = MatchPlayerPose.compute(sliding, 0.016)["points"]
+	var shoulder: Vector3 = ((points["shoulder_l"] as Vector3) + (points["shoulder_r"] as Vector3)) * 0.5
+	var hip: Vector3 = ((points["hip_l"] as Vector3) + (points["hip_r"] as Vector3)) * 0.5
+	var toward_shoulder: Vector3 = Vector3(shoulder.x - hip.x, shoulder.z - hip.z, shoulder.y - hip.y).normalized()
+	var up: Vector3 = front.transform.basis.y.normalized()
+	_expect(up.dot(toward_shoulder) > 0.99, "the top row of the horizontal chest points to the shoulders")
+	var normal: Vector3 = front.transform.basis.z.normalized()
+	_expect(normal.y > 0.9 and back.transform.basis.z.normalized().y < -0.9, "the front plate faces the sky and the back plate faces the ground (the slant from the raised shoulders is allowed)")
+	_expect(front.transform.basis.x.normalized().is_equal_approx(up.cross(normal)), "the horizontal chest keeps the viewer-left rule")
+	_expect(absf(upright.pattern_front.transform.basis.z.normalized().y) < 0.01, "a standing torso keeps its plates on the body front and back")
 	stage.free()
 
 

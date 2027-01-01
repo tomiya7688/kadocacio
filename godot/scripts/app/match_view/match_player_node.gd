@@ -1,6 +1,6 @@
 # {
 #   責務: [MatchPlayerNode: 四角い選手1人（脚・胴・腕・頭・縦線の目・背番号・影・速い走りの線）の3D部品を持ち、読み取り値の姿勢を反映します]
-#   フィールド: [torso: 胴; legs・arms: 左右の脚と腕; trail: 速い走りの後ろの線; head: 頭と縦線の目（位置だけ動かし回転させない）; number_label: 背番号; shadow: 地面の影; owner_label: 保持者の頭上の名前と行動; stamina_back・stamina_fill: 保持者の体力バーの背景と中身; pattern_front・pattern_back: 胴の前後の画素模様（チームで共有する材質。模様が無い時は作らない）]
+#   フィールド: [torso: 胴; legs・arms: 左右の脚と腕; trail: 速い走りの後ろの線; head: 頭と縦線の目（位置だけ動かし回転させない）; number_label: 背番号; shadow: 地面の影; owner_label: 保持者の頭上の名前と行動; stamina_back・stamina_fill: 保持者の体力バーの背景と中身; pattern_front・pattern_back: 胴の前後の画素模様（水平の時は上と下の面。チームで共有する材質。模様が無い時は作らない）]
 #   補足: [寸法はPythonのdraw_playerの値にPLAYER_VISUAL_SCALEを掛けたものです。姿勢の点はMatchPlayerPoseが求め、部品は起動時に作ったものの位置・向き・寸法（transform）だけを毎フレーム変えます。部品や材質は毎フレーム作りません。腕と脚は模様の座標を持つ箱（MatchLimbMesh）で、チームの部位ごとの材質を選手で共有します]
 # }
 class_name MatchPlayerNode
@@ -285,25 +285,28 @@ func _place_quad(part: MeshInstance3D, lower_left: Vector3, lower_right: Vector3
 
 
 # {
-#   責務: [_place_pattern: 胴の前後に模様の板を、胴の面に合わせて置きます（直立の時だけ見せます）]
-#   処理: [1: 水平姿勢なら隠す; 2: 胴の軸から体の向きに合う面を選ぶ; 3: 前は向きの面、後ろは反対の面に、読める向きで置く]
+#   責務: [_place_pattern: 胴の前後に模様の板を、胴の面に合わせて置きます（直立は体の前後、水平は上と下の面）]
+#   処理: [1: 水平姿勢なら上の面（空を向く側）を前、下の面を後ろにし、肩の側を上の行にして置く; 2: 直立なら胴の軸から体の向きに合う面を選ぶ; 3: 前は向きの面、後ろは反対の面に、読める向きで置く]
 #   引数: [torso_transform: 胴の変換; horizontal: 水平姿勢か; forward: 体の向きの単位ベクトル]
 #   戻り値: [void]
 # }
 func _place_pattern(torso_transform: Transform3D, horizontal: bool, forward: Vector2) -> void:
 	if pattern_front == null:
 		return
-	pattern_front.visible = not horizontal
-	pattern_back.visible = not horizontal
-	if horizontal:
-		return
+	pattern_front.visible = true
+	pattern_back.visible = true
 	var across: float = torso_transform.basis.x.length()
 	var height: float = torso_transform.basis.y.length()
 	var depth: float = torso_transform.basis.z.length()
 	var up: Vector3 = torso_transform.basis.y.normalized()
 	var toward: Vector3 = torso_transform.basis.z.normalized()
-	var facing: Vector3 = Vector3(forward.x, 0.0, forward.y)
-	var normal: Vector3 = toward if toward.dot(facing) >= 0.0 else -toward
+	var normal: Vector3 = toward
+	if horizontal:
+		# 水平の胴は上の面（空を向く側）を前にする。上の行は肩の側（胴の軸の向き）
+		normal = toward if toward.y >= 0.0 else -toward
+	else:
+		var facing: Vector3 = Vector3(forward.x, 0.0, forward.y)
+		normal = toward if toward.dot(facing) >= 0.0 else -toward
 	var right: Vector3 = up.cross(normal)
 	var offset: Vector3 = normal * (depth * 0.5 + PATTERN_OFFSET)
 	var origin: Vector3 = torso_transform.origin
