@@ -53,7 +53,7 @@ var _origin: Vector2 = Vector2.ZERO
 
 # {
 #   責務: [setup: チームの色で選手の部品を作ります]
-#   処理: [1: 影を作ります; 2: 胴・脚・腕・速い走りの線を作ります（脚と腕は部位の材質、無ければ単色）; 3: 頭と縦線の目を作ります; 4: 背番号・保持者の文字と体力バーを作ります; 5: 胸の模様があれば胴の前後に板を置きます]
+#   処理: [1: 影を作ります（地面の影は影を落とさない）; 2: 胴・脚・腕・速い走りの線を作ります（脚と腕は部位の材質、無ければ単色）; 3: 頭と縦線の目を作ります; 4: 背番号・保持者の文字と体力バーを作ります（影を落とさない）; 5: 胸の模様があれば胴の前後に板を置きます]
 #   引数: [primary: 胴と腕の色; secondary: 脚の色; number_color: 背番号の色; materials: 部位名から材質への辞書（模様の無い部位は含まない）]
 #   戻り値: [void]
 # }
@@ -67,6 +67,7 @@ func setup(primary: Color, secondary: Color, number_color: Color, materials: Dic
 	shadow.mesh = disc
 	shadow.material_override = MatchMeshes.material(Color(0.078, 0.176, 0.114), true)
 	shadow.position.y = 1.2 * MatchPitchSpace.UNIT
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shadow)
 	var shirt: Material = MatchMeshes.material(primary)
 	var shorts: Material = MatchMeshes.material(secondary)
@@ -77,6 +78,7 @@ func setup(primary: Color, secondary: Color, number_color: Color, materials: Dic
 	var trail_surface: StandardMaterial3D = MatchMeshes.material(Color(secondary.r, secondary.g, secondary.b, TRAIL_ALPHA))
 	trail_surface.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	trail = _part(trail_surface)
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	trail.visible = false
 	head = Node3D.new()
 	add_child(head)
@@ -93,6 +95,7 @@ func setup(primary: Color, secondary: Color, number_color: Color, materials: Dic
 	number_label.outline_modulate = EYE if number_color.get_luminance() > 0.5 else Color.WHITE
 	number_label.pixel_size = 10.0 * MatchPitchSpace.UNIT / 48.0
 	number_label.modulate = number_color
+	number_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(number_label)
 	owner_label = Label3D.new()
 	owner_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -103,6 +106,7 @@ func setup(primary: Color, secondary: Color, number_color: Color, materials: Dic
 	owner_label.pixel_size = 14.0 * MatchPitchSpace.UNIT / 26.0
 	owner_label.modulate = Color8(255, 250, 232)
 	owner_label.visible = false
+	owner_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(owner_label)
 	stamina_back = _add_stamina_bar(Color8(28, 33, 43), 0)
 	stamina_fill = _add_stamina_bar(Color8(73, 190, 103), 1)
@@ -125,6 +129,7 @@ func _pattern_plate(surface: Material) -> MeshInstance3D:
 	instance.mesh = plate
 	instance.material_override = surface
 	instance.visible = false
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 	return instance
 
