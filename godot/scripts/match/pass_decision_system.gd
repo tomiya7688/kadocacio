@@ -71,7 +71,7 @@ static func dash_speed(ability: float) -> float:
 #   戻り値: [float: 速さ]
 # }
 static func _runner_speed(player: PlayerState) -> float:
-	return dash_speed(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed"))) \
+	return dash_speed(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["DashSpeed"] as float))) \
 		* PlayerBodySystem.fatigue_factor(player) * PlayerBodySystem.venue_factor(player)
 
 
@@ -86,8 +86,8 @@ static func predicted_pass_destination(owner: PlayerState, candidate: PlayerStat
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
 	var visible: Array = PlaneMath.point_of(candidate.velocity)
 	var desired: Array = PlaneMath.sub(PlaneMath.point_of(candidate.target), PlaneMath.point_of(candidate.position))
-	if PlaneMath.dot(desired, desired) > 4.0:
-		var speed: float = dash_speed(PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "DashSpeed")))
+	if ((desired[0] as float) * (desired[0] as float) + (desired[1] as float) * (desired[1] as float)) > 4.0:  # PlaneMath.dot の展開
+		var speed: float = dash_speed(PlayerBodySystem.effective_stat(candidate, (candidate.definition.normalized_stats["DashSpeed"] as float)))
 		var desired_velocity: Array = PlaneMath.scale(PlaneMath.safe_normalize(desired), speed)
 		visible = PlaneMath.lerp_point(visible, desired_velocity, 0.42 + intelligence * 0.30)
 	var horizon: float = minf(1.45, flight_time) * (0.32 + intelligence * 0.66)
@@ -104,34 +104,34 @@ static func predicted_pass_destination(owner: PlayerState, candidate: PlayerStat
 # }
 static func evaluate_pass_route(state: MatchState, owner: PlayerState, candidate: PlayerState) -> Dictionary:
 	var field: Array = _field()
-	var passing: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique"))
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassPower")))
+	var passing: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassingTechnique"] as float))
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassPower"] as float)))  # 展開: kick_power_output
 	var owner_point: Array = PlaneMath.point_of(owner.position)
 	var destination: Array = PlaneMath.point_of(candidate.position)
 	var flight_time: float = 0.5
 	for _iteration: int in 2:
-		var distance: float = PlaneMath.distance(owner_point, destination)
+		var distance: float = sqrt(((owner_point[0] as float) - (destination[0] as float)) * ((owner_point[0] as float) - (destination[0] as float)) + ((owner_point[1] as float) - (destination[1] as float)) * ((owner_point[1] as float) - (destination[1] as float)))  # PlaneMath.distance の展開
 		var estimated_speed: float = clampf(150.0 + distance * 0.31 + kick_output * (95.0 + passing * 69.0), 175.0, 455.0)
 		flight_time = maxf(0.16, distance / estimated_speed)
 		destination = predicted_pass_destination(owner, candidate, flight_time)
 	var lane: Array = PlaneMath.sub(destination, owner_point)
-	var lane_length_sq: float = maxf(1.0, PlaneMath.dot(lane, lane))
+	var lane_length_sq: float = maxf(1.0, ((lane[0] as float) * (lane[0] as float) + (lane[1] as float) * (lane[1] as float)))  # PlaneMath.dot の展開
 	var interception_risk: float = 0.0
 	var lane_clearance: float = 180.0
 	var opponent_clearance: float = 240.0
 	for opponent: PlayerState in opponents_of(state, owner):
 		var opponent_point: Array = PlaneMath.point_of(opponent.position)
-		var lane_fraction: float = clampf(PlaneMath.dot(PlaneMath.sub(opponent_point, owner_point), lane) / lane_length_sq, 0.04, 0.96)
+		var lane_fraction: float = clampf((((opponent_point[0] as float) - (owner_point[0] as float)) * (lane[0] as float) + ((opponent_point[1] as float) - (owner_point[1] as float)) * (lane[1] as float)) / lane_length_sq, 0.04, 0.96)  # PlaneMath.dot の展開
 		var intercept_point: Array = PlaneMath.add(owner_point, PlaneMath.scale(lane, lane_fraction))
-		var opponent_time: float = PlaneMath.distance(opponent_point, intercept_point) / maxf(35.0, _runner_speed(opponent))
+		var opponent_time: float = sqrt(((opponent_point[0] as float) - (intercept_point[0] as float)) * ((opponent_point[0] as float) - (intercept_point[0] as float)) + ((opponent_point[1] as float) - (intercept_point[1] as float)) * ((opponent_point[1] as float) - (intercept_point[1] as float))) / maxf(35.0, _runner_speed(opponent))  # PlaneMath.distance の展開
 		var ball_time: float = flight_time * lane_fraction
 		var timing_risk: float = clampf((ball_time + 0.20 - opponent_time) / 0.62, 0.0, 1.0)
 		var lane_distance: float = PlaneMath.lane_distance(opponent_point, owner_point, destination)
 		lane_clearance = minf(lane_clearance, lane_distance)
-		opponent_clearance = minf(opponent_clearance, PlaneMath.distance(opponent_point, destination))
+		opponent_clearance = minf(opponent_clearance, sqrt(((opponent_point[0] as float) - (destination[0] as float)) * ((opponent_point[0] as float) - (destination[0] as float)) + ((opponent_point[1] as float) - (destination[1] as float)) * ((opponent_point[1] as float) - (destination[1] as float))))  # PlaneMath.distance の展開
 		var lane_risk: float = clampf(1.0 - lane_distance / 72.0, 0.0, 1.0)
 		interception_risk = maxf(interception_risk, timing_risk * 0.68 + lane_risk * 0.32)
-	var receiver_time: float = PlaneMath.distance(PlaneMath.point_of(candidate.position), destination) / maxf(35.0, _runner_speed(candidate))
+	var receiver_time: float = sqrt((candidate.position.x - (destination[0] as float)) * (candidate.position.x - (destination[0] as float)) + (candidate.position.y - (destination[1] as float)) * (candidate.position.y - (destination[1] as float))) / maxf(35.0, _runner_speed(candidate))  # PlaneMath.distance の展開
 	var touchline_margin: float = minf(minf((destination[0] as float) - (field[0] as float), (field[2] as float) - (destination[0] as float)),
 		minf((destination[1] as float) - (field[1] as float), (field[3] as float) - (destination[1] as float)))
 	return {"destination": destination, "flight_time": flight_time, "interception_risk": interception_risk, "receiver_margin": flight_time - receiver_time,
@@ -149,7 +149,7 @@ static func score_pass_candidate(owner: PlayerState, candidate: PlayerState, lan
 		forward_weight: float, pass_power: float, passing: float, intelligence: float, decision: float, direction: int, rng: Object) -> float:
 	var field: Array = _field()
 	var delta: Array = PlaneMath.sub(PlaneMath.point_of(candidate.position), PlaneMath.point_of(owner.position))
-	var distance: float = PlaneMath.length(delta)
+	var distance: float = sqrt((delta[0] as float) * (delta[0] as float) + (delta[1] as float) * (delta[1] as float))  # PlaneMath.length の展開
 	var progress: float = (delta[0] as float) * direction
 	var support: float = 1.0 if candidate.body.action_command in ["SUPPORT", "TRIANGLE_SUPPORT", "RECEIVE_PASS"] else 0.0
 	var reliability: float = 0.34 + PlayerBodySystem.effective_intelligence(candidate) * 0.56 + support * 0.14
@@ -178,7 +178,7 @@ static func receiver_continuation_value(state: MatchState, owner: PlayerState, c
 	var nearest: Array = []
 	for opponent: PlayerState in opponents_of(state, owner):
 		var delta: Array = PlaneMath.sub(PlaneMath.point_of(opponent.position), destination)
-		nearest.append([PlaneMath.dot(delta, delta), opponent])
+		nearest.append([((delta[0] as float) * (delta[0] as float) + (delta[1] as float) * (delta[1] as float)), opponent])  # PlaneMath.dot の展開
 	# 距離の小さい順に並べ、同距離は名簿順のままにします（Pythonの安定ソートと同じ）。
 	var indexed: Array = []
 	for index: int in nearest.size():
@@ -198,7 +198,7 @@ static func receiver_continuation_value(state: MatchState, owner: PlayerState, c
 		var first: bool = true
 		for opponent: PlayerState in close:
 			var opponent_point: Array = PlaneMath.point_of(opponent.position)
-			var gap: float = PlaneMath.distance(next_point, opponent_point)
+			var gap: float = sqrt(((next_point[0] as float) - (opponent_point[0] as float)) * ((next_point[0] as float) - (opponent_point[0] as float)) + ((next_point[1] as float) - (opponent_point[1] as float)) * ((next_point[1] as float) - (opponent_point[1] as float)))  # PlaneMath.distance の展開
 			var lane_gap: float = PlaneMath.lane_distance(opponent_point, destination, next_point)
 			if first:
 				openness = gap
@@ -209,8 +209,8 @@ static func receiver_continuation_value(state: MatchState, owner: PlayerState, c
 				lane_clearance = minf(lane_clearance, lane_gap)
 		var progress: float = clampf(((next_point[0] as float) - (destination[0] as float)) * direction / 96.0, -0.2, 1.0)
 		options.append(clampf(openness / 175.0, 0.0, 1.0) * 0.55 + clampf(lane_clearance / 118.0, 0.0, 1.0) * 0.27 + maxf(0.0, progress) * 0.18)
-	var receiver_skill: float = PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "PassingTechnique")) * 0.42 \
-		+ PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "DribbleTechnique")) * 0.34 \
+	var receiver_skill: float = PlayerBodySystem.effective_stat(candidate, (candidate.definition.normalized_stats["PassingTechnique"] as float)) * 0.42 \
+		+ PlayerBodySystem.effective_stat(candidate, (candidate.definition.normalized_stats["DribbleTechnique"] as float)) * 0.34 \
 		+ PlayerBodySystem.effective_intelligence(candidate) * 0.24
 	var awareness: float = IntelligenceRules.blended_judgment(receiver_skill, PlayerBodySystem.effective_intelligence(owner), 0.46)
 	var total: float = 0.0
@@ -238,8 +238,8 @@ static func choose_pass_target(state: MatchState, owner: PlayerState, tactical_p
 	if candidates.is_empty():
 		return {"target": null, "route": {}}
 	var forward_weight: float = tactical_pass_forward * (0.82 + owner.confidence * 0.36)
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassPower")))
-	var passing: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique"))
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassPower"] as float)))
+	var passing: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassingTechnique"] as float))  # 展開: kick_power_output
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
 	var decision: float = IntelligenceRules.blended_judgment(passing, intelligence, 0.68)
 	var max_distance: float = 150.0 + kick_output * (105.0 + passing * 150.0) + decision * 70.0 + intelligence * 32.0
@@ -248,7 +248,7 @@ static func choose_pass_target(state: MatchState, owner: PlayerState, tactical_p
 	var best_score: float = -9999.0
 	var best_route: Dictionary = {}
 	for candidate: PlayerState in candidates:
-		var distance: float = PlaneMath.distance(PlaneMath.point_of(candidate.position), owner_point)
+		var distance: float = sqrt((candidate.position.x - (owner_point[0] as float)) * (candidate.position.x - (owner_point[0] as float)) + (candidate.position.y - (owner_point[1] as float)) * (candidate.position.y - (owner_point[1] as float)))  # PlaneMath.distance の展開
 		if distance < 42.0 or distance > max_distance:
 			continue
 		var route: Dictionary = evaluate_pass_route(state, owner, candidate)
@@ -291,7 +291,7 @@ static func choose_pass_target(state: MatchState, owner: PlayerState, tactical_p
 static func pass_command(owner: PlayerState, target: PlayerState, direction: int) -> String:
 	var field: Array = MatchProtocol.values()["kernel"]["field"] as Array
 	var forward_progress: float = (target.position.x - owner.position.x) * direction
-	var distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(target.position))
+	var distance: float = sqrt((owner.position.x - target.position.x) * (owner.position.x - target.position.x) + (owner.position.y - target.position.y) * (owner.position.y - target.position.y))  # PlaneMath.distance の展開
 	var center_y: float = (field[1] as float) + floorf((field[3] as float) / 2.0)
 	if absf(owner.position.y - center_y) > (field[3] as float) * 0.30 and forward_progress > 80.0:
 		return "CROSS"
@@ -309,14 +309,14 @@ static func pass_command(owner: PlayerState, target: PlayerState, direction: int
 # }
 static func pass_ball(state: MatchState, owner: PlayerState, target: PlayerState, rng: Object, route: Dictionary = {}) -> bool:
 	var used: Dictionary = route if not route.is_empty() else evaluate_pass_route(state, owner, target)
-	var distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(target.position))
+	var distance: float = sqrt((owner.position.x - target.position.x) * (owner.position.x - target.position.x) + (owner.position.y - target.position.y) * (owner.position.y - target.position.y))  # PlaneMath.distance の展開
 	if owner.body.skill_command == "IDLE" and distance <= 310.0:
 		var facing: float = 0.38
 		if target.body.action_command in ["SUPPORT", "TRIANGLE_SUPPORT", "RECEIVE_PASS"]:
 			facing += 0.24
 		var eye_execution: float = IntelligenceRules.blended_judgment(
-			PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique")) * 0.55
-			+ PlayerBodySystem.effective_stat(target, PlayerBodySystem.stat(target, "TrapTechnique")) * 0.45,
+			PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassingTechnique"] as float)) * 0.55
+			+ PlayerBodySystem.effective_stat(target, (target.definition.normalized_stats["TrapTechnique"] as float)) * 0.45,
 			PlayerBodySystem.effective_intelligence(owner), 0.68)
 		SkillSystem.try_activate(state, owner, "サイン連携", facing, eye_execution, rng, PlayerBodySystem.kick_contact_time(owner) + 0.62)
 	var command: String = pass_command(owner, target, team_of(state, owner).direction)
@@ -398,7 +398,7 @@ static func choose_no_look_target(state: MatchState, owner: PlayerState, rng: Ob
 		if candidate == owner or candidate.sent_off:
 			continue
 		var delta: Array = PlaneMath.sub(PlaneMath.point_of(candidate.position), PlaneMath.point_of(owner.position))
-		var distance: float = PlaneMath.length(delta)
+		var distance: float = sqrt((delta[0] as float) * (delta[0] as float) + (delta[1] as float) * (delta[1] as float))  # PlaneMath.length の展開
 		var progress: float = (delta[0] as float) * team.direction
 		if distance < 42.0 or distance > 300.0 or progress > 90.0:
 			continue
@@ -421,7 +421,7 @@ static func _nearest(point: SimulationCoordinate, players: Array[PlayerState], f
 	var result: float = fallback
 	var first: bool = true
 	for player: PlayerState in players:
-		var gap: float = PlaneMath.distance(PlaneMath.point_of(point), PlaneMath.point_of(player.position))
+		var gap: float = sqrt((point.x - player.position.x) * (point.x - player.position.x) + (point.y - player.position.y) * (point.y - player.position.y))  # PlaneMath.distance の展開
 		if first or gap < result:
 			result = gap
 			first = false
@@ -447,7 +447,7 @@ static func choose_corner_counter_target(state: MatchState, owner: PlayerState, 
 	if candidates.is_empty():
 		return null
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
-	var passing: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique"))
+	var passing: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassingTechnique"] as float))
 	var bonus: float = 0.10 if team.tactic in ["ATTACK", "ULTRA_ATTACK"] else 0.0
 	if (rng.call("random") as float) >= clampf(0.24 + intelligence * 0.34 + passing * 0.18 + bonus, 0.24, 0.82):
 		return null
@@ -457,9 +457,9 @@ static func choose_corner_counter_target(state: MatchState, owner: PlayerState, 
 	for candidate: PlayerState in candidates:
 		var openness: float = _nearest(candidate.position, opponents, 180.0)
 		var progress: float = (candidate.position.x - owner.position.x) * team.direction
-		var distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(candidate.position))
+		var distance: float = sqrt((owner.position.x - candidate.position.x) * (owner.position.x - candidate.position.x) + (owner.position.y - candidate.position.y) * (owner.position.y - candidate.position.y))  # PlaneMath.distance の展開
 		var score: float = openness * 0.64 + progress * 0.22 - distance * 0.035
-		score += PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "DashSpeed")) * 58.0
+		score += PlayerBodySystem.effective_stat(candidate, (candidate.definition.normalized_stats["DashSpeed"] as float)) * 58.0
 		score += PlayerBodySystem.behavior(candidate, "run_into_space") * 34.0
 		score = IntelligenceRules.perceived_utility(score, intelligence, rng, 34.0)
 		if score > best_score:
@@ -492,7 +492,7 @@ static func plan_combination_run(state: MatchState, passer: PlayerState, receive
 	var field: Array = _field()
 	var team: TeamState = team_of(state, passer)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(passer)
-	var passing: float = PlayerBodySystem.effective_stat(passer, PlayerBodySystem.stat(passer, "PassingTechnique"))
+	var passing: float = PlayerBodySystem.effective_stat(passer, (passer.definition.normalized_stats["PassingTechnique"] as float))
 	var support: float = PlayerBodySystem.effective_stat(passer, PlayerBodySystem.behavior(passer, "support"))
 	var quality: float = clampf(passing * 0.34 + support * 0.24 + intelligence * 0.42, 0.0, 1.0)
 	var opponents: Array[PlayerState] = opponents_of(state, passer)
@@ -505,11 +505,11 @@ static func plan_combination_run(state: MatchState, passer: PlayerState, receive
 		var openness: float = 180.0
 		var first: bool = true
 		for opponent: PlayerState in opponents:
-			var gap: float = PlaneMath.distance(candidate, PlaneMath.point_of(opponent.position))
+			var gap: float = sqrt(((candidate[0] as float) - opponent.position.x) * ((candidate[0] as float) - opponent.position.x) + ((candidate[1] as float) - opponent.position.y) * ((candidate[1] as float) - opponent.position.y))  # PlaneMath.distance の展開
 			if first or gap < openness:
 				openness = gap
 				first = false
-		var spacing: float = PlaneMath.distance(candidate, PlaneMath.point_of(receiver.position))
+		var spacing: float = sqrt(((candidate[0] as float) - receiver.position.x) * ((candidate[0] as float) - receiver.position.x) + ((candidate[1] as float) - receiver.position.y) * ((candidate[1] as float) - receiver.position.y))  # PlaneMath.distance の展開
 		var progress: float = team_progress(team.direction, candidate[0] as float)
 		var score: float = openness * (0.52 + quality * 0.42) + clampf(spacing, 45.0, 165.0) * 0.16 + progress * (34.0 + intelligence * 42.0)
 		score = IntelligenceRules.perceived_utility(score, intelligence, rng, 32.0)

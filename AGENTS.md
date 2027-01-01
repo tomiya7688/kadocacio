@@ -76,10 +76,11 @@ README/SPECを最初から全読せず、まずこの地図と`rg`で対象だ�
 | 監督 | `scripts/match/manager_system.py`＋`match_engine.py`（Godot: `godot/scripts/match/manager_ai_system.gd`・`manager_decision_rules.gd`・`substitution_system.gd`） | `test_manager_system.py`, `godot/tests/manager_ai_tests.gd` |
 | チーム読込・旧キー互換 | `scripts/team/team_data.py` | `test_stat_scale.py`, `test_flexible_formations.py` |
 | チームエディタ | `scripts/team/team_editor.py`, `team_editor_data.py`（Godot: `godot/scripts/app/team_editor/`、[`doc/Godotチームエディタ.md`](doc/Godotチームエディタ.md)） | `test_team_file_organization.py`, `test_team_editor_tuner_scope.py`, `godot/tests/team_editor_session_tests.gd`, `godot/tests/team_editor_screen_tests.gd` |
+| リーグエディタ | `scripts/league/league_rendering.py`, `league_templates.py`（Godot: `godot/scripts/app/league_editor/`、[`doc/Godotリーグエディタ.md`](doc/Godotリーグエディタ.md)） | `test_league_team_browser.py`, `test_tournaments_and_ime.py`, `godot/tests/league_editor_session_tests.gd`, `godot/tests/league_editor_screen_tests.gd` |
 | ユニフォームデータ・エディタ | `scripts/team/uniform_data.py`, `uniform_editor.py`, `uniforms/` | `test_uniforms.py` |
 | チーム生成基準値・補正 | `scripts/team/team_template_profile.py`, `teameditor_templete/editor_options.json` | `test_team_template_profiles.py` |
 | K1～K9開発チーム生成・評価後再配置 | `scripts/tools/generate_k_league_teams.py`, `reseed_k_league_teams.py`, `teameditor_templete/k_league_generation.json` | `test_k_league_team_generator.py`, `test_k_league_reseed.py`＋CLIプレビュー |
-| チューナー | `scripts/team/team_tuner.py` | `test_team_tuner_means.py`, `test_team_tuner_optimizer.py` |
+| チューナー | `scripts/team/team_tuner.py`（Godot: `godot/scripts/tuner/`・`godot/scripts/app/team_editor/team_editor_tuner*.gd`、[`doc/Godotチームチューナー.md`](doc/Godotチームチューナー.md)） | `test_team_tuner_means.py`, `test_team_tuner_optimizer.py`, `godot/tests/run_team_tuner_checks.gd`, `godot/tests/team_tuner_screen_tests.gd` |
 | リーグ・同時試合・保存 | `scripts/league/league_manager.py`, `league_simulation_session.py`, `league_simulation_workers.py`, `league_worker_budget.py` | `test_league_manager.py`, `test_restart_clock.py` |
 | リーグ一覧UI | `scripts/league/*_view.py`, `league_rendering.py` | `test_league_live_view.py`, `test_league_schedule_view.py`, `test_league_team_browser.py` |
 | AI評価・負荷試験 | `scripts/tools/ai_evaluator.py`, `league_stress_test.py`, `developer_league_evaluator.py` | `test_developer_league_evaluator.py`＋CLIヘルプ＋必要な実測 |

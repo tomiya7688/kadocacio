@@ -18,19 +18,21 @@ var _state: LeagueSeasonState
 var _default_path: String = ""
 var _template_dir: String = ""
 var _saves: LeagueSaveStore = null
+var _persist_template: bool = true
 
 
 # {
 #   責務: [_init: 編集対象の状態と保存先を受け取ります]
-#   処理: [1: 状態と保存先を覚えます; 2: 使用中のセーブが無ければnullのままにします]
-#   引数: [state: 編集する状態; default_path: 標準テンプレートの保存先; template_dir: 個別テンプレートのフォルダ; saves: 使用中のセーブ（無ければnull）]
+#   処理: [1: 状態と保存先を覚えます; 2: 使用中のセーブが無ければnullのままにします; 3: テンプレートへの保存の有無を覚えます]
+#   引数: [state: 編集する状態; default_path: 標準テンプレートの保存先; template_dir: 個別テンプレートのフォルダ; saves: 使用中のセーブ（無ければnull）; persist_template: 定義をテンプレートへも保存するか（進行中の編集は偽にし、セーブだけを変えます）]
 #   戻り値: [void: 状態は変えません]
 # }
-func _init(state: LeagueSeasonState, default_path: String, template_dir: String, saves: LeagueSaveStore = null) -> void:
+func _init(state: LeagueSeasonState, default_path: String, template_dir: String, saves: LeagueSaveStore = null, persist_template: bool = true) -> void:
 	_state = state
 	_default_path = default_path
 	_template_dir = template_dir
 	_saves = saves
+	_persist_template = persist_template
 
 
 # {
@@ -538,11 +540,13 @@ func _rebuild_schedule() -> void:
 
 # {
 #   責務: [_persist_definitions: 状態の定義と大会を、今のテンプレートとして保存します]
-#   処理: [1: 標準か個別かを決めて保存します; 2: 失敗の説明を返します]
+#   処理: [1: テンプレートへの保存が偽なら何もせず成功とします; 2: 標準か個別かを決めて保存します; 3: 失敗の説明を返します]
 #   引数: []
 #   戻り値: [String: 失敗の説明（成功は空）]
 # }
 func _persist_definitions() -> String:
+	if not _persist_template:
+		return ""
 	var saved: Dictionary = LeagueTemplateFiles.save_template(
 		_state.template_id, _state.template_name, _state.definitions, _state.tournaments, _default_path, _template_dir,
 	)

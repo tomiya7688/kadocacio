@@ -858,7 +858,7 @@ func _check_watched_match(app: KadocalcioBootstrap, saved: String) -> void:
 	_expect(watching.hud.back_button.accessibility_name.contains("リーグ"), "the back button returns to the league")
 	_check_same_input(app, id, watching)
 	var abandoned: MatchKernel = watching.session.kernel
-	await _click(watching.hud.back_button)
+	await _leave_match(watching)
 	view = app.page as GodotLeagueProgressView
 	_expect(view != null and view.session.state.fixture_by_id(id).get("played") != true and view.session.state.watch_fixture_id == id, "leaving early records nothing")
 	_expect(view.message_label.text.contains("記録していません") and not view.watch_button.disabled and view.watch_button.has_focus(), "it can be watched again: " + view.message_label.text)
@@ -947,7 +947,7 @@ func _check_watch_fallbacks(app: KadocalcioBootstrap) -> void:
 	_expect(app.current_route == "league_progress" and state.fixture_by_id(id).get("home_score") == 0 and state.watch_fixture_id.is_empty(), "a match without a team is not watched")
 	state.choices_by_id[home_id] = original
 	id = await _reserve_and_advance(app)
-	await _click((app.page as GodotMatchView).hud.back_button)
+	await _leave_match(app.page as GodotMatchView)
 	view = app.page as GodotLeagueProgressView
 	_set_mode("gate")
 	await _click(view.pending_button)
@@ -970,7 +970,7 @@ func _check_watched_playoff(app: KadocalcioBootstrap, saved: String) -> void:
 	var view: GodotLeagueProgressView = app.page as GodotLeagueProgressView
 	var id: String = await _reserve_and_advance(app)
 	_expect(state.fixture_by_id(id).get("fixture_type") == "PLAYOFF", "a playoff is watched: " + id)
-	await _click((app.page as GodotMatchView).hud.back_button)
+	await _leave_match(app.page as GodotMatchView)
 	view = app.page as GodotLeagueProgressView
 	var home_id: String = str(state.fixture_by_id(id)["home_id"])
 	var original: Dictionary = state.choices_by_id[home_id] as Dictionary
@@ -980,7 +980,7 @@ func _check_watched_playoff(app: KadocalcioBootstrap, saved: String) -> void:
 	await _click(view.watch_button)
 	var watching: GodotMatchView = app.page as GodotMatchView
 	_expect(watching.session.kernel == null, "the broken match does not start")
-	await _click(watching.hud.back_button)
+	await _leave_match(watching)
 	view = app.page as GodotLeagueProgressView
 	_expect(view.message_label.text.contains("開始できません") and state.fixture_by_id(id).get("played") != true and state.watch_fixture_id == id, "start failure records nothing: " + view.message_label.text)
 	state.choices_by_id[home_id] = original
@@ -1031,7 +1031,7 @@ func _check_match_test_return(app: KadocalcioBootstrap) -> void:
 	var watching: GodotMatchView = app.page as GodotMatchView
 	_expect(watching.hud.back_button.accessibility_name == "チーム選択へ戻る" and watching.hud.result_back_button.text == "チーム選択へ戻る"
 		and watching.hud.result_back_button.accessibility_name == "結果画面からチーム選択へ戻る", "the match test texts are unchanged")
-	await _click(watching.hud.back_button)
+	await _leave_match(watching)
 	_expect(app.current_route == "match_test", "the match test returns to team selection")
 
 
@@ -1238,6 +1238,19 @@ func _settle() -> void:
 #   引数: [control: 押す部品]
 #   戻り値: [void]
 # }
+# {
+#   責務: [_leave_match: 観戦画面の「戻る」を押し、途中の試合なら確認欄で中断して戻ります]
+#   処理: [1: 戻るを押す; 2: 確認欄が出ていれば中断を押す（終わった試合は確認なしで戻ります）]
+#   引数: [watching: 観戦画面]
+#   戻り値: [void]
+# }
+func _leave_match(watching: GodotMatchView) -> void:
+	await _click(watching.hud.back_button)
+	# 終わった試合は確認なしで戻り、画面が解放されるため、生きている時だけ確認欄を見ます。
+	if is_instance_valid(watching) and watching.is_leave_open():
+		await _click(watching._abort_dialog.abort_button)
+
+
 func _click(control: Control) -> void:
 	_expect(control.is_visible_in_tree() and not (control is BaseButton and (control as BaseButton).disabled), "clickable: " + str(control.get("text")))
 	var point: Vector2 = control.get_global_rect().get_center()

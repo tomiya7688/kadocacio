@@ -14,12 +14,15 @@ var _events: Array[Dictionary] = []
 
 # {
 #   責務: [random: 親の一様乱数を一回生成して観測情報を付ける]
-#   処理: [1: 消費前の語数を覚える; 2: 親のrandomを呼ぶ; 3: 有効時だけ履歴へ記録する]
+#   処理: [1: 記録しない時は親のrandomをそのまま返す; 2: 消費前の語数を覚える; 3: 親のrandomを呼ぶ; 4: 有効時だけ履歴へ記録する]
 #   引数: []
 #   戻り値: [float: 親と同じ0以上1未満の値。記録の有無は抽選結果を変えない]
 # }
 func random() -> float:
 	# 観測用の抽選を追加せず、親が消費した語の区間だけを記録する。
+	# 記録しない時は語数の読み取りと履歴の確認を省く（乱数の列は同じ）。
+	if not enabled:
+		return super.random()
 	var before: int = word_count
 	var value: float = super.random()
 	_record("random", [], value, before)

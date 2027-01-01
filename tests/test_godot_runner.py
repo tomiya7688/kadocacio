@@ -132,6 +132,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "check_scripts", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ui_checks", return_value=test_status))
                 stack.enter_context(patch.object(runner, "run_team_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_team_tuner_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_team_tuner_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_kernel_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ball_checks", return_value=0))
@@ -165,7 +167,10 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_operation_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_stand_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_visual_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
@@ -174,6 +179,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_league_worker_process_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_start_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_progress_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_league_editor_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_auto_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))
                 smoke = stack.enter_context(patch.object(runner, "run_smoke", return_value=0))
@@ -195,7 +201,7 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("fixture.json", command)
 
     def test_execute_stops_after_failed_team_parity(self):
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_team_tuner_screen_checks", return_value=0), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -241,7 +247,7 @@ class GodotRunnerTests(unittest.TestCase):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     runner.run_match_checks(Path("engine"), Path("project"), 5)
                 unchanged.assert_called_once_with({})
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_team_tuner_screen_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -402,6 +408,17 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("fixture.json", command)
         self.assertEqual(markers, ("KADOCALCIO_INTELLIGENCE_TESTS:",))
 
+    def test_league_editor_screen_checks_run_session_then_screen_scripts(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_league_editor_screen_checks(Path("engine"), Path("project"), 5), 0)
+        scripts = [call.args[0][call.args[0].index("--script") + 1] for call in checked.call_args_list]
+        self.assertEqual(scripts, ["res://tests/league_editor_session_tests.gd", "res://tests/league_editor_screen_tests.gd"])
+        self.assertEqual(checked.call_args_list[-1].args[2], ("KADOCALCIO_LEAGUE_EDITOR_SCREEN_TESTS:",))
+
+        with patch.object(runner, "run_checked", side_effect=[4]) as checked:
+            self.assertEqual(runner.run_league_editor_screen_checks(Path("engine"), Path("project"), 5), 4)
+        self.assertEqual(checked.call_count, 1)
+
     def test_tick_schedule_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_tick_schedule_checks(Path("engine"), Path("project"), 5), 3)
@@ -439,6 +456,22 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual(5.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_POSE_TESTS:",), markers)
 
+    def test_match_stand_checks_run_the_stand_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_stand_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_stand_tests.gd", command)
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_STAND_TESTS:",), markers)
+
+    def test_match_visual_checks_run_the_visual_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_visual_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/match_visual_tests.gd", command)
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_MATCH_VISUAL_TESTS:",), markers)
+
     def test_match_view_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_match_view_checks(Path("engine"), Path("project"), 5), 3)
@@ -447,6 +480,27 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_MATCH_VIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_match_operation_checks_run_each_script_in_its_own_root: 試合中の操作の検査が検査ごとに別の隔離フォルダで、失敗時に後続を止めて実行されることを確かめる]
+    #   処理: [1: 実行を模擬して2本の引数と隔離フォルダを確かめる; 2: 1本目の失敗で止まることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 登録の誤りは試験失敗]
+    # }
+    def test_match_operation_checks_run_each_script_in_its_own_root(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_operation_checks(Path("engine"), Path("project"), 5), 0)
+        calls = [call.args for call in checked.call_args_list]
+        self.assertEqual(2, len(calls))
+        scripts = [command[command.index("--script") + 1] for command, _, _ in calls]
+        self.assertEqual(["res://tests/match_operation_tests.gd", "res://tests/match_operation_layout_tests.gd"], scripts)
+        roots = [command[-1] for command, _, _ in calls]
+        self.assertNotEqual(roots[0], roots[1])
+        self.assertEqual(240.0, calls[0][1])
+        self.assertEqual(("KADOCALCIO_MATCH_OPERATION_LAYOUT_TESTS:",), calls[1][2])
+        with patch.object(runner, "run_checked", side_effect=[4, 0]) as failing:
+            self.assertEqual(4, runner.run_match_operation_checks(Path("engine"), Path("project"), 5))
+        self.assertEqual(1, failing.call_count)
 
     # {
     #   責務: [test_match_release_checks_run_the_release_script: 試合を捨てた後の検査が正しい検査スクリプトと完了の印で実行されることを確かめる]
@@ -470,6 +524,30 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(180.0, timeout)
         self.assertEqual(("KADOCALCIO_UNIFORM_PREVIEW_TESTS:",), markers)
+
+    # {
+    #   責務: [test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root: チューナー画面の検査が一時フォルダを渡し、専用の表示で成否を判定することを確かめる]
+    #   処理: [1: run_checked を差し替えて呼ぶ; 2: 実行のスクリプト・--data-root・終了の表示を確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root(self):
+        with patch.object(runner, "run_checked", return_value=3) as checked:
+            self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 3)
+        # 最初の失敗で止まるため、最初の検査（決まった結果の画面）だけが呼ばれます。
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/team_tuner_screen_tests.gd", command)
+        self.assertEqual("--data-root", command[-2])
+        self.assertEqual(5.0, timeout)
+        self.assertEqual(("KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:",), markers)
+        self.assertEqual(1, checked.call_count)
+
+    def test_team_tuner_screen_checks_also_run_the_real_match_script_in_order(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 0)
+        scripts = [call.args[0][call.args[0].index("--script") + 1] for call in checked.call_args_list]
+        self.assertEqual(["res://tests/team_tuner_screen_tests.gd", "res://tests/team_tuner_parallel_screen_tests.gd"], scripts)
+        self.assertEqual(("KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS:",), checked.call_args_list[1].args[2])
 
     # {
     #   責務: [test_match_view_dimensions_follow_python_settings: Godotの3D寸法とカメラの定数がPythonの正本と一致することを確かめる]

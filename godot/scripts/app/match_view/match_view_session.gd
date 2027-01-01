@@ -1,6 +1,6 @@
 # {
 #   責務: [MatchViewSession: 観戦する1試合の入力を組み立て、開始済みの試合核を用意します]
-#   フィールド: [error: 開始できない理由（正常なら空）; kernel: 開始済みの試合核（失敗時はnull）; home_choiceとaway_choice: 試合入力へ渡した選択データ]
+#   フィールド: [error: 開始できない理由（正常なら空）; kernel: 開始済みの試合核（失敗時はnull）; home_choiceとaway_choice: 試合入力へ渡した選択データ; venue_mode: 会場区分（再戦で同じ会場を使うため保持します）]
 #   補足: [試合入力の形は LeagueMatchSimulator と doc/試合境界契約.md に合わせます。演算は変更しません]
 # }
 class_name MatchViewSession
@@ -13,6 +13,7 @@ var error: String = ""
 var kernel: MatchKernel = null
 var home_choice: Dictionary = {}
 var away_choice: Dictionary = {}
+var venue_mode: String = ""
 
 
 # {
@@ -42,6 +43,18 @@ static func _choice_of(team: TeamDefinition) -> Dictionary:
 		var team_name: String = choice["name"] as String
 		choice["short"] = "KAD" if team_name.to_lower().contains("kadoka") else team_name.left(3)
 	return choice
+
+
+# {
+#   責務: [rematch: 直前の試合と同じ2チーム・同じ会場で、新しい種の試合を始めます]
+#   処理: [1: 直前の選択データと会場区分を使います; 2: 種は毎回乱数で決めます; 3: 試合を開始します]
+#   引数: [previous: 直前に観戦していた試合]
+#   戻り値: [MatchViewSession: 成功ならkernelを持ち、失敗ならerrorに理由を持ちます]
+# }
+static func rematch(previous: MatchViewSession) -> MatchViewSession:
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.randomize()
+	return from_payload(payload_for(previous.home_choice, previous.away_choice, previous.venue_mode, str(random.randi())))
 
 
 # {
@@ -81,4 +94,5 @@ static func from_payload(payload: Dictionary) -> MatchViewSession:
 		var teams: Dictionary = (payload["repro_input"] as Dictionary)["teams"] as Dictionary
 		session.home_choice = teams["home"] as Dictionary
 		session.away_choice = teams["away"] as Dictionary
+		session.venue_mode = ((payload["repro_input"] as Dictionary)["settings"] as Dictionary)["venue_mode"] as String
 	return session

@@ -39,7 +39,7 @@ static func aerial_reading_technique(state: MatchState, player: PlayerState) -> 
 		key = "PassInterception"
 	else:
 		key = "TrapTechnique"
-	return PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, key))
+	return PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[key] as float))  # 展開: stat
 
 
 # {
@@ -87,7 +87,7 @@ static func consider_aerial_jumps(state: MatchState, rng: Object) -> void:
 		if (state.header_claim_serial.get(team.side, -1) as int) == ball.flight_serial:
 			continue
 		for player: PlayerState in _nearest_three(team, ball):
-			if PlayerBodySystem.airborne(player) or player.body.jump_cooldown > 0.0:
+			if (player.body.z > 0.5) or player.body.jump_cooldown > 0.0:  # 展開: airborne
 				continue
 			var keeper: bool = PassDecisionSystem.is_keeper(player)
 			var last_touch_team: TeamState = null if ball.last_touch == null else PassDecisionSystem.team_of(state, ball.last_touch)
@@ -120,11 +120,11 @@ static func consider_aerial_jumps(state: MatchState, rng: Object) -> void:
 				continue
 			var reading: float = aerial_reading_technique(state, player)
 			var intelligence: float = PlayerBodySystem.effective_intelligence(player)
-			var judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpJudgment")), intelligence, 0.74)
-			var quality: float = JumpRules.prediction_quality(judgment, reading)
+			var judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["JumpJudgment"] as float)), intelligence, 0.74)
+			var quality: float = (clampf(float(judgment), 0.0, 1.0) * 0.64 + clampf(float(reading), 0.0, 1.0) * 0.36)  # 展開: prediction_quality
 			var distance: float = _distance(player.position.x, player.position.y, ball.position.x, ball.position.y)
 			var time_to_ball: float = clampf(distance / ball_speed, 0.06, 0.78)
-			var ascent_time: float = JumpRules.apex_time(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpSpeed")))
+			var ascent_time: float = JumpRules.apex_time(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["JumpSpeed"] as float)))  # 展開: apex_time
 			var anticipation: float = 0.16 + judgment * 0.19
 			if time_to_ball > ascent_time + anticipation:
 				continue
@@ -141,22 +141,22 @@ static func consider_aerial_jumps(state: MatchState, rng: Object) -> void:
 			if purpose != "SAVE":
 				var goal_x: float = field[2] as float if team.direction == 1 else field[0] as float
 				var goal_distance: float = absf(goal_x - predicted_x)
-				var header_reading: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "HeadingJudgment")), intelligence, 0.70)
+				var header_reading: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["HeadingJudgment"] as float)), intelligence, 0.70)
 				var purpose_label: String = "SHOOT" if shooting_purpose else ("BLOCK" if purpose == "BLOCK_SHOT" else "INTERCEPT")
 				var utility: float = IntelligenceRules.header_attempt_utility(purpose_label, distance, predicted_height, header_reading, intelligence, goal_distance, rng)
 				var threshold: float = 0.60 if purpose in ["SKILL_AERIAL_HEADER", "SKILL_OVERHEAD_VOLLEY", "BLOCK_SHOT"] else 0.82
 				if utility < threshold:
 					continue
 				if purpose == "SKILL_AERIAL_HEADER" and not SkillSystem.try_activate(state, player, "エアリアルヘッド", utility,
-						(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "HeadingAccuracy")) + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "HeadingPower"))) * 0.5,
+						(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["HeadingAccuracy"] as float)) + PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["HeadingPower"] as float))) * 0.5,
 						rng, 0.85):
 					continue
 				if purpose == "SKILL_OVERHEAD_VOLLEY" and not SkillSystem.try_activate(state, player, "オーバーヘッドボレー", utility,
-						(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShotAccuracy")) + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShotPower"))
-						+ PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShootingTechnique"))) / 3.0,
+						(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["ShotAccuracy"] as float)) + PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["ShotPower"] as float))
+						+ PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["ShootingTechnique"] as float))) / 3.0,
 						rng, 0.92):
 					continue
-			var execution_accuracy: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpAccuracy"))
+			var execution_accuracy: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["JumpAccuracy"] as float))
 			var execution_error: float = (1.0 - execution_accuracy) * (7.0 + distance * 0.10) * PlayerBodySystem.mistake_error_factor(player)
 			predicted_x += rng.call("gauss", 0.0, execution_error) as float
 			predicted_y += rng.call("gauss", 0.0, execution_error) as float
@@ -168,7 +168,7 @@ static func consider_aerial_jumps(state: MatchState, rng: Object) -> void:
 				continue
 			var contact_height: float = 58.0 if keeper else 47.0
 			var desired_apex: float = maxf(7.0, predicted_height - contact_height)
-			var maximum_height: float = JumpRules.maximum_height(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpHeight")))
+			var maximum_height: float = JumpRules.maximum_height(PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats["JumpHeight"] as float)))  # 展開: maximum_height
 			if predicted_height > contact_height + maximum_height + 10:
 				continue
 			if not PlayerBodySystem.jump(player, desired_apex, rng):
@@ -227,11 +227,11 @@ static func header_ball(state: MatchState, player: PlayerState, rng: Object) -> 
 	var goal_height: float = ball_rules["goal_height"] as float
 	var goal_half: float = ball_rules["goal_half_width"] as float
 	var bicycle: bool = purpose == "SKILL_OVERHEAD_VOLLEY"
-	var judgment: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShootingTechnique" if bicycle else "HeadingJudgment"))
+	var judgment: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[("ShootingTechnique" if bicycle else "HeadingJudgment")] as float))  # 展開: stat
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	var decision: float = IntelligenceRules.blended_judgment(judgment, intelligence, 0.70)
-	var accuracy: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShotAccuracy" if bicycle else "HeadingAccuracy"))
-	var power: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShotPower" if bicycle else "HeadingPower"))
+	var accuracy: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[("ShotAccuracy" if bicycle else "HeadingAccuracy")] as float))
+	var power: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[("ShotPower" if bicycle else "HeadingPower")] as float))  # 展開: stat
 	var team: TeamState = PassDecisionSystem.team_of(state, player)
 	var goal_x: float = (field[2] as float) + 8 if team.direction == 1 else (field[0] as float) - 8
 	var shooting: bool = purpose in ["SKILL_AERIAL_HEADER", "SKILL_OVERHEAD_VOLLEY"]
