@@ -49,6 +49,7 @@ var candidate_payload: Variant = null
 var candidate_expected: int = 0
 var candidate_done: int = 0
 var match_seconds: float = 5400.0
+var worker_count: int = 1
 var step_limit: int = LeagueMatchSimulator.DEFAULT_STEP_LIMIT
 
 
@@ -66,6 +67,7 @@ func _init(payload: Dictionary, opponents_in: Array, targets: Dictionary, catego
 	clock = clock_source
 	match_seconds = TeamTunerField.number(options.get("match_seconds", 5400.0), 5400.0)
 	step_limit = maxi(1, TeamEditorNumber.as_int(options.get("step_limit", LeagueMatchSimulator.DEFAULT_STEP_LIMIT)))
+	worker_count = maxi(1, TeamEditorNumber.as_int(options.get("worker_count", 1)))
 	include_hidden = TeamEditorNumber.truthy(options.get("include_hidden", true))
 	stagnant_limit = maxi(3, TeamEditorNumber.as_int(options.get("stagnant_limit", 6)))
 	clock_acceleration = clampf(TeamTunerField.number(options.get("clock_acceleration", 1.0)), 1.0, 30.0)
@@ -432,29 +434,55 @@ func progress() -> float:
 
 
 # {
-#   責務: [status_text: 画面に出す探索の経過の一行を作ります]
-#   処理: [1: 分野平均の固定を先頭に置く; 2: 評価モードと重点の相手を添える; 3: 候補数・完走数・採用数と直近の結果を並べる]
+#   責務: [status_text: 画面に出す探索の経過の一行を、Python正本の並列経路と同じ文で作ります]
+#   処理: [1: 分野平均の固定を先頭に置く; 2: 結果がまだ無い時は、並列の評価中の文を返す; 3: 評価モードと並列数を添え、重点の相手・処理中の候補の進み・候補数・完走数・採用数・直近の結果を並べる]
 #   引数: []
 #   戻り値: [String: 表示用の文字]
 # }
 func status_text() -> String:
-	var tolerance_label: String = "分野平均±%s固定　" % _format_g(mean_tolerance)
+	var tolerance_label: String = "分野平均±%s固定　" % _python_g(mean_tolerance)
 	var end_label: String = "収束まで　" if convergence_only else ""
+	var fixtures: int = opponents.size() * 2
+	var pending: int = 0 if finished else fixtures - _done_jobs()
 	if last_metrics.is_empty():
-		return "%s%s候補を評価中" % [tolerance_label, end_label]
-	var mode_label: String = "精度重視" if evaluation_mode == "accuracy" else "速度重視(%sg×%d相手)" % [_format_g(speed_evaluation_game_time / 60.0), active_opponent_keys.size()]
+		return "%s%s%dコアで候補1件を評価中（%d/%d試合終了）" % [tolerance_label, end_label, worker_count, fixtures - pending, fixtures]
+	var mode_label: String = "精度重視" if evaluation_mode == "accuracy" else "速度重視(%s分×%d相手)" % [_python_g(speed_evaluation_game_time / 60.0), active_opponent_keys.size()]
+	var prefix: String = "%s・%dコア並列　" % [mode_label, worker_count]
 	var priority: String = ""
 	if opponent_weights_ready and not opponent_weights.is_empty():
 		var top_key: String = _top_weight_key()
 		priority = "重点:%s×%.2f(%s)　" % [str(opponent_names.get(top_key, top_key)), TeamTunerField.number(opponent_weights[top_key]), str(opponent_classes.get(top_key, ""))]
+	var expected: int = _next_expected()
+	var progress: String = "現在の候補 %d/%d評価完了　" % [mini(_done_jobs(), expected), expected] if not finished else ""
 	var completion_label: String = "評価区間完了" if evaluation_mode == "speed" else "完走試合"
-	return tolerance_label + end_label + mode_label + "　" + priority + "候補%d件 / %s%d回 / 採用%d回　直近 %d-%d　支配率%d%%　残スタミナ%d%%" % [
+	return tolerance_label + end_label + prefix + progress + priority + "候補%d件 / %s%d回 / 採用%d回　直近 %d-%d　支配率%d%%　残スタミナ%d%%" % [
 		trials, completion_label, completed_matches, accepted_trials,
 		TeamEditorNumber.py_round(TeamTunerField.number(last_metrics.get("得点", 0.0))),
 		TeamEditorNumber.py_round(TeamTunerField.number(last_metrics.get("失点", 0.0))),
 		TeamEditorNumber.py_round(TeamTunerField.number(last_metrics.get("支配率", 0.0))),
 		TeamEditorNumber.py_round(TeamTunerField.number(last_metrics.get("残スタミナ", 0.0))),
 	]
+
+
+# {
+#   責務: [_next_expected: 次に始まる候補の仕事の数を返します（begin_candidateと同じく、重みが決まるまでは全相手、決まった後は有効な相手だけ）]
+#   処理: [1: 重みが未決定なら全相手; 2: 決定後は有効な相手の数; 3: 会場の2倍を返す]
+#   引数: []
+#   戻り値: [int: 仕事の数]
+# }
+func _next_expected() -> int:
+	var count: int = opponents.size() if not opponent_weights_ready else active_opponent_keys.size()
+	return count * 2
+
+
+# {
+#   責務: [_done_jobs: 処理中の候補のうち完了した仕事の数を返します（処理中の候補が無ければ0）]
+#   処理: [1: 候補が処理中なら完了数、無ければ0]
+#   引数: []
+#   戻り値: [int: 完了した仕事の数]
+# }
+func _done_jobs() -> int:
+	return candidate_done if candidate_payload != null else 0
 
 
 # {
@@ -474,18 +502,20 @@ func _top_weight_key() -> String:
 
 
 # {
-#   責務: [_format_g: 数値を短い表記（末尾の0を省く）の文字にします]
-#   処理: [1: 整数なら整数表記、そうでなければ小数3桁の末尾0を省く]
+#   責務: [_python_g: 数値をPythonの「:g」と同じ有効数字6桁・末尾の0を省いた表記の文字にします]
+#   処理: [1: 0なら"0"; 2: 桁数から小数の桁を決めて固定小数で書く; 3: 末尾の0と小数点を省く]
 #   引数: [value: 数値]
 #   戻り値: [String: 表記]
 # }
-static func _format_g(value: float) -> String:
-	if is_equal_approx(value, roundf(value)):
-		return str(int(roundf(value)))
-	var text: String = "%.3f" % value
-	while text.ends_with("0"):
-		text = text.left(text.length() - 1)
-	return text.trim_suffix(".")
+static func _python_g(value: float) -> String:
+	if value == 0.0:
+		return "0"
+	var exponent: int = int(floorf(log(absf(value)) / log(10.0)))
+	var decimals: int = clampi(5 - exponent, 0, 20)
+	var text: String = ("%." + str(decimals) + "f") % value
+	if text.contains("."):
+		text = text.rstrip("0").rstrip(".")
+	return text
 
 
 # {

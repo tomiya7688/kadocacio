@@ -46,8 +46,19 @@ def test_priority_cases_cover_every_label(document: dict) -> None:
 
 
 def test_session_cases_reach_both_finish_reasons(document: dict) -> None:
-    reasons = {row["final"]["finish_reason"] for row in document["session"]}
-    assert reasons == {"結果がほぼ収束", "速度重視の探索候補上限に到達"}
+    reasons = {row["final"]["finish_reason"] for row in document["session"] if row["final"] is not None}
+    assert {"結果がほぼ収束", "速度重視の探索候補上限に到達", "ユーザーが中止", "時間上限に到達", "時間上限に到達（完走試合なし）"} <= reasons
+
+
+def test_session_cases_cover_the_required_scenarios(document: dict) -> None:
+    by_name = {row["name"]: row for row in document["session"]}
+    assert len(document["session"]) >= 12
+    assert by_name["no_opponent"]["raises"] == "対戦相手を1チーム以上選択してください"
+    assert by_name["single_opponent"]["opponents"] and len(by_name["single_opponent"]["opponents"]) == 1
+    assert len(by_name["twelve_opponents"]["opponents"]) == 12
+    assert by_name["all_incomplete_timeout"]["final"]["completed"] == 0
+    assert by_name["cancelled_midway"]["final"]["finish_reason"] == "ユーザーが中止"
+    assert all(row["mode"] == "speed" for row in (by_name["speed_seven"], by_name["speed_limit_two"]))
 
 
 def test_session_trace_records_incomplete_candidate_and_calibration(document: dict) -> None:
@@ -74,7 +85,8 @@ def test_write_fixture_writes_oracle_json(tmp_path: Path) -> None:
     with patch.object(fixture, "FIXTURE_ROOT", tmp_path):
         output = fixture.write_fixture()
     data = json.loads(output.read_text(encoding="utf-8"))
-    assert data["counts"]["session"] == 2
+    assert data["counts"]["session"] == 13
+    assert data["counts"]["enforce"] == 24
 
 
 def test_run_team_tuner_checks_uses_the_written_oracle(tmp_path: Path) -> None:
@@ -128,3 +140,17 @@ def test_cli_exit_checks_report_each_mismatched_code(tmp_path: Path) -> None:
     with patch.object(runner.subprocess, "run", side_effect=fake_subprocess):
         assert runner._run_team_tuner_cli_exit_checks(Path("engine"), Path("project"), 5, tmp_path, team, opponent) == 1
 
+
+
+def test_session_case_that_never_finishes_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fixture.TeamTunerSession, "step", lambda self, budget_ms=8.0: None)
+    spec = {"name": "never", "seed": 1, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 3,
+            "speed_minutes": 5.0, "speed_max": 4, "script": "normal"}
+    with pytest.raises(RuntimeError, match="did not finish"):
+        fixture.run_session(spec)
+
+
+def test_document_refuses_a_stale_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fixture, "check_contract", lambda: False)
+    with pytest.raises(ValueError, match="contract is stale"):
+        fixture.document()
