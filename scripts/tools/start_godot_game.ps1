@@ -5,7 +5,7 @@
 #   処理: [1: 版番号を godot/engine_version.txt から読む; 2: GODOT_BIN、既定の場所、公式配布物の順で実行ファイルを決める; 3: 実行ファイルの版を確かめる; 4: 素材の取り込みが必要な時だけ --import を行う; 5: 通常起動またはスモーク確認を行う]
 #   引数: [Check: 付けると起動確認（ヘッドレスのスモーク）だけを行うスイッチ]
 #   戻り値: [int: 通常起動はゲームの終了コード、失敗時は1]
-#   副作用: [初回だけ .godot-engine/ に公式のGodotを取得します。素材の取り込みで godot/ の .uid や .import を作ることがあります。godot/.godot/kadocalcio_import.stamp を書きます]
+#   副作用: [初回だけ .godot-engine/ に公式のGodotを取得します。素材の取り込みで godot/ の .uid や .import を作ることがあります。godot/.godot/kadocalcio_import.stamp を書きます。取得と取り込みの間だけ .godot-engine/start.lock を握ります]
 #   エラー: [例外: 実行ファイルが無い、版が違う、取得物の SHA-256 が違う、取り込みや確認に失敗した時に日本語の理由を出して exit 1 で終わります]
 #   補足: [ネットワークは初回の取得だけで使います。GODOT_BIN を指定した時は黙って別の実行ファイルへ切り替えず、無ければ失敗します]
 # }
@@ -186,6 +186,54 @@ function Resolve-GodotEngine {
 }
 
 # {
+#   責務: [Enter-GodotStartLock: 取得と取り込みの間、別の起動と並ばないように排他を握ります]
+#   処理: [1: .godot-engine/ を作る; 2: start.lock を共有なしで開く; 3: 開けない間は500msごとに待ち、最初の1回だけ知らせる; 4: 10分を超えたら日本語の例外を投げる]
+#   引数: [ProjectRoot: リポジトリのルートフォルダ]
+#   戻り値: [FileStream: 握っている排他のストリーム]
+#   副作用: [.godot-engine/start.lock を作ります（消しません）。待つ間は「別の起動が準備中のため待っています。」を表示します]
+#   エラー: [例外: 10分待っても排他を握れない時]
+#   補足: [ゲーム本体の実行中は握りません。呼び出し側は Exit-GodotStartLock で必ず閉じます]
+# }
+function Enter-GodotStartLock {
+    param([string]$ProjectRoot)
+    $engineRoot = Join-Path $ProjectRoot '.godot-engine'
+    New-Item -ItemType Directory -Force -Path $engineRoot | Out-Null
+    $lockPath = Join-Path $engineRoot 'start.lock'
+    $deadline = [DateTime]::UtcNow.AddMinutes(10)
+    $notified = $false
+    while ($true) {
+        try {
+            # 共有なしで開けた間だけ、ほかの起動は同じファイルを開けません
+            return [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        }
+        catch [System.IO.IOException] {
+            if (-not $notified) {
+                Write-Host '別の起動が準備中のため待っています。'
+                $notified = $true
+            }
+            if ([DateTime]::UtcNow -ge $deadline) {
+                throw '別の起動の準備が10分以上終わらないため、始められませんでした。しばらく待ってから再度実行してください。'
+            }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
+# {
+#   責務: [Exit-GodotStartLock: Enter-GodotStartLock で握った排他を閉じます]
+#   処理: [1: ストリームが有れば閉じる]
+#   引数: [Lock: Enter-GodotStartLock が返したストリーム]
+#   戻り値: [None: 何も返しません]
+#   副作用: [排他を解放します。ロックファイルは消しません]
+# }
+function Exit-GodotStartLock {
+    param($Lock)
+    if ($null -ne $Lock) {
+        $Lock.Close()
+    }
+}
+
+# {
 #   責務: [Get-GodotSourceFiles: 取り込み判定に使うプロジェクトのファイル一覧を返します]
 #   処理: [1: godot/ の全ファイルを数える; 2: 先頭が .godot のもの（取り込みの生成物）を除く]
 #   引数: [GodotDir: godot フォルダの完全パス]
@@ -286,9 +334,16 @@ try {
     $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $godotDir = Join-Path $root 'godot'
     $version = Get-GodotVersion -ProjectRoot $root
-    $engine = Resolve-GodotEngine -ProjectRoot $root -Version $version
-    [void](Assert-GodotVersion -Engine $engine -Version $version)
-    Invoke-GodotImportIfNeeded -Engine $engine -ProjectRoot $root
+    # 取得と取り込みだけを排他で囲み、ゲーム本体の実行中は握りません
+    $lock = Enter-GodotStartLock -ProjectRoot $root
+    try {
+        $engine = Resolve-GodotEngine -ProjectRoot $root -Version $version
+        [void](Assert-GodotVersion -Engine $engine -Version $version)
+        Invoke-GodotImportIfNeeded -Engine $engine -ProjectRoot $root
+    }
+    finally {
+        Exit-GodotStartLock -Lock $lock
+    }
 
     if ($Check) {
         Invoke-GodotSmokeCheck -Engine $engine -GodotDir $godotDir

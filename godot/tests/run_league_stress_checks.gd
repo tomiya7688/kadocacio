@@ -14,8 +14,17 @@ var _failures: int = 0
 
 
 # {
+#   責務: [_PlayingRun: 試合中の判定だけを常に真にした負荷試験の部品です。画面を開かずに描画の信号の処理を試すために使います]
+#   補足: [_is_playingだけを上書きします。他の処理は LeagueStressRun のものをそのまま使います]
+# }
+class _PlayingRun extends LeagueStressRun:
+	func _is_playing() -> bool:
+		return true
+
+
+# {
 #   責務: [_initialize: fixtureを読み、各検査を順に行って完了マーカーを出します]
-#   処理: [1: --oracle を読む; 2: 集計の式を照合する; 3: 対戦表の並びを照合する; 4: 終了コードを照合する; 5: 代替への切り替えの通知を照合する; 6: 引数の解釈を照合する; 7: 常駐メモリの読みを照合する; 8: 出力ファイルの置換と新規書込みを照合する; 9: JSONのASCII化を照合する; 10: 件数を出して終える]
+#   処理: [1: --oracle を読む; 2: 集計の式を照合する; 3: 描画と処理の時間の要約を照合する; 4: 対戦表の並びを照合する; 5: 終了コードを照合する; 6: 代替への切り替えの通知を照合する; 7: 引数の解釈を照合する; 8: 常駐メモリの読みを照合する; 9: 出力ファイルの置換と新規書込みを照合する; 10: JSONのASCII化を照合する; 11: 件数を出して終える]
 #   引数: []
 #   戻り値: [void: 完了時に終了コードを設定して終了します]
 # }
@@ -27,6 +36,7 @@ func _initialize() -> void:
 		return
 	var oracle: Dictionary = loaded["data"] as Dictionary
 	_check_timing(oracle)
+	_check_draw_timing()
 	_check_fixtures(oracle)
 	_check_exit_codes()
 	_check_worker_fallback()
@@ -71,6 +81,54 @@ func _check_timing(oracle: Dictionary) -> void:
 		if not same:
 			print("  期待: ", JSON.stringify(entry["summary"]), " 実際: ", JSON.stringify(actual))
 		_expect(same, "計測の集計: " + str(entry["name"]))
+
+
+# {
+#   責務: [_check_draw_timing: 描画の信号の処理を直接呼び、試合中のコマの script_time と draw_time が要約に入ること、描画の信号が無ければ draw_time が null で未計測の理由が残ること、終わった後は記録しないことを確かめます]
+#   処理: [1: 試合中の部品で処理と描画の信号の処理を順に呼び、script_time と draw_time の件数を照合する; 2: unmeasured から draw_time が外れていることを照合する; 3: 終わった後に呼んでも件数が増えないことを照合する; 4: 試合外の部品で描画の標本が無く draw_time が null で理由が残ることを照合する]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+#   補足: [画面は開かず、信号の処理関数を直接呼びます（描画の信号は headless では来ないため）]
+# }
+func _check_draw_timing() -> void:
+	var playing: LeagueStressRun = _PlayingRun.new()
+	playing.call("_on_frame_process")
+	playing.call("_on_frame_pre_draw")
+	playing.call("_on_frame_post_draw")
+	var played: Dictionary = playing.call("_summary", false) as Dictionary
+	_expect(_sample_count(played["script_time"]) == 1, "script_time: 試合中の1コマが入る")
+	_expect(_sample_count(played["draw_time"]) == 1, "draw_time: 試合中の1コマが入る")
+	_expect(not (played["unmeasured"] as Dictionary).has("draw_time"), "draw_time を計測できた時は unmeasured に入らない")
+	playing._done = true
+	playing.call("_on_frame_process")
+	playing.call("_on_frame_pre_draw")
+	playing.call("_on_frame_post_draw")
+	var after: Dictionary = playing.call("_summary", false) as Dictionary
+	_expect(_sample_count(after["script_time"]) == 1, "終わった後のコマは script_time に記録しない")
+	_expect(_sample_count(after["draw_time"]) == 1, "終わった後のコマは draw_time に記録しない")
+	playing.free()
+	var idle: LeagueStressRun = LeagueStressRun.new()
+	idle.call("_on_frame_process")
+	idle.call("_on_frame_pre_draw")
+	idle.call("_on_frame_post_draw")
+	var quiet: Dictionary = idle.call("_summary", false) as Dictionary
+	_expect(quiet["draw_time"] == null, "描画の信号が無ければ draw_time は null")
+	_expect(str((quiet["unmeasured"] as Dictionary).get("draw_time", "")) == LeagueStressRun.UNMEASURED_DRAW, "draw_time が未計測の時は unmeasured に理由が残る")
+	_expect(_sample_count(quiet["script_time"]) == 0, "試合外のコマは script_time に入らない")
+	idle.free()
+
+
+# {
+#   責務: [_sample_count: 要約の辞書の件数（samples）を返します（辞書でなければ -1）]
+#   処理: [1: 値が辞書か確かめる; 2: 件数を整数として読む; 3: 辞書でなければ -1を返す]
+#   引数: [summary: LeagueStressTiming.summary の結果、またはnull]
+#   戻り値: [int: 件数（辞書でなければ -1）]
+# }
+func _sample_count(summary: Variant) -> int:
+	if not summary is Dictionary:
+		return -1
+	var count: int = (summary as Dictionary)["samples"]
+	return count
 
 
 # {
