@@ -154,15 +154,29 @@ static func _update_mood(_state: MatchState, team: TeamState, player: PlayerStat
 # }
 static func _update_alertness(state: MatchState, player: PlayerState, opponent_team: TeamState, rng: Object) -> void:
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
+	# 相手チームの向きと表の左右端から、team_progress と同じ式（右端は左+幅、幅は右端-左）で進行度を求める
+	var rect: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
+	var field_left: float = rect[0] as float
+	var field_right: float = field_left + (rect[2] as float)
+	var field_width: float = field_right - field_left
+	var forward: bool = opponent_team.direction == 1
+	var ball_owner: PlayerState = state.ball.owner
+	var player_x: float = player.position.x
+	var player_y: float = player.position.y
 	for opponent: PlayerState in opponent_team.players:
-		var threat: float = (opponent.definition.normalized_stats["ShootingTechnique"] as float) * 0.24 + (opponent.definition.normalized_stats["ShotPower"] as float) * 0.16 \
-			+ (opponent.definition.normalized_stats["PassingTechnique"] as float) * 0.17 + (opponent.definition.normalized_stats["DribbleTechnique"] as float) * 0.18 \
+		var stats: Dictionary = opponent.definition.normalized_stats
+		var opponent_x: float = opponent.position.x
+		var progress: float = (opponent_x - field_left) / field_width if forward else (field_right - opponent_x) / field_width
+		var threat: float = (stats["ShootingTechnique"] as float) * 0.24 + (stats["ShotPower"] as float) * 0.16 \
+			+ (stats["PassingTechnique"] as float) * 0.17 + (stats["DribbleTechnique"] as float) * 0.18 \
 			+ opponent.confidence * 0.12 \
-			+ PassDecisionSystem.team_progress(opponent_team.direction, opponent.position.x) * 0.13
-		if state.ball.owner == opponent:
+			+ progress * 0.13
+		if ball_owner == opponent:
 			threat += 0.24
+		var dx: float = player_x - opponent_x
+		var dy: float = player_y - opponent.position.y
 		# 展開: _clamp
-		threat += (maxf(0.0, minf(1.0, float(1.0 - sqrt((player.position.x - opponent.position.x) * (player.position.x - opponent.position.x) + (player.position.y - opponent.position.y) * (player.position.y - opponent.position.y)) / 620.0)))) * 0.12  # PlaneMath.distance の展開
+		threat += (maxf(0.0, minf(1.0, float(1.0 - sqrt(dx * dx + dy * dy) / 620.0)))) * 0.12  # PlaneMath.distance の展開
 		var perception_noise: float = (rng.call("uniform", -0.20, 0.20) as float) * (1.0 - intelligence)
 		var target_alertness: float = (maxf(0.02, minf(1.0, float(threat + perception_noise))))  # 展開: _clamp
 		var current: float = player.alertness.get(opponent.identity, 0.50) as float

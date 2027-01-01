@@ -404,15 +404,15 @@ static func update_player_movement(state: MatchState, dt: float, rng: Object) ->
 #   副作用: [選手の状態と乱数を更新します]
 # }
 static func _move_player(state: MatchState, team: TeamState, player: PlayerState, owner: PlayerState, owner_team: TeamState, context: Dictionary, dt: float, rng: Object) -> void:
-	var f: Array = OffBallSystem.field()
 	var body: PlayerBodyState = player.body
 	var previous_x: float = player.position.x
 	var previous_y: float = player.position.y
 	PlayerBodySystem.tick_timers(player, dt)
 	update_roaming(state, player, dt, owner_team == team, rng)
 	player.ai_rethink_timer = maxf(0.0, player.ai_rethink_timer - dt)
-	var ball_point: Array = [state.ball.position.x, state.ball.position.y]
-	var ball_distance: float = sqrt((player.position.x - (ball_point[0] as float)) * (player.position.x - (ball_point[0] as float)) + (player.position.y - (ball_point[1] as float)) * (player.position.y - (ball_point[1] as float)))  # PlaneMath.distance の展開
+	var ball_x: float = state.ball.position.x
+	var ball_y: float = state.ball.position.y
+	var ball_distance: float = sqrt((player.position.x - ball_x) * (player.position.x - ball_x) + (player.position.y - ball_y) * (player.position.y - ball_y))  # PlaneMath.distance の展開
 	var urgency: Array = _goal_urgency_for(state, team, player, context)
 	var attack_urgency: float = urgency[0] as float
 	var defense_urgency: float = urgency[1] as float
@@ -465,12 +465,18 @@ static func _move_player(state: MatchState, team: TeamState, player: PlayerState
 		PlayerBodySystem.set_movement(player, locomotion, goal_urgency > 0.34)
 		var speed: float = _speed(state, team, player, owner, owner_team)
 		var step: float = minf(distance, speed * dt)
-		var direction: Array = PlaneMath.safe_normalize([move_x, move_y])
-		player.position.set_values(player.position.x + (direction[0] as float) * step, player.position.y + (direction[1] as float) * step)
+		# distance は 1.0 超なので、PlaneMath.safe_normalize の長さ（同じ式の平方根）で割る（配列を作らない）
+		player.position.set_values(player.position.x + (move_x / distance) * step, player.position.y + (move_y / distance) * step)
 	else:
 		PlayerBodySystem.set_movement(player, "IDLE")
-	player.position.set_values((maxf(float((f[0] as float) + 10.0), minf(float((f[2] as float) - 10.0), float(player.position.x)))),
-		(maxf(float((f[1] as float) + 10.0), minf(float((f[3] as float) - 10.0), float(player.position.y)))))  # 展開: _clamp
+	# OffBallSystem.field() と同じ境界（左・上・左+幅・上+高さ）を配列なしで求める
+	var rect: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
+	var field_left: float = rect[0] as float
+	var field_top: float = rect[1] as float
+	var field_right: float = field_left + (rect[2] as float)
+	var field_bottom: float = field_top + (rect[3] as float)
+	player.position.set_values((maxf(float(field_left + 10.0), minf(float(field_right - 10.0), float(player.position.x)))),
+		(maxf(float(field_top + 10.0), minf(float(field_bottom - 10.0), float(player.position.y)))))  # 展開: _clamp
 	if PassDecisionSystem.is_keeper(player):
 		var may_leave_area: bool = body.keeper_attack_timer > 0.0 and (keeper_attack_is_safe(state, player)[0] as bool)
 		if not may_leave_area:
@@ -527,22 +533,21 @@ static func _set_target(player: PlayerState, point: Array) -> void:
 static func _decide(state: MatchState, team: TeamState, player: PlayerState, owner: PlayerState, owner_team: TeamState, context: Dictionary,
 		attack_urgency: float, defense_urgency: float, goal_urgency: float, rng: Object) -> Array:
 	var body: PlayerBodyState = player.body
-	var here: Array = PlaneMath.point_of(player.position)
 	var pending_player: Variant = state.pending_kick.get("player") if not state.pending_kick.is_empty() else null
 	if body.knockback_timer > 0.0:
 		_set_target(player, [player.position.x + body.knockback_velocity.x * 0.08, player.position.y + body.knockback_velocity.y * 0.08])
 		return ["STAGGER", "IDLE"]
 	if body.fallen_timer > 0.0 and not (player.body.z > 0.5):  # 展開: airborne
-		_set_target(player, here)
+		_set_target(player, PlaneMath.point_of(player.position))
 		return ["HOLD_POSITION", "IDLE"]
 	if body.relax_timer > 0.0:
-		_set_target(player, here)
+		_set_target(player, PlaneMath.point_of(player.position))
 		return ["SKILL_COOLDOWN_REST", "IDLE"]
 	if (player.body.slide_timer > 0.0):  # 展開: slide_active
 		_set_target(player, [player.position.x + body.slide_direction_x * 40.0, player.position.y + body.slide_direction_y * 40.0])
 		return [state.pending_kick["command"] as String if pending_player == player.identity else "SLIDE_TACKLE", "IDLE"]
 	if pending_player == player.identity:
-		_set_target(player, here)
+		_set_target(player, PlaneMath.point_of(player.position))
 		return [state.pending_kick["command"] as String, "IDLE"]
 	if (player.body.z > 0.5) and body.action_command in AIRBORNE_ACTIONS:  # 展開: airborne
 		_set_target(player, PlaneMath.point_of(body.command_target))

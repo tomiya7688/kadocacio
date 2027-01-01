@@ -187,7 +187,7 @@ static func update_stamina(player: PlayerState, dt: float) -> void:
 	if body.toughness_dynamo_timer > 0.0 and body.action_command in DYNAMO_ACTIONS:
 		drain = maxf(0.0, drain - 0.32)
 	var recovery: float = 0.0
-	if body.movement_command in ["IDLE", "WALK"] and body.action_command in StaminaRules.RECOVERY_ACTIONS:
+	if (body.movement_command == "IDLE" or body.movement_command == "WALK") and body.action_command in StaminaRules.RECOVERY_ACTIONS:
 		recovery = (0.06 + clampf(float((player.definition.normalized_stats["StaminaRecovery"] as float)), 0.0, 1.0) * 0.18) * (1.0 if body.movement_command == "IDLE" else 0.45)  # 展開: recovery_rate
 	if body.relax_timer > 0.0:
 		drain = 0.0
@@ -265,7 +265,7 @@ static func can_dash(player: PlayerState, action: String = "", emergency: bool =
 #   戻り値: [bool: 移動コマンドとして受理したらtrue]
 # }
 static func set_movement(player: PlayerState, command: String, emergency: bool = false) -> bool:
-	if not command in ["IDLE", "WALK", "DASH"]:
+	if not (command == "IDLE" or command == "WALK" or command == "DASH"):
 		return false
 	var chosen: String = command
 	if chosen == "DASH" and not can_dash(player, player.body.action_command, emergency):
@@ -424,7 +424,8 @@ static func tick_timers(player: PlayerState, dt: float) -> void:
 		body.combination_quality = 0.0
 	for table: Dictionary in [body.skill_cooldowns, body.skill_consider_cooldowns]:
 		for skill: String in table:
-			table[skill] = (table[skill] as float) - dt if (table[skill] as float) > dt else 0.0
+			var left: float = table[skill] as float
+			table[skill] = left - dt if left > dt else 0.0
 	body.action_timer = (body.action_timer - dt if body.action_timer > dt else 0.0)
 	body.technique_timer = (body.technique_timer - dt if body.technique_timer > dt else 0.0)
 	body.skill_timer = (body.skill_timer - dt if body.skill_timer > dt else 0.0)

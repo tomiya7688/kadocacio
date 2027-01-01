@@ -106,16 +106,25 @@ static func resolve(state: MatchState, rng: Object, resist_skill: Callable = Cal
 			if not player.sent_off:
 				players.append(player)
 	var touching: Dictionary = {}
-	for index: int in players.size():
-		var first: PlayerState = players[index]
-		for other_index: int in range(index + 1, players.size()):
-			var second: PlayerState = players[other_index]
-			# _resolve_pair 先頭の離隔判定（同じ式）をここで先に行い、離れた組の呼出しを省く。副作用はない。
-			var dx: float = second.position.x - first.position.x
-			var dy: float = second.position.y - first.position.y
+	var count: int = players.size()
+	# 選手の位置を倍精度の配列に写し、組の距離の判定は配列から読む（_resolve_pair が動かした後は写し直す）
+	var xs: PackedFloat64Array = PackedFloat64Array()
+	var ys: PackedFloat64Array = PackedFloat64Array()
+	xs.resize(count)
+	ys.resize(count)
+	for index: int in count:
+		xs[index] = players[index].position.x
+		ys[index] = players[index].position.y
+	for index: int in count:
+		for other_index: int in range(index + 1, count):
+			var dx: float = xs[other_index] - xs[index]
+			var dy: float = ys[other_index] - ys[index]
 			if absf(dx) >= contact_distance or absf(dy) >= contact_distance:
 				continue
-			_resolve_pair(state, rng, resist, first, second, contact_distance, field, touching)
+			_resolve_pair(state, rng, resist, players[index], players[other_index], contact_distance, field, touching)
+			for k: int in count:
+				xs[k] = players[k].position.x
+				ys[k] = players[k].position.y
 	for key: String in state.knockback_contacts.keys():
 		if not touching.has(key):
 			state.knockback_contacts.erase(key)
