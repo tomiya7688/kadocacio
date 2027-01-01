@@ -30,6 +30,7 @@ var _clock: LeagueSyncClock = null
 var _failures: PackedStringArray = []
 var _recorded: int = 0
 var _notice: String = ""
+var _kept_notice: String = ""
 var _cancelled: bool = false
 var _last_statuses: Array = []
 var _last_spawn_stats: Array = []
@@ -303,6 +304,19 @@ func was_cancelled() -> bool:
 
 
 # {
+#   責務: [notice: 代替へ落ちた時の説明を返します。shutdownや_finishの後も読めるように、締めた時に控えた値を返します]
+#   処理: [1: 計算中なら計算の部品の通知を返す; 2: 締めた後は控えた通知を返す（無ければ空）]
+#   引数: []
+#   戻り値: [String: 代替へ落ちた時の説明（無ければ空文字）]
+#   補足: [_finishが通知を要約へ移して_noticeを空にするため、締めた後の読み取りは_kept_noticeで行います]
+# }
+func notice() -> String:
+	if _pool != null:
+		return _pool.notice()
+	return _kept_notice
+
+
+# {
 #   責務: [live_statuses: 観戦中・計算中の他会場の速報の複製を返します（計算が終わった後は終わった時の速報を返します）]
 #   処理: [1: 計算中なら速報の箱から追加順に複製を返す; 2: 計算が終わっていれば残した速報の複製を返す; 3: 次の計算が始まるまで残す]
 #   引数: []
@@ -382,6 +396,7 @@ func _finish() -> void:
 		summary = "%d試合の結果を反映しました" % _recorded
 	cancelling = false
 	watching = false
+	_kept_notice = _notice
 	if not _notice.is_empty():
 		summary += "（%s）" % _notice
 		_notice = ""

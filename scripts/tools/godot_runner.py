@@ -24,6 +24,13 @@ from scripts.core.paths import PROJECT_ROOT, USER_LOG_DIR
 
 GODOT_PROJECT = PROJECT_ROOT / "godot"
 ERROR_LINE = re.compile(r"(?m)^\s*(?:SCRIPT ERROR|ERROR):")
+# 存在しない実行ファイルを意図して起動する検査が出す、Windows版Godotの子プロセス作成失敗の行だけを許します。
+# 行全体に一致させ、許す行は決まったパス（nonexistent・bin\false）と --kadocalcio-worker の引数を含むものに限ります。
+EXPECTED_MISSING_CHILD = re.compile(
+    r"(?m)^[ \t]*ERROR: Could not create child process: "
+    r"[\\/](?:nonexistent[\\/]kadocalcio-engine(?:-missing)?|bin[\\/]false)"
+    r"[ \t]+.*--kadocalcio-worker.*$"
+)
 
 
 def resolve_engine(explicit: str | None = None) -> Path:
@@ -101,13 +108,13 @@ def _output_text(value: bytes | str | None) -> str:
 
 
 # {
-#   責務: [run_checked: Godotを実行し、終了コード・エラー行・完了の印で成否を判定します]
-#   処理: [1: 実行して出力を表示します（時間切れでも途中の出力を表示してから同じ例外を投げ直します）; 2: 終了コードとエラー行を調べます; 3: 完了の印を確かめます]
-#   引数: [command: 実行する引数列; timeout: 制限時間（秒）; markers: 出力に必要な印]
+#   責務: [run_checked: Godotを実行し、終了コード・エラー行・完了の印で成否を判定します（許されたエラー行だけは除いて判定します）]
+#   処理: [1: 実行して出力を表示します（時間切れでも途中の出力を表示してから同じ例外を投げ直します）; 2: allowed_errors に一致した行を除いた出力で終了コードとエラー行を調べます; 3: 元の出力で完了の印を確かめます]
+#   引数: [command: 実行する引数列; timeout: 制限時間（秒）; markers: 出力に必要な印; allowed_errors: エラー行の判定から除く行の正規表現（Noneなら除かない）]
 #   戻り値: [int: 成功は0、失敗は非0]
 #   エラー: [subprocess.TimeoutExpired: 制限時間を超えた時（途中の出力は表示済み）]
 # }
-def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = ()) -> int:
+def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] = (), allowed_errors: re.Pattern[str] | None = None) -> int:
     """Godot can log import/script errors and still exit 0; fail on either."""
     try:
         result = subprocess.run(
@@ -120,7 +127,9 @@ def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] =
         raise
     _print_pair(result.stdout, result.stderr)
     output = result.stdout + result.stderr
-    if result.returncode or ERROR_LINE.search(output):
+    # 許すと指定された行だけをエラー判定から外します。終了コードと完了の印は元の出力で調べます。
+    error_output = allowed_errors.sub("", output) if allowed_errors is not None else output
+    if result.returncode or ERROR_LINE.search(error_output):
         return result.returncode or 1
     if any(marker not in output for marker in markers):
         print("FAIL: missing Godot completion marker")
@@ -358,7 +367,7 @@ def run_team_tuner_checks(engine: Path, project: Path, timeout: float) -> int:
 
 # {
 #   責務: [run_team_tuner_runtime_checks: 実試合の評価・裏の実行・中止の試験を行い、続けて CLI を実プロセスで起動して4種の終了コードを確かめます]
-#   処理: [1: 読み取り専用のチームファイルを選び、隔離フォルダへ入力を書く; 2: run_team_tuner_runtime_checks.gd を実行する; 3: CLIを0・2・3・4の入力で起動し、終了コードを照合する]
+#   処理: [1: 読み取り専用のチームファイルを選び、隔離フォルダへ入力を書く; 2: run_team_tuner_runtime_checks.gd を実行する（存在しない実行ファイルを起動する試験の既知のエラー行だけを許す）; 3: CLIを0・2・3・4の入力で起動し、終了コードを照合する]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
 #   戻り値: [int: 成功0、失敗時は失敗した検査の終了コード（CLIの不一致は1）]
 #   副作用: [隔離フォルダ（一時）へ入力JSONを書きます。チームファイルは読むだけです]
@@ -371,7 +380,7 @@ def run_team_tuner_runtime_checks(engine: Path, project: Path, timeout: float) -
         code = run_checked(engine_command(
             engine, project, "--headless", "--script", "res://tests/run_team_tuner_runtime_checks.gd",
             "--", "--team", str(team), "--opponent", str(opponent),
-        ), timeout, ("KADOCALCIO_TEAM_TUNER_RUNTIME:",))
+        ), timeout, ("KADOCALCIO_TEAM_TUNER_RUNTIME:",), allowed_errors=EXPECTED_MISSING_CHILD)
         if code != 0:
             return code
         return _run_team_tuner_cli_exit_checks(engine, project, timeout, root, team, opponent)
@@ -1266,7 +1275,7 @@ def run_league_match_simulator_checks(engine: Path, project: Path, timeout: floa
 
 # {
 #   責務: [run_league_parallel_checks: 裏試合の並列数・CPU割合・計算モード・他会場速報の規則をPython参照値と照合し、並列と逐次の試合結果の一致と中止・失敗の隔離を実Godotで検査する]
-#   処理: [1: Python参照値のfixtureを書き出す; 2: league_parallel_tests.gdを--oracle付きで実行する（刻み上限は検査用に短くしてあります）; 3: 終了コードを返す]
+#   処理: [1: Python参照値のfixtureを書き出す; 2: league_parallel_tests.gdを--oracle付きで実行する（刻み上限は検査用に短くしてあります。存在しない実行ファイルを起動する試験の既知のエラー行だけを許す）; 3: 終了コードを返す]
 #   引数: [engine: Godot実行ファイル; project: Godotプロジェクト; timeout: 制限時間（秒）]
 #   戻り値: [int: 検査の終了コード（成功は0）]
 # }
@@ -1277,19 +1286,19 @@ def run_league_parallel_checks(engine: Path, project: Path, timeout: float) -> i
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/league_parallel_tests.gd",
         "--", "--oracle", str(oracle),
-    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_PARALLEL_TESTS:",))
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_PARALLEL_TESTS:",), allowed_errors=EXPECTED_MISSING_CHILD)
 
 
 # {
 #   責務: [run_league_worker_process_checks: 計算用プロセスの通信・親の死亡・中止・異常終了からの回復・起動失敗の戻し・1/2/3プロセスの一致を実Godotで検査する]
-#   処理: [1: league_worker_process_tests.gdを実行する（刻み上限は検査用に短くしてあります）; 2: 終了コードを返す]
+#   処理: [1: league_worker_process_tests.gdを実行する（刻み上限は検査用に短くしてあります。起動失敗の試験の既知のエラー行だけを許す）; 2: 終了コードを返す]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 検査全体の上限秒]
 #   戻り値: [int: 全検査成功0、失敗時は非0終了コード]
 # }
 def run_league_worker_process_checks(engine: Path, project: Path, timeout: float) -> int:
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/league_worker_process_tests.gd",
-    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS:",))
+    ), max(timeout, LEAGUE_MATCH_MIN_TIMEOUT), ("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS:",), allowed_errors=EXPECTED_MISSING_CHILD)
 
 
 # {

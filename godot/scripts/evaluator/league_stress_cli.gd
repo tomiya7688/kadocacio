@@ -1,7 +1,7 @@
 # {
 #   責務: [LeagueStressCli: 90試合の負荷試験を画面つきで起動し、計測の結果を終了コードと表示・保存へ変える開発者CLIの入口です。Python版 scripts/tools/league_stress_test.py の Godot 版にあたります]
 #   処理: [1: 引数を解釈する（誤りは2）; 2: --help なら使い方を出して終える; 3: 試合数・速度・秒を下限つきで決める; 4: 保存先の誤りを起動の前に2にする; 5: dry-runなら設定だけ表示する; 6: 実行部品へ設定を渡して開始し、結果を受けて表示・保存し終了コードで終える]
-#   補足: [使い方: godot --path godot --script res://scripts/evaluator/league_stress_cli.gd -- [--matches 90] [--speed 1] [--seconds 30] [--json] [--output <ファイル> [--overwrite]] [--dry-run]。画面を使うため --headless は付けません。終了コード: 0=成功・dry-run、2=入力の誤り、3=起動の失敗・--outputの書込み失敗、4=計測の上限・未完了・試合のエラーのいずれかを含む実行]
+#   補足: [使い方: godot --path godot --script res://scripts/evaluator/league_stress_cli.gd -- [--matches 90] [--speed 1] [--seconds 30] [--json] [--output <ファイル> [--overwrite]] [--dry-run]。画面を使うため --headless は付けません。終了コード: 0=成功・dry-run、2=入力の誤り、3=起動の失敗・--outputの書込み失敗、4=計測の上限・未完了・試合のエラー・計算方式の切り替えのいずれかを含む実行]
 # }
 extends SceneTree
 
@@ -93,9 +93,9 @@ func _on_finished(summary: Dictionary) -> void:
 
 # {
 #   責務: [exit_code_for: 負荷試験の集計から終了コードを決めます（単体で検査できるように分けています）]
-#   処理: [1: 起動に失敗したら3; 2: 計測の上限・エラー・未完了の試合のいずれかがあれば4; 3: それ以外は0]
-#   引数: [summary: 負荷試験の集計]
-#   戻り値: [int: 0は成功、3は起動の失敗、4は一部の結果で終わった実行]
+#   処理: [1: 起動に失敗したら3（通知があっても3を優先）; 2: 計測の上限・エラー・未完了の試合・代替への切り替えの通知のいずれかがあれば4; 3: それ以外は0]
+#   引数: [summary: 負荷試験の集計（notice は代替の計算へ落ちた時の説明で、無ければ空）]
+#   戻り値: [int: 0は成功、3は起動の失敗、4は一部の結果で終わった実行（代替の計算へ落ちた実行を含む）]
 # }
 static func exit_code_for(summary: Dictionary) -> int:
 	if summary.has("start_error"):
@@ -104,7 +104,8 @@ static func exit_code_for(summary: Dictionary) -> int:
 	var has_errors: bool = run_errors is Array and not (run_errors as Array).is_empty()
 	var limited: bool = summary.get("measurement_limit_reached", false)
 	var unplayed: int = JsonValue.integer(summary.get("unplayed_matches", 0))
-	if limited or has_errors or unplayed > 0:
+	var notice: String = str(summary.get("notice", ""))
+	if limited or has_errors or unplayed > 0 or not notice.is_empty():
 		return CliExitCode.PARTIAL
 	return CliExitCode.SUCCESS
 
@@ -213,7 +214,7 @@ static func _plan_result(settings: Dictionary, output: String) -> Dictionary:
 
 # {
 #   責務: [_result: 負荷試験の集計を、終了コードつきの結果（CliResult）にまとめます]
-#   処理: [1: 集計の項目に message・dry_run・changed を足す; 2: 計測の上限・起動の失敗・試合の未完了・エラーを警告かエラーにする]
+#   処理: [1: 集計の項目に message・dry_run・changed を足す; 2: 計測の上限・起動の失敗・試合の未完了・代替への切り替え・エラーを警告かエラーにする]
 #   引数: [summary: 負荷試験の集計; code: 終了コード]
 #   戻り値: [Dictionary: 結果（CliResult）]
 # }
@@ -226,10 +227,13 @@ static func _result(summary: Dictionary, code: int) -> Dictionary:
 	var errors: Array = []
 	var limited: bool = summary.get("measurement_limit_reached", false)
 	var unplayed: int = JsonValue.integer(summary.get("unplayed_matches", 0))
+	var notice: String = str(summary.get("notice", ""))
 	if limited:
 		warnings.append(CliResult.issue("run", "", "measurement-limit-reached", "計測の上限時間で打ち切りました"))
 	if unplayed > 0:
 		warnings.append(CliResult.issue("run", "", "unplayed-matches", "未完了の試合があります: %d件" % unplayed))
+	if not notice.is_empty():
+		warnings.append(CliResult.issue("run", "", "worker-fallback", notice))
 	if summary.has("start_error"):
 		errors.append(CliResult.issue("run", "", "start-failed", str(summary["start_error"])))
 	var run_errors: Variant = summary.get("errors", [])
@@ -241,7 +245,7 @@ static func _result(summary: Dictionary, code: int) -> Dictionary:
 
 # {
 #   責務: [_message_for: 終了コードから結果の一文を選びます]
-#   処理: [1: 成功なら完了の文; 2: 起動の失敗なら開始できなかった文; 3: それ以外は一部の結果で終わった文]
+#   処理: [1: 成功なら完了の文; 2: 起動の失敗なら開始できなかった文; 3: それ以外は一部の結果で終わった文（計算方式の切り替えを含む）]
 #   引数: [code: 終了コード]
 #   戻り値: [String: 結果の一文]
 # }
@@ -250,7 +254,7 @@ static func _message_for(code: int) -> String:
 		return "負荷試験が終わりました"
 	if code == CliExitCode.EXECUTION:
 		return "負荷試験を始められませんでした"
-	return "負荷試験が一部の結果で終わりました（計測の上限・未完了・エラーのいずれかを含みます）"
+	return "負荷試験が一部の結果で終わりました（計測の上限・未完了・エラー・計算方式の切り替えのいずれかを含みます）"
 
 
 # {
@@ -341,7 +345,7 @@ static func _failure(rule: String, code: int, reason: String) -> Dictionary:
 # }
 static func _usage_text() -> String:
 	return "使い方: godot --path godot --script res://scripts/evaluator/league_stress_cli.gd -- [--matches 90] [--speed 1] [--seconds 30] [--json] [--output <ファイル> [--overwrite]] [--dry-run]\n" \
-		+ "終了コード: 0=成功・dry-run、2=入力の誤り、3=起動の失敗・--outputの書込み失敗、4=計測の上限・未完了・試合のエラーを含む実行"
+		+ "終了コード: 0=成功・dry-run、2=入力の誤り、3=起動の失敗・--outputの書込み失敗、4=計測の上限・未完了・試合のエラー・計算方式の切り替えを含む実行"
 
 
 # {

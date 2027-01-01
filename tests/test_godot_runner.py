@@ -72,6 +72,67 @@ class GodotRunnerTests(unittest.TestCase):
             with self.subTest(code=code, stdout=stdout, stderr=stderr), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
                 self.assertEqual(runner.run_checked(["engine"], 5, markers), expected)
 
+    # {
+    #   責務: [test_expected_missing_child_line_is_allowed_only_when_requested: 存在しない実行ファイルの子プロセス作成失敗の行だけを、allowed_errors指定時に限って許すことを確かめる]
+    #   処理: [1: 許す3種の行が既定では失敗し、指定時には成功することを確かめる; 2: 許さない行（別のパス・別のERRORの同居・終了コード非0・印の不足・パスの続きの違い）は指定時も失敗することを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_expected_missing_child_line_is_allowed_only_when_requested(self):
+        prefix = "ERROR: Could not create child process: "
+        worker = ' --headless --path D:/a/x/godot -- --kadocalcio-worker "--kind=team_tuner"'
+        allowed_lines = (
+            prefix + "\\nonexistent\\kadocalcio-engine-missing" + worker,
+            prefix + "\\nonexistent\\kadocalcio-engine" + worker,
+            prefix + "\\bin\\false" + worker,
+            prefix + "/nonexistent/kadocalcio-engine-missing" + worker,
+            prefix + "\\nonexistent\\kadocalcio-engine-missing" + worker + "\r\n",
+        )
+        for line in allowed_lines:
+            with self.subTest(line=line):
+                completed = subprocess.CompletedProcess([], 0, "READY\n", line + "\n")
+                with patch.object(runner.subprocess, "run", return_value=completed):
+                    self.assertEqual(runner.run_checked(["engine"], 5, ("READY",)), 1)
+                    self.assertEqual(runner.run_checked(["engine"], 5, ("READY",), allowed_errors=runner.EXPECTED_MISSING_CHILD), 0)
+        rejected = (
+            ("別の実在しそうなパス", 0, "", prefix + "\\Program Files\\Godot\\godot.exe" + worker),
+            ("パスの続きの文字が違う", 0, "", prefix + "\\nonexistent\\kadocalcio-engine-other" + worker),
+            ("改行をまたぐ", 0, "", prefix + "\\nonexistent\\kadocalcio-engine-missing\n--kadocalcio-worker"),
+            ("SCRIPT ERROR との同居", 0, "SCRIPT ERROR: type failure", prefix + "\\bin\\false" + worker),
+            ("別の ERROR との同居", 0, "", prefix + "\\bin\\false" + worker + "\nERROR: failed import"),
+            ("終了コード非0", 3, "", prefix + "\\bin\\false" + worker),
+        )
+        for name, code, stdout, stderr in rejected:
+            with self.subTest(name=name), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
+                self.assertNotEqual(runner.run_checked(["engine"], 5, (), allowed_errors=runner.EXPECTED_MISSING_CHILD), 0)
+        with self.subTest(name="完了の印が不足"), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", allowed_lines[0])):
+            self.assertEqual(runner.run_checked(["engine"], 5, ("READY",), allowed_errors=runner.EXPECTED_MISSING_CHILD), 1)
+
+    # {
+    #   責務: [test_missing_child_allowance_is_passed_only_to_three_checks: 許す指定が3つの検査の呼び出しだけに渡り、他の検査には渡らないことを確かめる]
+    #   処理: [1: run_checked を差し替えて3つの検査と他の検査を呼ぶ; 2: 各呼び出しの allowed_errors の有無を照合する]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_missing_child_allowance_is_passed_only_to_three_checks(self):
+        allowed = runner.EXPECTED_MISSING_CHILD
+        with patch.object(runner, "run_checked", return_value=0) as checked, patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=Path("oracle")), patch.object(runner, "_run_team_tuner_cli_exit_checks", return_value=0):
+            runner.run_team_tuner_checks(Path("engine"), Path("project"), 5)
+            self.assertIsNone(checked.call_args_list[0].kwargs.get("allowed_errors"))
+            self.assertIs(checked.call_args_list[1].kwargs.get("allowed_errors"), allowed)
+        with patch.object(runner, "run_checked", return_value=0) as checked, patch.object(runner, "_run_team_tuner_cli_exit_checks", return_value=0), patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=Path("oracle")):
+            runner.run_team_tuner_runtime_checks(Path("engine"), Path("project"), 5)
+            self.assertIs(checked.call_args.kwargs.get("allowed_errors"), allowed)
+        with patch.object(runner, "run_checked", return_value=0) as checked, patch("scripts.tools.godot_league_parallel_fixture.write_fixture", return_value=Path("oracle")):
+            runner.run_league_parallel_checks(Path("engine"), Path("project"), 5)
+            self.assertIs(checked.call_args.kwargs.get("allowed_errors"), allowed)
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            runner.run_league_worker_process_checks(Path("engine"), Path("project"), 5)
+            self.assertIs(checked.call_args.kwargs.get("allowed_errors"), allowed)
+        with patch("scripts.tools.godot_league_match_fixture.write_fixture", return_value=Path("oracle")), patch.object(runner, "run_checked", return_value=0) as checked:
+            runner.run_league_match_simulator_checks(Path("engine"), Path("project"), 5)
+            self.assertIsNone(checked.call_args.kwargs.get("allowed_errors"))
+
     def test_checks_every_script_but_not_generated_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)

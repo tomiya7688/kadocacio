@@ -24,7 +24,7 @@ ver num.num.num
 
 ver 0.7.149
 
-裏試合・AI評価・チームチューナーを別プロセスで計算し、AI評価・再現確認・リーグ長時間評価のCLIをGodotで使えるようにしました
+裏試合・AI評価・チームチューナーを別プロセスで計算し、AI評価・再現確認・リーグ長時間評価のCLIをGodotで使えるようにしました。通常の入口（run_game.bat）をGodot版へ切り替え、アイコンを付けました
 
 公開前の点検で見つけた次の不具合も直しました
 
@@ -33,6 +33,38 @@ ver 0.7.149
 - リーグ評価CLIが書き込みの失敗を成功として終える、再開した時に記録の行が重なる、--step-limit で上書きできない
 
 追加したファイル
+
+- godot/icon.ico
+
+  Windows用の実行ファイルのアイコン
+
+- godot/icon.svg
+
+  自作のアプリのアイコン
+
+- godot/icon.svg.import
+
+  アイコンの取り込み設定
+
+- run_game_python.bat
+
+  旧版（Python/Pygame）の起動口
+
+- scripts/tools/start_godot_game.ps1
+
+  固定版のGodotを用意し（無ければ公式から取得して照合）、Godot版のゲームを起動します
+
+- scripts/tools/godot_league_stress_fixture.py
+
+  90試合の負荷試験の検査に使う、Python版の基準値を作ります
+
+- tests/test_godot_game_entry.py
+
+  通常の入口と旧版の入口の試験
+
+- tests/test_godot_league_stress_fixture.py
+
+  負荷試験の基準値の試験
 
 - doc/Godotリーグ評価CLI.md
 
@@ -555,6 +587,42 @@ ver 0.7.149
   引き継ぎを知らせる入力フックの試験
 
 変更したファイル
+
+- .github/workflows/windows-smoke.yml
+
+  最後に run_game.bat -Check で起動を確かめます
+
+- .gitignore
+
+  取得したGodotの置き場所を除外します
+
+- AGENTS.md
+
+  起動の入口を更新しました
+
+- README.md
+
+  起動の方法をGodot版に合わせました
+
+- doc/Godot配布.md
+
+  入口の切替、旧版へ戻す方法、アイコンを追記しました
+
+- doc/Godot移行.md
+
+  #142 と #143 の進み具合を更新しました
+
+- godot/README.md
+
+  今の状態に合わせました
+
+- godot/project.godot
+
+  アイコンを設定しました
+
+- run_game.bat
+
+  Godot版を起動するようにしました
 
 - .github/workflows/godot-bootstrap.yml
 

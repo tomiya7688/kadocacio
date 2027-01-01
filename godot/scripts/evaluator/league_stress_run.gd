@@ -213,13 +213,15 @@ func _finish(timed_out: bool) -> void:
 
 
 # {
-#   責務: [_summary: 試合の集計と計測の要約を作ります]
-#   処理: [1: 試合の記録を数える; 2: 裏の試合の進んだ分と結果の文を集める; 3: フレーム時間を要約する; 4: 実行の情報と測れなかった項目を入れる]
+#   責務: [_summary: 試合の集計と計測の要約を作ります（代替の計算へ落ちた説明も含めます）]
+#   処理: [1: 試合の記録を数える; 2: 裏の試合の進んだ分と結果の文を集める; 3: フレーム時間を要約する; 4: 代替への切り替えの説明を控えた通知から読む（進行が無ければ空）; 5: 実行の情報と測れなかった項目を入れる]
 #   引数: [timed_out: 計測の上限で打ち切ったか]
-#   戻り値: [Dictionary: Python版と同じキーに、workers・display・children・visible_game_seconds・headless_game_minutes_total・main_rss_kb・scores・unmeasuredなどを加えたもの]
+#   戻り値: [Dictionary: Python版と同じキーに、workers・display・children・visible_game_seconds・headless_game_minutes_total・main_rss_kb・scores・notice・unmeasuredなどを加えたもの]
+#   補足: [終わりの_finishは計算を締めた後にこれを呼ぶため、通知はbatch.notice（締めた時に控えた値）から読みます]
 # }
 func _summary(timed_out: bool) -> Dictionary:
 	var fixtures: Array = _fixtures()
+	var notice: String = _progress.batch.notice() if _progress != null else ""
 	var played_count: int = 0
 	var rendered: int = 0
 	var scores: Dictionary = {}
@@ -265,6 +267,7 @@ func _summary(timed_out: bool) -> Dictionary:
 		"headless_game_minutes_total": total_minutes,
 		"main_rss_kb": _main_rss_kb(),
 		"scores": scores,
+		"notice": notice,
 		"unmeasured": {"draw_time": UNMEASURED_DRAW, "match_update_time": UNMEASURED_MATCH_UPDATE, "league_poll_time": UNMEASURED_LEAGUE_POLL},
 	}
 	if not _start_error.is_empty():

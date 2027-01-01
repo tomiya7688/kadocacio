@@ -15,7 +15,7 @@ var _failures: int = 0
 
 # {
 #   責務: [_initialize: fixtureを読み、各検査を順に行って完了マーカーを出します]
-#   処理: [1: --oracle を読む; 2: 集計の式を照合する; 3: 対戦表の並びを照合する; 4: 終了コードを照合する; 5: 引数の解釈を照合する; 6: 常駐メモリの読みを照合する; 7: 出力ファイルの置換と新規書込みを照合する; 8: JSONのASCII化を照合する; 9: 件数を出して終える]
+#   処理: [1: --oracle を読む; 2: 集計の式を照合する; 3: 対戦表の並びを照合する; 4: 終了コードを照合する; 5: 代替への切り替えの通知を照合する; 6: 引数の解釈を照合する; 7: 常駐メモリの読みを照合する; 8: 出力ファイルの置換と新規書込みを照合する; 9: JSONのASCII化を照合する; 10: 件数を出して終える]
 #   引数: []
 #   戻り値: [void: 完了時に終了コードを設定して終了します]
 # }
@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_check_timing(oracle)
 	_check_fixtures(oracle)
 	_check_exit_codes()
+	_check_worker_fallback()
 	_check_arguments()
 	_check_process_memory()
 	_check_output_files()
@@ -90,7 +91,7 @@ func _check_fixtures(oracle: Dictionary) -> void:
 
 # {
 #   責務: [_check_exit_codes: 集計から終了コード（0・3・4）を決める規則を単体の例で照合します]
-#   処理: [1: 起動の失敗・計測の上限・エラー・未完了・正常の例を作る; 2: exit_code_for の結果を期待値と比べる]
+#   処理: [1: 起動の失敗・計測の上限・エラー・未完了・代替への切り替え・正常の例を作る; 2: exit_code_for の結果を期待値と比べる]
 #   引数: []
 #   戻り値: [void: 照合の結果を数えます]
 # }
@@ -98,9 +99,12 @@ func _check_exit_codes() -> void:
 	var cli: Script = load(CLI_SCRIPT) as Script
 	var cases: Array = [
 		[{"start_error": "起動できません", "errors": []}, 3, "起動の失敗は3"],
+		[{"start_error": "起動できません", "errors": [], "notice": "代替へ落ちました"}, 3, "起動の失敗は通知があっても3"],
 		[{"measurement_limit_reached": true, "unplayed_matches": 0, "errors": []}, 4, "計測の上限は4"],
 		[{"measurement_limit_reached": false, "unplayed_matches": 0, "errors": ["試合のエラー"]}, 4, "試合のエラーは4"],
 		[{"measurement_limit_reached": false, "unplayed_matches": 2, "errors": []}, 4, "未完了の試合は4"],
+		[{"measurement_limit_reached": false, "unplayed_matches": 0, "errors": [], "notice": "代替へ落ちました"}, 4, "代替への切り替えは4"],
+		[{"measurement_limit_reached": false, "unplayed_matches": 0, "errors": [], "notice": ""}, 0, "通知が空文字なら0"],
 		[{"measurement_limit_reached": false, "unplayed_matches": 0, "errors": []}, 0, "正常は0"],
 	]
 	for case_value: Variant in cases:
@@ -108,6 +112,40 @@ func _check_exit_codes() -> void:
 		var expected_code: int = item[1]
 		var actual_code: int = cli.call("exit_code_for", item[0])
 		_expect(actual_code == expected_code, "終了コード: " + str(item[2]))
+
+
+# {
+#   責務: [_check_worker_fallback: 代替へ落ちた通知が警告と文言に入ること、締めた後も通知が残ること、進行が無い時は空文字になることを確かめます]
+#   処理: [1: 通知つきの集計から結果を作り、警告 worker-fallback と終了コード4を照合する; 2: 4の文言に計算方式の切り替えが入ることを照合する; 3: 締めた後の裏の計算の部品が通知を残すことを照合する; 4: 進行の無い要約の notice が空文字であることを照合する]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+#   補足: [実際の代替スレッドは起動せず、部品の通知を直接設定します（子プロセスの起動失敗はWindowsでERRORを出すため）]
+# }
+func _check_worker_fallback() -> void:
+	var cli: Script = load(CLI_SCRIPT) as Script
+	var notice: String = "計算用プロセスを起動できないため、1本のスレッドで計算しました"
+	var noticed: Dictionary = {"measurement_limit_reached": false, "unplayed_matches": 0, "errors": [], "notice": notice}
+	var code: int = cli.call("exit_code_for", noticed)
+	var result: Dictionary = cli.call("_result", noticed, code) as Dictionary
+	var payload: Dictionary = result["payload"] as Dictionary
+	var found: bool = false
+	for issue_value: Variant in payload["warnings"] as Array:
+		var issue: Dictionary = issue_value as Dictionary
+		if str(issue["rule"]) == "worker-fallback" and str(issue["reason"]) == notice:
+			found = true
+	_expect(found, "代替への切り替えは警告 worker-fallback になる")
+	var result_code: int = result["exit_code"]
+	_expect(result_code == 4, "代替への切り替えの結果は終了コード4")
+	var message: String = str(cli.call("_message_for", 4))
+	_expect(message.contains("計算方式の切り替え"), "終了コード4の文に計算方式の切り替えが入る")
+	var batch: LeagueMatchBatch = LeagueMatchBatch.new(LeagueSeasonState.new(), Callable())
+	batch.set("_notice", notice)
+	batch.call("_finish")
+	_expect(batch.notice() == notice, "締めた後も代替の通知を読める")
+	var run: LeagueStressRun = LeagueStressRun.new()
+	var idle: Dictionary = run.call("_summary", false) as Dictionary
+	_expect(str(idle.get("notice", "未設定")) == "", "進行が無い時の要約の notice は空文字")
+	run.free()
 
 
 # {
