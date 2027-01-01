@@ -84,13 +84,13 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 		var ball_control: float
 		var vulnerable_bonus: float
 		if owner_body.action_command == "TRAP" or owner_body.technique_command == "TRAP":
-			ball_control = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "TrapTechnique"))
+			ball_control = PlayerBodySystem.effective_stat(owner, owner.ns_TrapTechnique)
 			vulnerable_bonus = 1.18
 		else:
-			var dribble_control: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "DribbleTechnique"))
+			var dribble_control: float = PlayerBodySystem.effective_stat(owner, owner.ns_DribbleTechnique)
 			var body_control: float = PhysicalRules.dribble_protection(
-				PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "DribblePhysical")),
-				PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PhysicalPlayQuality")))
+				PlayerBodySystem.effective_stat(owner, owner.ns_DribblePhysical),
+				PlayerBodySystem.effective_stat(owner, owner.ns_PhysicalPlayQuality))
 			ball_control = dribble_control * 0.68 + body_control * 0.32
 			vulnerable_bonus = 1.0
 			if owner_body.roulette_timer > 0.0:
@@ -100,7 +100,7 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 				ball_control = clampf(ball_control + 0.30, 0.0, 1.35)
 				vulnerable_bonus *= 0.76
 			if owner_body.post_play_timer > 0.0:
-				ball_control = clampf(ball_control + PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "DribblePhysical")) * 0.26, 0.0, 1.35)
+				ball_control = clampf(ball_control + PlayerBodySystem.effective_stat(owner, owner.ns_DribblePhysical) * 0.26, 0.0, 1.35)
 				vulnerable_bonus *= 0.84
 			if owner_body.razor_dribble_timer > 0.0:
 				ball_control = clampf(ball_control + 0.38, 0.0, 1.35)
@@ -114,12 +114,12 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 				and SLIDE_START_MIN_DISTANCE < distance and distance < SLIDE_START_MAX_DISTANCE \
 				and PlayerBodySystem.can_use_intense_action(defender):
 			var closing_speed: float = PlaneMath.length(PlaneMath.sub(PlaneMath.point_of(defender.velocity), PlaneMath.point_of(owner.velocity)))
-			var steal_start: float = PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "StealTechnique"))
+			var steal_start: float = PlayerBodySystem.effective_stat(defender, defender.ns_StealTechnique)
 			var intelligence: float = PlayerBodySystem.effective_intelligence(defender)
 			var attacking_progress: float = clampf(PassDecisionSystem.team_progress(owner.direction, owner.position.x), 0.0, 1.0)
 			var goal_danger: float = clampf((attacking_progress - 0.58) / 0.32, 0.0, 1.0)
 			var utility: float = IntelligenceRules.slide_tackle_utility(distance, closing_speed, steal_start, ball_control,
-				PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "SafePlay")), intelligence, goal_danger, rng)
+				PlayerBodySystem.effective_stat(defender, defender.ns_SafePlay), intelligence, goal_danger, rng)
 			if (rng.call("random") as float) < IntelligenceRules.slide_start_probability(utility, dt) \
 					and PlayerBodySystem.start_slide(defender, owner.position.x, owner.position.y):
 				PlayerBodySystem.spend_stamina(defender, "SLIDE_TACKLE")
@@ -133,8 +133,8 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 		var killer_slide: bool = false
 		if use_slide and body.skill_command == "IDLE":
 			var killer_execution: float = IntelligenceRules.blended_judgment(
-				PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "StealTechnique")) * 0.55
-				+ PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "PhysicalPlayQuality")) * 0.45,
+				PlayerBodySystem.effective_stat(defender, defender.ns_StealTechnique) * 0.55
+				+ PlayerBodySystem.effective_stat(defender, defender.ns_PhysicalPlayQuality) * 0.45,
 				PlayerBodySystem.effective_intelligence(defender), 0.70)
 			killer_slide = SkillSystem.try_activate(state, defender, POWER_SLIDE,
 				0.40 + clampf((SLIDE_TACKLE_REACH - distance) / maxf(1.0, SLIDE_TACKLE_REACH), 0.0, 0.34), killer_execution, rng, 0.76)
@@ -148,8 +148,8 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 			var foul_closing: float = PlaneMath.length(PlaneMath.sub(PlaneMath.point_of(defender.velocity), PlaneMath.point_of(owner.velocity)))
 			var dangerousness: float = clampf(0.55 + foul_closing / 440.0 + (0.16 if PlayerBodySystem.airborne(owner) else 0.0), 0.48, 1.30)
 			var foul_probability: float = PhysicalRules.foul_chance(
-				PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "SafePlay")), dangerousness,
-				PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "PhysicalPlayQuality")))
+				PlayerBodySystem.effective_stat(defender, defender.ns_SafePlay), dangerousness,
+				PlayerBodySystem.effective_stat(defender, defender.ns_PhysicalPlayQuality))
 			if (rng.call("random") as float) < foul_probability:
 				FoulSystem.call_foul(state, defender, owner, dangerousness, rng)
 				return
@@ -161,7 +161,7 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 			PlayerBodySystem.set_movement(defender, "WALK")
 		var press: float = PassDecisionSystem.team_of(state, defender).tactical_settings(defender)["press"] as float
 		var tackle_factor: float = 1.0 if use_slide else 0.58
-		var steal: float = PlayerBodySystem.effective_stat(defender, PlayerBodySystem.stat(defender, "StealTechnique"))
+		var steal: float = PlayerBodySystem.effective_stat(defender, defender.ns_StealTechnique)
 		var owner_is_dribbling: bool = owner_body.action_command in DRIBBLING_ACTIONS
 		if not use_slide and owner_is_dribbling and distance < 21.0 and body.skill_command == "IDLE":
 			var marking_execution: float = IntelligenceRules.blended_judgment(steal, PlayerBodySystem.effective_intelligence(defender), 0.68)
@@ -214,15 +214,15 @@ static func choose_slide_kick(state: MatchState, player: PlayerState, rng: Objec
 	var right: float = left + (field[2] as float)
 	var goal_x: float = right if player.direction == 1 else left
 	var distance_to_goal: float = absf(goal_x - player.position.x)
-	var shooting: float = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShootingTechnique"))
+	var shooting: float = PlayerBodySystem.effective_stat(player, player.ns_ShootingTechnique)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	var shooting_decision: float = IntelligenceRules.blended_judgment(shooting, intelligence, 0.70)
 	var shot_limit: float = 150.0 + shooting_decision * 112.0 \
-		+ KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShotPower"))) * shooting_decision * 52.0
+		+ KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(player, player.ns_ShotPower)) * shooting_decision * 52.0
 	var shot_situation: float = clampf(1.0 - distance_to_goal / maxf(1.0, shot_limit), 0.0, 1.0)
 	var sliding_shot: bool = distance_to_goal <= shot_limit \
 		and SkillSystem.try_activate(state, player, SLIDE_FINISH, 0.42 + shot_situation * 0.58,
-			(shooting + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "ShotAccuracy"))) * 0.5, rng, 0.62)
+			(shooting + PlayerBodySystem.effective_stat(player, player.ns_ShotAccuracy)) * 0.5, rng, 0.62)
 	if sliding_shot:
 		if shoot(state, player, rng):
 			body.last_slide_kick = "スライドフィニッシュ"
@@ -232,7 +232,7 @@ static func choose_slide_kick(state: MatchState, player: PlayerState, rng: Objec
 	var chosen: Dictionary = PassDecisionSystem.choose_pass_target(state, player, team.tactical_settings(player)["pass_forward"] as float, rng)
 	var target: PlayerState = chosen["target"] as PlayerState
 	var passing_decision: float = IntelligenceRules.blended_judgment(
-		PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PassingTechnique")), intelligence, 0.70)
+		PlayerBodySystem.effective_stat(player, player.ns_PassingTechnique), intelligence, 0.70)
 	var nearest: float = INF
 	for opponent: PlayerState in (state.away if team == state.home else state.home).players:
 		nearest = minf(nearest, PlaneMath.distance(PlaneMath.point_of(opponent.position), PlaneMath.point_of(player.position)))
@@ -260,8 +260,8 @@ static func choose_shot_skill(state: MatchState, owner: PlayerState, rng: Object
 	var goal_x: float = right if owner.direction == 1 else left
 	var distance: float = absf(goal_x - owner.position.x)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
-	var shooting: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShootingTechnique"))
-	var accuracy: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShotAccuracy"))
+	var shooting: float = PlayerBodySystem.effective_stat(owner, owner.ns_ShootingTechnique)
+	var accuracy: float = PlayerBodySystem.effective_stat(owner, owner.ns_ShotAccuracy)
 	var options: Dictionary = {"SHOOT": 0.48}
 	if SkillSystem.holds(owner, ARC_CURVE):
 		var angle: float = clampf(absf(owner.position.y - center_y) / 250.0, 0.0, 1.0)

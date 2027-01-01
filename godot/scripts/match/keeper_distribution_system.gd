@@ -23,7 +23,7 @@ static func choose_target(state: MatchState, keeper: PlayerState, prefer_long: b
 	if candidates.is_empty():
 		return null
 	var opponents: Array[PlayerState] = PassDecisionSystem.opponents_of(state, keeper)
-	var passing: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassingTechnique"))
+	var passing: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassingTechnique)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(keeper)
 	var keeper_point: Array = PlaneMath.point_of(keeper.position)
 	var best: PlayerState = null
@@ -82,8 +82,8 @@ static func distribute(state: MatchState, keeper: PlayerState, rng: Object, coun
 	var keeper_point: Array = PlaneMath.point_of(keeper.position)
 	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, keeper):
 		nearest_pressure = minf(nearest_pressure, PlaneMath.distance(keeper_point, PlaneMath.point_of(opponent.position)))
-	var passing: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassingTechnique"))
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassPower")))
+	var passing: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassingTechnique)
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(keeper, keeper.ns_PassPower))
 	var held: bool = state.ball.last_keeper_response == "CATCH"
 	var short_distance: float = PlaneMath.distance(keeper_point, PlaneMath.point_of(short_target.position)) if short_target != null else 999.0
 	var long_distance: float = PlaneMath.distance(keeper_point, PlaneMath.point_of(long_target.position)) if long_target != null else 0.0
@@ -125,8 +125,8 @@ static func release_throw(state: MatchState, keeper: PlayerState, target: Player
 	var keeper_point: Array = PlaneMath.point_of(keeper.position)
 	var target_point: Array = PlaneMath.point_of(target.position)
 	var distance: float = PlaneMath.distance(keeper_point, target_point)
-	var passing: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassingTechnique"))
-	var accuracy: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassAccuracy"))
+	var passing: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassingTechnique)
+	var accuracy: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassAccuracy)
 	var destination: Array = PlaneMath.add(target_point, [direction_x * minf(42.0, distance * 0.12), 0.0])
 	var direction: Array = PlaneMath.safe_normalize(PlaneMath.sub(destination, keeper_point))
 	var perpendicular: Array = [-(direction[1] as float), direction[0] as float]
@@ -170,8 +170,8 @@ static func release_punt(state: MatchState, keeper: PlayerState, target: PlayerS
 	var distance: float = PlaneMath.distance(PlaneMath.point_of(keeper.position), PlaneMath.point_of(target.position))
 	var ball: BallState = state.ball
 	var direction: Array = PlaneMath.safe_normalize([ball.velocity.x, ball.velocity.y])
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassPower")))
-	var passing: float = PlayerBodySystem.effective_stat(keeper, PlayerBodySystem.stat(keeper, "PassingTechnique"))
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(keeper, keeper.ns_PassPower))
+	var passing: float = PlayerBodySystem.effective_stat(keeper, keeper.ns_PassingTechnique)
 	var speed: float = clampf(315.0 + kick_output * 170.0 + distance * 0.055, 330.0, 590.0)
 	var vertical: float = clampf(112.0 + kick_output * 62.0 + passing * 25.0 + distance * 0.030, 120.0, 218.0)
 	ball.velocity.set_values((direction[0] as float) * speed, (direction[1] as float) * speed, vertical)

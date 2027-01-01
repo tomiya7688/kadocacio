@@ -45,7 +45,7 @@ static func call_foul(state: MatchState, offender: PlayerState, victim: PlayerSt
 		restart_spot.set_values(
 			(field["right"] as float) - PENALTY_SPOT_DISTANCE if victim_team.direction == 1 else (field["left"] as float) + PENALTY_SPOT_DISTANCE,
 			field["center_y"] as float)
-	var card: String = PhysicalRules.choose_card(PlayerBodySystem.effective_stat(offender, PlayerBodySystem.stat(offender, "SafePlay")), dangerousness, rng)
+	var card: String = PhysicalRules.choose_card(PlayerBodySystem.effective_stat(offender, offender.ns_SafePlay), dangerousness, rng)
 	if card == "YELLOW":
 		offender.yellow_cards += 1
 		if offender.yellow_cards >= 2:
@@ -78,11 +78,11 @@ static func call_foul(state: MatchState, offender: PlayerState, victim: PlayerSt
 			continue
 		var score: float
 		if restart_type == "PENALTY_KICK":
-			score = PlayerBodySystem.stat(player, "PenaltyKickSkill")
+			score = player.ns_PenaltyKickSkill
 		else:
 			var dx: float = player.position.x - spot.x
 			var dy: float = player.position.y - spot.y
-			score = PlayerBodySystem.stat(player, "FreeKickSkill") - sqrt(dx * dx + dy * dy) / 4000.0
+			score = player.ns_FreeKickSkill - sqrt(dx * dx + dy * dy) / 4000.0
 		if score > best:
 			best = score
 			taker = player

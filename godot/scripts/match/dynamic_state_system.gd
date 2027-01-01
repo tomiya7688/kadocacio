@@ -122,7 +122,7 @@ static func _update_tactic(team: TeamState, player: PlayerState, score_delta: in
 #   副作用: [confidence・tactical_loyalty・aggressiveness・zone_awareness・position_awarenessと戦術係数キャッシュを更新します]
 # }
 static func _update_mood(_state: MatchState, team: TeamState, player: PlayerState, score_delta: int, late_match: float, has_ball: bool) -> void:
-	var confidence_target: float = _clamp(PlayerBodySystem.stat(player, "Confidence") + score_delta * 0.035 + (0.018 if has_ball else -0.006), 0.05, 0.98)
+	var confidence_target: float = _clamp(player.ns_Confidence + score_delta * 0.035 + (0.018 if has_ball else -0.006), 0.05, 0.98)
 	player.confidence += (confidence_target - player.confidence) * 0.012
 	var loyalty_target: float = player.definition.tactical_discipline
 	loyalty_target += _clamp(score_delta * late_match * 0.06, -0.18, 0.14)
@@ -155,8 +155,8 @@ static func _update_mood(_state: MatchState, team: TeamState, player: PlayerStat
 static func _update_alertness(state: MatchState, player: PlayerState, opponent_team: TeamState, rng: Object) -> void:
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	for opponent: PlayerState in opponent_team.players:
-		var threat: float = PlayerBodySystem.stat(opponent, "ShootingTechnique") * 0.24 + PlayerBodySystem.stat(opponent, "ShotPower") * 0.16 \
-			+ PlayerBodySystem.stat(opponent, "PassingTechnique") * 0.17 + PlayerBodySystem.stat(opponent, "DribbleTechnique") * 0.18 \
+		var threat: float = opponent.ns_ShootingTechnique * 0.24 + opponent.ns_ShotPower * 0.16 \
+			+ opponent.ns_PassingTechnique * 0.17 + opponent.ns_DribbleTechnique * 0.18 \
 			+ opponent.confidence * 0.12 \
 			+ PassDecisionSystem.team_progress(opponent_team.direction, opponent.position.x) * 0.13
 		if state.ball.owner == opponent:

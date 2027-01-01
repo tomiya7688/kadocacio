@@ -206,7 +206,7 @@ static func _team_context(state: MatchState, team: TeamState, outfield: Array, o
 			if owner != null and owner_team != team:
 				alert = (player.alertness.get(owner.identity, 0.50) as float) * 74.0
 			keys.append(PlaneMath.distance(PlaneMath.point_of(player.position), ball_point)
-				/ maxf(0.55, 0.72 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed")) * 0.58)
+				/ maxf(0.55, 0.72 + PlayerBodySystem.effective_stat(player, player.ns_DashSpeed) * 0.58)
 				- PlayerBodySystem.behavior(player, "pressing") * 92.0 - alert)
 		pressure_order = OffBallSystem.stable_sort(outfield, keys)
 		var anchor: Array = PlaneMath.point_of(owner.position) if owner != null else ball_point
@@ -285,16 +285,16 @@ static func _goal_urgency_for(state: MatchState, team: TeamState, player: Player
 # }
 static func _goal_rush_score(candidate: PlayerState, ball_point: Array, attacking_urgency: float, defending_urgency: float) -> float:
 	var arrival: float = PlaneMath.distance(PlaneMath.point_of(candidate.position), ball_point) / maxf(45.0,
-		movement_speed("DASH", PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "DashSpeed"))))
+		movement_speed("DASH", PlayerBodySystem.effective_stat(candidate, candidate.ns_DashSpeed)))
 	var specialist: float
 	var role_bonus: float
 	var candidate_role: String = OffBallSystem.role(candidate)
 	if defending_urgency >= attacking_urgency:
 		specialist = PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.behavior(candidate, "shot_blocking")) * 0.52 \
-			+ PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "StealTechnique")) * 0.48
+			+ PlayerBodySystem.effective_stat(candidate, candidate.ns_StealTechnique) * 0.48
 		role_bonus = 0.22 if candidate_role == "DF" else (0.08 if candidate_role == "MF" else 0.0)
 	else:
-		specialist = PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "ShootingTechnique")) * 0.58 \
+		specialist = PlayerBodySystem.effective_stat(candidate, candidate.ns_ShootingTechnique) * 0.58 \
 			+ PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.behavior(candidate, "goal_poaching")) * 0.42
 		role_bonus = 0.22 if candidate_role == "FW" else (0.09 if candidate_role == "MF" else 0.0)
 	var judgment: float = IntelligenceRules.blended_judgment(specialist, PlayerBodySystem.effective_intelligence(candidate), 0.68)
@@ -317,7 +317,7 @@ static func _intercept_targets(state: MatchState, team: TeamState, outfield: Arr
 	var candidates: Array = []
 	var keys: Array = []
 	for candidate: PlayerState in outfield:
-		var interception: float = PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.stat(candidate, "PassInterception"))
+		var interception: float = PlayerBodySystem.effective_stat(candidate, candidate.ns_PassInterception)
 		var intelligence: float = PlayerBodySystem.effective_intelligence(candidate)
 		var behavior: float = PlayerBodySystem.effective_stat(candidate, PlayerBodySystem.behavior(candidate, "interception"))
 		var reading: float = IntelligenceRules.blended_judgment(interception * 0.62 + behavior * 0.38, intelligence, 0.70)
@@ -347,7 +347,7 @@ static func _try_fortress(state: MatchState, team: TeamState, outfield: Array, b
 	for player: PlayerState in outfield:
 		if not SkillSystem.holds(player, FORTRESS_BLOCK) or (player.body.skill_cooldowns.get(FORTRESS_BLOCK, 0.0) as float) > 0.0 or player.body.skill_command != "IDLE":
 			continue
-		var value: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PhysicalPlayQuality")),
+		var value: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, player.ns_PhysicalPlayQuality),
 			PlayerBodySystem.effective_intelligence(player), 0.52)
 		if caller == null or value > best:
 			caller = player
@@ -356,8 +356,8 @@ static func _try_fortress(state: MatchState, team: TeamState, outfield: Array, b
 		return
 	var defensive_danger: float = OffBallSystem._clamp((0.62 - ball_progress) / 0.50, 0.0, 1.0)
 	var execution: float = IntelligenceRules.blended_judgment(
-		(PlayerBodySystem.effective_stat(caller, PlayerBodySystem.stat(caller, "StealTechnique"))
-			+ PlayerBodySystem.effective_stat(caller, PlayerBodySystem.stat(caller, "PhysicalPlayQuality"))) * 0.5,
+		(PlayerBodySystem.effective_stat(caller, caller.ns_StealTechnique)
+			+ PlayerBodySystem.effective_stat(caller, caller.ns_PhysicalPlayQuality)) * 0.5,
 		PlayerBodySystem.effective_intelligence(caller), 0.64)
 	var activated: bool = SkillSystem.try_activate(state, caller, FORTRESS_BLOCK, 0.22 + defensive_danger * 0.66, execution, rng, 3.2)
 	state.catenaccio_cooldown[team.side] = 15.0 if activated else 2.0
@@ -424,7 +424,7 @@ static func _move_player(state: MatchState, team: TeamState, player: PlayerState
 			body.skill_timer = 0.0
 	if not PassDecisionSystem.is_keeper(player) and player != owner and body.relax_timer <= 0.0 and body.skill_command == "IDLE" \
 			and PlayerBodySystem.conservation(player) > 0.34 and ball_distance > 390.0 and not (player in (context["pressing"] as Array)) and goal_urgency < 0.16:
-		var relax_execution: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "StaminaManagement")),
+		var relax_execution: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, player.ns_StaminaManagement),
 			PlayerBodySystem.effective_intelligence(player), 0.64)
 		if SkillSystem.try_activate(state, player, COOLDOWN_REST, 0.34 + PlayerBodySystem.conservation(player) * 0.52, relax_execution, rng, 3.2):
 			body.relax_timer = 3.2
@@ -491,17 +491,17 @@ static func _speed(state: MatchState, team: TeamState, player: PlayerState, owne
 	var body: PlayerBodyState = player.body
 	var speed: float
 	if player == owner and body.action_command in DRIBBLE_ACTIONS:
-		speed = dribble_movement_speed(PlayerBodySystem.stat(player, "DribbleSpeed"))
+		speed = dribble_movement_speed(player.ns_DribbleSpeed)
 	else:
-		var ability: float = PlayerBodySystem.stat(player, "DashSpeed") if body.movement_command == "DASH" else PlayerBodySystem.stat(player, "WalkSpeed")
+		var ability: float = player.ns_DashSpeed if body.movement_command == "DASH" else player.ns_WalkSpeed
 		speed = movement_speed(body.movement_command, ability)
 	speed *= (team.tactical_settings(player)["speed"] as float) * player.skill * PlayerBodySystem.fatigue_factor(player) * PlayerBodySystem.venue_factor(player)
 	if body.high_speed_dribble_timer > 0.0:
-		speed *= 1.24 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribbleSpeed")) * 0.18
+		speed *= 1.24 + PlayerBodySystem.effective_stat(player, player.ns_DribbleSpeed) * 0.18
 	if body.chasing_timer > 0.0:
-		speed *= 1.26 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed")) * 0.18
+		speed *= 1.26 + PlayerBodySystem.effective_stat(player, player.ns_DashSpeed) * 0.18
 	if body.demon_press_timer > 0.0:
-		speed *= 1.18 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed")) * 0.12
+		speed *= 1.18 + PlayerBodySystem.effective_stat(player, player.ns_DashSpeed) * 0.12
 	if (state.counterattack_timer.get(team.side, 0.0) as float) > 0.0 and owner_team == team:
 		speed *= 1.07
 	return speed
@@ -648,8 +648,8 @@ static func _keeper(state: MatchState, team: TeamState, player: PlayerState, own
 		body.keeper_attack_timer = 0.0
 	elif body.keeper_attack_timer <= 0.0 and body.skill_command == "IDLE":
 		var attack_execution: float = IntelligenceRules.blended_judgment(
-			PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PassingTechnique")) * 0.44
-			+ PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "GoalStopping")) * 0.24
+			PlayerBodySystem.effective_stat(player, player.ns_PassingTechnique) * 0.44
+			+ PlayerBodySystem.effective_stat(player, player.ns_GoalStopping) * 0.24
 			+ player.position_awareness * 0.32, PlayerBodySystem.effective_intelligence(player), 0.78)
 		if SkillSystem.try_activate(state, player, SWEEPER_KEEPER, safe[1] as float, attack_execution, rng, 4.5):
 			body.keeper_attack_timer = 4.5
@@ -697,18 +697,18 @@ static func _owner(state: MatchState, team: TeamState, player: PlayerState, sett
 	var opponent_distance: float = OffBallSystem.distance(player, nearest_opponent)
 	var lateral_gap: float = player.position.y - nearest_opponent.position.y
 	if body.venue_role == "AWAY" and body.steel_heart_timer <= 0.0 and body.skill_command == "IDLE":
-		var mental_execution: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "Mental")),
+		var mental_execution: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, player.ns_Mental),
 			PlayerBodySystem.effective_intelligence(player), 0.66)
 		if SkillSystem.try_activate(state, player, UNBREAKABLE_HEART, 0.42 + (1.0 - PlayerBodySystem.venue_factor(player)) * 2.4, mental_execution, rng, 6.0):
 			body.steel_heart_timer = 6.0
 	var carry: Dictionary = CarrySkillRules.choose_owner_carry_skill(state, player, nearest_opponent, opponent_distance, rng)
 	if carry.is_empty() and body.roulette_timer <= 0.0 and 24.0 < opponent_distance and opponent_distance < 78.0 and body.skill_command == "IDLE":
-		var dribble_judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribbleTechnique")),
+		var dribble_judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, player.ns_DribbleTechnique),
 			PlayerBodySystem.effective_intelligence(player), 0.68)
 		var pressure_quality: float = OffBallSystem._clamp((78.0 - opponent_distance) / 54.0, 0.0, 1.0)
 		if SkillSystem.try_activate(state, player, SPIN_TURN, 0.28 + pressure_quality * 0.62, dribble_judgment, rng, 0.72):
 			var defender_read: float = IntelligenceRules.blended_judgment(
-				PlayerBodySystem.effective_stat(nearest_opponent, PlayerBodySystem.stat(nearest_opponent, "StealTechnique")),
+				PlayerBodySystem.effective_stat(nearest_opponent, nearest_opponent.ns_StealTechnique),
 				PlayerBodySystem.effective_intelligence(nearest_opponent), 0.66)
 			var roulette_success: float = OffBallSystem._clamp(0.48 + (dribble_judgment - defender_read) * 0.52 + (rng.call("uniform", -0.13, 0.13) as float), 0.08, 0.98)
 			var side: float = 1.0 if lateral_gap >= 0 else -1.0
@@ -733,8 +733,8 @@ static func _owner(state: MatchState, team: TeamState, player: PlayerState, sett
 		var avoid_side: float = 1.0 if lateral_gap >= 0 else -1.0
 		if absf(lateral_gap) < 7.0:
 			avoid_side = 1.0 if player.position.y < center_y else -1.0
-		var protection: float = PhysicalRules.dribble_protection(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribblePhysical")),
-			PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PhysicalPlayQuality")))
+		var protection: float = PhysicalRules.dribble_protection(PlayerBodySystem.effective_stat(player, player.ns_DribblePhysical),
+			PlayerBodySystem.effective_stat(player, player.ns_PhysicalPlayQuality))
 		lane_y = player.position.y + avoid_side * (52.0 - protection * 32.0) + player.roam.y * 0.20
 	else:
 		lane_y = player.position.y + player.roam.y * 0.35

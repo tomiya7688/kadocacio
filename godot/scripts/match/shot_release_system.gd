@@ -60,10 +60,10 @@ static func release(state: MatchState, owner: PlayerState, set_piece_skill: floa
 	var ball: BallState = state.ball
 	var goal_x: float = right + 8.0 if team.direction == 1 else left - 8.0
 	var distance_to_goal: float = absf(goal_x - owner.position.x)
-	var shot_accuracy: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShotAccuracy"))
-	var shot_power: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShotPower"))
+	var shot_accuracy: float = PlayerBodySystem.effective_stat(owner, owner.ns_ShotAccuracy)
+	var shot_power: float = PlayerBodySystem.effective_stat(owner, owner.ns_ShotPower)
 	var kick_output: float = KickOutcomeRules.kick_power_output(shot_power)
-	var shooting: float = maxf(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShootingTechnique")), set_piece_skill)
+	var shooting: float = maxf(PlayerBodySystem.effective_stat(owner, owner.ns_ShootingTechnique), set_piece_skill)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
 	var error_factor: float = PlayerBodySystem.mistake_error_factor(owner)
 	var keeper: PlayerState = keeper_of(defending)

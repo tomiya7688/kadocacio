@@ -27,9 +27,9 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	var right: float = left + (field[2] as float)
 	var bottom: float = top + (field[3] as float)
 	var ball: BallState = state.ball
-	var pass_accuracy: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassAccuracy"))
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassPower")))
-	var passing: float = maxf(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique")), set_piece_skill)
+	var pass_accuracy: float = PlayerBodySystem.effective_stat(owner, owner.ns_PassAccuracy)
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, owner.ns_PassPower))
+	var passing: float = maxf(PlayerBodySystem.effective_stat(owner, owner.ns_PassingTechnique), set_piece_skill)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
 	var error_factor: float = PlayerBodySystem.mistake_error_factor(owner)
 	var owner_point: Array = PlaneMath.point_of(owner.position)
@@ -90,7 +90,7 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	ball.pass_outcome = outcome
 	ball.intended_destination.set_values(destination[0] as float, destination[1] as float)
 	state.pass_outcome_counts[outcome] = (state.pass_outcome_counts[outcome] as int) + 1
-	ball.eye_contact_bonus = clampf(0.18 + passing * 0.34 + PlayerBodySystem.effective_stat(target, PlayerBodySystem.stat(target, "TrapTechnique")) * 0.18, 0.0, 0.62) if active == "SKILL_SIGNAL_LINK" else 0.0
+	ball.eye_contact_bonus = clampf(0.18 + passing * 0.34 + PlayerBodySystem.effective_stat(target, target.ns_TrapTechnique) * 0.18, 0.0, 0.62) if active == "SKILL_SIGNAL_LINK" else 0.0
 	ball.pickup_lock = 0.18
 	ball.position.set_values(owner.position.x + (direction[0] as float) * 12.0, owner.position.y + (direction[1] as float) * 12.0, ball.position.z)
 	var ideal_power: float = clampf(0.34 + distance / 470.0 + congestion * 0.16, 0.32, 1.0)

@@ -124,7 +124,7 @@ static func shot_lane_quality(owner: PlayerState, opponents: Array[PlayerState])
 				first = false
 		qualities.append(clampf(clearance / 92.0, 0.0, 1.0))
 	var center_quality: float = qualities[1]
-	var judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShootingTechnique")),
+	var judgment: float = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(owner, owner.ns_ShootingTechnique),
 		PlayerBodySystem.effective_intelligence(owner), 0.60)
 	return center_quality + (maxf(qualities[0], maxf(qualities[1], qualities[2])) - center_quality) * (0.18 + judgment * 0.78)
 
@@ -219,17 +219,17 @@ static func choose_owner_carry_skill(state: MatchState, player: PlayerState, nea
 		return {}
 	var dribbling: float = 0.0
 	if not dribble_skills.is_empty():
-		dribbling = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribbleTechnique")), intelligence, 0.72)
+		dribbling = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, player.ns_DribbleTechnique), intelligence, 0.72)
 	var passing: float = 0.0
 	if post_ready:
-		passing = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "PassingTechnique")), intelligence, 0.70)
+		passing = IntelligenceRules.blended_judgment(PlayerBodySystem.effective_stat(player, player.ns_PassingTechnique), intelligence, 0.70)
 	var options: Dictionary = {}
 	if ILLUSION_STEP in dribble_skills and 18.0 < opponent_distance and opponent_distance < 92.0:
 		options[ILLUSION_STEP] = 0.38 + dribbling * 0.40 + player.confidence * 0.16
 	if HEEL_REVERSE_TURN in dribble_skills and 22.0 < opponent_distance and opponent_distance < 76.0:
 		options[HEEL_REVERSE_TURN] = 0.42 + dribbling * 0.34 + clampf((76.0 - opponent_distance) / 110.0, 0.0, 0.22)
 	if post_ready and opponent_distance < 64.0:
-		options[PIVOT_KEEP] = 0.38 + passing * 0.32 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DribblePhysical")) * 0.22
+		options[PIVOT_KEEP] = 0.38 + passing * 0.32 + PlayerBodySystem.effective_stat(player, player.ns_DribblePhysical) * 0.22
 	if TIGHT_TOUCH in dribble_skills and opponent_distance < 92.0:
 		options[TIGHT_TOUCH] = 0.34 + dribbling * 0.46
 	if SPRINT_CARRY in dribble_skills and opponent_distance > 92.0:
@@ -243,7 +243,7 @@ static func choose_owner_carry_skill(state: MatchState, player: PlayerState, nea
 	if selected == PIVOT_KEEP:
 		execution = passing
 	elif selected == ENERGY_KEEP:
-		execution = PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "StaminaManagement"))
+		execution = PlayerBodySystem.effective_stat(player, player.ns_StaminaManagement)
 	if not SkillSystem.try_activate(state, player, selected, options[selected] as float, execution, rng, 1.05):
 		return {}
 	var escape_side: Array = PlaneMath.safe_normalize(PlaneMath.sub(here, PlaneMath.point_of(nearest_opponent.position)))

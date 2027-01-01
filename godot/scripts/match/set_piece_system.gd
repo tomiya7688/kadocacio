@@ -237,13 +237,13 @@ static func start_set_piece(state: MatchState, restart_type: String, team: TeamS
 	elif restart_type == "PENALTY_KICK":
 		var best_skill: float = -INF
 		for player: PlayerState in active:
-			if PlayerBodySystem.stat(player, "PenaltyKickSkill") > best_skill:
-				best_skill = PlayerBodySystem.stat(player, "PenaltyKickSkill")
+			if player.ns_PenaltyKickSkill > best_skill:
+				best_skill = player.ns_PenaltyKickSkill
 				taker = player
 	else:
 		var best_score: float = -INF
 		for player: PlayerState in active:
-			var score: float = PlayerBodySystem.stat(player, "FreeKickSkill") - sqrt(_distance_squared(player, spot)) / 4000.0
+			var score: float = player.ns_FreeKickSkill - sqrt(_distance_squared(player, spot)) / 4000.0
 			if score > best_score:
 				best_score = score
 				taker = player
@@ -377,16 +377,16 @@ static func update_set_piece(state: MatchState, dt: float, rng: ObservedMatchRan
 	var display_command: String = "FREE_KICK"
 	var contact_duration: float = PlayerBodySystem.kick_contact_time(taker) + 0.68
 	if kind == "PENALTY_KICK":
-		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "PenaltyKickSkill"))
+		skill = PlayerBodySystem.effective_stat(taker, taker.ns_PenaltyKickSkill)
 		kick_command = "SHOOT"
 		display_command = "PENALTY_KICK"
 	elif kind == "FREE_KICK":
-		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "FreeKickSkill"))
+		skill = PlayerBodySystem.effective_stat(taker, taker.ns_FreeKickSkill)
 		var goal_line: float = (field["right"] as float) if attacking.direction == 1 else (field["left"] as float)
 		var distance_to_goal: float = absf(goal_line - taker.position.x)
 		var direct_quality: float = clampf(1.0 - distance_to_goal / (300.0 + skill * 155.0), 0.0, 1.0)
-		var shot_execution: float = (PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShotAccuracy"))
-			+ PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShootingTechnique")) + skill) / 3.0
+		var shot_execution: float = (PlayerBodySystem.effective_stat(taker, taker.ns_ShotAccuracy)
+			+ PlayerBodySystem.effective_stat(taker, taker.ns_ShootingTechnique) + skill) / 3.0
 		if distance_to_goal <= 300.0 + skill * 155.0 and SkillSystem.try_activate(state, taker, "魔術師のプレースキック",
 				0.32 + direct_quality * 0.66, shot_execution, rng, contact_duration, true):
 			kick_command = "SHOOT"
@@ -394,13 +394,13 @@ static func update_set_piece(state: MatchState, dt: float, rng: ObservedMatchRan
 			target = choose_open_set_piece_target(state, taker, skill, 260.0 + skill * 180.0, rng)
 		display_command = "FREE_KICK"
 	elif kind == "GOAL_KICK":
-		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "GoalKickSkill"))
+		skill = PlayerBodySystem.effective_stat(taker, taker.ns_GoalKickSkill)
 		target = choose_open_set_piece_target(state, taker, skill, 280.0 + skill * 180.0, rng)
 		display_command = "GOAL_KICK"
 	elif kind == "CORNER_KICK":
-		skill = PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "CornerKickSkill"))
-		var corner_shooting: float = (PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShotAccuracy"))
-			+ PlayerBodySystem.effective_stat(taker, PlayerBodySystem.stat(taker, "ShootingTechnique")) + skill) / 3.0
+		skill = PlayerBodySystem.effective_stat(taker, taker.ns_CornerKickSkill)
+		var corner_shooting: float = (PlayerBodySystem.effective_stat(taker, taker.ns_ShotAccuracy)
+			+ PlayerBodySystem.effective_stat(taker, taker.ns_ShootingTechnique) + skill) / 3.0
 		if SkillSystem.try_activate(state, taker, "アークカーブ", 0.22 + corner_shooting * 0.48, corner_shooting, rng, contact_duration, true):
 			kick_command = "SHOOT"
 		else:

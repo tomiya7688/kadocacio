@@ -118,7 +118,7 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 	var owner_has_passed: bool = (owner.position.x - player.position.x) * owner_team.direction > 24.0
 	if CarrySkillRules.can_consider_skill(player, RECOVERY_CHASE) and owner_has_passed and distance < 145.0:
 		var chase_execution: float = IntelligenceRules.blended_judgment(
-			PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "DashSpeed")), intelligence, 0.70)
+			PlayerBodySystem.effective_stat(player, player.ns_DashSpeed), intelligence, 0.70)
 		if SkillSystem.try_activate(state, player, RECOVERY_CHASE, 0.48 + (145.0 - distance) / 330.0, chase_execution, rng, 1.15):
 			player.body.chasing_timer = 1.15
 			return ["SKILL_RECOVERY_CHASE", owner_point, "DASH"]
@@ -151,7 +151,7 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 	var command: String = IntelligenceRules.choose_utility_action(utilities, intelligence, rng)
 	if command == "PRESS" and CarrySkillRules.can_consider_skill(player, RELENTLESS_PRESS) and distance < 155.0:
 		var press_execution: float = IntelligenceRules.blended_judgment(
-			press * 0.58 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "StealTechnique")) * 0.42, intelligence, 0.72)
+			press * 0.58 + PlayerBodySystem.effective_stat(player, player.ns_StealTechnique) * 0.42, intelligence, 0.72)
 		if SkillSystem.try_activate(state, player, RELENTLESS_PRESS, 0.36 + press * 0.34 + OffBallSystem._clamp((155.0 - distance) / 240.0, 0.0, 0.24),
 				press_execution, rng, 0.95):
 			player.body.demon_press_timer = 0.95

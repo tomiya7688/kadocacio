@@ -74,7 +74,7 @@ static func stamina_ratio(player: PlayerState) -> float:
 #   戻り値: [float: 性能倍率]
 # }
 static func fatigue_factor(player: PlayerState) -> float:
-	return StaminaRules.fatigue_multiplier(stamina_ratio(player), stat(player, "FatigueResistance"))
+	return StaminaRules.fatigue_multiplier(stamina_ratio(player), player.ns_FatigueResistance)
 
 
 # {
@@ -84,7 +84,7 @@ static func fatigue_factor(player: PlayerState) -> float:
 #   戻り値: [float: 1.0以上の誤差倍率]
 # }
 static func fatigue_error_factor(player: PlayerState) -> float:
-	return StaminaRules.fatigue_error_multiplier(stamina_ratio(player), stat(player, "FatigueResistance"))
+	return StaminaRules.fatigue_error_multiplier(stamina_ratio(player), player.ns_FatigueResistance)
 
 
 # {
@@ -96,7 +96,7 @@ static func fatigue_error_factor(player: PlayerState) -> float:
 static func venue_factor(player: PlayerState) -> float:
 	if player.body.steel_heart_timer > 0.0 and player.body.venue_role == "AWAY":
 		return 1.0
-	return PhysicalRules.venue_ability_factor(player.body.venue_role, stat(player, "Mental"))
+	return PhysicalRules.venue_ability_factor(player.body.venue_role, player.ns_Mental)
 
 
 # {
@@ -116,7 +116,7 @@ static func effective_stat(player: PlayerState, ability: float) -> float:
 #   戻り値: [float: 実効インテリジェンス。スタミナ切れでも下がらない]
 # }
 static func effective_intelligence(player: PlayerState) -> float:
-	return clampf(stat(player, "Intelligence") * venue_factor(player), 0.0, 1.0)
+	return clampf(player.ns_Intelligence * venue_factor(player), 0.0, 1.0)
 
 
 # {
@@ -126,7 +126,7 @@ static func effective_intelligence(player: PlayerState) -> float:
 #   戻り値: [float: 誤差倍率]
 # }
 static func mistake_error_factor(player: PlayerState) -> float:
-	return (1.30 - effective_stat(player, stat(player, "MistakeAvoidance")) * 0.55) * fatigue_error_factor(player)
+	return (1.30 - effective_stat(player, player.ns_MistakeAvoidance) * 0.55) * fatigue_error_factor(player)
 
 
 # {
@@ -165,10 +165,10 @@ static func update_stamina(player: PlayerState, dt: float) -> void:
 		drain = maxf(0.0, drain - 0.32)
 	var recovery: float = 0.0
 	if body.movement_command in ["IDLE", "WALK"] and body.action_command in StaminaRules.RECOVERY_ACTIONS:
-		recovery = StaminaRules.recovery_rate(stat(player, "StaminaRecovery")) * (1.0 if body.movement_command == "IDLE" else 0.45)
+		recovery = StaminaRules.recovery_rate(player.ns_StaminaRecovery) * (1.0 if body.movement_command == "IDLE" else 0.45)
 	if body.relax_timer > 0.0:
 		drain = 0.0
-		recovery = StaminaRules.recovery_rate(stat(player, "StaminaRecovery")) * 6.0
+		recovery = StaminaRules.recovery_rate(player.ns_StaminaRecovery) * 6.0
 	player.stamina = maxf(0.0, minf(player.stamina_max, player.stamina + (recovery - drain) * dt))
 
 
@@ -179,7 +179,7 @@ static func update_stamina(player: PlayerState, dt: float) -> void:
 #   戻り値: [float: 温存開始の残量比]
 # }
 static func reserve_ratio(player: PlayerState) -> float:
-	return 0.08 + stat(player, "StaminaManagement") * 0.32
+	return 0.08 + player.ns_StaminaManagement * 0.32
 
 
 # {
@@ -204,7 +204,7 @@ static func conservation(player: PlayerState) -> float:
 	if ratio >= reserve:
 		return 0.0
 	var shortage: float = (reserve - ratio) / maxf(0.01, reserve)
-	return clampf(shortage * (0.45 + stat(player, "StaminaManagement") * 0.55), 0.0, 1.0)
+	return clampf(shortage * (0.45 + player.ns_StaminaManagement * 0.55), 0.0, 1.0)
 
 
 # {
@@ -272,8 +272,8 @@ static func jump(player: PlayerState, desired_height: float, rng: Object) -> boo
 	var body: PlayerBodyState = player.body
 	if airborne(player) or body.jump_cooldown > 0.0:
 		return false
-	var plan: Array = JumpRules.execute_plan(desired_height, effective_stat(player, stat(player, "JumpHeight")),
-		effective_stat(player, stat(player, "JumpAccuracy")), effective_stat(player, stat(player, "JumpSpeed")), mistake_error_factor(player), rng)
+	var plan: Array = JumpRules.execute_plan(desired_height, effective_stat(player, player.ns_JumpHeight),
+		effective_stat(player, player.ns_JumpAccuracy), effective_stat(player, player.ns_JumpSpeed), mistake_error_factor(player), rng)
 	var height: float = plan[0] as float
 	var ascent: float = plan[1] as float
 	var gravity: float = (MatchProtocol.values()["ball_rules"] as Dictionary)["gravity"] as float
@@ -436,7 +436,7 @@ static func tick_timers(player: PlayerState, dt: float) -> void:
 #   戻り値: [float: 成功倍率]
 # }
 static func technique_success_factor(player: PlayerState) -> float:
-	return (0.80 + effective_stat(player, stat(player, "MistakeAvoidance")) * 0.32) * fatigue_factor(player)
+	return (0.80 + effective_stat(player, player.ns_MistakeAvoidance) * 0.32) * fatigue_factor(player)
 
 
 # {
@@ -528,7 +528,7 @@ static func start_slide(player: PlayerState, target_x: float, target_y: float) -
 #   戻り値: [float: 接触までの秒数]
 # }
 static func kick_contact_time(player: PlayerState) -> float:
-	var venue_speed: float = clampf(stat(player, "KickMotionSpeed") * venue_factor(player), 0.0, 1.0)
+	var venue_speed: float = clampf(player.ns_KickMotionSpeed * venue_factor(player), 0.0, 1.0)
 	var contact: float = minf(1.50, (0.74 - venue_speed * 0.60) / maxf(0.45, fatigue_factor(player)))
 	return minf(contact, 0.30) if slide_active(player) else contact
 

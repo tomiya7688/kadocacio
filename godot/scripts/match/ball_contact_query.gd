@@ -93,7 +93,7 @@ static func touches(state: MatchState) -> Array[BallContactCandidate]:
 			var legal: bool = hands_legal(state, player)
 			# 手・空中・地上の到達条件を分け、回収優先側だけ半径を追加します。
 			var airborne: bool = PlayerBodySystem.airborne(player)
-			var radius: float = (rules["keeper_reach"] as float) if legal else (11 + PlayerBodySystem.effective_stat(player, PlayerBodySystem.stat(player, "JumpAccuracy")) * 9) * scale if airborne else (rules["outfield_reach"] as float)
+			var radius: float = (rules["keeper_reach"] as float) if legal else (11 + PlayerBodySystem.effective_stat(player, player.ns_JumpAccuracy) * 9) * scale if airborne else (rules["outfield_reach"] as float)
 			var recovery: bool = ball.recovery_timer > 0 and ball.recovery_team == team
 			if recovery:
 				radius += 5 * scale

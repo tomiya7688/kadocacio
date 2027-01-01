@@ -61,6 +61,49 @@ var ai_cached_locomotion: String = "WALK"
 var confidence: float
 # Current effective contact value; body/fatigue system #126 owns later updates.
 var contact_jump_accuracy: float
+# {
+#   責務: [ns_*: 正規化能力の写し。試合中に変わらないため、開始時に1回だけ definition.normalized_stats から写し、stat(player, キー) の代わりに読みます]
+#   補足: [名前はnormalized_statsのキーに ns_ を付けたもの。値は辞書の値と同一で、選手の交代時は新しい PlayerState が写し直します]
+# }
+var ns_CollisionPhysical: float
+var ns_Confidence: float
+var ns_CornerKickSkill: float
+var ns_DashSpeed: float
+var ns_DribblePhysical: float
+var ns_DribbleSpeed: float
+var ns_DribbleTechnique: float
+var ns_FatigueResistance: float
+var ns_FreeKickSkill: float
+var ns_GoalKickSkill: float
+var ns_GoalStopping: float
+var ns_HeadingAccuracy: float
+var ns_HeadingJudgment: float
+var ns_HeadingPower: float
+var ns_Intelligence: float
+var ns_JumpAccuracy: float
+var ns_JumpHeight: float
+var ns_JumpJudgment: float
+var ns_JumpSpeed: float
+var ns_KickMotionSpeed: float
+var ns_Mental: float
+var ns_MistakeAvoidance: float
+var ns_PassAccuracy: float
+var ns_PassInterception: float
+var ns_PassPower: float
+var ns_PassingTechnique: float
+var ns_PenaltyKickSkill: float
+var ns_PhysicalPlayQuality: float
+var ns_SafePlay: float
+var ns_ShootingTechnique: float
+var ns_ShotAccuracy: float
+var ns_ShotPower: float
+var ns_StaminaManagement: float
+var ns_StaminaRecovery: float
+var ns_StealTechnique: float
+var ns_ThrowInSkill: float
+var ns_TrapTechnique: float
+var ns_WalkSpeed: float
+
 # 身体状態（スタミナ以外の移動・ジャンプ・転倒）は別クラスへ分離する。
 var body: PlayerBodyState = PlayerBodyState.new()
 
@@ -87,6 +130,44 @@ func _init(player: PlayerDefinition, side: String, index: int, team_direction: i
 	stamina = stamina_max
 	contact_jump_accuracy = player.normalized_stats["JumpAccuracy"] as float
 	confidence = player.normalized_stats["Confidence"] as float
+	ns_CollisionPhysical = player.normalized_stats["CollisionPhysical"] as float
+	ns_Confidence = player.normalized_stats["Confidence"] as float
+	ns_CornerKickSkill = player.normalized_stats["CornerKickSkill"] as float
+	ns_DashSpeed = player.normalized_stats["DashSpeed"] as float
+	ns_DribblePhysical = player.normalized_stats["DribblePhysical"] as float
+	ns_DribbleSpeed = player.normalized_stats["DribbleSpeed"] as float
+	ns_DribbleTechnique = player.normalized_stats["DribbleTechnique"] as float
+	ns_FatigueResistance = player.normalized_stats["FatigueResistance"] as float
+	ns_FreeKickSkill = player.normalized_stats["FreeKickSkill"] as float
+	ns_GoalKickSkill = player.normalized_stats["GoalKickSkill"] as float
+	ns_GoalStopping = player.normalized_stats["GoalStopping"] as float
+	ns_HeadingAccuracy = player.normalized_stats["HeadingAccuracy"] as float
+	ns_HeadingJudgment = player.normalized_stats["HeadingJudgment"] as float
+	ns_HeadingPower = player.normalized_stats["HeadingPower"] as float
+	ns_Intelligence = player.normalized_stats["Intelligence"] as float
+	ns_JumpAccuracy = player.normalized_stats["JumpAccuracy"] as float
+	ns_JumpHeight = player.normalized_stats["JumpHeight"] as float
+	ns_JumpJudgment = player.normalized_stats["JumpJudgment"] as float
+	ns_JumpSpeed = player.normalized_stats["JumpSpeed"] as float
+	ns_KickMotionSpeed = player.normalized_stats["KickMotionSpeed"] as float
+	ns_Mental = player.normalized_stats["Mental"] as float
+	ns_MistakeAvoidance = player.normalized_stats["MistakeAvoidance"] as float
+	ns_PassAccuracy = player.normalized_stats["PassAccuracy"] as float
+	ns_PassInterception = player.normalized_stats["PassInterception"] as float
+	ns_PassPower = player.normalized_stats["PassPower"] as float
+	ns_PassingTechnique = player.normalized_stats["PassingTechnique"] as float
+	ns_PenaltyKickSkill = player.normalized_stats["PenaltyKickSkill"] as float
+	ns_PhysicalPlayQuality = player.normalized_stats["PhysicalPlayQuality"] as float
+	ns_SafePlay = player.normalized_stats["SafePlay"] as float
+	ns_ShootingTechnique = player.normalized_stats["ShootingTechnique"] as float
+	ns_ShotAccuracy = player.normalized_stats["ShotAccuracy"] as float
+	ns_ShotPower = player.normalized_stats["ShotPower"] as float
+	ns_StaminaManagement = player.normalized_stats["StaminaManagement"] as float
+	ns_StaminaRecovery = player.normalized_stats["StaminaRecovery"] as float
+	ns_StealTechnique = player.normalized_stats["StealTechnique"] as float
+	ns_ThrowInSkill = player.normalized_stats["ThrowInSkill"] as float
+	ns_TrapTechnique = player.normalized_stats["TrapTechnique"] as float
+	ns_WalkSpeed = player.normalized_stats["WalkSpeed"] as float
 	# 忠実さ・ゾーン認識・位置認識は選手のTacticalDisciplineで始まり、個人戦術は基本戦術のときだけチーム戦術と同じです。
 	tactical_loyalty = player.tactical_discipline
 	zone_awareness = player.tactical_discipline
