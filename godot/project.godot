@@ -3,6 +3,8 @@ config_version=5
 
 [application]
 config/name="カドカルチョ"
+config/icon="res://icon.svg"
+config/windows_native_icon="res://icon.ico"
 run/main_scene="res://scenes/app/bootstrap.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

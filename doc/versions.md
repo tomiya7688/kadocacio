@@ -22,6 +22,740 @@ ver num.num.num
 
 ---
 
+ver 0.7.149
+
+裏試合・AI評価・チームチューナーを別プロセスで計算し、AI評価・再現確認・リーグ長時間評価のCLIをGodotで使えるようにしました。通常の入口（run_game.bat）をGodot版へ切り替え、アイコンを付けました
+
+公開前の点検で見つけた次の不具合も直しました
+
+- 計算用プロセスを起動できない時に試合が失われる、起こし直した子へ目標の秒が届かない、標準エラーへ書いた子が落ちる、余分な子を起動する
+- 観戦中に他会場の速報が消える、欠けたチームがある時や観戦を終えた後に残りの計算が進まない、計算や保存の失敗が次の画面へ伝わらない、計算の設定が次の試合へ反映されない
+- リーグ評価CLIが書き込みの失敗を成功として終える、再開した時に記録の行が重なる、--step-limit で上書きできない
+
+追加したファイル
+
+- godot/icon.ico
+
+  Windows用の実行ファイルのアイコン
+
+- godot/icon.svg
+
+  自作のアプリのアイコン
+
+- godot/icon.svg.import
+
+  アイコンの取り込み設定
+
+- run_game_python.bat
+
+  旧版（Python/Pygame）の起動口
+
+- scripts/tools/start_godot_game.ps1
+
+  固定版のGodotを用意し（無ければ公式から取得して照合）、Godot版のゲームを起動します
+
+- scripts/tools/godot_league_stress_fixture.py
+
+  90試合の負荷試験の検査に使う、Python版の基準値を作ります
+
+- tests/test_godot_game_entry.py
+
+  通常の入口と旧版の入口の試験
+
+- tests/test_godot_league_stress_fixture.py
+
+  負荷試験の基準値の試験
+
+- doc/Godotリーグ評価CLI.md
+
+  Godotリーグ評価CLI（#141 後半）の設計書
+
+- doc/Godot裏試合.md
+
+  Godot裏試合（#137）の設計書
+
+- doc/Godot評価CLI.md
+
+  Godot評価CLI（#141 前半）の設計書
+
+- godot/scripts/app/league_progress/league_match_control.gd
+
+  計算スレッドが共有する仕事の待ち行列・中止の印・速報と結果の箱・同期時計を、排他して束ねます
+
+- godot/scripts/app/league_progress/league_match_control.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/app/league_progress/league_match_fallback.gd
+
+  子プロセスを起動できない時の代替として、1本のスレッドで試合を逐次（同じ仕事の処理で）計算します
+
+- godot/scripts/app/league_progress/league_match_fallback.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/app/league_progress/league_match_pool.gd
+
+  裏試合を計算用プロセスへ割り振り、結果を完了順に箱へ入れる親側の管理です
+
+- godot/scripts/app/league_progress/league_match_pool.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/app/match_view/match_other_matches.gd
+
+  他会場の現在の得点・時間を3列のスクロール一覧で描きます（演算や記録はしません）
+
+- godot/scripts/app/match_view/match_other_matches.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/cli/cli_console.gd
+
+  CliResultの辞書を、人向けの行またはJSON一つとして標準出力と標準エラーへ書きます
+
+- godot/scripts/cli/cli_console.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/cli/cli_exit_code.gd
+
+  開発者CLIの終了コードを失敗の分類ごとに固定します（Python版 scripts/tools/cli_exit_code.py と同じ値）
+
+- godot/scripts/cli/cli_exit_code.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/cli/cli_options.gd
+
+  コマンドライン引数を「--名前 値」と「--フラグ」に分け、未知の引数や値の欠落を誤りとして返します
+
+- godot/scripts/cli/cli_options.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/cli/cli_output_files.gd
+
+  出力ファイルを既存のファイルを上書きせず、途中状態を残さない形で書きます
+
+- godot/scripts/cli/cli_output_files.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/cli/cli_result.gd
+
+  一回の実行結果を、Python版の開発者CLI（scripts/tools/cli_result.py）と同じ6項目の形にまとめます
+
+- godot/scripts/cli/cli_result.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_aggregate.gd
+
+  試合の行を比較値ごとにまとめ、平均・完走数・平均の所要時間・行動の平均回数を作ります
+
+- godot/scripts/evaluator/ai_evaluator_aggregate.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_cli.gd
+
+  引数を読み、描画なしの試合で選手パラメータの差を比べ、JSONとCSVを書いて終了コードでプロセスを終えます
+
+- godot/scripts/evaluator/ai_evaluator_cli.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_job.gd
+
+  評価の仕事1件（1試合）を描画なしで動かし、結果の行を作ります
+
+- godot/scripts/evaluator/ai_evaluator_job.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_job_runner.gd
+
+  評価の仕事の配列を、本数に応じて1件ずつ（本数1）か計算用の子プロセス（本数2以上）で計算し、同じ順番の結果を返します
+
+- godot/scripts/evaluator/ai_evaluator_job_runner.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_options.gd
+
+  AI評価の入力（チーム・選手パラメータ・比較値・並列数）を検査し、誤りを分類名つきで返します
+
+- godot/scripts/evaluator/ai_evaluator_options.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_plan.gd
+
+  試合を動かさずに、対象・相手・比較値・試合数・仕事の一覧・並列数の計画を作ります
+
+- godot/scripts/evaluator/ai_evaluator_plan.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_report.gd
+
+  計画と行から、JSONの報告とCSVの文字列を作ります（書込みは行いません）
+
+- godot/scripts/evaluator/ai_evaluator_report.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_teams.gd
+
+  配布データのチームを読み、評価と再現確認で使う選択データの配列にします
+
+- godot/scripts/evaluator/ai_evaluator_teams.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_telemetry.gd
+
+  試合を動かしながら、両チームの行動・間隔・支配の変化を読み取り専用で集めます
+
+- godot/scripts/evaluator/ai_evaluator_telemetry.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/ai_evaluator_variant.gd
+
+  評価対象のチームの選手パラメータを一つ書き換えた複製を作ります
+
+- godot/scripts/evaluator/ai_evaluator_variant.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_eval_job.gd
+
+  リーグ評価の1試合を描画なしで最後まで計算し、Python版 _run_headless_league_match と同じ欄の結果を返します
+
+- godot/scripts/evaluator/league_eval_job.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_eval_options.gd
+
+  リーグ評価CLIの引数から数値・設定・再開の内容を決め、誤りを分類名つきで返します
+
+- godot/scripts/evaluator/league_eval_options.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_eval_report.gd
+
+  試合の行から集計（summary）・チーム別の表・コマンドの表・試合の表とCSVの文字列を作ります
+
+- godot/scripts/evaluator/league_eval_report.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_eval_runner.gd
+
+  リーグを放置で進め、試合を計算用の子プロセスへ並列に割り振り、日ごとに記録してチェックポイントを残します
+
+- godot/scripts/evaluator/league_eval_runner.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_eval_store.gd
+
+  評価の保存先への追記（jsonl）・読込み・途中状態を残さない置換を行います
+
+- godot/scripts/evaluator/league_eval_store.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_evaluator_cli.gd
+
+  実際の試合でリーグを放置運転し、日程・順位・試合の記録をフォルダへ書く開発者CLIの入口です
+
+- godot/scripts/evaluator/league_evaluator_cli.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/match_repro_cli.gd
+
+  同じ入力の試合を画面なし・画面ありの経路で動かして一致を調べ、最初の違いを示し、終了コードでプロセスを終えます
+
+- godot/scripts/evaluator/match_repro_cli.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/match_repro_compare.gd
+
+  二つの試合の最後の状態と出来事を比べ、違う項目と最初の違う出来事を示します
+
+- godot/scripts/evaluator/match_repro_compare.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/match_repro_input.gd
+
+  再現確認の入力記録（kadocalcio.match-repro-input）を作り、読み戻して検査します
+
+- godot/scripts/evaluator/match_repro_input.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/match_repro_runner.gd
+
+  同じ入力の試合を、画面なしの経路と描画部品を動かす経路で動かし、結果の辞書を返します
+
+- godot/scripts/evaluator/match_repro_runner.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/match_repro_state.gd
+
+  試合状態から、結果に関わる項目だけを比べやすい辞書にします（読み取りのみ）
+
+- godot/scripts/evaluator/match_repro_state.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_cpu_limiter.gd
+
+  1スレッドの仕事の時間を、指定の稼働割合に近づけるため短く眠らせます（PythonのCpuUsageLimiterの壁時計版）
+
+- godot/scripts/league/league_cpu_limiter.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_live_board.gd
+
+  計算スレッドの現在の得点・時間と、完了した結果の受け渡し箱を排他して持ちます
+
+- godot/scripts/league/league_live_board.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_live_rows.gd
+
+  他会場速報の表示用の行を、確定結果の反映・スクロール範囲・時計の文として作ります（描画はしません）
+
+- godot/scripts/league/league_live_rows.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_match_child_session.gd
+
+  リーグの試合を計算用プロセス（または1本の代替スレッド）で進める仕事です
+
+- godot/scripts/league/league_match_child_session.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_match_runner.gd
+
+  リーグ1試合を描画なしで刻みごとに進める計算の単位です
+
+- godot/scripts/league/league_match_runner.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_simulation_mode.gd
+
+  裏試合の計算モード（超精密・精密・通常・軽量）の正規化と、AIの再判断倍率を返します
+
+- godot/scripts/league/league_simulation_mode.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_sync_clock.gd
+
+  観戦中の表の試合の演算秒を、裏の試合のスレッドへ渡す目標の時計です（排他して読み書きします）
+
+- godot/scripts/league/league_sync_clock.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_thread_warmup.gd
+
+  裏の計算スレッドを始める前に、試合計算が読む共有の遅延読込みを主スレッドで済ませます
+
+- godot/scripts/league/league_thread_warmup.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_cli.gd
+
+  90試合の負荷試験CLIの入口。引数を読み、結果と終了コードを出します
+
+- godot/scripts/evaluator/league_stress_cli.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_run.gd
+
+  90試合の日を実際の画面で動かし、フレーム間隔と計算時間を測ります
+
+- godot/scripts/evaluator/league_stress_run.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_timing.gd
+
+  測った時間の平均・百分位・最大を求めます
+
+- godot/scripts/evaluator/league_stress_timing.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_fixtures.gd
+
+  負荷試験に使う試合日を作ります
+
+- godot/scripts/evaluator/league_stress_fixtures.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/league/league_worker_budget.gd
+
+  裏試合の並列数と1スレッドあたりのCPU割合を、Pythonのrecommended_worker_count・limited_worker_count・worker_duty_cycleと同じ式で決めます
+
+- godot/scripts/league/league_worker_budget.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/process_memory.gd
+
+  自分のプロセスの常駐メモリをLinuxの/procから読みます
+
+- godot/scripts/worker/process_memory.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_child_main.gd
+
+  計算用プロセスの本体です
+
+- godot/scripts/worker/worker_child_main.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_child_session.gd
+
+  計算用の仕事の基底です
+
+- godot/scripts/worker/worker_child_session.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_function_session.gd
+
+  計算用プロセスで、1件の仕事を関数1つで計算して結果を返す汎用の仕事です
+
+- godot/scripts/worker/worker_function_session.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_job_pool.gd
+
+  仕事の配列を計算用の子プロセスへ1件ずつ配り、入力と同じ順番の結果を返す汎用の親です
+
+- godot/scripts/worker/worker_job_pool.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_job_registry.gd
+
+  仕事の種類から計算用の処理への対応を1箇所にまとめる表です（新しい仕事はここへ1行足します）
+
+- godot/scripts/worker/worker_job_registry.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_launch.gd
+
+  計算用プロセスの起動方法と、自分が計算用として起動されたかの判定を1箇所にまとめます
+
+- godot/scripts/worker/worker_launch.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_process.gd
+
+  親側から1つの計算用プロセスを扱う部品です
+
+- godot/scripts/worker/worker_process.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/worker_protocol.gd
+
+  計算用プロセスと親の間で1行1件のJSONを作り、読み取ります（Godotの起動表示などの行は印で区別します）
+
+- godot/scripts/worker/worker_protocol.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/league_parallel_tests.gd
+
+  裏試合の並列数・CPU割合・計算モード・他会場速報の規則をPython参照値と照合し、子プロセスの計算が逐次と全項目で完全に一致することと、再試行・本数の上限・中止・主スレッドの停止時間を実Godotで検査する
+
+- godot/tests/league_parallel_tests.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/league_worker_process_tests.gd
+
+  計算用プロセスの試験です
+
+- godot/tests/league_worker_process_tests.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/run_ai_evaluator_checks.gd
+
+  AI評価CLIの純粋な判定（入力の検査・計画・変換・集計）を、Python参照fixtureと照合します
+
+- godot/tests/run_ai_evaluator_checks.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/run_league_evaluator_checks.gd
+
+  リーグ評価CLIの集計・CSV（計測欄のある行を含む）・小数表記・--processes の検査をPython参照fixtureと照合し、試合の仕事の一致・子プロセスの一致と後始末・観測の間隔・評価の失敗で止めるかの違い・通し・再開・失敗の記録を確かめます
+
+- godot/tests/run_league_evaluator_checks.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/run_match_repro_checks.gd
+
+  再現確認の入力検査・出来事の最初の違い・画面なしと画面ありの一致を、Python参照fixtureと実試合で照合します
+
+- godot/tests/run_match_repro_checks.gd.uid
+
+  Godotのファイル識別子
+
+- scripts/tools/godot_ai_evaluator_fixture.py
+
+  AI評価CLIの参照値を作る
+
+- godot/tests/run_league_stress_checks.gd
+
+  負荷試験CLIの引数・集計・書込みの検査
+
+- godot/tests/run_league_stress_checks.gd.uid
+
+  Godotのファイル識別子
+
+- scripts/tools/godot_evaluator_cli_checks.py
+
+  評価CLIと再現確認CLIを起動して検査する
+
+- scripts/tools/godot_league_evaluator_fixture.py
+
+  リーグ評価CLIの参照値を作る
+
+- scripts/tools/godot_league_parallel_fixture.py
+
+  裏試合の並列の規則の参照値を作る
+
+- scripts/tools/godot_match_repro_fixture.py
+
+  再現確認の参照値を作る
+
+- tests/test_godot_ai_evaluator_fixture.py
+
+  AI評価CLIのGodot参照fixture生成器が、入力の検査・計画・書き換え・集計の各分岐を通ることを検査する
+
+- tests/test_godot_evaluator_cli_checks.py
+
+  Godot評価CLIと再現確認CLIの起動検査が、正常・入力誤り・上書き防止・注意表示の各分岐を通ることを検査する
+
+- tests/test_godot_league_evaluator_fixture.py
+
+  リーグ評価CLIのGodot参照fixture生成器が、集計・CSV・小数表記・--processes の検査の参照値を作り、書き出せることを検査する
+
+- tests/test_godot_league_parallel_fixture.py
+
+  裏試合の並列数・計算モード・他会場速報のfixtureが、Pythonの式と一致して書き出されることを確かめます
+
+- tests/test_godot_match_repro_fixture.py
+
+  再現確認のGodot参照fixture生成器が、入力の変更・最初の違い・書き出しの各分岐を通ることを検査する
+
+- tests/test_prompt_cloud_hook.py
+
+  引き継ぎを知らせる入力フックの試験
+
+変更したファイル
+
+- .github/workflows/windows-smoke.yml
+
+  最後に run_game.bat -Check で起動を確かめます
+
+- .gitignore
+
+  取得したGodotの置き場所を除外します
+
+- AGENTS.md
+
+  起動の入口を更新しました
+
+- README.md
+
+  起動の方法をGodot版に合わせました
+
+- doc/Godot配布.md
+
+  入口の切替、旧版へ戻す方法、アイコンを追記しました
+
+- doc/Godot移行.md
+
+  #142 と #143 の進み具合を更新しました
+
+- godot/README.md
+
+  今の状態に合わせました
+
+- godot/project.godot
+
+  アイコンを設定しました
+
+- run_game.bat
+
+  Godot版を起動するようにしました
+
+- .github/workflows/godot-bootstrap.yml
+
+  構文検査の重複を無くし、検査の結果をためずに文字化けなく出します
+
+- .claude/cloud-rules/HANDOFF.md
+
+  新しい会話へ引き継ぐ基準と手順を記載
+
+- .claude/hooks/prompt_cloud.py
+
+  文脈が大きくなった時に引き継ぎを知らせる
+
+- CLAUDE.md
+
+  引き継ぎの決まりを追加
+
+- doc/Godotチームチューナー.md
+
+  試合の評価を子プロセスで行う設計へ更新
+
+- doc/versions.md
+
+  ver 0.7.149の変更内容を追加
+
+- doc/クラス一覧.md
+
+  評価と計算用プロセスの構成に合わせて更新
+
+- doc/開発者ツール対応表.md
+
+  AI評価・再現確認・リーグ評価のGodot版を追加
+
+- docs/README.md
+
+  裏試合と評価CLIの設計書を目次へ追加
+
+- godot/export_presets.cfg
+
+  配布物の版を更新
+
+- godot/scripts/app/bootstrap.gd
+
+  画面の解放時と終了時に裏の計算の子プロセスを止める
+
+- godot/scripts/app/distribution_smoke.gd
+
+  配布物の自己検査に、計算用プロセスとの結果の一致を追加
+
+- godot/scripts/app/league_progress/league_auto_progress.gd
+
+  過去日の試合を観戦した時に控える試合を、その試合の日に合わせた
+
+- godot/scripts/app/league_progress/league_match_batch.gd
+
+  試合日の計算をプロセスの管理へ渡す
+
+- godot/scripts/app/league_progress/league_progress_session.gd
+
+  観戦中の裏試合と他会場の速報を扱う
+
+- godot/scripts/app/league_progress/league_progress_view.gd
+
+  画面を外れても裏の計算を続けるため、画面側の停止処理を除いた
+
+- godot/scripts/app/league_start/league_start_session.gd
+
+  観戦と同じ日の他会場を並列に進め、計算の設定・記録・中止を扱う
+
+- godot/scripts/app/match_view/match_key_router.gd
+
+  他会場の一覧を開閉するキーを追加
+
+- godot/scripts/app/match_view/match_view.gd
+
+  他会場の一覧を表示する
+
+- godot/scripts/app/match_view/match_view_session.gd
+
+  観戦の試合にも計算モードのAI再判断倍率を渡せるようにした
+
+- godot/scripts/app/settings_overlay.gd
+
+  CPU上限と計算モードが効く範囲の説明を、今の動きに合わせた
+
+- godot/scripts/app/team_editor/team_editor_view.gd
+
+  画面の解放時にチューナーの計算を止める
+
+- godot/scripts/league/league_match_simulator.gd
+
+  1試合の計算を、刻みごとに進められる部品へ分けた
+
+- godot/scripts/tuner/team_tuner_worker_pool.gd
+
+  試合の評価を子プロセスで行い、使えない時は裏のスレッドで計算する
+
+- godot/tests/league_progress_screen_tests.gd
+
+  並列の計算と他会場の速報に合わせて更新
+
+- godot/tests/run_team_tuner_runtime_checks.gd
+
+  子プロセスとスレッドの結果の一致、起動失敗、中止の検査を追加
+
+- godot/tests/team_tuner_parallel_screen_tests.gd
+
+  画面を閉じた後に子プロセスが残らないことの検査を追加
+
+- scripts/tools/CONTEXT.md
+
+  ツールの一覧を作り直した
+
+- scripts/tools/godot_runner.py
+
+  新しい検査を登録し、チューナー画面の検査の二重実行を除いた
+
+- tests/test_godot_runner.py
+
+  新しい検査の試験と、検査の登録漏れを見つける試験を追加
+
+削除したファイル
+
+- godot/scripts/app/league_progress/league_match_task.gd
+
+  試合を計算する従来のスレッド（計算用プロセスへ置き換え）
+
+- godot/scripts/app/league_progress/league_match_task.gd.uid
+
+  試合を計算する従来のスレッド（計算用プロセスへ置き換え）
+
+---
+
 ver 0.7.148
 
 Godotでチームチューナー・観客席と審判・試合中の操作を使えるようにし、試合計算を速くし、Windows配布物を作れるようにしました

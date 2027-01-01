@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import json
 import re
@@ -70,6 +71,67 @@ class GodotRunnerTests(unittest.TestCase):
         ):
             with self.subTest(code=code, stdout=stdout, stderr=stderr), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
                 self.assertEqual(runner.run_checked(["engine"], 5, markers), expected)
+
+    # {
+    #   責務: [test_expected_missing_child_line_is_allowed_only_when_requested: 存在しない実行ファイルの子プロセス作成失敗の行だけを、allowed_errors指定時に限って許すことを確かめる]
+    #   処理: [1: 許す3種の行が既定では失敗し、指定時には成功することを確かめる; 2: 許さない行（別のパス・別のERRORの同居・終了コード非0・印の不足・パスの続きの違い）は指定時も失敗することを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_expected_missing_child_line_is_allowed_only_when_requested(self):
+        prefix = "ERROR: Could not create child process: "
+        worker = ' --headless --path D:/a/x/godot -- --kadocalcio-worker "--kind=team_tuner"'
+        allowed_lines = (
+            prefix + "\\nonexistent\\kadocalcio-engine-missing" + worker,
+            prefix + "\\nonexistent\\kadocalcio-engine" + worker,
+            prefix + "\\bin\\false" + worker,
+            prefix + "/nonexistent/kadocalcio-engine-missing" + worker,
+            prefix + "\\nonexistent\\kadocalcio-engine-missing" + worker + "\r\n",
+        )
+        for line in allowed_lines:
+            with self.subTest(line=line):
+                completed = subprocess.CompletedProcess([], 0, "READY\n", line + "\n")
+                with patch.object(runner.subprocess, "run", return_value=completed):
+                    self.assertEqual(runner.run_checked(["engine"], 5, ("READY",)), 1)
+                    self.assertEqual(runner.run_checked(["engine"], 5, ("READY",), allowed_errors=runner.EXPECTED_MISSING_CHILD), 0)
+        rejected = (
+            ("別の実在しそうなパス", 0, "", prefix + "\\Program Files\\Godot\\godot.exe" + worker),
+            ("パスの続きの文字が違う", 0, "", prefix + "\\nonexistent\\kadocalcio-engine-other" + worker),
+            ("改行をまたぐ", 0, "", prefix + "\\nonexistent\\kadocalcio-engine-missing\n--kadocalcio-worker"),
+            ("SCRIPT ERROR との同居", 0, "SCRIPT ERROR: type failure", prefix + "\\bin\\false" + worker),
+            ("別の ERROR との同居", 0, "", prefix + "\\bin\\false" + worker + "\nERROR: failed import"),
+            ("終了コード非0", 3, "", prefix + "\\bin\\false" + worker),
+        )
+        for name, code, stdout, stderr in rejected:
+            with self.subTest(name=name), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
+                self.assertNotEqual(runner.run_checked(["engine"], 5, (), allowed_errors=runner.EXPECTED_MISSING_CHILD), 0)
+        with self.subTest(name="完了の印が不足"), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", allowed_lines[0])):
+            self.assertEqual(runner.run_checked(["engine"], 5, ("READY",), allowed_errors=runner.EXPECTED_MISSING_CHILD), 1)
+
+    # {
+    #   責務: [test_missing_child_allowance_is_passed_only_to_three_checks: 許す指定が3つの検査の呼び出しだけに渡り、他の検査には渡らないことを確かめる]
+    #   処理: [1: run_checked を差し替えて3つの検査と他の検査を呼ぶ; 2: 各呼び出しの allowed_errors の有無を照合する]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_missing_child_allowance_is_passed_only_to_three_checks(self):
+        allowed = runner.EXPECTED_MISSING_CHILD
+        with patch.object(runner, "run_checked", return_value=0) as checked, patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=Path("oracle")), patch.object(runner, "_run_team_tuner_cli_exit_checks", return_value=0):
+            runner.run_team_tuner_checks(Path("engine"), Path("project"), 5)
+            self.assertIsNone(checked.call_args_list[0].kwargs.get("allowed_errors"))
+            self.assertIs(checked.call_args_list[1].kwargs.get("allowed_errors"), allowed)
+        with patch.object(runner, "run_checked", return_value=0) as checked, patch.object(runner, "_run_team_tuner_cli_exit_checks", return_value=0), patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=Path("oracle")):
+            runner.run_team_tuner_runtime_checks(Path("engine"), Path("project"), 5)
+            self.assertIs(checked.call_args.kwargs.get("allowed_errors"), allowed)
+        with patch.object(runner, "run_checked", return_value=0) as checked, patch("scripts.tools.godot_league_parallel_fixture.write_fixture", return_value=Path("oracle")):
+            runner.run_league_parallel_checks(Path("engine"), Path("project"), 5)
+            self.assertIs(checked.call_args.kwargs.get("allowed_errors"), allowed)
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            runner.run_league_worker_process_checks(Path("engine"), Path("project"), 5)
+            self.assertIs(checked.call_args.kwargs.get("allowed_errors"), allowed)
+        with patch("scripts.tools.godot_league_match_fixture.write_fixture", return_value=Path("oracle")), patch.object(runner, "run_checked", return_value=0) as checked:
+            runner.run_league_match_simulator_checks(Path("engine"), Path("project"), 5)
+            self.assertIsNone(checked.call_args.kwargs.get("allowed_errors"))
 
     def test_checks_every_script_but_not_generated_cache(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -175,10 +237,16 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_match_pose_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_stand_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_visual_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_ai_evaluator_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_repro_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_release_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_tick_schedule_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_full_run_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_match_simulator_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_league_parallel_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_league_evaluator_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_league_stress_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_league_worker_process_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_start_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_progress_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_editor_screen_checks", return_value=0))
@@ -254,9 +322,9 @@ class GodotRunnerTests(unittest.TestCase):
             negative.assert_not_called()
 
     def test_team_checks_stop_at_the_first_failing_stage(self):
-        # 全17回の実行（元・検証・復号・保存庫・編集・ランク・チームファイル・修復・画面の状態・画面・試合表示プレビュー・日程・リーグ進行・セーブ・
+        # 全18回の実行（元・検証・復号・保存庫・編集・ランク・チームファイル・修復・画面の状態・試合表示プレビュー・日程・リーグ進行・セーブ・
         # リーグ編集の段を含む）のどれか1つが失敗した時、その終了コードを返し、後の実行を行わないことを確かめます。
-        stage_count = 17
+        stage_count = 18
         for failing in range(1, stage_count + 1):
             with self.subTest(stage=failing):
                 calls: list[int] = []
@@ -643,6 +711,30 @@ class GodotParallelChecksTests(unittest.TestCase):
         self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_screen_checks"))
         self.assertTrue(runner.SERIAL_CHECK_NAMES <= set(names))
 
+    # {
+    #   責務: [test_every_check_is_registered_or_called: モジュールの run_*_checks が check_order に登録されるか、他の関数から呼ばれていることを確かめる]
+    #   処理: [1: godot_runner.py を構文木にして run_*_checks の定義を集める; 2: check_order の登録名を得る; 3: 登録も呼び出しもない定義を失敗として列挙する]
+    #   引数: []
+    #   戻り値: [None: 登録漏れや呼び出されない検査があれば試験失敗]
+    # }
+    def test_every_check_is_registered_or_called(self):
+        tree = ast.parse(Path(runner.__file__).read_text(encoding="utf-8"))
+        functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+        registered = {check.__name__ for check in runner.check_order()}
+        checks = sorted(name for name in functions if re.fullmatch(r"run_\w*_checks", name))
+        self.assertGreater(len(checks), 40)
+        unused = []
+        for name in checks:
+            if name in registered:
+                continue
+            called = any(
+                name in {node.id for node in ast.walk(other) if isinstance(node, ast.Name)}
+                for other_name, other in functions.items() if other_name != name
+            )
+            if not called:
+                unused.append(name)
+        self.assertEqual(unused, [], "check_order にも他の関数からの呼び出しにもない検査があります")
+
     def test_positive_jobs_rejects_less_than_one(self):
         self.assertEqual(runner.positive_jobs("3"), 3)
         with self.assertRaises(argparse.ArgumentTypeError):
@@ -763,6 +855,94 @@ class GodotParallelChecksTests(unittest.TestCase):
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=2), 0)
             parallel.assert_called_once()
             self.assertEqual(parallel.call_args.args[4], 2)
+
+
+# {
+#   責務: [GodotScriptCheckTests: 構文検査の並列化・構文検査の省略・時間切れの途中出力を確かめる]
+#   フィールド: []
+# }
+class GodotScriptCheckTests(unittest.TestCase):
+    # {
+    #   責務: [test_parallel_check_returns_first_failure_in_script_order: 並列の構文検査が並び順で最初の失敗の終了コードを返すことを確かめる]
+    #   処理: [1: 3本の.gdのうち2本を失敗させる; 2: jobs 3 と jobs 1 のそれぞれで終了コードと呼び出し回数を確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_parallel_check_returns_first_failure_in_script_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            for name in ("a.gd", "b.gd", "c.gd"):
+                (project / name).touch()
+            statuses = {"b.gd": 5, "c.gd": 7}
+
+            def fake_run(command, timeout, markers=()):
+                # --import には --script が無いので、対象外として成功にします。
+                script = Path(command[command.index("--script") + 1]).name if "--script" in command else ""
+                return statuses.get(script, 0)
+
+            with patch.object(runner, "run_checked", side_effect=fake_run) as checked:
+                self.assertEqual(runner.check_scripts(Path("engine"), project, 5, jobs=3), 5)
+                self.assertEqual(checked.call_count, 4)
+            # 逐次（jobs 1）は従来どおり最初の失敗で止まります。
+            with patch.object(runner, "run_checked", side_effect=fake_run) as checked:
+                self.assertEqual(runner.check_scripts(Path("engine"), project, 5), 5)
+                self.assertEqual(checked.call_count, 3)
+
+    # {
+    #   責務: [test_skip_script_check_is_used_only_for_smoke_and_ui_test: 構文検査の省略が smoke と ui-test だけで効き、test では効かないことを確かめる]
+    #   処理: [1: smoke と ui-test を skip_scripts 付きで実行し、構文検査が呼ばれないことを確かめる; 2: test を skip_scripts 付きで実行し、構文検査が呼ばれて失敗で止まることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_skip_script_check_is_used_only_for_smoke_and_ui_test(self):
+        with patch.object(runner, "check_scripts", return_value=0) as scripts, patch.object(runner, "run_smoke", return_value=0) as smoke:
+            self.assertEqual(runner.execute("smoke", Path("engine"), Path("project"), 5, False, skip_scripts=True), 0)
+            scripts.assert_not_called()
+            smoke.assert_called_once()
+        with patch.object(runner, "check_scripts", return_value=0) as scripts, patch.object(runner, "run_ui_checks", return_value=6) as ui:
+            self.assertEqual(runner.execute("ui-test", Path("engine"), Path("project"), 5, False, skip_scripts=True), 6)
+            scripts.assert_not_called()
+            ui.assert_called_once()
+        with patch.object(runner, "check_scripts", return_value=1) as scripts, patch.object(runner, "run_ui_checks") as ui:
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, skip_scripts=True), 1)
+            scripts.assert_called_once()
+            ui.assert_not_called()
+
+    # {
+    #   責務: [test_skip_script_check_flag_is_rejected_for_check_and_test: --skip-script-check を check と test で指定すると argparse の誤りになることを確かめる]
+    #   処理: [1: test と check に指定して SystemExit を確かめる; 2: smoke に指定した時だけ execute へ skip_scripts を渡すことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_skip_script_check_flag_is_rejected_for_check_and_test(self):
+        for mode in ("test", "check"):
+            with self.subTest(mode=mode), patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                runner.main([mode, "--skip-script-check"])
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["smoke", "--skip-script-check", "--timeout", "5"]), 0)
+            execute.assert_called_once_with("smoke", Path("engine"), runner.GODOT_PROJECT, 5, False, skip_scripts=True)
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["smoke", "--timeout", "5"]), 0)
+            execute.assert_called_once_with("smoke", Path("engine"), runner.GODOT_PROJECT, 5, False)
+
+    # {
+    #   責務: [test_timeout_shows_output_collected_so_far: 時間切れの時に、それまでの出力を表示してから同じ例外を投げ直すことを確かめる]
+    #   処理: [1: bytesとstrの出力を持つ時間切れの例外を模擬する; 2: 例外が投げ直されること、出力が表示されることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_timeout_shows_output_collected_so_far(self):
+        for stdout, stderr, expected in (
+            ("途中の出力\n".encode("utf-8"), None, "途中の出力"),
+            (None, "途中のエラー\n", "途中のエラー"),
+        ):
+            with self.subTest(expected=expected):
+                out = io.StringIO()
+                error = subprocess.TimeoutExpired("engine", 5, output=stdout, stderr=stderr)
+                with patch.object(runner.subprocess, "run", side_effect=error), patch("sys.stdout", out):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        runner.run_checked(["engine"], 5)
+                self.assertIn(expected, out.getvalue())
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ var _opponent: Dictionary = {}
 
 # {
 #   責務: [_initialize: 引数のチームを読み、各検査を順に行います]
-#   処理: [1: --teamと--opponentを読んで検証する; 2: 同じ種の同時実行数1と3の一致を確かめる; 3: 中止でスレッドが残らないことを確かめる; 4: 完了マーカーを出す]
+#   処理: [1: --teamと--opponentを読んで検証する; 2: 同じ種の子プロセス1本・2本と裏のスレッドの一致を確かめる; 3: 中止と破棄で子プロセス・スレッドが残らないことを確かめる; 4: 子を起動できない時に裏のスレッドへ戻ることを確かめる; 5: 完了マーカーを出す]
 #   引数: []
 #   戻り値: [void: 完了時に終了コードを設定して終了します]
 # }
@@ -34,6 +34,8 @@ func _initialize() -> void:
 		return
 	_test_same_seed_across_concurrency()
 	_test_cancel_leaves_no_threads()
+	_test_children_end_on_cancel()
+	_test_launch_failure_falls_back()
 	_test_stop_before_match()
 	_test_sampling_reads_body_actions()
 	_test_wall_time_limit_stops_match()
@@ -103,24 +105,25 @@ func _job(is_home: bool, seed: int, step_limit: int, game_seconds: float) -> Dic
 
 
 # {
-#   責務: [_run_pool: 仕事を同時実行数でプールへ渡し、pollで全部の結果を受け取ります]
-#   処理: [1: プールを作って仕事を渡す; 2: pollを待ち、待ちの間は短く眠る; 3: 結果を仕事の順に返す; 4: プールを破棄する]
-#   引数: [jobs: 仕事の配列; concurrency: 同時実行数]
-#   戻り値: [Array: 仕事の順の結果]
+#   責務: [_run_pool: 仕事を同時実行数でプールへ渡し、pollで全部の結果を受け取ります（子プロセスか裏のスレッドかを選べます）]
+#   処理: [1: プールを作って計算の経路を決め、仕事を渡す; 2: pollを待ち、待ちの間は短く眠る; 3: 結果を仕事の順にまとめ、子の番号と代替の説明を添える; 4: プールを破棄する]
+#   引数: [jobs: 仕事の配列; concurrency: 同時実行数; processes: 子プロセスで計算するか]
+#   戻り値: [Dictionary: results（仕事の順の結果）・pids（起動した子の番号）・notice（代替の説明）]
 # }
-func _run_pool(jobs: Array, concurrency: int) -> Array:
+func _run_pool(jobs: Array, concurrency: int, processes: bool = true) -> Dictionary:
 	var pool: TeamTunerWorkerPool = TeamTunerWorkerPool.new(concurrency)
+	pool.use_processes = processes
 	pool.begin(jobs)
 	while not pool.poll():
 		OS.delay_msec(1)
-	var results: Array = pool.results()
+	var output: Dictionary = {"results": pool.results(), "pids": pool.spawned_pids(), "notice": pool.notice()}
 	pool.dispose()
-	return results
+	return output
 
 
 # {
-#   責務: [_test_same_seed_across_concurrency: 同じ種・同じ候補の評価が、同時実行数1と3で完全に一致することを確かめます]
-#   処理: [1: 会場と種を組み合わせた仕事を作る; 2: 同時実行数1と3で評価する; 3: 結果が完全に一致し、失敗がないことを確かめる; 4: 1試合の時間を表示する]
+#   責務: [_test_same_seed_across_concurrency: 同じ種・同じ候補の評価が、子プロセス1本・2本・裏のスレッドで完全に一致し、入力を書き換えないことを確かめます]
+#   処理: [1: 会場と種を組み合わせた仕事を作り、入力の複製を取る; 2: 子プロセス1本・2本と裏のスレッド2本で評価する; 3: 結果が完全に一致し、失敗がないことを確かめる; 4: 子プロセスが実際に使われ（代替へ落ちず）、子の番号が残ることを確かめる; 5: 仕事の入力が変わらず、子へ渡す形式で精度が保たれることを確かめる; 6: 時間を表示する]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -129,27 +132,42 @@ func _test_same_seed_across_concurrency() -> void:
 	for seed: int in SEEDS:
 		for venue: bool in [true, false]:
 			jobs.append(_job(venue, seed, SHORT_STEP_LIMIT, SHORT_GAME_SECONDS))
+	var before: Array = jobs.duplicate(true)
+	var echoed: Array = WorkerProtocol.decode_line(WorkerProtocol.encode_line("jobs", jobs))["payload"] as Array
+	_expect(echoed == jobs, "仕事は子へ渡す形式で精度を保って往復する")
 	var started: int = Time.get_ticks_msec()
-	var serial: Array = _run_pool(jobs, 1)
-	var serial_ms: int = Time.get_ticks_msec() - started
+	var one: Dictionary = _run_pool(jobs, 1)
+	var one_ms: int = Time.get_ticks_msec() - started
 	started = Time.get_ticks_msec()
-	var parallel: Array = _run_pool(jobs, 3)
-	var parallel_ms: int = Time.get_ticks_msec() - started
-	_expect(serial == parallel, "同時実行数1と3の結果が完全に一致する")
-	for result_value: Variant in serial:
+	var two: Dictionary = _run_pool(jobs, 2)
+	var two_ms: int = Time.get_ticks_msec() - started
+	started = Time.get_ticks_msec()
+	var threads: Dictionary = _run_pool(jobs, 2, false)
+	var threads_ms: int = Time.get_ticks_msec() - started
+	var one_results: Array = one["results"] as Array
+	var two_results: Array = two["results"] as Array
+	var thread_results: Array = threads["results"] as Array
+	_expect(one_results == thread_results, "子プロセス1本の結果が裏のスレッドと完全に一致する")
+	_expect(two_results == thread_results, "子プロセス2本の結果が裏のスレッドと完全に一致する")
+	for result_value: Variant in threads["results"] as Array:
 		_expect(result_value is Dictionary and not (result_value as Dictionary).has("error"), "短い試合が拒否されずに計算される: %s" % str(result_value))
-	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 同時実行1=%dms 同時実行3=%dms（%d件）" % [serial_ms, parallel_ms, jobs.size()])
+	_expect(str(one["notice"]).is_empty() and str(two["notice"]).is_empty(), "子プロセスが使えるので代替へ落ちない")
+	_expect((one["pids"] as Array).size() == 1 and (two["pids"] as Array).size() == 2, "子プロセスが本数どおり起動する")
+	_expect(_pids_gone(one["pids"] as Array) and _pids_gone(two["pids"] as Array), "計算の後に子プロセスが残らない")
+	_expect(jobs == before, "仕事の入力は書き換えられない")
+	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 子1本=%dms 子2本=%dms 裏のスレッド2本=%dms（%d件）" % [one_ms, two_ms, threads_ms, jobs.size()])
 
 
 # {
-#   責務: [_test_cancel_leaves_no_threads: 中止の後、動いているスレッドが残らず、未完了の結果が捨てられることを確かめます]
-#   処理: [1: 長い試合を3件起動する; 2: 少し待ってから中止する; 3: 動いているスレッドが0になったことを確かめる; 4: 中止の後に成功の結果が残らないことを確かめる]
+#   責務: [_test_cancel_leaves_no_threads: 裏のスレッドの経路で、中止の後に動いているスレッドが残らず、未完了の結果が捨てられることを確かめます]
+#   処理: [1: 長い試合を2件、裏のスレッド2本で起動する; 2: 少し待ってから中止する; 3: 動いているスレッドが0になったことを確かめる; 4: 中止の後に成功の結果が残らないことを確かめる]
 #   引数: []
 #   戻り値: [void]
 # }
 func _test_cancel_leaves_no_threads() -> void:
-	var jobs: Array = [_job(true, 1, 18000, 5400.0), _job(false, 2, 18000, 5400.0), _job(true, 3, 18000, 5400.0)]
-	var pool: TeamTunerWorkerPool = TeamTunerWorkerPool.new(3)
+	var jobs: Array = [_job(true, 1, 18000, 5400.0), _job(false, 2, 18000, 5400.0)]
+	var pool: TeamTunerWorkerPool = TeamTunerWorkerPool.new(2)
+	pool.use_processes = false
 	pool.begin(jobs)
 	OS.delay_msec(50)
 	pool.cancel()
@@ -157,6 +175,108 @@ func _test_cancel_leaves_no_threads() -> void:
 	for result_value: Variant in pool.results():
 		_expect(not (result_value is Dictionary and not (result_value as Dictionary).has("error")), "中止された試合は成功の結果にならない")
 	pool.dispose()
+
+
+# {
+#   責務: [_test_children_end_on_cancel: 計算中の子プロセスが、中止と破棄の後に1本も残らないことを確かめます]
+#   処理: [1: 長い試合を2件、子プロセス2本で始めて少し進める; 2: 起動した子が生きていることを確かめる; 3: 中止（cancel）と破棄（dispose）のそれぞれで片付ける; 4: 所要時間が短く、番号が全て終わっていることを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_children_end_on_cancel() -> void:
+	_check_children_end(true)
+	_check_children_end(false)
+
+
+# {
+#   責務: [_check_children_end: 子プロセスを生かした状態で中止か破棄をして、子が残らないことを確かめます]
+#   処理: [1: 子プロセス2本で長い試合を始め、少し進める; 2: 番号が生きていることを確かめる; 3: by_cancelなら中止、違えば破棄をする; 4: 番号が全て終わり、所要時間が短いことを確かめる]
+#   引数: [by_cancel: trueなら中止（cancel）、falseなら破棄（dispose）で片付ける]
+#   戻り値: [void]
+# }
+func _check_children_end(by_cancel: bool) -> void:
+	var label: String = "cancel" if by_cancel else "dispose"
+	var jobs: Array = [_job(true, 31, 18000, 5400.0), _job(false, 32, 18000, 5400.0)]
+	var pool: TeamTunerWorkerPool = TeamTunerWorkerPool.new(2)
+	pool.begin(jobs)
+	var advanced: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - advanced < 1500:
+		pool.poll()
+		OS.delay_msec(5)
+	var pids: Array = pool.spawned_pids()
+	_expect(pids.size() == 2 and _all_alive(pids), "%s: 中止の前に子プロセス2本が生きている" % label)
+	var started: int = Time.get_ticks_msec()
+	if by_cancel:
+		pool.cancel()
+	else:
+		pool.dispose()
+	var elapsed_ms: int = Time.get_ticks_msec() - started
+	_expect(pool.running_count() == 0, "%s: 後に動いている子が0になる" % label)
+	_expect(_pids_gone(pids), "%s: 後に子プロセスが1本も残らない" % label)
+	_expect(elapsed_ms < 2500, "%s: 子の片付けは待ちすぎない（%dms）" % [label, elapsed_ms])
+	print("KADOCALCIO_TEAM_TUNER_RUNTIME: %s で子2本を片付けた時間 %dms" % [label, elapsed_ms])
+	pool.dispose()
+
+
+# {
+#   責務: [_test_launch_failure_falls_back: 子プロセスを起動できない時に、裏のスレッドで同じ結果を計算し、主スレッドで試合を計算しないことを確かめます]
+#   処理: [1: 裏のスレッドの結果を基準に作る; 2: 存在しない実行ファイルを指定して始め、始める時間が短いことを確かめる; 3: pollを最後まで回し、1回の最長時間が短いことを確かめる（代替へ落ちても主スレッドで試合を計算しない）; 4: 説明が残り、起動した子が残らないことを確かめる; 5: 結果が基準と完全に一致することを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_launch_failure_falls_back() -> void:
+	var jobs: Array = [_job(true, 21, SHORT_STEP_LIMIT, SHORT_GAME_SECONDS), _job(false, 22, SHORT_STEP_LIMIT, SHORT_GAME_SECONDS)]
+	var baseline: Array = _run_pool(jobs, 2, false)["results"] as Array
+	var pool: TeamTunerWorkerPool = TeamTunerWorkerPool.new(2)
+	pool.engine_path = "/nonexistent/kadocalcio-engine-missing"
+	var started: int = Time.get_ticks_msec()
+	pool.begin(jobs)
+	var begin_ms: int = Time.get_ticks_msec() - started
+	_expect(begin_ms < 1000, "起動に失敗しても主スレッドで試合を計算せず、すぐ戻る（%dms）" % begin_ms)
+	# 起動の失敗は poll の中で分かることがあるため、poll の1回の最長時間も確かめます（主スレッドで試合を計算すれば秒単位になります）。
+	var worst_poll_ms: int = 0
+	var guard: int = 0
+	while guard < 60000:
+		var poll_started: int = Time.get_ticks_msec()
+		var done: bool = pool.poll()
+		worst_poll_ms = maxi(worst_poll_ms, Time.get_ticks_msec() - poll_started)
+		if done:
+			break
+		OS.delay_msec(1)
+		guard += 1
+	var results: Array = pool.results()
+	_expect(not pool.notice().is_empty(), "子を起動できない時は代替へ落ちた説明が残る")
+	_expect(_pids_gone(pool.spawned_pids()), "起動できなかった子は残らない")
+	_expect(worst_poll_ms < 500, "代替へ落ちても主スレッドで試合を計算しない（poll の最長 %dms）" % worst_poll_ms)
+	pool.dispose()
+	_expect(results == baseline, "起動失敗の後に裏のスレッドで計算した結果が基準と完全に一致する")
+	print("KADOCALCIO_TEAM_TUNER_RUNTIME: 起動失敗の戻り begin=%dms poll最長=%dms" % [begin_ms, worst_poll_ms])
+
+
+# {
+#   責務: [_all_alive: 番号の全てが生きている子プロセスかを返します]
+#   処理: [1: 番号を順に調べ、1つでも生きていなければ偽]
+#   引数: [pids: 子プロセスの番号の配列]
+#   戻り値: [bool: 全て生きていればtrue]
+# }
+func _all_alive(pids: Array) -> bool:
+	for value: Variant in pids:
+		if not WorkerProcess.pid_is_alive(value as int):
+			return false
+	return true
+
+
+# {
+#   責務: [_pids_gone: 番号の全てが終わった子プロセスかを返します]
+#   処理: [1: 番号を順に調べ、1つでも生きていれば偽]
+#   引数: [pids: 子プロセスの番号の配列]
+#   戻り値: [bool: 全て終わっていればtrue]
+# }
+func _pids_gone(pids: Array) -> bool:
+	for value: Variant in pids:
+		if WorkerProcess.pid_is_alive(value as int):
+			return false
+	return true
 
 
 # {

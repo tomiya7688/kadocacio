@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# 検査の結果をためずに出し、途中で止まった時も、どの検査まで終わったかが分かるようにします。
+env:
+  PYTHONUNBUFFERED: "1"
+  # Windowsのログで日本語が \u79d2 のように崩れないよう、標準入出力をutf-8にします。
+  PYTHONIOENCODING: utf-8
+
 concurrency:
   group: godot-bootstrap-${{ github.ref }}
   cancel-in-progress: true
@@ -59,15 +65,15 @@ jobs:
         run: python -m scripts.tools.godot_runner test --timeout 250 --jobs 4
       - name: Windowed lifecycle (Windows)
         if: runner.os == 'Windows'
-        run: python -m scripts.tools.godot_runner smoke
+        run: python -m scripts.tools.godot_runner smoke --skip-script-check
       - name: Windowed lifecycle (Linux virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python -m scripts.tools.godot_runner smoke
+        run: xvfb-run -a python -m scripts.tools.godot_runner smoke --skip-script-check
       - name: Native UI input and display assertions (Windows)
         if: runner.os == 'Windows'
-        run: python -m scripts.tools.godot_runner ui-test
+        run: python -m scripts.tools.godot_runner ui-test --skip-script-check
       - name: Native UI input and display assertions (Linux virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python -m scripts.tools.godot_runner ui-test
+        run: xvfb-run -a python -m scripts.tools.godot_runner ui-test --skip-script-check
       - name: Developer runner and reference contract unit tests
         run: python -m unittest tests.test_godot_runner tests.test_godot_team_data tests.test_godot_ui_contract tests.test_godot_match_contract tests.test_godot_match_kernel tests.test_godot_ball_physics -v

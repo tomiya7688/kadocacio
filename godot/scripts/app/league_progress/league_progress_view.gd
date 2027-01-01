@@ -173,17 +173,6 @@ func _process(_delta: float) -> void:
 
 
 # {
-#   責務: [_exit_tree: 画面を外す時に、計算を中止してスレッドを待ち合わせます]
-#   処理: [1: session.shutdownを呼びます]
-#   引数: []
-#   戻り値: [void]
-# }
-func _exit_tree() -> void:
-	if session != null:
-		session.shutdown()
-
-
-# {
 #   責務: [focus_start: 最初の操作へフォーカスを移します]
 #   処理: [1: オート中は停止、計算中は中止、観戦できる予約があれば観戦、それ以外は次の試合日のボタンにします]
 #   引数: []

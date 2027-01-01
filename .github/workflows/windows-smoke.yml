@@ -15,6 +15,8 @@ on:
       - "leagues.json"
       - "league_state.json"
       - "performance_settings.json"
+      - "scripts/tools/start_godot_game.ps1"
+      - "godot/engine_version.txt"
       - ".github/workflows/windows-smoke.yml"
   pull_request:
     branches: ["main"]
@@ -30,6 +32,8 @@ on:
       - "leagues.json"
       - "league_state.json"
       - "performance_settings.json"
+      - "scripts/tools/start_godot_game.ps1"
+      - "godot/engine_version.txt"
       - ".github/workflows/windows-smoke.yml"
   workflow_dispatch:
 
@@ -121,3 +125,7 @@ jobs:
       - name: Validate task launcher batch entry point
         shell: cmd
         run: start_task.bat --help
+
+      - name: Start the game entry point (Godot)
+        shell: cmd
+        run: run_game.bat -Check
