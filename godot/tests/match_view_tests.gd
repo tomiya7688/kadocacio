@@ -55,6 +55,7 @@ func _run() -> void:
 		_test_owner_label()
 		_test_pose()
 		_test_spectator_seats()
+		_test_spectator_crowd()
 	_app = (load("res://scenes/app/bootstrap.tscn") as PackedScene).instantiate() as KadocalcioBootstrap
 	root.add_child(_app)
 	await _settle()
@@ -86,6 +87,110 @@ func _test_spectator_seats() -> void:
 	_expect(MatchSpectatorSeats.slots(16).size() == 6, "only even rows fit at width 16")
 	_expect(MatchSpectatorSeats.slots(23).size() == 6, "right boundary excludes x=16")
 	_expect(MatchSpectatorSeats.slots(24).size() == 11, "odd rows fit at width 24")
+
+
+# {
+#   責務: [_test_spectator_crowd: Python版の観客生成とレア観客の抽選を、参照値の照合で確かめます]
+#   処理: [1: 観客数と先頭末尾、チェックサムを照合します; 2: 個数の丸めと座席の重複なしを確かめます; 3: 乱数単体の消費順と続きの乱数を確かめます; 4: レア観客の抽選結果を照合します]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_spectator_crowd() -> void:
+	var crowd: Array[Dictionary] = MatchSpectatorCrowd.build(PythonRandomStream.new("824"), 954, 360)
+	_expect(crowd.size() == 360, "crowd seed 824 has 360 spectators")
+	if crowd.size() == 360:
+		_expect(_seat_text(crowd[0]) == "536,115,2", "crowd first spectator matches Python")
+		_expect(_seat_text(crowd[1]) == "448,199,1", "crowd second spectator matches Python")
+		_expect(_seat_text(crowd[2]) == "72,163,0", "crowd third spectator matches Python")
+		_expect(_seat_text(crowd[359]) == "160,151,2", "crowd last spectator matches Python")
+	_expect(_crowd_checksum(crowd) == 714482888, "crowd seed 824 checksum matches Python")
+	var seats: Dictionary = {}
+	for spectator: Dictionary in crowd:
+		seats[spectator["position"]] = true
+	_expect(seats.size() == crowd.size(), "crowd seats are unique")
+
+	var dense: Array[Dictionary] = MatchSpectatorCrowd.build(PythonRandomStream.new("7"), 954, 700)
+	_expect(dense.size() == 649, "crowd count is capped by seat count")
+	if dense.size() == 649:
+		_expect(_seat_text(dense[0]) == "592,151,1", "dense crowd first spectator matches Python")
+		_expect(_seat_text(dense[648]) == "56,91,3", "dense crowd last spectator matches Python")
+	_expect(_crowd_checksum(dense) == 982151527, "dense crowd checksum matches Python")
+
+	var narrow: Array[Dictionary] = MatchSpectatorCrowd.build(PythonRandomStream.new("824"), 100, 360)
+	_expect(narrow.size() == 61, "narrow stand has 61 seats")
+	if narrow.size() == 61:
+		_expect(_seat_text(narrow[0]) == "48,175,3", "narrow crowd first spectator matches Python")
+	_expect(_crowd_checksum(narrow) == 415708790, "narrow crowd checksum matches Python")
+	_expect(MatchSpectatorCrowd.build(PythonRandomStream.new("824"), 954, 0).is_empty(), "zero count makes no crowd")
+	_expect(MatchSpectatorCrowd.build(PythonRandomStream.new("1"), 954, -5).is_empty(), "negative count makes no crowd")
+
+	var rare_zero: Array[Dictionary] = MatchSpectatorCrowd.roll_special(PythonRandomStream.new("0"), 1.0)
+	_expect(_rare_text(rare_zero) == "kadoka 752,151,23|maru 864,199,29", "rare seed 0 matches Python with chance 1")
+	var rare_one: Array[Dictionary] = MatchSpectatorCrowd.roll_special(PythonRandomStream.new("1"), 1.0)
+	_expect(_rare_text(rare_one) == "kadoka 312,139,22|maru 144,175,25", "rare seed 1 matches Python with chance 1")
+	var rare_five: Array[Dictionary] = MatchSpectatorCrowd.roll_special(PythonRandomStream.new("5"), 1.0)
+	_expect(_rare_text(rare_five) == "kadoka 864,199,29|maru 520,187,28", "rare seed 5 matches Python with chance 1")
+	_expect(MatchSpectatorCrowd.roll_special(PythonRandomStream.new("0")).is_empty(), "rare seed 0 default chance is empty")
+	_expect(_rare_text(MatchSpectatorCrowd.roll_special(PythonRandomStream.new("6"))) == "kadoka 864,199,29", "rare seed 6 default chance matches Python")
+	_expect(_rare_text(MatchSpectatorCrowd.roll_special(PythonRandomStream.new("12"))) == "maru 752,151,23", "rare seed 12 default chance matches Python")
+	_expect(_rare_text(MatchSpectatorCrowd.roll_special(PythonRandomStream.new("36"))) == "maru 520,187,28", "rare seed 36 default chance matches Python")
+
+	var shuffled_rng: PythonRandomStream = PythonRandomStream.new("5")
+	var values: Array = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+	shuffled_rng.shuffle(values)
+	_expect(values == [2, 3, 1, 0, 8, 7, 6, 5, 4, 9], "shuffle order matches Python")
+	_expect(absf(shuffled_rng.random() - 0.6489745531369242) < 1e-15, "random after shuffle matches Python")
+
+	var sample_rng: PythonRandomStream = PythonRandomStream.new("5")
+	var small: Array = []
+	for value: int in 100:
+		small.append(value)
+	_expect(sample_rng.sample(small, 3) == [79, 32, 94], "small sample matches Python")
+	var large: Array = []
+	for value: int in 10000:
+		large.append(value)
+	_expect(sample_rng.sample(large, 5) == [5874, 8684, 475, 7628, 4080], "set-based sample matches Python")
+	_expect(absf(sample_rng.random() - 0.6489745531369242) < 1e-15, "random after sample matches Python")
+
+
+# {
+#   責務: [_seat_text: 観客の座標と色の添字を照合用の文字列にします]
+#   処理: [1: 席の座標を x,y の順に並べます; 2: 色の添字を末尾へ付けます]
+#   引数: [spectator: MatchSpectatorCrowd.build が返す観客の辞書]
+#   戻り値: [String: "x,y,色の添字" 形式の文字列]
+# }
+func _seat_text(spectator: Dictionary) -> String:
+	var position: Vector2i = spectator["position"]
+	return "%d,%d,%d" % [position.x, position.y, spectator["color_index"]]
+
+
+# {
+#   責務: [_rare_text: レア観客の並びを照合用の文字列にします]
+#   処理: [1: 種類・席・大きさを1件ずつ連結します; 2: 件数が0件なら空文字を返します]
+#   引数: [rare: MatchSpectatorCrowd.roll_special が返すレア観客の配列]
+#   戻り値: [String: "種類 x,y,size" を|で連結した文字列]
+# }
+func _rare_text(rare: Array[Dictionary]) -> String:
+	var parts: PackedStringArray = []
+	for guest: Dictionary in rare:
+		var position: Vector2i = guest["position"]
+		parts.append("%s %d,%d,%d" % [guest["kind"], position.x, position.y, guest["size"]])
+	return "|".join(parts)
+
+
+# {
+#   責務: [_crowd_checksum: 観客の並びを順に混ぜた参照用のチェックサムを計算します]
+#   処理: [1: 各観客の座標と色の添字を31倍して加算します; 2: 10億7の剰余で畳み込みます]
+#   引数: [crowd: MatchSpectatorCrowd.build が返す観客の配列]
+#   戻り値: [int: Python参照値と同じ式で得た0以上の検査値]
+# }
+func _crowd_checksum(crowd: Array[Dictionary]) -> int:
+	var checksum: int = 0
+	for spectator: Dictionary in crowd:
+		var position: Vector2i = spectator["position"]
+		var color_index: int = spectator["color_index"]
+		checksum = (checksum * 31 + position.x * 100000 + position.y * 10 + color_index) % 1000000007
+	return checksum
 
 
 # {
