@@ -56,6 +56,7 @@ func setup(colors: MatchTeamColors) -> void:
 	ball_shadow = MeshInstance3D.new()
 	ball_shadow.mesh = disc
 	ball_shadow.material_override = MatchMeshes.material(Color(0.122, 0.267, 0.169), true)
+	ball_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ball_shadow)
 	referee = MatchRefereeNode.new()
 	add_child(referee)

@@ -139,7 +139,9 @@ def test_runtime_checks_stop_when_the_gd_runtime_test_fails() -> None:
 
 def test_cli_exit_checks_report_each_mismatched_code(tmp_path: Path) -> None:
     team = tmp_path / "team.json"
+    team.write_text('{"選手一覧": [{"選手ID": "1"}]}', encoding="utf-8")
     opponent = tmp_path / "opponent.json"
+    opponent.write_text('{"選手一覧": []}', encoding="utf-8")
 
     def fake_subprocess(command, **_kwargs):
         args = list(command)
@@ -151,7 +153,7 @@ def test_cli_exit_checks_report_each_mismatched_code(tmp_path: Path) -> None:
         else:
             done_code = 0
         if done_code == 0:
-            output.write_text('{"best_payload": {}}', encoding="utf-8")
+            output.write_text('{"best_payload": {"選手一覧": [{"選手ID": "1"}]}}', encoding="utf-8")
         return SimpleNamespace(returncode=done_code)
 
     with patch.object(runner.subprocess, "run", side_effect=fake_subprocess):

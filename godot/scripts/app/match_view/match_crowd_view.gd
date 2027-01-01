@@ -121,6 +121,7 @@ func _multimesh(parent: Node3D, part: String, size: Vector3, spectators: Array[D
 	instance.name = part
 	instance.multimesh = multimesh
 	instance.material_override = _material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
 	return instance
 

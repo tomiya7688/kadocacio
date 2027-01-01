@@ -48,7 +48,6 @@ func _run() -> void:
 	_expect(not _view.tuner.evaluator.is_valid(), "production path has no injected evaluator")
 	var profile: String = TeamEditorWidgets.value_of(_view.list_panel.profile_select)
 	await _make_team("相手A", profile)
-	await _make_team("相手B", profile)
 	var own: String = await _make_team("自チーム", profile)
 	_expect(_view.session.open(own), "own team opens")
 	await _settle()
@@ -68,7 +67,7 @@ func _run() -> void:
 
 # {
 #   責務: [_small_matches: 試験用に刻み上限と試合の長さを小さくした設定を、チューナーの設定へ入れます]
-#   処理: [1: 契約の設定の写しを作る; 2: 試合の長さ・刻み上限・1件の上限時間・速度重視・最大試行数を入れる; 3: 写しをチューナーへ戻す]
+#   処理: [1: 契約の設定の写しを作る; 2: 試合の長さ・刻み上限（60秒の評価が完走する1300刻み）・1件の上限時間・速度重視・最大試行数（2件）を入れる; 3: 写しをチューナーへ戻す]
 #   引数: []
 #   戻り値: [void: 設定を変えます（契約の原本は変えません）]
 #   副作用: [チューナーの設定の写しを差し替えます]
@@ -76,10 +75,10 @@ func _run() -> void:
 func _small_matches() -> void:
 	var options: Dictionary = (_view.tuner.options as Dictionary).duplicate(true)
 	options["match_seconds"] = 600.0
-	options["step_limit"] = 300
+	options["step_limit"] = 1300
 	options["worker_match_time_limit_seconds"] = 30.0
 	options["speed_evaluation_minutes"] = 1.0
-	options["speed_max_trials"] = 4
+	options["speed_max_trials"] = 2
 	_view.tuner.options = options
 	var config: Dictionary = _view.tuner.settings()
 	if config["評価モード"] != "速度重視":

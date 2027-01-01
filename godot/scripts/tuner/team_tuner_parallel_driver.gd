@@ -27,6 +27,10 @@ static func run(session: TeamTunerSession, pool: TeamTunerWorkerPool, max_trials
 				pool.cancel()
 				session.cancel()
 				return
+			if session.time_is_up():
+				pool.cancel()
+				session.stop_for_deadline()
+				return
 			OS.delay_msec(1)
 		session.accept_results(_successful(pool.results()))
 	if not session.finished:

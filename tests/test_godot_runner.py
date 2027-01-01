@@ -5,6 +5,7 @@ import io
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -164,6 +165,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_movement_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_intelligence_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_venue_role_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_distribution_root_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_legacy_adoption_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_manager_ai_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_prediction_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_view_checks", return_value=0))
@@ -621,6 +624,117 @@ class GodotRunnerTests(unittest.TestCase):
         for error in (ValueError("missing"), OSError("denied"), subprocess.TimeoutExpired("engine", 5)):
             with self.subTest(error=error), patch.object(runner, "resolve_engine", side_effect=error):
                 self.assertEqual(runner.main([]), 2)
+
+
+# {
+#   責務: [GodotParallelChecksTests: --jobs の並列実行（順番・失敗の集め方・時間切れ・子プロセスの終了・--one）を確かめる]
+#   フィールド: []
+# }
+class GodotParallelChecksTests(unittest.TestCase):
+    @staticmethod
+    def _fake(name):
+        def check(engine, project, timeout):
+            return 0
+        check.__name__ = name
+        return check
+
+    def test_tuner_checks_follow_the_full_run_checks(self):
+        names = [check.__name__ for check in runner.check_order()]
+        self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_checks"))
+        self.assertLess(names.index("run_full_run_checks"), names.index("run_team_tuner_screen_checks"))
+        self.assertTrue(runner.SERIAL_CHECK_NAMES <= set(names))
+
+    def test_positive_jobs_rejects_less_than_one(self):
+        self.assertEqual(runner.positive_jobs("3"), 3)
+        with self.assertRaises(argparse.ArgumentTypeError):
+            runner.positive_jobs("0")
+
+    def test_run_checks_parallel_runs_all_and_lists_every_failure(self):
+        checks = [self._fake("run_a_checks"), self._fake("run_b_checks"), self._fake("run_team_checks"), self._fake("run_c_checks")]
+        statuses = {"run_a_checks": 3, "run_b_checks": 0, "run_team_checks": 5, "run_c_checks": 0}
+        started = []
+
+        def fake_run(name, engine, project, timeout, wall_limit):
+            started.append(name)
+            return runner.CheckRun(name, statuses[name], 1.5, "出力\n")
+
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            status = runner.run_checks_parallel(checks, Path("engine"), Path("project"), 5, 1, runner_fn=fake_run)
+        self.assertEqual(status, 3)
+        self.assertEqual(sorted(started), sorted(statuses))
+        self.assertIn("== run_a_checks: FAIL（終了コード 3）", output.getvalue())
+        self.assertIn("失敗した検査: run_a_checks, run_team_checks", output.getvalue())
+        self.assertIn("所要時間（遅い順）", output.getvalue())
+
+    def test_run_checks_parallel_passes_when_all_pass_and_puts_team_checks_last(self):
+        checks = [self._fake("run_team_checks"), self._fake("run_a_checks"), self._fake("run_b_checks")]
+        order = []
+
+        def fake_run(name, engine, project, timeout, wall_limit):
+            order.append(name)
+            self.assertEqual(wall_limit, 5 * runner.CHECK_WALL_FACTOR)
+            return runner.CheckRun(name, 0, 0.25, "done")
+
+        with patch("sys.stdout", io.StringIO()):
+            self.assertEqual(runner.run_checks_parallel(checks, Path("engine"), Path("project"), 5, 2, runner_fn=fake_run), 0)
+        self.assertEqual(order[-1], "run_team_checks")
+        self.assertEqual(sorted(order), sorted(["run_team_checks", "run_a_checks", "run_b_checks"]))
+
+    def test_run_check_process_returns_status_and_output(self):
+        with patch.object(runner, "child_command", return_value=[sys.executable, "-c", "print('ok')"]):
+            run = runner.run_check_process("run_x_checks", Path("engine"), Path("project"), 5, 30)
+        self.assertEqual((run.status, run.name), (0, "run_x_checks"))
+        self.assertIn("ok", run.output)
+
+    def test_run_check_process_kills_the_child_on_timeout(self):
+        with patch.object(runner, "child_command", return_value=[sys.executable, "-c", "import time; time.sleep(60)"]):
+            run = runner.run_check_process("run_slow_checks", Path("engine"), Path("project"), 5, 0.5)
+        self.assertEqual(run.status, runner.CHILD_FAILURE_STATUS)
+        self.assertLess(run.seconds, 30)
+        self.assertIn("時間切れ", run.output)
+
+    def test_kill_tree_uses_taskkill_on_windows_and_ignores_finished_groups(self):
+        process = subprocess.Popen([sys.executable, "-c", "pass"])
+        process.wait()
+        with patch.object(runner.subprocess, "run") as taskkill:
+            runner._kill_tree(process, windows=True)
+        self.assertEqual(taskkill.call_args.args[0][:2], ["taskkill", "/F"])
+        runner._kill_tree(process, windows=False)
+
+    def test_run_one_check_runs_the_named_check_or_fails(self):
+        fake = self._fake("run_fake_checks")
+        with patch.object(runner, "check_order", return_value=(fake,)):
+            self.assertEqual(runner.run_one_check("run_fake_checks", Path("engine"), Path("project"), 5), 0)
+            with self.assertRaises(ValueError):
+                runner.run_one_check("run_missing_checks", Path("engine"), Path("project"), 5)
+
+    def test_cli_passes_jobs_only_when_given_and_runs_one_check(self):
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["test", "--timeout", "5", "--jobs", "3"]), 0)
+            execute.assert_called_once_with("test", Path("engine"), runner.GODOT_PROJECT, 5, False, jobs=3)
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "run_one_check", return_value=5) as one, patch.object(runner, "validate_engine") as validate:
+            self.assertEqual(runner.main(["--one", "run_x_checks", "--timeout", "5"]), 5)
+            one.assert_called_once_with("run_x_checks", Path("engine"), runner.GODOT_PROJECT, 5)
+            validate.assert_not_called()
+        with self.assertRaises(SystemExit):
+            runner.main(["test", "--jobs", "0"])
+
+    def test_child_command_runs_one_check_in_a_module_process(self):
+        command = runner.child_command("run_x_checks", Path("engine"), Path("project"), 5)
+        self.assertEqual(command[1:3], ["-m", "scripts.tools.godot_runner"])
+        self.assertEqual(command[-2:], ["--one", "run_x_checks"])
+
+    def test_execute_stops_when_the_parallel_run_fails(self):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_checks_parallel", return_value=4), patch.object(runner, "check_error_detection") as detection:
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=3), 4)
+            detection.assert_not_called()
+
+    def test_execute_with_jobs_uses_the_parallel_runner(self):
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_checks_parallel", return_value=0) as parallel, patch.object(runner, "check_error_detection", return_value=0), patch.object(runner, "run_smoke", return_value=0):
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=2), 0)
+            parallel.assert_called_once()
+            self.assertEqual(parallel.call_args.args[4], 2)
 
 
 if __name__ == "__main__":

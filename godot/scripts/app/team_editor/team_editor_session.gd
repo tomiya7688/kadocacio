@@ -488,32 +488,47 @@ func place_player(x: int, y: int) -> void:
 
 
 # {
-#   責務: [uniform_root: ユニフォームのフォルダ（データの基準の下のuniforms）を返します]
-#   処理: [1: 書込先の基準フォルダへ uniforms を付けます]
+#   責務: [uniform_root: ユニフォームの書出し先（利用者データの親の下の uniforms）を返します]
+#   処理: [1: 利用者データの親へ uniforms を付けます]
 #   引数: []
-#   戻り値: [String: 絶対パスのフォルダ]
+#   戻り値: [String: 絶対パスのフォルダ（書出しの先。配布版でEXEの隣に書けなくても利用者側になります）]
+#   補足: [同梱の uniforms（data_root）は読むだけで、書き出しは行いません]
 # }
 func uniform_root() -> String:
-	return locations.data_root.path_join("uniforms")
+	return locations.user_base.path_join("uniforms")
+
+
+# {
+#   責務: [uniform_roots: 読み込むユニフォームのフォルダを、同梱と利用者の順に返します]
+#   処理: [1: 同梱（data_root の uniforms）を先に入れる; 2: 利用者（uniform_root）を、同じ場所でなければ続けて入れる]
+#   引数: []
+#   戻り値: [PackedStringArray: 絶対パスのフォルダの一覧（同じ場所は一つだけ）]
+# }
+func uniform_roots() -> PackedStringArray:
+	var roots: PackedStringArray = PackedStringArray([locations.data_root.path_join("uniforms")])
+	if not roots.has(uniform_root()):
+		roots.append(uniform_root())
+	return roots
 
 
 # {
 #   責務: [uniform_files: 読込できるユニフォームのファイル一覧を名前順で返します]
-#   処理: [1: フォルダが無い、またはリンクなら空を返します; 2: 「.uniform.json」で終わるファイルを名前の大文字小文字を区別せず並べます]
+#   処理: [1: 各フォルダを順に見る。フォルダが無い、またはリンクなら飛ばす; 2: 「.uniform.json」で終わるファイルを集める; 3: 全体を絶対パスで名前順に並べる]
 #   引数: []
 #   戻り値: [PackedStringArray: 絶対パスの一覧]
 # }
 func uniform_files() -> PackedStringArray:
 	var names: PackedStringArray = PackedStringArray()
-	# フォルダ自体がリンクなら、リンク先の中身は読まず一覧は空にします。
-	if TeamUniformFile.is_linked_folder(uniform_root()):
-		return names
-	var dir: DirAccess = DirAccess.open(uniform_root())
-	if dir == null:
-		return names
-	for entry: String in dir.get_files():
-		if entry.ends_with(".uniform.json"):
-			names.append(uniform_root().path_join(entry))
+	for root: String in uniform_roots():
+		# フォルダ自体がリンクなら、リンク先の中身は読まず一覧に入れません。
+		if TeamUniformFile.is_linked_folder(root):
+			continue
+		var dir: DirAccess = DirAccess.open(root)
+		if dir == null:
+			continue
+		for entry: String in dir.get_files():
+			if entry.ends_with(".uniform.json"):
+				names.append(root.path_join(entry))
 	names.sort()
 	return names
 
@@ -547,6 +562,20 @@ func export_uniform() -> Dictionary:
 
 
 # {
+#   責務: [_uniform_folder_of: ファイルが入っているユニフォームのフォルダを返します（読込を許す範囲を決めるため）]
+#   処理: [1: 各フォルダを順に見る; 2: ファイルの絶対パスがそのフォルダの下にあればそれを返す; 3: 無ければ利用者側を返し、読込側でフォルダの外として拒否させる]
+#   引数: [path: 読むファイルの絶対パス]
+#   戻り値: [String: フォルダの絶対パス]
+# }
+func _uniform_folder_of(path: String) -> String:
+	var wanted: String = path.replace("\\", "/")
+	for root: String in uniform_roots():
+		if wanted.begins_with(root + "/"):
+			return root
+	return uniform_root()
+
+
+# {
 #   責務: [import_uniform: 指定のユニフォームファイルを読み、下書きへ入れます]
 #   処理: [1: 下書きが無ければ何もしません; 2: 読込処理で検証します; 3: 成功なら内容を入れ、変わった時だけ未保存にします]
 #   引数: [path: 読むファイルの絶対パス]
@@ -555,7 +584,7 @@ func export_uniform() -> Dictionary:
 func import_uniform(path: String) -> bool:
 	if draft == null:
 		return false
-	var result: Dictionary = TeamUniformFile.read(uniform_root(), path)
+	var result: Dictionary = TeamUniformFile.read(_uniform_folder_of(path), path)
 	if not (result["ok"] as bool):
 		_tell("読み込めません: " + str(result["error"]), true)
 		return false

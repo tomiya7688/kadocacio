@@ -1,7 +1,7 @@
 # {
 #   責務: [LeagueStartSession: リーグ戦を開始する画面の状態です。セーブの一覧・新規作成・再開・削除の確認を、画面に依存せず扱います]
-#   フィールド: [batch: 裏の試合計算（画面をまたいで持ち、メニューへ戻る時に止めます）; store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態（無ければnull）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
-#   補足: [一覧を開いただけではファイルを書きません。旧単独セーブの移行は行いません]
+#   フィールド: [batch: 裏の試合計算（画面をまたいで持ち、メニューへ戻る時に止めます）; store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態; adoption_notice: 旧単独セーブの引き継ぎの結果の文（無ければ空）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
+#   補足: [一覧を開いただけではファイルを書きません。旧単独セーブは、自動セーブが無い時に限り自動セーブへ複製し、元のファイルは変えません。引き継ぎの印で、同じ旧ファイルを二度目は複製しません]
 # }
 class_name LeagueStartSession
 extends RefCounted
@@ -17,24 +17,111 @@ var current_state: LeagueSeasonState = null
 var current_file: String = ""
 var batch: LeagueMatchBatch = null
 var pending_delete: String = ""
+var adoption_notice: String = ""
+# 旧版（Python版）の単独セーブの名前。置き場の直下にあります。
+const LEGACY_NAME: String = "league_state.json"
+# 引き継ぎの印の名前です。利用者データの config の下にあり、セーブ一覧（saves）には出ません。
+const MARK_NAME: String = "legacy_adoption.json"
 
 
 # {
 #   責務: [_init: データ基準からセーブ置き場・テンプレート・選択肢を組み立てます]
 #   処理: [1: 標準テンプレートの保存先を決めます（user_data/config/leagues.json があればそれ、無ければ leagues.json）; 2: テンプレートを読みます; 3: 選択肢を作り、セーブ置き場を作ります]
-#   引数: [data_root: データ基準のOS絶対パス; catalog: 読込済みのチーム一覧（nullなら選択肢は空）; preferred_template: 最初に選ぶテンプレートID（一覧に無ければ標準）]
+#   引数: [data_root: 同梱データの基準のOS絶対パス; catalog: 読込済みのチーム一覧（nullなら選択肢は空）; preferred_template: 最初に選ぶテンプレートID（一覧に無ければ標準）; user_root: 利用者データの親（空ならdata_rootと同じ）]
 #   戻り値: [void: ファイルは作りません]
 # }
-func _init(data_root: String, catalog: TeamCatalog, preferred_template: String = "") -> void:
-	var config: String = data_root.path_join("user_data/config")
+func _init(data_root: String, catalog: TeamCatalog, preferred_template: String = "", user_root: String = "") -> void:
+	var base: String = user_root if not user_root.is_empty() else data_root
+	var config: String = base.path_join("user_data/config")
 	var default_path: String = config.path_join("leagues.json")
 	if not FileAccess.file_exists(default_path):
 		default_path = data_root.path_join("leagues.json")
 	var template: Dictionary = LeagueTemplateFiles.load_competition("", default_path, config.path_join("league_templates"))
-	store = LeagueSaveStore.new(data_root.path_join("user_data/saves"), template, base_choices(catalog))
-	templates = LeagueEditorSession.new(LeagueEditorLocations.new(data_root), base_choices(catalog))
+	store = LeagueSaveStore.new(base.path_join("user_data/saves"), template, base_choices(catalog))
+	adoption_notice = _adopt_legacy(base.path_join("user_data/saves"), config.path_join(MARK_NAME))
+	templates = LeagueEditorSession.new(LeagueEditorLocations.new(data_root, user_root), base_choices(catalog))
 	if not preferred_template.is_empty() and _contains(templates.entries, preferred_template):
 		templates.open_template(preferred_template)
+
+
+# {
+#   責務: [_adopt_legacy: 旧版の単独セーブを、自動セーブが無い時に限り自動セーブとして複製し、結果の文を返します。一度引き継いだ（または確認した）旧ファイルは印で覚え、利用者が自動セーブを消しても複製し直しません]
+#   処理: [1: 旧ファイルが無ければ何もしない; 2: 今の旧ファイルの大きさとSHA-256を印と比べ、同じなら何もしない; 3: 自動セーブがあれば、印が無い時だけ今の旧ファイルを確認済みとして印を付ける; 4: 無ければ保存の部品で複製し、成功したら印を付ける（失敗は印を付けず次回に再試行）; 5: 複製後の自動セーブに診断があれば壊れている旨を文にする]
+#   引数: [saves_dir: セーブ置き場のOS絶対パス; mark_path: 引き継ぎの印のOS絶対パス]
+#   戻り値: [String: 利用者へ示す文（何もしなければ空）]
+#   副作用: [自動セーブが無く旧ファイルがある時だけ、自動セーブを1つ作ります。印のファイルを作ります（旧ファイルは変えません）]
+#   エラー: [複製に失敗したら、その理由を文に含めます（画面は開いたままです）]
+# }
+func _adopt_legacy(saves_dir: String, mark_path: String) -> String:
+	var legacy: String = saves_dir.path_join(LEGACY_NAME)
+	var target: String = saves_dir.path_join(LeagueSaveFiles.DEFAULT_NAME + ".json")
+	if not FileAccess.file_exists(legacy):
+		return ""
+	var now: Dictionary = _fingerprint(legacy)
+	var mark: Dictionary = _read_mark(mark_path)
+	if _same_fingerprint(mark, now):
+		return ""
+	if FileAccess.file_exists(target):
+		# 印が無い初めての確認の時だけ、確認済みの印を付けます。印と違う時は何もせず、後で自動セーブが消えた時の引き継ぎを残します。
+		if mark.is_empty():
+			_write_mark(mark_path, now)
+		return ""
+	var failure: String = store.adopt_legacy_state(legacy)
+	if not failure.is_empty():
+		return "旧版のセーブを引き継げませんでした（元のファイルは変更していません）: %s" % failure
+	_write_mark(mark_path, now)
+	for info: Dictionary in store.list_saves():
+		if str(info["file_name"]) == target.get_file() and not (info["errors"] as Array).is_empty():
+			return "旧版のセーブを自動セーブへ引き継ぎましたが、壊れていて読めません（元のファイルは変更していません）: %s" % str((info["errors"] as Array)[0])
+	return "旧版のセーブを自動セーブへ引き継ぎました（元のファイルは変更していません）"
+
+
+# {
+#   責務: [_fingerprint: 旧ファイルの大きさとSHA-256を返します（中身が変わったかを印と比べるため）]
+#   処理: [1: ファイルの中身を読み、大きさを数える; 2: SHA-256を計算する]
+#   引数: [path: 旧ファイルのOS絶対パス]
+#   戻り値: [Dictionary: size（バイト数）・sha256（16進の文字列）]
+# }
+static func _fingerprint(path: String) -> Dictionary:
+	return {"size": FileAccess.get_file_as_bytes(path).size(), "sha256": FileAccess.get_sha256(path)}
+
+
+# {
+#   責務: [_read_mark: 引き継ぎの印を読みます。無い・壊れている時は空を返します]
+#   処理: [1: 無ければ空; 2: JSONの辞書として読めればそれを返す; 3: 読めなければ空]
+#   引数: [path: 印のOS絶対パス]
+#   戻り値: [Dictionary: size・sha256（無ければ空の辞書）]
+# }
+static func _read_mark(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return parsed as Dictionary if parsed is Dictionary else {}
+
+
+# {
+#   責務: [_same_fingerprint: 印と今の旧ファイルの大きさ・SHA-256が一致するかを返します]
+#   処理: [1: 印が空なら偽; 2: 大きさを整数にして比べる; 3: SHA-256の文字列を比べる]
+#   引数: [mark: 印の内容; now: 今の旧ファイルの内容]
+#   戻り値: [bool: 一致すればtrue]
+# }
+static func _same_fingerprint(mark: Dictionary, now: Dictionary) -> bool:
+	if mark.is_empty():
+		return false
+	return TeamEditorNumber.as_int(mark.get("size", -1)) == TeamEditorNumber.as_int(now["size"]) and str(mark.get("sha256", "")) == str(now["sha256"])
+
+
+# {
+#   責務: [_write_mark: 引き継ぎの印を書きます（利用者データの config の下に作ります）]
+#   処理: [1: 印のフォルダを作る; 2: 大きさとSHA-256をJSONで原子的に書く]
+#   引数: [path: 印のOS絶対パス; fingerprint: 書く内容（size・sha256）]
+#   戻り値: [void: 書けなくても画面は続けます]
+#   副作用: [印のファイルを作ります]
+#   補足: [書けなかった時は次回の画面で引き継ぎを再確認します]
+# }
+static func _write_mark(path: String, fingerprint: Dictionary) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	TeamFileStore.write_text_atomic(path, JSON.stringify(fingerprint, "  ") + "\n")
 
 
 # {

@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamEditorTuner: チューナー画面の状態と設定・選択の操作を、Nodeを使わずに持ちます。表示は持たず、案内文と状態だけを渡します]
-#   フィールド: [draft: 編集中の下書き（変更はここへ入ります）; session: 画面の状態（変更の通知と乱数に使います）; options: チューナーの既定設定; categories: 分野の定義; choices: 対戦相手の候補（id・name・sourceの辞書）; selected: 選ばれた相手のid集合; scope_player: 選手単体の表示・調整か; run: 探索の実行（TeamEditorTunerRun）; evaluator: 仕事1件を評価するCallable（未接続は無効）; message・is_error: 画面の案内; changed_items: 直近の変更数（-1は未実施）; start_payload: 探索を始めた時点のチームデータ; pending_best: 編集があって自動反映しなかった最良案; before_apply・after_apply: 直近の適用の前後（取消し用）; has_apply: 取消しできる適用があるか; handled: 終了の処理を済ませたか]
+#   フィールド: [draft: 編集中の下書き（変更はここへ入ります）; session: 画面の状態（変更の通知と乱数に使います）; options: チューナーの既定設定; categories: 分野の定義; choices: 対戦相手の候補（id・name・sourceの辞書）; selected: 選ばれた相手のid集合; scope_player: 選手単体の表示・調整か; run: 探索の実行（TeamEditorTunerRun）; evaluator: 仕事1件を評価するCallable（未接続は無効）; message・is_error: 画面の案内; changed_items: 直近の変更数（-1は未実施）; start_payload: 探索を始めた時点のチームデータ; pending_best: 編集があって自動反映しなかった最良案; applied_changes: 直近の適用で入れた選手ごとの項目の変更（index・key・before・after。取消し用）; has_apply: 取消しできる適用があるか; handled: 終了の処理を済ませたか]
 #   補足: [保存はしません。探索の結果と自動調整は下書きへの変更として扱い、適用前へ戻せます。探索の開始・中止・適用はTeamEditorTunerFlowが行います]
 # }
 class_name TeamEditorTuner
@@ -23,8 +23,7 @@ var is_error: bool = false
 var changed_items: int = -1
 var start_payload: Dictionary = {}
 var pending_best: Dictionary = {}
-var before_apply: Dictionary = {}
-var after_apply: Dictionary = {}
+var applied_changes: Array = []
 var has_apply: bool = false
 var handled: bool = true
 var _seen: Dictionary = {}
@@ -44,7 +43,7 @@ func _init(editor_session: TeamEditorSession = null, tuning_options: Dictionary 
 
 # {
 #   責務: [attach: 編集中の下書きに合わせて選択と表示の状態を作り直します]
-#   処理: [1: 計算中なら何もしない; 2: 下書きと対戦相手の候補を保存する; 3: 候補に無い相手の選択を外し、初めて見た候補は選択数が3件未満の時だけ選ぶ; 4: 選手単体の表示から始め、案内と探索の記録を空にする; 5: 基準値の欠けを既定値で補う]
+#   処理: [1: 計算中なら何もしない; 2: 下書きと対戦相手の候補を保存する; 3: 候補に無い相手の選択を外し、初めて見た候補は選択数が3件未満の時だけ選ぶ; 4: 選手単体の表示から始め、案内と探索の記録を空にする（CPU上限は画面の設定のため引き継ぐ）; 5: 基準値の欠けを既定値で補う]
 #   引数: [next: 編集中の下書き; choice_list: 対戦相手の候補（id・name・sourceの辞書の配列）]
 #   戻り値: [void: 状態を作り直します]
 #   副作用: [下書きのチームチューナー設定に既定値を補います（未保存の印は付けません）]
@@ -72,11 +71,13 @@ func attach(next: TeamEditorDraft, choice_list: Array) -> void:
 	is_error = false
 	changed_items = -1
 	pending_best = {}
-	before_apply = {}
-	after_apply = {}
+	applied_changes = []
 	has_apply = false
 	handled = true
+	# 画面のCPU上限は設定なので、探索の記録を作り直しても残します。
+	var limit: int = run.cpu_limit_percent
 	run = TeamEditorTunerRun.new()
+	run.cpu_limit_percent = limit
 	if draft != null:
 		TeamAdjustService.ensure_tuner_settings(draft.payload, options)
 		TeamAdjustService.tuner_targets(draft.payload, options)

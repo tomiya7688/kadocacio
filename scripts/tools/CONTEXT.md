@@ -63,6 +63,7 @@ Forbidden / avoid:
 - `godot_boundary_restart_fixture.py`
 - `godot_contact_fixture.py`
 - `godot_corner_phase_fixture.py`
+- `godot_distribution.py`
 - `godot_formation_uniform_fixture.py`
 - `godot_foul_fixture.py`
 - `godot_goal_fixture.py`
@@ -109,6 +110,7 @@ Forbidden / avoid:
 - `godot_team_reference_builder.py`
 - `godot_team_repair_fixture.py`
 - `godot_team_synthetic_cases.py`
+- `godot_team_tuner_fixture.py`
 - `godot_throw_in_fixture.py`
 - `godot_ui_contract.py`
 - `issue_priority.py`

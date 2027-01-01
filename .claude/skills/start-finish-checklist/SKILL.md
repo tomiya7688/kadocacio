@@ -17,7 +17,7 @@ description: 作業の開始時と完了報告前に行う確認。設計書・�
 
 1. **設計書**: 設計に影響する変更は、同じ作業で設計書を更新し最終確認日を直す。`python3 tools/check_docs.py docs` を通す（`tools/` が無い場合は報告する）。
 2. **リンク**: `python3 tools/check_links.py AGENTS.md docs/README.md`（存在するファイルだけ指定）でリンク切れが無いことを確認する。
-3. **整形**: `.claude/cloud-rules/FORMAT_RULES.md` に従い、今回変更したファイルだけを整形し、コマンドと結果を報告する。
+3. **整形**: `.claude/cloud-rules/FORMAT_RULES.md` に従い、今回変更したファイルだけを整形し、コマンドと結果を報告する。Python を変えた時は、push の前に、CIと同じ `python3 -m scripts.tools.check_changed_format --base origin/main` を通す。`scripts/` のファイルを増減した時は `python3 -m scripts.tools.context_docs` で CONTEXT.md を作り直し、`--check` で確かめる（windows-smoke の静的検査に含まれる）。`scripts/` か `tests/` を変えた時は、push の前に tests/ 全体の pytest も組に分けて同時に通す（一部だけでは、検査の並びやクラス一覧の試験の失敗を見逃す）。
 4. **テスト**: 関連テストを実行し、実行したコマンドと結果を報告する。未実行は理由を書く。
 5. **レビュー**: PRにする場合は skill `cloud-review` を実行する。
 6. **個人情報・秘密**: `git diff` を見て、メールアドレス・氏名・認証情報・ローカル絶対パス（Windowsのユーザーフォルダ配下、Eドライブ配下など）が含まれないことを確認する。含まれていたら除いてから報告する。
