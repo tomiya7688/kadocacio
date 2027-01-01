@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.core.paths import PROJECT_ROOT as PROJECT_ROOT_FOR_TESTS
+from scripts.tools.cli_render import configure_console_streams
 from scripts.tools import godot_distribution as dist
 
 
@@ -529,3 +531,75 @@ def test_main_stops_build_with_a_message_when_the_preset_version_differs(
     assert "sync-version" in capsys.readouterr().out
     assert dist.main(["sync-version"]) == 0
     assert dist.main(["build", "--dry-run"]) == 0
+
+
+def test_absolutize_args_makes_output_paths_absolute_from_the_current_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 相対パスは今のフォルダ基準の絶対パスになり、Godotへ渡る時も同じ場所を指します。
+    monkeypatch.chdir(tmp_path)
+    args = dist.absolutize_args(dist._parser().parse_args(["build", "--out", "dist", "--cache", "cache/x"]))
+    assert args.out == os.path.abspath(tmp_path / "dist")
+    assert args.cache == os.path.abspath(tmp_path / "cache" / "x")
+    smoke = dist.absolutize_args(dist._parser().parse_args(["smoke", "dist/Kadocacio-windows"]))
+    assert smoke.folder == os.path.abspath(tmp_path / "dist" / "Kadocacio-windows")
+
+
+def test_absolutize_args_leaves_missing_values_and_engine_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    # sync-versionにはパスの引数が無く、--engine は resolve_engine が絶対パスへ直すので触りません。
+    sync = dist.absolutize_args(dist._parser().parse_args(["sync-version"]))
+    assert not hasattr(sync, "out")
+    build = dist.absolutize_args(dist._parser().parse_args(["build", "--engine", "godot_console"]))
+    assert build.engine == "godot_console"
+
+
+def test_configure_console_streams_skips_streams_without_reconfigure(monkeypatch: pytest.MonkeyPatch) -> None:
+    # StringIOのように reconfigure を持たない出力先は、そのままにして落ちません。
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    configure_console_streams()
+
+
+def _run_cli_cp1252(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    # Windowsの標準出力（cp1252）と同じ条件で、実際のCLIを別プロセスで動かします。
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    return subprocess.run(
+        [sys.executable, "-m", "scripts.tools.godot_distribution", *args],
+        cwd=str(PROJECT_ROOT_FOR_TESTS),
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+
+
+def test_cli_prints_japanese_under_cp1252_without_crashing() -> None:
+    # 日本語の説明・計画を表示しても UnicodeEncodeError で落ちず、表せない文字は逃がして出力します。
+    help_run = _run_cli_cp1252(["--help"])
+    assert help_run.returncode == 0
+    dry_run = _run_cli_cp1252(["build", "--dry-run", "--out", "配布 先", "--cache", "キャッシュ"])
+    assert dry_run.returncode == 0, dry_run.stderr
+    assert b"\\u" in dry_run.stdout
+
+
+def test_cli_failure_exits_two_under_cp1252(tmp_path: Path) -> None:
+    # 失敗の説明が日本語でも、本来の終了コード2で終わります（落ちて別の終了コードにはなりません）。
+    script = (
+        "from scripts.tools import godot_distribution as d\n"
+        "def broken(args):\n"
+        "    raise RuntimeError('確認用の日本語の失敗')\n"
+        "d.build_main = broken\n"
+        "import sys\n"
+        "sys.exit(d.main(['build']))\n"
+    )
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(PROJECT_ROOT_FOR_TESTS),
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 2
+    assert b"GODOT DISTRIBUTION FAILED" in result.stdout

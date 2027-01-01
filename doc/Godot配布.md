@@ -39,6 +39,7 @@ python -m scripts.tools.godot_distribution smoke dist/Kadocacio-windows
 
 - 出力: `dist/Kadocacio-windows/`（展開後の配布フォルダ）と `dist/Kadocacio-0.7.147-windows.zip`（zipの中は `Kadocacio/` の一つの階層）です。
 - 検査で問題が一つでもあれば、zipは作らず終了コード1で止まります。
+- `--out`・`--cache`・`smoke` の配布フォルダは、今のフォルダを基準に絶対パスへ直してから使います（Godotは `--path` の下を基準に読むため）。表示と `--help` は、標準出力の文字コードが cp1252 でも日本語で落ちません（Windows の CI も同じです）。
 
 ## 配布フォルダの中身
 

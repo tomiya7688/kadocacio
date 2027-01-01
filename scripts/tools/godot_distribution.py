@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from scripts.core.paths import PROJECT_ROOT
+from scripts.tools.cli_render import configure_console_streams
 from scripts.tools.godot_runner import resolve_engine, validate_engine
 
 GODOT_PROJECT = PROJECT_ROOT / "godot"
@@ -60,6 +61,8 @@ DOWNLOAD_TIMEOUT = 120.0
 EXPORT_TIMEOUT = 600.0
 SMOKE_TIMEOUT = 300.0
 CHUNK = 1 << 20
+# 利用者が相対パスで渡せる引数の名前です（Godotは --path の下を基準に読むため、絶対パスへ直します）。
+PATH_ARGUMENTS = ("out", "cache", "folder")
 
 
 # {
@@ -462,6 +465,21 @@ def run_smoke(folder: Path, exe_name: str, work: Path | None = None) -> list[str
 
 
 # {
+#   責務: [absolutize_args: 相対パスで渡された出力・取得・配布フォルダを、今のフォルダを基準にした絶対パスへ直します]
+#   処理: [1: PATH_ARGUMENTS の引数を順に見る; 2: 値がある物だけ os.path.abspath で絶対パスにする; 3: 引数をそのまま返す]
+#   引数: [args: 解析済みの引数（build・smoke・sync-version のどれでもよい）]
+#   戻り値: [argparse.Namespace: 絶対パスへ直した同じ引数]
+#   副作用: [args の該当する属性を書き換えます。--engine は resolve_engine が絶対パスへ直すため対象外です]
+# }
+def absolutize_args(args: argparse.Namespace) -> argparse.Namespace:
+    for name in PATH_ARGUMENTS:
+        value = getattr(args, name, None)
+        if value:
+            setattr(args, name, os.path.abspath(value))
+    return args
+
+
+# {
 #   責務: [build_main: 書き出し・配置・検査・zip作成の全体を、対象ごとに行って結果の終了コードを返します]
 #   処理: [1: 対象を並べる; 2: dry-runなら計画だけ表示して0を返す; 3: 対象ごとに build_target を行い、問題があれば表示して1を返す]
 #   引数: [args: 解析済みの引数]
@@ -532,12 +550,14 @@ def _parser() -> argparse.ArgumentParser:
 
 # {
 #   責務: [main: 道具の入口として、引数に応じた処理を行い終了コードを返します]
-#   処理: [1: 引数を解析する; 2: build か smoke を実行する; 3: 実行の失敗は終了コード2で表示する]
+#   処理: [1: 標準出力と標準エラーを表せない文字で落ちないようにする; 2: 引数を解析し、相対パスを絶対パスへ直す; 3: build か smoke を実行する; 4: 実行の失敗は終了コード2で表示する]
 #   引数: [argv: 引数の並び（省略時はsys.argv）]
 #   戻り値: [int: 成功0、検査の不合格1、実行の失敗2]
+#   副作用: [標準出力と標準エラーの誤り時の扱いを変えます（cp1252のWindowsでも日本語の表示で落ちません）]
 # }
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    configure_console_streams()
+    args = absolutize_args(_parser().parse_args(argv))
     try:
         if args.command == "build":
             return build_main(args)
