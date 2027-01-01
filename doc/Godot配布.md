@@ -6,7 +6,8 @@
 - 範囲: 保存先の決め方、旧データの扱い、書き出しの道具、EXEの自己検査、CI（`godot-distribution.yml`）です。通常の入口（`run_game.bat`）はまだPython版のままで、切替は行いません。
 - 書き出し: `python -m scripts.tools.godot_distribution build --target windows` で、テンプレートの取得（SHA-512を固定値と照合）・書き出し・同梱データの配置・検査・zip作成を行い、出力は `dist/` に入ります（git無視）。
 - 保存先: 配布版はEXEの隣の `user_data/` を使います。EXEの隣に書けない場所（Program Files など）では、ユーザーフォルダの `user_data/` へ退避し、設定画面に場所を示します。環境変数 `KADOCALCIO_DATA_ROOT` を指定すると、その下を使います。
-- 自己検査: `-- --kadocalcio-smoke` で起動した時だけ、チームの読込・試合の刻み・チームの保存と再読込・リーグの作成と再開・各画面の表示を行い、結果を `user_data/logs/distribution_smoke.json` に書いて終了コードで返します。通常の起動には影響しません。
+- 自己検査: `-- --kadocalcio-smoke` で起動した時だけ、チームの読込・試合の刻み・チームの保存と再読込・リーグの作成と再開・ユニフォームの書出し・各画面の表示を行い、結果を `user_data/logs/distribution_smoke.json` に書いて終了コードで返します。通常の起動には影響しません。
+- 書けない場所の検査: `-- --kadocalcio-smoke --kadocalcio-smoke-unwritable` で、EXEの隣に書けない扱いで起動します（検査専用の指定で、自己検査の指定と一緒の時だけ効きます）。利用者データはユーザーフォルダへ行き（Linuxの `smoke` は `XDG_DATA_HOME` を一時フォルダへ向けます）、EXEの隣に何も作られず、チーム・リーグ・ユニフォームの保存の検査が通ることを確かめます。検査で作ったものは消し、利用者の本当のユーザーフォルダには残しません。Windowsの `smoke` は、利用者データの場所を一時フォルダへ分けられないため、この検査を SKIP と表示し、CI（`godot-distribution.yml`）のWindows手順で行います。
 - 状態: ローカルのLinux環境では書き出しと自己検査を確かめる予定です（下の「確認状況」を参照）。Windows EXEの実行は、この環境では確かめられず、CIで確かめます。
 
 ## 対象と範囲

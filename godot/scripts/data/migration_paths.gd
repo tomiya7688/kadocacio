@@ -2,9 +2,22 @@ class_name MigrationPaths
 extends RefCounted
 ## 同梱データ（data_root）と利用者データ（user_root の下の user_data/）の場所を決めます。編集用は今のままで、配布版はEXEの隣を使います。
 
+# 自己検査の指定と、EXEの隣に書けない扱いにする検査専用の指定の名前です（DistributionSmokeと循環しないようにここに置きます）。
+const SMOKE_FLAG: String = "--kadocalcio-smoke"
+const DENY_WRITE_FLAG: String = "--kadocalcio-smoke-unwritable"
 # 試し書きの結果の控え（フォルダのパスから真偽へ）。複数スレッドから読むため、lockで守ります。
 static var _probe_lock: Mutex = Mutex.new()
 static var _probe_cache: Dictionary = {}
+
+
+# {
+#   責務: [exe_write_denied: 自己検査の中で、EXEの隣に書けない扱いにする検査専用の指定があるかを返します（通常の起動では常に偽です）]
+#   処理: [1: 自己検査の指定があるか調べる; 2: 書けない扱いの指定があるか調べる]
+#   引数: [arguments: ユーザー引数の一覧（OS.get_cmdline_user_args()）]
+#   戻り値: [bool: 両方あればtrue]
+# }
+static func exe_write_denied(arguments: PackedStringArray) -> bool:
+	return arguments.has(SMOKE_FLAG) and arguments.has(DENY_WRITE_FLAG)
 
 
 # {
@@ -19,7 +32,8 @@ static func _roots() -> Dictionary:
 	var exe_dir: String = OS.get_executable_path().get_base_dir().replace("\\", "/").simplify_path()
 	var project_dir: String = ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
 	var user_dir: String = OS.get_user_data_dir().replace("\\", "/").simplify_path()
-	var writable: bool = exported and override.is_empty() and exe_writable(exe_dir)
+	var denied: bool = exe_write_denied(OS.get_cmdline_user_args())
+	var writable: bool = exported and override.is_empty() and not denied and exe_writable(exe_dir)
 	return DistributionRoots.resolve(exported, exe_dir, project_dir, override, writable, user_dir)
 
 
