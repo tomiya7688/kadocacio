@@ -83,7 +83,8 @@ static func recommended_worker_count(task_count: int, logical_cores: int, availa
 #   戻り値: [Dictionary: full_budget（基準）・workers（実際の並列数）・duty_cycle（1スレッドの稼働割合）]
 # }
 static func plan(task_count: int, reserve_for_ui: bool, cpu_limit_percent: Variant, logical_cores: int, available_memory: int) -> Dictionary:
-	var full_budget: int = recommended_worker_count(task_count, logical_cores, available_memory, cpu_limit_percent, reserve_for_ui)
+	# 基準は上限なし（100）で求め、CPU上限は実際の並列数を決める時に1回だけ掛けます（Pythonのsessionと同じ手順）。
+	var full_budget: int = recommended_worker_count(task_count, logical_cores, available_memory, CPU_MAX_PERCENT, reserve_for_ui)
 	var workers: int = limited_worker_count(full_budget, cpu_limit_percent)
 	return {"full_budget": full_budget, "workers": workers, "duty_cycle": worker_duty_cycle(full_budget, cpu_limit_percent, workers)}
 
@@ -99,15 +100,27 @@ static func detect_logical_cores() -> int:
 
 
 # {
+#   責務: [available_memory_from_info: OSのメモリ情報の辞書から空きメモリのバイト数を選びます（OSに触れない純粋関数）]
+#   処理: [1: availableが正ならそれを返す; 2: 無ければfreeが正ならそれを返す; 3: どちらも無ければ既定の4GBを返す]
+#   引数: [info: OS.get_memory_infoと同じキーを持つ辞書（値はバイト数）]
+#   戻り値: [int: 空きメモリのバイト数]
+#   補足: [既定の4GBはPythonのavailable_memory_bytesの既定（sysconfが使えない時の4GB）と同じです。式に入れると上限は(4096-1536)/320=8本でMAX_CPU_BUDGETと同じになり、子プロセスの実測常駐は約148MBです。この既定は実測ではなく安全側の仮定です]
+# }
+static func available_memory_from_info(info: Dictionary) -> int:
+	var available: int = info.get("available", 0) as int
+	if available > 0:
+		return available
+	var free: int = info.get("free", 0) as int
+	if free > 0:
+		return free
+	return FALLBACK_MEMORY_BYTES
+
+
+# {
 #   責務: [detect_available_memory: 空き物理メモリのバイト数を返します]
-#   処理: [1: OS.get_memory_infoのavailableを見る; 2: 無ければfreeを見る; 3: どちらも無ければ4GBとみなす]
+#   処理: [1: OS.get_memory_infoの辞書をavailable_memory_from_infoへ渡す]
 #   引数: []
 #   戻り値: [int: 空きメモリのバイト数]
 # }
 static func detect_available_memory() -> int:
-	var info: Dictionary = OS.get_memory_info()
-	if info.has("available") and (info["available"] as int) > 0:
-		return info["available"] as int
-	if info.has("free") and (info["free"] as int) > 0:
-		return info["free"] as int
-	return FALLBACK_MEMORY_BYTES
+	return available_memory_from_info(OS.get_memory_info())
