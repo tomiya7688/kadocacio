@@ -25,7 +25,7 @@ func _init(view: GodotMatchView) -> void:
 
 # {
 #   責務: [handle_input: パネルや部品より先に扱うキー（Tab・Space・結果欄の決定とT）を処理します]
-#   処理: [1: 押下でないキーは扱わない; 2: Tabは選手一覧の開閉、Spaceは結果欄なら戻る・それ以外は一時停止; 3: 結果欄で一覧が閉じていれば決定キーとTで戻る]
+#   処理: [1: 押下でないキーは扱わない; 2: Tabは選手一覧の開閉、Spaceは結果欄なら戻る・それ以外は一時停止; 3: 結果欄で一覧が閉じていれば決定キーとTで戻る; 4: 結果欄でも「戻る」以外のボタンにフォーカスがあればSpace・決定キーはそのボタンへ渡す]
 #   引数: [event: 入力イベント]
 #   戻り値: [bool: 扱った時true（呼び出し側が入力を消費します）]
 # }
@@ -38,10 +38,15 @@ func handle_input(event: InputEvent) -> bool:
 		toggle_player_list()
 	elif key == KEY_SPACE:
 		if hud.result_panel.visible:
+			# 「戻る」以外のボタンにフォーカスがあれば、Spaceはそのボタンの押下にします。
+			if _focus_on_other_button():
+				return false
 			_view.request_leave()
 		else:
 			_view.toggle_pause()
-	elif hud.result_panel.visible and not _view.player_list.visible and [KEY_ENTER, KEY_KP_ENTER, KEY_T].has(key):
+	elif hud.result_panel.visible and not _view.player_list.visible and [KEY_ENTER, KEY_KP_ENTER].has(key) and not _focus_on_other_button():
+		_view.request_leave()
+	elif hud.result_panel.visible and not _view.player_list.visible and key == KEY_T:
 		_view.request_leave()
 	else:
 		return false
@@ -82,6 +87,17 @@ func handle_unhandled(event: InputEvent) -> bool:
 	else:
 		return false
 	return true
+
+
+# {
+#   責務: [_focus_on_other_button: 今のフォーカスが「戻る」以外のボタンにあるかを返します（決定キーをそのボタンへ渡すため）]
+#   処理: [1: 画面のフォーカス先を取る; 2: ボタンで、結果欄の戻るボタンではなければtrueを返す]
+#   引数: []
+#   戻り値: [bool: 他のボタンにフォーカスがあればtrue]
+# }
+func _focus_on_other_button() -> bool:
+	var focused: Control = _view.get_viewport().gui_get_focus_owner()
+	return focused is Button and focused != _view.hud.result_back_button
 
 
 # {

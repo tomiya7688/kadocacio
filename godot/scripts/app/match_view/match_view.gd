@@ -80,6 +80,8 @@ func _ready() -> void:
 	hud.speed_selected.connect(set_speed)
 	hud.zoom_requested.connect(change_zoom)
 	hud.back_pressed.connect(request_leave)
+	# 結果欄の「もう一度」は、マウスでもキーでも同じ再戦の頼みへつなぎます（リーグの観戦は request_rematch 側で断ります）。
+	hud.rematch_pressed.connect(request_rematch)
 	# 確認欄は最後に足し、どの部品よりも手前に出します。
 	_abort_dialog = MatchAbortDialog.new()
 	add_child(_abort_dialog)
@@ -348,6 +350,8 @@ func _advance_skip() -> void:
 	if not skip.error.is_empty():
 		_end_skip()
 		hud.show_result("スキップを停止しました: " + skip.error)
+		# 結果欄が出た時の「もう一度」の表示と戻るへの焦点を、通常の結果と同じにします。
+		_close_list_for_result()
 	elif skip.finished:
 		_end_skip()
 		skip_completed.emit()

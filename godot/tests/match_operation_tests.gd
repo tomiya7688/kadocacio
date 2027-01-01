@@ -38,7 +38,7 @@ func _initialize() -> void:
 
 # {
 #   責務: [_run: 画面を使わない検査の後、起動画面で操作の検査を順に行います]
-#   処理: [1: スキップと通常再生の一致、上限と進み具合を確かめます; 2: 起動画面でキーと確認を確かめます; 3: 設定画面の経路、スキップと再戦、選択の保持を確かめます]
+#   処理: [1: スキップと通常再生の一致、上限と進み具合を確かめます; 2: 起動画面でキーと確認を確かめます; 3: 設定画面の経路、スキップと再戦、結果欄と確認欄のボタン、選択の保持を確かめます]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -52,6 +52,7 @@ func _run() -> void:
 	await _test_keys_and_confirm()
 	await _test_settings_paths()
 	await _test_skip_result_and_rematch()
+	await _test_result_buttons()
 	await _test_selection_memory()
 	_app.queue_free()
 	await _settle()
@@ -280,6 +281,74 @@ func _test_skip_result_and_rematch() -> void:
 
 
 # {
+#   責務: [_test_result_buttons: 結果欄の「もう一度」と確認欄のボタンが、マウスとキーの両方でつながり先へ届くことを確かめます]
+#   処理: [1: 操作の部品がキーの焦点を受けられるかを見る; 2: 結果欄の「もう一度」を押すと再戦になり、Enter・Spaceでも再戦になることを確かめる; 3: リーグの観戦では「もう一度」が出ず、押しても再戦しないことを確かめる; 4: 確認欄の既定の「続ける」はEnterで戻り、「中断する」へ移したEnterは中断になることを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_result_buttons() -> void:
+	var view: GodotMatchView = await _start_view()
+	for node: Control in [view.hud.pause_button, view.hud.speed_select, view.hud.zoom_out_button, view.hud.zoom_in_button, view.hud.back_button]:
+		_expect(node.focus_mode != Control.FOCUS_NONE, node.accessibility_name + " can take keyboard focus")
+	_expect(await _finish_view(view), "result buttons test reaches the result")
+	_expect(view.hud.result_rematch_button.visible and view.hud.result_rematch_button.focus_mode != Control.FOCUS_NONE, "normal match result shows a focusable rematch button")
+	# マウスの押下と同じ信号を出し、再戦の新しい試合へ移ることを確かめます。
+	view.hud.result_rematch_button.pressed.emit()
+	await _settle()
+	_expect(_app.current_route == "match_view" and _app.page != view, "pressing the rematch button starts a rematch")
+	var again: GodotMatchView = _app.page as GodotMatchView
+	_expect(await _finish_view(again), "rematch result is reached")
+	# Enterは「戻る」以外のボタンへフォーカスがあれば、そのボタンの押下になります。
+	again.hud.result_rematch_button.grab_focus()
+	_tap(KEY_ENTER)
+	await _settle()
+	_expect(_app.current_route == "match_view" and _app.page != again, "Enter on the focused rematch button starts a rematch")
+	var third: GodotMatchView = _app.page as GodotMatchView
+	_expect(await _finish_view(third), "second rematch result is reached")
+	third.hud.result_rematch_button.grab_focus()
+	_tap(KEY_SPACE)
+	await _settle()
+	_expect(_app.current_route == "match_view" and _app.page != third, "Space on the focused rematch button starts a rematch")
+	# リーグの観戦では「もう一度」を出さず、押しても再戦しません。
+	var league: GodotMatchView = await _start_view()
+	league.league_watch = true
+	_expect(await _finish_view(league), "league result is reached")
+	_expect(not league.hud.result_rematch_button.visible, "league result hides the rematch button")
+	league.hud.result_rematch_button.pressed.emit()
+	_key(KEY_R)
+	await _settle()
+	_expect(_app.page == league, "league result does not start a rematch")
+	league.hud.result_back_button.pressed.emit()
+	await _settle()
+	# 確認欄は既定の「続ける」へ焦点があり、Enterで試合へ戻ります。
+	var paused: GodotMatchView = await _start_view()
+	paused.request_leave()
+	await _settle()
+	_expect(paused.is_leave_open() and paused._abort_dialog.continue_button.has_focus(), "confirm focuses continue by default")
+	_tap(KEY_ENTER)
+	await _settle()
+	_expect(_app.page == paused and not paused.is_leave_open(), "Enter on continue returns to the match")
+	paused.request_leave()
+	paused._abort_dialog.abort_button.grab_focus()
+	_tap(KEY_ENTER)
+	await _settle()
+	_expect(_app.current_route != "match_view", "Enter on abort leaves the match")
+
+
+# {
+#   責務: [_finish_view: 観戦画面を終わり近くへ置いてスキップで試合終了まで進め、結果欄が出るまで待ちます]
+#   処理: [1: 進行を即時にする; 2: 終わり近くへ置く; 3: スキップで進め、結果欄を待つ]
+#   引数: [view: 観戦画面]
+#   戻り値: [bool: 結果欄が出ればtrue]
+# }
+func _finish_view(view: GodotMatchView) -> bool:
+	view.playback.time_budget_usec = 0
+	_near_end(view)
+	view.start_skip(100)
+	return await _wait_result(view)
+
+
+# {
 #   責務: [_test_selection_memory: 試合テストのキーでチームと会場を選び、画面を作り直しても同じ選択に戻ることと、Enterの開始を確かめます]
 #   処理: [1: 試合テストを開いて、Q・A・Vで選ぶ; 2: メニューへ出てから戻り、同じ選択かを確かめる; 3: Enterで同じ組合せの試合を始める]
 #   引数: []
@@ -419,6 +488,23 @@ func _key(code: Key) -> void:
 	event.keycode = code
 	event.pressed = true
 	root.push_input(event)
+
+
+# {
+#   責務: [_tap: キーの押下と離しを続けて送ります（ボタンは離した時に作動するため）]
+#   処理: [1: 押下を送る; 2: 離したを送る]
+#   引数: [code: キー]
+#   戻り値: [void]
+# }
+func _tap(code: Key) -> void:
+	var press: InputEventKey = InputEventKey.new()
+	press.keycode = code
+	press.pressed = true
+	root.push_input(press)
+	var release: InputEventKey = InputEventKey.new()
+	release.keycode = code
+	release.pressed = false
+	root.push_input(release)
 
 
 # {
