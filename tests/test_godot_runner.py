@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 from scripts.tools import godot_runner as runner
@@ -685,20 +686,49 @@ class GodotParallelChecksTests(unittest.TestCase):
         self.assertEqual((run.status, run.name), (0, "run_x_checks"))
         self.assertIn("ok", run.output)
 
+    # {
+    #   責務: [run_check_process の時間切れ経路: 上限を超えた子を止め、時間切れとして失敗にすることを確かめる]
+    #   処理: [1: _kill_tree を子を止める代役に差し替える; 2: 時間切れの結果と出力を確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の合否だけを返します]
+    # }
     def test_run_check_process_kills_the_child_on_timeout(self):
-        with patch.object(runner, "child_command", return_value=[sys.executable, "-c", "import time; time.sleep(60)"]):
+        # 木ごと止める処理（_kill_tree）はOSごとに別の手順なので、ここでは子を直接止める代役に差し替えます。
+        # 手順そのものは、上の _kill_tree の試験でOSごとに確かめます。
+        def kill_child(process):
+            # Popen.kill は POSIX で signal.SIGKILL を使うため、OSを問わない terminate を使います。
+            process.terminate()
+
+        with patch.object(runner, "child_command", return_value=[sys.executable, "-c", "import time; time.sleep(60)"]), patch.object(runner, "_kill_tree", side_effect=kill_child) as kill:
             run = runner.run_check_process("run_slow_checks", Path("engine"), Path("project"), 5, 0.5)
+        kill.assert_called_once()
         self.assertEqual(run.status, runner.CHILD_FAILURE_STATUS)
         self.assertLess(run.seconds, 30)
         self.assertIn("時間切れ", run.output)
 
-    def test_kill_tree_uses_taskkill_on_windows_and_ignores_finished_groups(self):
+    def test_kill_tree_uses_taskkill_on_windows(self):
         process = subprocess.Popen([sys.executable, "-c", "pass"])
         process.wait()
         with patch.object(runner.subprocess, "run") as taskkill:
             runner._kill_tree(process, windows=True)
         self.assertEqual(taskkill.call_args.args[0][:2], ["taskkill", "/F"])
-        runner._kill_tree(process, windows=False)
+
+    # {
+    #   責務: [_kill_tree のPOSIX手順: プロセスグループへSIGKILLを送り、終了済みなら何もしないことを確かめる]
+    #   処理: [1: os.killpg と signal.SIGKILL を差し替えて番号を確かめる; 2: ProcessLookupError が出ても落ちないことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 試験の合否だけを返します]
+    # }
+    def test_kill_tree_sends_sigkill_to_the_group_and_ignores_finished_groups_on_posix(self):
+        # Windowsには os.killpg と signal.SIGKILL が無いので、どのOSでも動くようにそれらを差し替えて確かめます。
+        # 実在のプロセスグループを狙わないよう、存在しない番号の偽の子プロセスを使います。
+        process = SimpleNamespace(pid=4321)
+        with patch.object(runner.os, "killpg", create=True) as killpg, patch.object(runner.signal, "SIGKILL", 9, create=True):
+            runner._kill_tree(process, windows=False)
+            killpg.assert_called_once_with(4321, 9)
+            killpg.side_effect = ProcessLookupError()
+            runner._kill_tree(process, windows=False)
+            self.assertEqual(killpg.call_count, 2)
 
     def test_run_one_check_runs_the_named_check_or_fails(self):
         fake = self._fake("run_fake_checks")
