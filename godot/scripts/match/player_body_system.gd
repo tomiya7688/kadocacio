@@ -375,43 +375,56 @@ static func _decay(value: float, dt: float) -> float:
 # }
 static func tick_timers(player: PlayerState, dt: float) -> void:
 	var body: PlayerBodyState = player.body
-	body.collision_cooldown = _decay(body.collision_cooldown, dt)
-	body.slide_cooldown = _decay(body.slide_cooldown, dt)
-	body.knockback_timer = _decay(body.knockback_timer, dt)
-	body.toughness_dynamo_timer = _decay(body.toughness_dynamo_timer, dt)
-	body.steel_heart_timer = _decay(body.steel_heart_timer, dt)
-	body.relax_timer = _decay(body.relax_timer, dt)
-	for timer_name: String in SKILL_TIMERS:
-		body.set(timer_name, _decay(body.get(timer_name) as float, dt))
+	body.collision_cooldown = (body.collision_cooldown - dt if body.collision_cooldown > dt else 0.0)
+	body.slide_cooldown = (body.slide_cooldown - dt if body.slide_cooldown > dt else 0.0)
+	body.knockback_timer = (body.knockback_timer - dt if body.knockback_timer > dt else 0.0)
+	body.toughness_dynamo_timer = (body.toughness_dynamo_timer - dt if body.toughness_dynamo_timer > dt else 0.0)
+	body.steel_heart_timer = (body.steel_heart_timer - dt if body.steel_heart_timer > dt else 0.0)
+	body.relax_timer = (body.relax_timer - dt if body.relax_timer > dt else 0.0)
+	body.roulette_timer = body.roulette_timer - dt if body.roulette_timer > dt else 0.0
+	body.cruyff_timer = body.cruyff_timer - dt if body.cruyff_timer > dt else 0.0
+	body.razor_dribble_timer = body.razor_dribble_timer - dt if body.razor_dribble_timer > dt else 0.0
+	body.high_speed_dribble_timer = body.high_speed_dribble_timer - dt if body.high_speed_dribble_timer > dt else 0.0
+	body.post_play_timer = body.post_play_timer - dt if body.post_play_timer > dt else 0.0
+	body.shadow_striker_timer = body.shadow_striker_timer - dt if body.shadow_striker_timer > dt else 0.0
+	body.chasing_timer = body.chasing_timer - dt if body.chasing_timer > dt else 0.0
+	body.one_side_cut_timer = body.one_side_cut_timer - dt if body.one_side_cut_timer > dt else 0.0
+	body.tricky_feint_timer = body.tricky_feint_timer - dt if body.tricky_feint_timer > dt else 0.0
+	body.demon_press_timer = body.demon_press_timer - dt if body.demon_press_timer > dt else 0.0
+	body.simulation_timer = body.simulation_timer - dt if body.simulation_timer > dt else 0.0
+	body.one_trap_shot_timer = body.one_trap_shot_timer - dt if body.one_trap_shot_timer > dt else 0.0
+	body.super_save_timer = body.super_save_timer - dt if body.super_save_timer > dt else 0.0
+	body.keeper_attack_timer = body.keeper_attack_timer - dt if body.keeper_attack_timer > dt else 0.0
+	body.combination_timer = body.combination_timer - dt if body.combination_timer > dt else 0.0
 	if body.combination_timer <= 0.0:
 		body.combination_partner = null
 		body.combination_quality = 0.0
 	for table: Dictionary in [body.skill_cooldowns, body.skill_consider_cooldowns]:
 		for skill: String in table:
-			table[skill] = _decay(table[skill] as float, dt)
-	body.action_timer = _decay(body.action_timer, dt)
-	body.technique_timer = _decay(body.technique_timer, dt)
-	body.skill_timer = _decay(body.skill_timer, dt)
+			table[skill] = (table[skill] as float) - dt if (table[skill] as float) > dt else 0.0
+	body.action_timer = (body.action_timer - dt if body.action_timer > dt else 0.0)
+	body.technique_timer = (body.technique_timer - dt if body.technique_timer > dt else 0.0)
+	body.skill_timer = (body.skill_timer - dt if body.skill_timer > dt else 0.0)
 	# 技・スキルのコマンドは残り秒が尽きたらIDLEへ戻し、タックル判定などが残り続けないようにします。
 	if body.technique_timer <= 0.0:
 		body.technique_command = "IDLE"
 	if body.skill_timer <= 0.0:
 		body.skill_command = "IDLE"
 	if not body.kick_motion_active and body.kick_recovery_timer > 0.0:
-		body.kick_recovery_timer = _decay(body.kick_recovery_timer, dt)
+		body.kick_recovery_timer = (body.kick_recovery_timer - dt if body.kick_recovery_timer > dt else 0.0)
 		body.kick_motion_progress = body.kick_recovery_timer / 0.16
 	elif not body.kick_motion_active:
 		body.kick_motion_progress = 0.0
 	if body.slide_timer > 0.0:
-		body.slide_timer = _decay(body.slide_timer, dt)
+		body.slide_timer = (body.slide_timer - dt if body.slide_timer > dt else 0.0)
 		if body.slide_timer <= 0.0:
 			body.fallen_timer = maxf(body.fallen_timer, 0.24)
 	if body.heading_motion_timer > 0.0:
-		body.heading_motion_timer = _decay(body.heading_motion_timer, dt)
+		body.heading_motion_timer = (body.heading_motion_timer - dt if body.heading_motion_timer > dt else 0.0)
 		if body.heading_motion_timer <= 0.0 and body.heading_motion == "STANDING":
 			body.heading_motion = ""
 	if body.fallen_timer > 0.0 and not airborne(player) and body.slide_timer <= 0.0:
-		body.fallen_timer = _decay(body.fallen_timer, dt)
+		body.fallen_timer = (body.fallen_timer - dt if body.fallen_timer > dt else 0.0)
 		if body.fallen_timer <= 0.0 and body.heading_motion == "FALLEN":
 			body.heading_motion = ""
 
