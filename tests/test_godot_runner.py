@@ -132,6 +132,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "check_scripts", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ui_checks", return_value=test_status))
                 stack.enter_context(patch.object(runner, "run_team_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_team_tuner_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_kernel_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_ball_checks", return_value=0))
@@ -193,7 +194,7 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("fixture.json", command)
 
     def test_execute_stops_after_failed_team_parity(self):
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -239,7 +240,7 @@ class GodotRunnerTests(unittest.TestCase):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     runner.run_match_checks(Path("engine"), Path("project"), 5)
                 unchanged.assert_called_once_with({})
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
