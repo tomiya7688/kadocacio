@@ -47,7 +47,13 @@ def test_priority_cases_cover_every_label(document: dict) -> None:
 
 def test_session_cases_reach_both_finish_reasons(document: dict) -> None:
     reasons = {row["final"]["finish_reason"] for row in document["session"] if row["final"] is not None}
-    assert {"結果がほぼ収束", "速度重視の探索候補上限に到達", "ユーザーが中止", "時間上限に到達", "時間上限に到達（完走試合なし）"} <= reasons
+    assert {
+        "結果がほぼ収束",
+        "速度重視の探索候補上限に到達",
+        "ユーザーが中止",
+        "時間上限に到達",
+        "時間上限に到達（完走試合なし）",
+    } <= reasons
 
 
 def test_session_cases_cover_the_required_scenarios(document: dict) -> None:
@@ -70,8 +76,13 @@ def test_session_trace_records_incomplete_candidate_and_calibration(document: di
 
 def test_scripted_executor_reports_every_branch() -> None:
     executor = fixture.RecordingExecutor(2, None)
-    job = {"candidate": {"選手一覧": [{"シュート力": "1", "パス力": "2"}]}, "opponent_key": "team-a",
-           "venues": [True], "fixture_seeds": [5], "target_game_time": 60.0}
+    job = {
+        "candidate": {"選手一覧": [{"シュート力": "1", "パス力": "2"}]},
+        "opponent_key": "team-a",
+        "venues": [True],
+        "fixture_seeds": [5],
+        "target_game_time": 60.0,
+    }
     future = executor.submit(None, job)
     assert future.result()["score"] is not None
     again = executor.submit(None, job)
@@ -96,25 +107,31 @@ def test_run_team_tuner_checks_uses_the_written_oracle(tmp_path: Path) -> None:
         captured.append(list(command))
         return 0
 
-    with patch.object(runner, "run_checked", side_effect=fake_run), \
-            patch.object(runner, "run_team_tuner_runtime_checks", return_value=0) as runtime, \
-            patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=tmp_path / "tuner.json"):
+    with (
+        patch.object(runner, "run_checked", side_effect=fake_run),
+        patch.object(runner, "run_team_tuner_runtime_checks", return_value=0) as runtime,
+        patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=tmp_path / "tuner.json"),
+    ):
         assert runner.run_team_tuner_checks(Path("engine"), Path("project"), 5) == 0
     assert any("res://tests/run_team_tuner_checks.gd" in part for part in captured[0])
     runtime.assert_called_once()
 
 
 def test_run_team_tuner_checks_stops_before_runtime_when_oracle_fails(tmp_path: Path) -> None:
-    with patch.object(runner, "run_checked", return_value=1), \
-            patch.object(runner, "run_team_tuner_runtime_checks") as runtime, \
-            patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=tmp_path / "tuner.json"):
+    with (
+        patch.object(runner, "run_checked", return_value=1),
+        patch.object(runner, "run_team_tuner_runtime_checks") as runtime,
+        patch("scripts.tools.godot_team_tuner_fixture.write_fixture", return_value=tmp_path / "tuner.json"),
+    ):
         assert runner.run_team_tuner_checks(Path("engine"), Path("project"), 5) == 1
     runtime.assert_not_called()
 
 
 def test_runtime_checks_stop_when_the_gd_runtime_test_fails() -> None:
-    with patch.object(runner, "run_checked", return_value=3) as checked, \
-            patch.object(runner, "_run_team_tuner_cli_exit_checks") as cli:
+    with (
+        patch.object(runner, "run_checked", return_value=3) as checked,
+        patch.object(runner, "_run_team_tuner_cli_exit_checks") as cli,
+    ):
         assert runner.run_team_tuner_runtime_checks(Path("engine"), Path("project"), 5) == 3
     assert "res://tests/run_team_tuner_runtime_checks.gd" in " ".join(checked.call_args.args[0])
     cli.assert_not_called()
@@ -143,11 +160,19 @@ def test_cli_exit_checks_report_each_mismatched_code(tmp_path: Path) -> None:
         assert runner._run_team_tuner_cli_exit_checks(Path("engine"), Path("project"), 5, tmp_path, team, opponent) == 1
 
 
-
 def test_session_case_that_never_finishes_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fixture.TeamTunerSession, "step", lambda self, budget_ms=8.0: None)
-    spec = {"name": "never", "seed": 1, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 3,
-            "speed_minutes": 5.0, "speed_max": 4, "script": "normal"}
+    spec = {
+        "name": "never",
+        "seed": 1,
+        "mode": "accuracy",
+        "opponents": 2,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 4,
+        "script": "normal",
+    }
     with pytest.raises(RuntimeError, match="did not finish"):
         fixture.run_session(spec)
 

@@ -91,11 +91,21 @@ def _tuner_section() -> dict:
             }
         )
     scalar_keys = (
-        "default_target", "default_time_limit_seconds", "minimum_time_limit_seconds",
-        "maximum_time_limit_seconds", "accuracy_minimum_time_limit_seconds", "headless_clock_acceleration",
-        "worker_match_time_limit_seconds", "adaptive_opponent_limit", "default_evaluation_mode",
-        "speed_evaluation_minutes", "hidden_parameters_default", "convergence_stagnant_trials",
-        "minimum_score_improvement", "speed_max_trials", "multicore_max_workers",
+        "default_target",
+        "default_time_limit_seconds",
+        "minimum_time_limit_seconds",
+        "maximum_time_limit_seconds",
+        "accuracy_minimum_time_limit_seconds",
+        "headless_clock_acceleration",
+        "worker_match_time_limit_seconds",
+        "adaptive_opponent_limit",
+        "default_evaluation_mode",
+        "speed_evaluation_minutes",
+        "hidden_parameters_default",
+        "convergence_stagnant_trials",
+        "minimum_score_improvement",
+        "speed_max_trials",
+        "multicore_max_workers",
     )
     section: dict = {key: options[key] for key in scalar_keys if key in options}
     section["categories"] = categories
