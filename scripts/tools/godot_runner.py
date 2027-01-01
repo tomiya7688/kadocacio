@@ -328,7 +328,19 @@ def run_team_tuner_runtime_checks(engine: Path, project: Path, timeout: float) -
 
 
 # {
-#   責務: [_run_team_tuner_cli_exit_checks: CLIを実プロセスで起動し、終了コード0・2・3・4を確かめます]
+#   責務: [_is_team_output: CLIの出力の最良案が、対象チームと同じ選手の人数のチームかを返します]
+#   処理: [1: 出力JSONの最良案を読む; 2: 対象チームの選手の人数と比べる]
+#   引数: [output_path: 出力JSON; team: 対象チームのファイル]
+#   戻り値: [bool: 同じ人数のチームならtrue]
+# }
+def _is_team_output(output_path: Path, team: Path) -> bool:
+    best = json.loads(output_path.read_text(encoding="utf-8")).get("best_payload")
+    players = json.loads(team.read_text(encoding="utf-8")).get("選手一覧", [])
+    return isinstance(best, dict) and len(best.get("選手一覧", [])) == len(players)
+
+
+# {
+#   責務: [_run_team_tuner_cli_exit_checks: CLIを実プロセスで起動し、終了コード0・2・3・4を確かめます（個人対象を含む）]
 #   処理: [1: 短い試合の入力（成功）・存在しないチームの入力（入力誤り）・合図ファイルのある入力（中止）・刻み上限1の入力（完走0）を書く; 2: それぞれ起動して終了コードを照合する; 3: 成功の時は出力JSONの最良案があることを確かめる]
 #   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 上限秒; root: 隔離フォルダ; team: 候補のチーム; opponent: 相手のチーム]
 #   戻り値: [int: 全て一致すれば0、一つでも違えば1]
@@ -343,6 +355,8 @@ def _run_team_tuner_cli_exit_checks(engine: Path, project: Path, timeout: float,
         ("入力誤り", {"team": str(root / "missing.json"), "opponents": []}, None, 2),
         ("途中中止", dict(base), cancel, 3),
         ("完走0", dict(base, step_limit=1), None, 4),
+        ("個人成功", dict(base, scope="player", player_index=0), None, 0),
+        ("個人範囲外", dict(base, scope="player", player_index=9999), None, 2),
     )
     failures = 0
     for name, source, cancel_path, expected in cases:
@@ -358,11 +372,44 @@ def _run_team_tuner_cli_exit_checks(engine: Path, project: Path, timeout: float,
         if completed.returncode != expected:
             failures += 1
             print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 終了コード {completed.returncode}（期待 {expected}）")
-        elif expected == 0 and "best_payload" not in json.loads(output_path.read_text(encoding="utf-8")):
+        elif expected == 0 and not _is_team_output(output_path, team):
             failures += 1
-            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 出力に最良案がありません")
-    print(f"KADOCALCIO_TEAM_TUNER_CLI: 4件の終了コード照合、失敗{failures}件")
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: {name} 出力に最良案（チーム）がありません")
+    failures += _check_output_guard(engine, project, timeout, root, team, opponent)
+    print(f"KADOCALCIO_TEAM_TUNER_CLI: 4件の終了コード照合と出力先の検査、失敗{failures}件")
     return 1 if failures else 0
+
+
+# {
+#   責務: [_check_output_guard: 出力先が入力・チーム・相手のファイルと同じ時（表記を変えた場合も含む）、何も書かず終了コード2になることを確かめます]
+#   処理: [1: チーム・相手のコピーを作る; 2: 「./」を含む表記の出力先を指定して起動する; 3: 終了コードが2で、コピーの中身が変わっていないことを確かめる]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 上限秒; root: 隔離フォルダ; team: 候補のチーム; opponent: 相手のチーム]
+#   戻り値: [int: 失敗の件数]
+# }
+def _check_output_guard(engine: Path, project: Path, timeout: float, root: Path, team: Path, opponent: Path) -> int:
+    failures = 0
+    base = {"scope": "team", "trials": 1, "workers": 1, "seed": "7", "mode": "accuracy",
+            "step_limit": 4000, "match_seconds": 120, "stagnant_limit": 3}
+    for label in ("チーム", "相手"):
+        copy = root / f"guard_{label}.json"
+        if label == "チーム":
+            shutil.copyfile(team, copy)
+            source = dict(base, team=str(copy), opponents=[str(opponent)])
+        else:
+            shutil.copyfile(opponent, copy)
+            source = dict(base, team=str(team), opponents=[str(copy)])
+        before = copy.read_bytes()
+        input_path = root / f"guard_{label}_input.json"
+        input_path.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+        alias = f"{root}/./{copy.name}"
+        completed = subprocess.run(engine_command(
+            engine, project, "--headless", "--script", "res://scripts/tuner/team_tuner_cli.gd", "--",
+            "--input", str(input_path), "--output", alias,
+        ), capture_output=True, text=True, timeout=timeout, check=False)
+        if completed.returncode != 2 or copy.read_bytes() != before:
+            failures += 1
+            print(f"KADOCALCIO_TEAM_TUNER_CLI_FAILURE: 出力先が{label}のファイルと同じ時に書き換えました（終了コード {completed.returncode}）")
+    return failures
 
 
 # {

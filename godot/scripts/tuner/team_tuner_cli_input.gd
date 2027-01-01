@@ -30,7 +30,9 @@ static func load(input_path: String) -> Dictionary:
 	if not team_result.get("ok", false):
 		return team_result
 	var opponents: Array = []
+	var opponent_paths: Array = []
 	for path_value: Variant in raw.get("opponents", []) as Array:
+		opponent_paths.append(str(path_value))
 		var opponent_result: Dictionary = _read_team(str(path_value))
 		if not opponent_result.get("ok", false):
 			return opponent_result
@@ -45,7 +47,7 @@ static func load(input_path: String) -> Dictionary:
 	if scope == "player" and (not (player_index is float or player_index is int) or TeamEditorNumber.as_int(player_index) < 0):
 		return _error("個人対象には player_index（0以上）が必要です")
 	return {"ok": true, "error": "", "config": {
-		"payload": team_result["payload"], "opponents": opponents, "scope": scope,
+		"payload": team_result["payload"], "opponents": opponents, "scope": scope, "paths": [team_path] + opponent_paths,
 		"player_index": TeamEditorNumber.as_int(player_index) if player_index != null else -1,
 		"trials": _int_or(raw.get("trials", DEFAULT_TRIALS), DEFAULT_TRIALS),
 		"workers": _int_or(raw.get("workers", 1), 1),

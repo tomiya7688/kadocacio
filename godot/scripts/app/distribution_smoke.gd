@@ -51,6 +51,7 @@ func run(host: KadocalcioBootstrap) -> Dictionary:
 	_record("teams", catalog.teams.size() > 0, "%d チームを読み込みました" % catalog.teams.size())
 	_check_match(catalog)
 	_check_team_save(catalog)
+	_check_uniform_save()
 	var league: LeagueStartSession = _check_league(catalog)
 	_check_screens(host, catalog, league)
 	return _finish()
@@ -129,6 +130,24 @@ func _check_team_save(catalog: TeamCatalog) -> void:
 	var diagnostic: String = "" if loaded == null or loaded.diagnostics.is_empty() else str(loaded.diagnostics[0].message)
 	_record("team_save", passed, "保存と再読込を確かめました: 書込=%s 読込診断=%s" % [str(written["error"]), diagnostic])
 	DirAccess.remove_absolute(target)
+
+
+# {
+#   責務: [_check_uniform_save: ユニフォームを利用者データ側へ書き出せることを確かめ、書いたファイルを消します]
+#   処理: [1: 開いた状態で新規のチームを作る; 2: 書出しを行い、利用者側の uniforms に書けたかを確かめる; 3: 書いたファイルと空になったフォルダを消す]
+#   引数: []
+#   戻り値: [void: 結果はrecordで記録します]
+#   補足: [同梱（data_root）ではなく利用者データの親へ書くことを、配布版の書き出しで確かめます]
+# }
+func _check_uniform_save() -> void:
+	var session: TeamEditorSession = TeamEditorSession.new(TeamEditorLocations.new(MigrationPaths.data_root(), true, MigrationPaths.user_root()))
+	session.create("initial", "", "中", "balanced")
+	var result: Dictionary = session.export_uniform()
+	var path: String = session.uniform_root().path_join(TeamUniformFile.safe_filename(session.draft.info().get("チーム名", "")))
+	var passed: bool = (result["ok"] as bool) and FileAccess.file_exists(path)
+	_record("uniform_save", passed, "ユニフォームの書出し: %s" % str(result["message"]))
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(session.uniform_root())
 
 
 # {

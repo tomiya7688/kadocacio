@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamTunerSession: 候補の生成・相手の重みの校正・採点・収束・最良案の保持を、候補単位の流れとして進めます]
-#   フィールド: [rng: 乱数源; categories: 分野の定義; locked_category_means: 開始時の分野平均; best_payload: 最良案; opponents: 相手の選択データ; opponent_weights・opponent_classes・opponent_signals: 相手のキーごとの重み・分類・信号; active_opponent_keys: 後半の評価に使う相手の集合; trials・accepted_trials・stagnant_trials・completed_matches: 探索の計数; finished・cancelled・finish_reason: 終了の状態; best_score・last_score・last_metrics: 採点の結果; deadline・clock: 時間上限と時計]
+#   フィールド: [NO_COMPLETED_CANDIDATE_LIMIT: 完走0の候補がこの件数続いたら失敗として終える件数; no_completed_streak: 完走0の候補が続いた件数; rng: 乱数源; categories: 分野の定義; locked_category_means: 開始時の分野平均; best_payload: 最良案; opponents: 相手の選択データ; opponent_weights・opponent_classes・opponent_signals: 相手のキーごとの重み・分類・信号; active_opponent_keys: 後半の評価に使う相手の集合; trials・accepted_trials・stagnant_trials・completed_matches: 探索の計数; finished・cancelled・finish_reason: 終了の状態; best_score・last_score・last_metrics: 採点の結果; deadline・clock: 時間上限と時計]
 #   補足: [試合そのものは持ちません。begin_candidateが作る評価の仕事を外側（同期または裏スレッド）で実行し、accept_resultsへ結果を渡します。Python正本の並列経路（候補単位）と同じ流れです]
 # }
 class_name TeamTunerSession
@@ -25,9 +25,17 @@ var active_opponent_keys: Dictionary = {}
 var include_hidden: bool = true
 var convergence_only: bool = true
 var time_limit: float = -1.0
+const NO_COMPLETED_CANDIDATE_LIMIT: int = 3
+# {
+#   責務: [DEFAULT_WORKER_MATCH_TIME_LIMIT: 1試合の壁時計の既定の上限（秒）。固まった試合を止める安全弁です]
+#   補足: [実測（開発機）は90分の1試合が約21秒（刻み12191）。刻み上限18000の最長の試合は約31秒で、遅い機器（4倍）でも約124秒。余裕を見て180秒にします。利用者の全体の制限時間（time_limit・deadline）は別に守ります。上限に達した試合は途中まで採点し、完走数には数えません]
+# }
+const DEFAULT_WORKER_MATCH_TIME_LIMIT: float = 180.0
+
 var stagnant_limit: int = 6
+var no_completed_streak: int = 0
 var clock_acceleration: float = 1.0
-var worker_match_time_limit: float = 8.0
+var worker_match_time_limit: float = DEFAULT_WORKER_MATCH_TIME_LIMIT
 var started_at: float = 0.0
 var deadline: float = INF
 var clock: Callable = Callable()
@@ -56,7 +64,7 @@ var step_limit: int = LeagueMatchSimulator.DEFAULT_STEP_LIMIT
 # {
 #   責務: [_init: 相手・分野・設定から探索の状態を作り、後半の候補の種を主スレッドで決めます]
 #   処理: [1: 相手が1チーム以上か確かめる; 2: 最良案と開始時の平均を複製して保存する; 3: 相手ごとの重みを既定値（1.0）で置く; 4: 相手の試合の種を乱数から作る; 5: 時間上限と収束の条件を決める]
-#   引数: [payload: 開始時のチームデータ; opponents_in: 相手の選択データの配列; targets: 基準値（参考。開始時平均を使います）; categories_in: 分野の定義; options: 設定の辞書（time_limit・include_hidden・stagnant_limit・evaluation_mode・speed_evaluation_minutes・minimum_score_improvement・speed_max_trials・adaptive_opponent_limit・worker_match_time_limit・clock_acceleration・match_seconds・step_limit）; rng_source: 乱数源; clock_source: 秒を返す時計（空なら実時計）]
+#   引数: [payload: 開始時のチームデータ; opponents_in: 相手の選択データの配列; targets: 基準値（参考。開始時平均を使います）; categories_in: 分野の定義; options: 設定の辞書（time_limit・include_hidden・stagnant_limit・evaluation_mode・speed_evaluation_minutes・minimum_score_improvement・speed_max_trials・adaptive_opponent_limit・worker_match_time_limit（省略時はDEFAULT_WORKER_MATCH_TIME_LIMIT）・clock_acceleration・match_seconds・step_limit）; rng_source: 乱数源; clock_source: 秒を返す時計（空なら実時計）]
 #   戻り値: [void]
 #   エラー: [相手が空の時はfinishedを真にして理由を入れます]
 # }
@@ -79,7 +87,8 @@ func _init(payload: Dictionary, opponents_in: Array, targets: Dictionary, catego
 	var limit_value: Variant = options.get("time_limit", null)
 	convergence_only = limit_value == null
 	time_limit = -1.0 if convergence_only else maxf(0.1, TeamTunerField.number(limit_value))
-	worker_match_time_limit = maxf(1.0, TeamTunerField.number(options.get("worker_match_time_limit", 8.0)) if convergence_only else minf(TeamTunerField.number(options.get("worker_match_time_limit", 8.0)), time_limit))
+	var match_limit: float = maxf(1.0, TeamTunerField.number(options.get("worker_match_time_limit", DEFAULT_WORKER_MATCH_TIME_LIMIT)))
+	worker_match_time_limit = match_limit if convergence_only else minf(match_limit, time_limit)
 	opponents = opponents_in.duplicate()
 	if opponents.is_empty():
 		finished = true
@@ -182,7 +191,7 @@ func make_candidate(trial_index: int) -> Dictionary:
 
 # {
 #   責務: [accept_results: 候補の評価結果を採点し、最良案・停滞・終了の判定を進めます]
-#   処理: [1: 完走試合の数を加える; 2: 相手の重みを未決定なら校正する; 3: 相手の重みで平均した採点と指標を作る; 4: 全仕事が完走した時だけ最良案の比較と採用を行う; 5: 時間・速度上限・収束の順に終了を判定する]
+#   処理: [1: 完走試合の数を加え、完走0の候補の連続数を更新する; 2: 相手の重みを未決定なら校正する; 3: 相手の重みで平均した採点と指標を作る; 4: 全仕事が完走した時だけ最良案の比較と採用を行う; 5: 時間・速度上限・収束の順に終了を判定する]
 #   引数: [results: 成功した仕事の結果の配列（各要素はscore・metrics・completed_matches・opponent_key）。失敗した仕事は含めません]
 #   戻り値: [void: 状態を更新します。途中結果は採用しません]
 # }
@@ -193,6 +202,7 @@ func accept_results(results: Array) -> void:
 	for result_value: Variant in results:
 		completed_in_candidate += TeamEditorNumber.as_int((result_value as Dictionary).get("completed_matches", 0))
 	completed_matches += completed_in_candidate
+	no_completed_streak = 0 if completed_in_candidate > 0 else no_completed_streak + 1
 	if not results.is_empty() and results.size() == candidate_expected:
 		if completed_in_candidate == candidate_expected and not opponent_weights_ready:
 			_calibrate_opponent_weights(results)
@@ -232,13 +242,16 @@ func accept_results(results: Array) -> void:
 
 # {
 #   責務: [_check_finish: 時間上限・速度上限・収束の順に終了条件を確かめます]
-#   処理: [1: 時間上限を過ぎたら終了（完走試合の有無で理由を分ける）; 2: 速度重視で候補数の上限に達したら終了; 3: 停滞が上限に達し完走数が十分なら収束で終了]
+#   処理: [1: 時間上限を過ぎたら終了（完走試合の有無で理由を分ける）; 2: 収束まで（時間上限なし）で完走0の候補が上限件数続いたら失敗の理由で終了（収束を待つと永遠に終わらないため。時間上限の時は締切りで終わる）; 3: 速度重視で候補数の上限に達したら終了; 4: 停滞が上限に達し完走数が十分なら収束で終了]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_finish() -> void:
 	if _now() >= deadline:
 		_finish("時間上限に到達" if completed_matches > 0 else "時間上限に到達（完走試合なし）")
+		return
+	if convergence_only and no_completed_streak >= NO_COMPLETED_CANDIDATE_LIMIT:
+		_finish("完走した試合がないまま候補が%d件続いたため、失敗として終了しました（試合が完走しません）" % no_completed_streak)
 		return
 	if evaluation_mode == "speed" and trials >= speed_max_trials and completed_matches > 0:
 		_finish("速度重視の探索候補上限に到達")
@@ -405,6 +418,29 @@ func cancel() -> void:
 		return
 	cancelled = true
 	_finish("ユーザーが中止")
+
+
+# {
+#   責務: [time_is_up: 時間上限モードで締切りを過ぎたかを返します（裏の仕事の待ちを止める判定に使います）]
+#   処理: [1: 収束まで（締切りなし）なら偽; 2: 時計と締切りを比べる]
+#   引数: []
+#   戻り値: [bool: 締切りを過ぎていればtrue]
+# }
+func time_is_up() -> bool:
+	return _now() >= deadline
+
+
+# {
+#   責務: [stop_for_deadline: 時間上限に達したので探索を終えます（途中の候補は採用しません）]
+#   処理: [1: 終わっていれば何もしない; 2: 完走試合の有無で理由を分けて終える]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [探索の終了フラグを立て、途中の候補を捨てます]
+# }
+func stop_for_deadline() -> void:
+	if finished:
+		return
+	_finish("時間上限に到達" if completed_matches > 0 else "時間上限に到達（完走試合なし）")
 
 
 # {

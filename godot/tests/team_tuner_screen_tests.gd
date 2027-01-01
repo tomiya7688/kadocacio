@@ -67,6 +67,7 @@ func _run() -> void:
 	await _check_full_run()
 	await _check_cancel_run()
 	await _check_edit_during_run()
+	await _check_cpu_limit()
 	await _check_layout()
 	app.queue_free()
 	await _settle()
@@ -99,7 +100,8 @@ func _make_team(team_name: String, profile: String) -> String:
 func _evaluate(job: Dictionary) -> Dictionary:
 	_calls += 1
 	if _mode == "endless":
-		return {"error": "試合なし"}
+		# 得点が毎回上がるので収束せず、利用者が止めるまで続きます（計算中の離脱の検査用）。
+		return {"score": float(_calls), "metrics": {"得点": 1.0, "失点": 0.0, "支配率": 50.0, "残スタミナ": 60.0}, "completed_matches": 1, "opponent_key": str(job["opponent_key"])}
 	if _mode == "cancel" and _calls == 3:
 		_view.tuner.run.cancel()
 	if _mode == "edit" and _calls == 2:
@@ -255,11 +257,11 @@ func _check_adjust_and_undo() -> void:
 	await _click(panel.run_panel.undo_button)
 	_expect(_view.session.draft.payload == before, "undo restores the values before adjust")
 	_expect(panel.run_panel.undo_button.disabled, "undo is disabled after restore")
-	# 取消しが効くのは、適用の後に編集が無い時だけです。
+	# 取消しは調整した能力の項目だけを戻し、適用の後の別の編集は残します。
 	await _click(panel.adjust_button)
 	_view.session.draft.info()["チーム紹介"] = "後から編集"
 	await _click(panel.run_panel.undo_button)
-	_expect(_view.tuner.message.contains("取り消せません") and _view.session.draft.info()["チーム紹介"] == "後から編集", "undo refuses after a later edit")
+	_expect(_view.session.draft.payload["選手一覧"] == before["選手一覧"] and _view.session.draft.info()["チーム紹介"] == "後から編集", "undo keeps a later edit of another item")
 	_view.session.draft.info()["チーム紹介"] = ""
 	_view.session.save()
 	await _settle()
@@ -367,8 +369,24 @@ func _check_edit_during_run() -> void:
 	_expect(_view.tuner.message.contains("自動では反映していません"), "edit during run is not applied automatically")
 	_expect(not _view.tuner.pending_best.is_empty() and not panel.run_panel.apply_button.disabled, "manual apply is offered")
 	await _click(panel.run_panel.apply_button)
-	_expect(_view.session.draft.payload == _view.tuner.run.tuner.best_payload, "manual apply puts the best plan in the draft")
+	_expect(_view.session.draft.payload["選手一覧"] == _view.tuner.run.tuner.best_payload["選手一覧"], "manual apply puts the best plan's player values in the draft")
+	_expect(_view.session.draft.info()["チーム紹介"] == "調整中の編集", "manual apply keeps the edit made during the run")
 	_mode = "fixed"
+
+
+# {
+#   責務: [_check_cpu_limit: 画面のCPU上限（30%）が、下書きを付け直した後も探索の設定に残ることを確かめます]
+#   処理: [1: 画面のCPU上限を30%にする; 2: 探索の状態を外して画面を描き直し、下書きを付け直させる; 3: 付け直した後も探索のCPU上限が30%のままであることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _check_cpu_limit() -> void:
+	_view.cpu_limit_percent = 30
+	_view.tuner.detach()
+	_view.refresh()
+	await _settle()
+	_expect(_view.tuner.draft == _view.session.draft, "下書きを付け直した")
+	_expect(_view.tuner.run.cpu_limit_percent == 30, "CPU上限は付け直した後も30%%のまま: %d" % _view.tuner.run.cpu_limit_percent)
 
 
 # {

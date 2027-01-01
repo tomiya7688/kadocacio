@@ -37,6 +37,11 @@ TARGETS = {
 }
 SMOKE_FLAG = "--kadocalcio-smoke"
 SMOKE_RESULT = Path("user_data/logs/distribution_smoke.json")
+# EXEの隣に書けない扱いで起動する検査専用の指定です（自己検査の指定と一緒の時だけ効きます）。
+DENY_WRITE_FLAG = "--kadocalcio-smoke-unwritable"
+# 書けない場所の検査で、必ず通っているべき保存の検査の名前です。
+SAVE_CHECKS = ("team_save", "league", "uniform_save")
+SKIP_UNWRITABLE_NOTE = "SKIP: 書けない場所の検査は、Windowsでは利用者データの場所を一時フォルダへ分けられないため行いません（CIのWindowsの手順で行います）"
 # 配布物の直下に同梱するのは、リポジトリのteams・assets（フォルダ）とleagues.json（ファイル）だけです。
 BUNDLED_DIRS = ("teams", "assets")
 BUNDLED_FILES = ("leagues.json",)
@@ -446,12 +451,94 @@ def run_smoke_case(source: Path, exe_name: str, where: Path, env: dict[str, str]
 
 
 # {
-#   責務: [run_smoke: 日本語と空白を含むフォルダでの既定の場所と、環境変数の指定での場所の二通りを自己検査します]
-#   処理: [1: 一時フォルダの下に日本語と空白の名前で配布フォルダを複製し、既定の場所で実行する; 2: 別のフォルダを KADOCALCIO_DATA_ROOT にして実行する; 3: 両方の問題を合わせる]
-#   引数: [folder: 配布フォルダ; exe_name: 実行ファイル名; work: 一時フォルダの親（空なら新規）]
+#   責務: [snapshot_files: フォルダの中の全ての項目の相対パスを集めます（検査の前後で、EXEの隣に何も作られていないかを比べるためです）]
+#   処理: [1: 再帰的に全項目を列挙する; 2: フォルダからの相対パス（/区切り）にする]
+#   引数: [folder: 調べるフォルダ]
+#   戻り値: [set[str]: 相対パスの集合]
+# }
+def snapshot_files(folder: Path) -> set[str]:
+    return {path.relative_to(folder).as_posix() for path in folder.rglob("*")}
+
+
+# {
+#   責務: [find_user_report: 一時の利用者フォルダの中から、自己検査の結果のJSONを探します]
+#   処理: [1: user_data/logs の下にある結果のファイルを再帰的に探す; 2: 最初に見つかったものを返す]
+#   引数: [user_dir: 一時の利用者フォルダ]
+#   戻り値: [Path | None: 見つかった結果のパス（無ければNone）]
+# }
+def find_user_report(user_dir: Path) -> Path | None:
+    logs = SMOKE_RESULT.parent.as_posix()
+    for path in sorted(user_dir.rglob(SMOKE_RESULT.name)):
+        if path.parent.as_posix().endswith(logs):
+            return path
+    return None
+
+
+# {
+#   責務: [unwritable_report_problems: 書けない場所での自己検査の結果から、問題の説明を作ります]
+#   処理: [1: 失敗した検査と全体の結果を確かめる; 2: 保存の検査（SAVE_CHECKS）が全て通っているか確かめる; 3: 利用者データがユーザーフォルダへ退避したかを確かめる]
+#   引数: [report: 自己検査の結果のJSON（checks・ok・paths）]
 #   戻り値: [list[str]: 問題の説明（空なら成功）]
 # }
-def run_smoke(folder: Path, exe_name: str, work: Path | None = None) -> list[str]:
+def unwritable_report_problems(report: dict) -> list[str]:
+    checks = {str(check["name"]): bool(check["ok"]) for check in report["checks"]}
+    problems: list[str] = []
+    failed = [name for name, ok in checks.items() if not ok]
+    if failed or not report["ok"]:
+        problems.append(f"書けない場所での自己検査で失敗: {', '.join(failed) or '理由なし'}")
+    missing = [name for name in SAVE_CHECKS if not checks.get(name)]
+    if missing:
+        problems.append(f"書けない場所で保存の検査が通っていません: {', '.join(missing)}")
+    paths = report.get("paths")
+    if not isinstance(paths, dict) or not paths.get("fallback"):
+        problems.append("書けない場所で、利用者データがユーザーフォルダへ退避していません")
+    return problems
+
+
+# {
+#   責務: [run_unwritable_case: 配布フォルダを書けない扱いで起動し、利用者データが一時の利用者フォルダへ行き、EXEの隣に何も作られず、保存の検査が通ることを確かめます]
+#   処理: [1: 一時フォルダの下に配布フォルダを複製する; 2: 利用者データの場所を一時フォルダへ向け、書けない扱いの指定で自己検査を起動する; 3: 複製の中身が前後で変わらないことを確かめる; 4: 利用者フォルダの結果で保存の検査と退避を確かめる; 5: 複製と利用者フォルダを消す]
+#   引数: [source: 配布フォルダ; exe_name: 実行ファイル名; where: 一時フォルダ（この下に作って消します）]
+#   戻り値: [list[str]: 問題の説明（空なら成功）]
+#   副作用: [where の下に複製と利用者フォルダを作り、終わりに消します。利用者の本当のユーザーフォルダには触れません]
+# }
+def run_unwritable_case(source: Path, exe_name: str, where: Path) -> list[str]:
+    copy = where / source.name
+    user_dir = where / "user-data"
+    shutil.copytree(source, copy)
+    try:
+        before = snapshot_files(copy)
+        result = subprocess.run(
+            [str(copy / exe_name), "--headless", "--", SMOKE_FLAG, DENY_WRITE_FLAG],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=SMOKE_TIMEOUT,
+            cwd=str(copy),
+            env={**os.environ, "XDG_DATA_HOME": str(user_dir)},
+            check=False,
+        )
+        if result.returncode:
+            return [f"書けない場所での自己検査の終了コードが {result.returncode} です"]
+        problems = [f"書けない場所で、EXEの隣に作られました: {name}" for name in sorted(snapshot_files(copy) - before)]
+        report_path = find_user_report(user_dir)
+        if report_path is None:
+            return problems + [f"利用者フォルダに自己検査の結果がありません: {user_dir}"]
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        return problems + unwritable_report_problems(report)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+# {
+#   責務: [run_smoke: 日本語と空白を含むフォルダでの既定の場所、環境変数の指定での場所、EXEの隣に書けない扱いの三通りを自己検査します]
+#   処理: [1: 一時フォルダの下に日本語と空白の名前で配布フォルダを複製し、既定の場所で実行する; 2: 別のフォルダを KADOCALCIO_DATA_ROOT にして実行する; 3: Windowsは書けない場所の検査をSKIPと表示する; 4: それ以外は書けない扱いで実行する; 5: 全ての問題を合わせる]
+#   引数: [folder: 配布フォルダ; exe_name: 実行ファイル名; work: 一時フォルダの親（空なら新規）; windows: Windowsの手順か（既定は実行環境。試験では直接指定します）]
+#   戻り値: [list[str]: 問題の説明（空なら成功）]
+# }
+def run_smoke(folder: Path, exe_name: str, work: Path | None = None, windows: bool = os.name == "nt") -> list[str]:
     with tempfile.TemporaryDirectory(dir=work) as temporary:
         base = Path(temporary)
         spaced = base / "カドカルチョ 自己検査"
@@ -461,7 +548,12 @@ def run_smoke(folder: Path, exe_name: str, work: Path | None = None) -> list[str
         data_root.mkdir()
         shutil.copytree(folder, data_root / "dist", dirs_exist_ok=True)
         problems += run_smoke_case(folder, exe_name, base, {"KADOCALCIO_DATA_ROOT": str(data_root / "dist")})
-        return problems
+        if windows:
+            print(SKIP_UNWRITABLE_NOTE)
+            return problems
+        unwritable = base / "書けない 場所"
+        unwritable.mkdir()
+        return problems + run_unwritable_case(folder, exe_name, unwritable)
 
 
 # {
@@ -514,7 +606,7 @@ def smoke_main(args: argparse.Namespace) -> int:
     folder = Path(args.folder)
     exe_name = TARGETS[args.target]["exe"]
     if args.dry_run:
-        print(f"自己検査: {folder / exe_name} を {SMOKE_FLAG} で2通り起動します（一時フォルダのみ使用）")
+        print(f"自己検査: {folder / exe_name} を {SMOKE_FLAG} で3通り起動します（一時フォルダのみ使用）")
         return 0
     problems = inspect_folder(folder, exe_name)
     problems += run_smoke(folder, exe_name)

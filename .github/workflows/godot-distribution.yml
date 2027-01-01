@@ -115,3 +115,42 @@ jobs:
           $report = Get-Content -Raw -Encoding utf8 (Join-Path $dataRoot 'user_data/logs/distribution_smoke.json') | ConvertFrom-Json
           if (-not $report.ok) { throw '環境変数の指定での自己検査が失敗しました' }
           Write-Host "SMOKE PASS (KADOCALCIO_DATA_ROOT): $dataRoot"
+
+      - name: Run the EXE as if its folder were unwritable (user data goes to the user folder, the EXE folder stays unchanged)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem -Path downloaded -Filter 'Kadocacio-*-windows.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'zip が見つかりません' }
+          $base = Join-Path $env:RUNNER_TEMP 'カドカルチョ 書けない'
+          Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $base -Force | Out-Null
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $base
+          $game = Join-Path $base 'Kadocacio'
+          $exe = Join-Path $game 'Kadocacio.exe'
+          if (-not (Test-Path $exe)) { throw "EXE がありません: $exe" }
+          $appdata = Join-Path $env:APPDATA 'Godot\app_userdata'
+          $known = @(Get-ChildItem -LiteralPath $appdata -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $before = @(Get-ChildItem -LiteralPath $game -Recurse -Force | ForEach-Object { $_.FullName.Substring($game.Length) })
+          $process = Start-Process -FilePath $exe -ArgumentList @('--headless', '--', '--kadocalcio-smoke', '--kadocalcio-smoke-unwritable') -WorkingDirectory $game -Wait -PassThru -NoNewWindow
+          # 検査で新しくできたユーザーフォルダだけを、終わりに消します（既存の利用者データには触れません）。
+          $created = @(Get-ChildItem -LiteralPath $appdata -Directory -ErrorAction SilentlyContinue | Where-Object { $known -notcontains $_.FullName })
+          try {
+            if ($process.ExitCode -ne 0) { throw "書けない扱いの自己検査の終了コードが $($process.ExitCode) です" }
+            $after = @(Get-ChildItem -LiteralPath $game -Recurse -Force | ForEach-Object { $_.FullName.Substring($game.Length) })
+            $added = @(Compare-Object -ReferenceObject $before -DifferenceObject $after | Where-Object { $_.SideIndicator -eq '=>' })
+            if ($added.Count -gt 0) { throw "EXEの隣に作られたものがあります: $($added.InputObject -join ', ')" }
+            $reportFile = $created | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -Filter 'distribution_smoke.json' -ErrorAction SilentlyContinue } | Select-Object -First 1
+            if (-not $reportFile) { throw '利用者データの結果がありません' }
+            $report = Get-Content -Raw -Encoding utf8 $reportFile.FullName | ConvertFrom-Json
+            $report.checks | ForEach-Object { Write-Host ("{0}: {1} {2}" -f $_.name, $(if ($_.ok) { 'OK' } else { 'NG' }), $_.detail) }
+            if (-not $report.ok) { throw '書けない扱いの自己検査が失敗しました' }
+            foreach ($name in 'team_save', 'league', 'uniform_save') {
+              if (-not ($report.checks | Where-Object { $_.name -eq $name -and $_.ok })) { throw "保存の検査が通っていません: $name" }
+            }
+            if (-not $report.paths.fallback) { throw '利用者データがユーザーフォルダへ退避していません' }
+            Write-Host "SMOKE PASS (unwritable EXE folder): $game"
+          } finally {
+            foreach ($dir in $created) { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
+          }

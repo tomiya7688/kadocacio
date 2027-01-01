@@ -29,19 +29,72 @@ from scripts.team.team_tuner import (
 from scripts.tools.godot_team_editor_contract import check_contract
 from scripts.tools.godot_team_editor_fixture import FIXTURE_ROOT
 
-ROLES = (("GK", 11), ("DF", 2), ("DF", 5), ("MF", 6), ("MF", 7), ("FW", 1), ("FW", 3), ("DF", 4), ("MF", 8), ("FW", 2), ("MF", 9), ("DF", 3))
-PLAYER_TYPES = ("ストライカー", "レジスタ", "ストッパー", "ダイナモ", "オールラウンド", "リベロ", "アタッカー", "バックアップ", "マンマーカー", "チャンスメーカー", "スイーパー", "ストライカー")
+ROLES = (
+    ("GK", 11),
+    ("DF", 2),
+    ("DF", 5),
+    ("MF", 6),
+    ("MF", 7),
+    ("FW", 1),
+    ("FW", 3),
+    ("DF", 4),
+    ("MF", 8),
+    ("FW", 2),
+    ("MF", 9),
+    ("DF", 3),
+)
+PLAYER_TYPES = (
+    "ストライカー",
+    "レジスタ",
+    "ストッパー",
+    "ダイナモ",
+    "オールラウンド",
+    "リベロ",
+    "アタッカー",
+    "バックアップ",
+    "マンマーカー",
+    "チャンスメーカー",
+    "スイーパー",
+    "ストライカー",
+)
 AUTO_CASES = (
     {"name": "team_default", "seed": 3, "targets": {}, "include_hidden": True, "indices": None, "mutation": 0.0},
-    {"name": "team_no_hidden", "seed": 5, "targets": {"kick": 3400, "speed": 2200}, "include_hidden": False, "indices": None, "mutation": 0.0},
-    {"name": "single_player", "seed": 8, "targets": {"stamina": 1400}, "include_hidden": True, "indices": [4], "mutation": 0.01},
-    {"name": "clamped_targets", "seed": 13, "targets": {"jump": -50, "intelligence": 9000}, "include_hidden": True, "indices": [0, 2, 7], "mutation": 0.0},
+    {
+        "name": "team_no_hidden",
+        "seed": 5,
+        "targets": {"kick": 3400, "speed": 2200},
+        "include_hidden": False,
+        "indices": None,
+        "mutation": 0.0,
+    },
+    {
+        "name": "single_player",
+        "seed": 8,
+        "targets": {"stamina": 1400},
+        "include_hidden": True,
+        "indices": [4],
+        "mutation": 0.01,
+    },
+    {
+        "name": "clamped_targets",
+        "seed": 13,
+        "targets": {"jump": -50, "intelligence": 9000},
+        "include_hidden": True,
+        "indices": [0, 2, 7],
+        "mutation": 0.0,
+    },
 )
 # 境界の目標値（下限・上限・範囲外）と、個人対象・隠し項目の有無を組み合わせた生成ケースです。
 AUTO_BOUNDARY_TARGETS = (0, 1, 2979, 5500, 1400, 4600, -200, 9000)
 AUTO_CASES = AUTO_CASES + tuple(
-    {"name": f"boundary_{seed}", "seed": seed, "targets": {"kick": AUTO_BOUNDARY_TARGETS[seed % 8], "stamina": AUTO_BOUNDARY_TARGETS[(seed * 3) % 8]},
-     "include_hidden": seed % 2 == 0, "indices": None if seed % 3 else [seed % 12, (seed * 5) % 12], "mutation": (0.0, 0.01, 0.05)[seed % 3]}
+    {
+        "name": f"boundary_{seed}",
+        "seed": seed,
+        "targets": {"kick": AUTO_BOUNDARY_TARGETS[seed % 8], "stamina": AUTO_BOUNDARY_TARGETS[(seed * 3) % 8]},
+        "include_hidden": seed % 2 == 0,
+        "indices": None if seed % 3 else [seed % 12, (seed * 5) % 12],
+        "mutation": (0.0, 0.01, 0.05)[seed % 3],
+    }
     for seed in range(100, 136)
 )
 MUTATE_CASES = (
@@ -51,7 +104,12 @@ MUTATE_CASES = (
 )
 # 変異の強さと隠し項目の有無を組み合わせた生成ケースです（乱数の種は別系列）。
 MUTATE_CASES = MUTATE_CASES + tuple(
-    {"name": f"mutate_grid_{seed}", "seed": seed, "strength": (0.0, 0.05, 0.2, 0.5, 0.9)[seed % 5], "include_hidden": seed % 2 == 1}
+    {
+        "name": f"mutate_grid_{seed}",
+        "seed": seed,
+        "strength": (0.0, 0.05, 0.2, 0.5, 0.9)[seed % 5],
+        "include_hidden": seed % 2 == 1,
+    }
     for seed in range(300, 337)
 )
 PRIORITY_CASES = (
@@ -65,24 +123,188 @@ PRIORITY_CASES = (
     {"得点": 2, "失点": 0, "シュート": 7, "被シュート": 6, "支配率": 55},
 )
 SCORE_CASES = (
-    {"name": "home_fulltime_win", "home": True, "fulltime": True, "time": 5400.0, "target": (3, 1, 12, 7, 55.0, 45.0), "stamina": [0.8, 0.6], "active": (120, 240), "actions": 9},
-    {"name": "away_partial_loss", "home": False, "fulltime": False, "time": 600.0, "target": (0, 2, 1, 6, 40.0, 60.0), "stamina": [0.4, 0.5], "active": (10, 40), "actions": 3},
-    {"name": "draw_no_possession", "home": True, "fulltime": True, "time": 2700.0, "target": (1, 6, 1, 6, 50.0, 50.0), "stamina": [0.9], "active": (0, 0), "actions": 14},
+    {
+        "name": "home_fulltime_win",
+        "home": True,
+        "fulltime": True,
+        "time": 5400.0,
+        "target": (3, 1, 12, 7, 55.0, 45.0),
+        "stamina": [0.8, 0.6],
+        "active": (120, 240),
+        "actions": 9,
+    },
+    {
+        "name": "away_partial_loss",
+        "home": False,
+        "fulltime": False,
+        "time": 600.0,
+        "target": (0, 2, 1, 6, 40.0, 60.0),
+        "stamina": [0.4, 0.5],
+        "active": (10, 40),
+        "actions": 3,
+    },
+    {
+        "name": "draw_no_possession",
+        "home": True,
+        "fulltime": True,
+        "time": 2700.0,
+        "target": (1, 6, 1, 6, 50.0, 50.0),
+        "stamina": [0.9],
+        "active": (0, 0),
+        "actions": 14,
+    },
 )
 SESSION_CASES = (
-    {"name": "accuracy_three", "seed": 31, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal"},
-    {"name": "speed_seven", "seed": 37, "mode": "speed", "opponents": 7, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 4, "script": "normal"},
-    {"name": "no_opponent", "seed": 41, "mode": "accuracy", "opponents": 0, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 4, "script": "normal"},
-    {"name": "single_opponent", "seed": 43, "mode": "accuracy", "opponents": 1, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal"},
-    {"name": "two_opponents_speed", "seed": 47, "mode": "speed", "opponents": 2, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal"},
-    {"name": "twelve_opponents", "seed": 53, "mode": "accuracy", "opponents": 12, "limit": 5, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "flat"},
-    {"name": "speed_limit_two", "seed": 59, "mode": "speed", "opponents": 5, "limit": 2, "stagnant": 3, "speed_minutes": 2.0, "speed_max": 6, "script": "normal"},
-    {"name": "all_incomplete_timeout", "seed": 61, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "incomplete", "time_limit": 5.0, "expire_after": 5},
-    {"name": "flat_converges", "seed": 67, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "flat"},
-    {"name": "speed_flat_converges", "seed": 71, "mode": "speed", "opponents": 4, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "flat"},
-    {"name": "cancelled_midway", "seed": 73, "mode": "accuracy", "opponents": 3, "limit": 3, "stagnant": 6, "speed_minutes": 5.0, "speed_max": 16, "script": "normal", "cancel_after": 3},
-    {"name": "time_up_at_start", "seed": 79, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 3, "speed_minutes": 5.0, "speed_max": 16, "script": "normal", "time_limit": 5.0, "expire_after": 0},
-    {"name": "time_up_after_trials", "seed": 83, "mode": "accuracy", "opponents": 2, "limit": 2, "stagnant": 6, "speed_minutes": 5.0, "speed_max": 16, "script": "normal", "time_limit": 5.0, "expire_after": 3},
+    {
+        "name": "accuracy_three",
+        "seed": 31,
+        "mode": "accuracy",
+        "opponents": 3,
+        "limit": 3,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "normal",
+    },
+    {
+        "name": "speed_seven",
+        "seed": 37,
+        "mode": "speed",
+        "opponents": 7,
+        "limit": 3,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 4,
+        "script": "normal",
+    },
+    {
+        "name": "no_opponent",
+        "seed": 41,
+        "mode": "accuracy",
+        "opponents": 0,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 4,
+        "script": "normal",
+    },
+    {
+        "name": "single_opponent",
+        "seed": 43,
+        "mode": "accuracy",
+        "opponents": 1,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "normal",
+    },
+    {
+        "name": "two_opponents_speed",
+        "seed": 47,
+        "mode": "speed",
+        "opponents": 2,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "normal",
+    },
+    {
+        "name": "twelve_opponents",
+        "seed": 53,
+        "mode": "accuracy",
+        "opponents": 12,
+        "limit": 5,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "flat",
+    },
+    {
+        "name": "speed_limit_two",
+        "seed": 59,
+        "mode": "speed",
+        "opponents": 5,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 2.0,
+        "speed_max": 6,
+        "script": "normal",
+    },
+    {
+        "name": "all_incomplete_timeout",
+        "seed": 61,
+        "mode": "accuracy",
+        "opponents": 2,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "incomplete",
+        "time_limit": 5.0,
+        "expire_after": 5,
+    },
+    {
+        "name": "flat_converges",
+        "seed": 67,
+        "mode": "accuracy",
+        "opponents": 3,
+        "limit": 3,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "flat",
+    },
+    {
+        "name": "speed_flat_converges",
+        "seed": 71,
+        "mode": "speed",
+        "opponents": 4,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "flat",
+    },
+    {
+        "name": "cancelled_midway",
+        "seed": 73,
+        "mode": "accuracy",
+        "opponents": 3,
+        "limit": 3,
+        "stagnant": 6,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "normal",
+        "cancel_after": 3,
+    },
+    {
+        "name": "time_up_at_start",
+        "seed": 79,
+        "mode": "accuracy",
+        "opponents": 2,
+        "limit": 2,
+        "stagnant": 3,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "normal",
+        "time_limit": 5.0,
+        "expire_after": 0,
+    },
+    {
+        "name": "time_up_after_trials",
+        "seed": 83,
+        "mode": "accuracy",
+        "opponents": 2,
+        "limit": 2,
+        "stagnant": 6,
+        "speed_minutes": 5.0,
+        "speed_max": 16,
+        "script": "normal",
+        "time_limit": 5.0,
+        "expire_after": 3,
+    },
 )
 ADJUST_CASES = (
     {"name": "team_all", "request": {"scope": "team"}, "seed": 51},
@@ -92,11 +314,22 @@ ADJUST_CASES = (
 # 個人/全体、目標値（範囲内・範囲外）、隠し項目の有無を組み合わせた生成ケースです。
 _ADJUST_TARGET_SETS = ({"kick": 3100}, {"stamina": 0, "jump": 5500}, {"speed": 9000, "mental": -10}, {"defense": 2979})
 ADJUST_CASES = ADJUST_CASES + tuple(
-    ({"name": f"grid_{seed}", "seed": seed, "request": (
-        {"scope": "team", "include_hidden": seed % 2 == 0, "targets": _ADJUST_TARGET_SETS[seed % 4]}
-        if seed % 3 == 0 else
-        {"scope": "player", "player_index": seed % 12, "targets": _ADJUST_TARGET_SETS[seed % 4], "include_hidden": seed % 2 == 1}
-    )})
+    (
+        {
+            "name": f"grid_{seed}",
+            "seed": seed,
+            "request": (
+                {"scope": "team", "include_hidden": seed % 2 == 0, "targets": _ADJUST_TARGET_SETS[seed % 4]}
+                if seed % 3 == 0
+                else {
+                    "scope": "player",
+                    "player_index": seed % 12,
+                    "targets": _ADJUST_TARGET_SETS[seed % 4],
+                    "include_hidden": seed % 2 == 1,
+                }
+            ),
+        }
+    )
     for seed in range(400, 428)
 )
 SUMMARY_SEED = 41
@@ -113,8 +346,12 @@ def synthetic_team(seed: int) -> dict:
     rng = random.Random(seed)
     players = []
     for index, (role, position_y) in enumerate(ROLES):
-        player = {"名前": f"合成選手{index + 1}", "ポジション": role, "ポジションY": position_y,
-                  "プレイヤータイプ": PLAYER_TYPES[index]}
+        player = {
+            "名前": f"合成選手{index + 1}",
+            "ポジション": role,
+            "ポジションY": position_y,
+            "プレイヤータイプ": PLAYER_TYPES[index],
+        }
         for category in categories():
             for field in category["fields"]:
                 player[field] = str(rng.randint(700, 4200))
@@ -155,12 +392,29 @@ def auto_adjust_cases() -> list[dict]:
         targets.update(spec["targets"])
         payload = synthetic_team(spec["seed"])
         rng = random.Random(spec["seed"] + 100)
-        changes = auto_adjust_payload(payload, targets, categories(), player_indices=spec["indices"],
-                                      include_hidden=spec["include_hidden"], rng=rng, mutation=spec["mutation"])
-        rows.append({"name": spec["name"], "seed": spec["seed"] + 100, "input": synthetic_team(spec["seed"]),
-                     "targets": targets, "include_hidden": spec["include_hidden"], "indices": spec["indices"],
-                     "mutation": spec["mutation"], "changes": changes, "players": payload["選手一覧"],
-                     "probe": probe(rng)})
+        changes = auto_adjust_payload(
+            payload,
+            targets,
+            categories(),
+            player_indices=spec["indices"],
+            include_hidden=spec["include_hidden"],
+            rng=rng,
+            mutation=spec["mutation"],
+        )
+        rows.append(
+            {
+                "name": spec["name"],
+                "seed": spec["seed"] + 100,
+                "input": synthetic_team(spec["seed"]),
+                "targets": targets,
+                "include_hidden": spec["include_hidden"],
+                "indices": spec["indices"],
+                "mutation": spec["mutation"],
+                "changes": changes,
+                "players": payload["選手一覧"],
+                "probe": probe(rng),
+            }
+        )
     return rows
 
 
@@ -173,8 +427,11 @@ def auto_adjust_cases() -> list[dict]:
 def summary_case() -> dict:
     payload = synthetic_team(SUMMARY_SEED)
     summary = payload_category_summary(payload, categories())
-    return {"players": payload["選手一覧"], "summary": {key: [value[0], value[1]] for key, value in summary.items()},
-            "means": category_mean_values(payload, categories())}
+    return {
+        "players": payload["選手一覧"],
+        "summary": {key: [value[0], value[1]] for key, value in summary.items()},
+        "means": category_mean_values(payload, categories()),
+    }
 
 
 # {
@@ -185,7 +442,12 @@ def summary_case() -> dict:
 # }
 ENFORCE_SHIFTS = (-900, -600, -300, -120, 120, 300, 600, 900, 1500, -1500)
 ENFORCE_CASES = tuple(
-    {"name": f"enforce_{index}", "seed": ENFORCE_SEED + index, "shift": ENFORCE_SHIFTS[index % len(ENFORCE_SHIFTS)], "include_hidden": index % 3 != 0}
+    {
+        "name": f"enforce_{index}",
+        "seed": ENFORCE_SEED + index,
+        "shift": ENFORCE_SHIFTS[index % len(ENFORCE_SHIFTS)],
+        "include_hidden": index % 3 != 0,
+    }
     for index in range(24)
 )
 
@@ -204,9 +466,17 @@ def enforce_case(spec: dict) -> dict:
             for field in category["fields"]:
                 player[field] = str(int(player[field]) + spec["shift"])
     shifted = deepcopy(payload["選手一覧"])
-    enforce_category_mean_limits(payload, baseline, categories(), include_hidden=spec["include_hidden"], tolerance=PLAYER_STAT_MEAN_TOLERANCE)
-    return {"name": spec["name"], "baseline": baseline, "shifted": shifted, "enforced": payload["選手一覧"],
-            "tolerance": PLAYER_STAT_MEAN_TOLERANCE, "include_hidden": spec["include_hidden"]}
+    enforce_category_mean_limits(
+        payload, baseline, categories(), include_hidden=spec["include_hidden"], tolerance=PLAYER_STAT_MEAN_TOLERANCE
+    )
+    return {
+        "name": spec["name"],
+        "baseline": baseline,
+        "shifted": shifted,
+        "enforced": payload["選手一覧"],
+        "tolerance": PLAYER_STAT_MEAN_TOLERANCE,
+        "include_hidden": spec["include_hidden"],
+    }
 
 
 # {
@@ -230,11 +500,21 @@ def mutate_cases() -> list[dict]:
     for spec in MUTATE_CASES:
         payload = synthetic_team(spec["seed"])
         rng = random.Random(spec["seed"])
-        changes = mutate_payload_distribution(payload, categories(), include_hidden=spec["include_hidden"],
-                                              rng=rng, strength=spec["strength"])
-        rows.append({"name": spec["name"], "seed": spec["seed"], "strength": spec["strength"],
-                     "include_hidden": spec["include_hidden"], "input": synthetic_team(spec["seed"]),
-                     "changes": changes, "players": payload["選手一覧"], "probe": probe(rng)})
+        changes = mutate_payload_distribution(
+            payload, categories(), include_hidden=spec["include_hidden"], rng=rng, strength=spec["strength"]
+        )
+        rows.append(
+            {
+                "name": spec["name"],
+                "seed": spec["seed"],
+                "strength": spec["strength"],
+                "include_hidden": spec["include_hidden"],
+                "input": synthetic_team(spec["seed"]),
+                "changes": changes,
+                "players": payload["選手一覧"],
+                "probe": probe(rng),
+            }
+        )
     return rows
 
 
@@ -261,10 +541,20 @@ def priority_cases() -> list[dict]:
 def score_sample_input(spec: dict) -> dict:
     score, shots, opp_score, opp_shots, possession, opp_possession = spec["target"]
     active, total = spec["active"]
-    return {"target_score": score, "opponent_score": opp_score, "target_shots": shots, "opponent_shots": opp_shots,
-            "target_possession": possession, "opponent_possession": opp_possession, "game_time": spec["time"],
-            "stamina_ratio": sum(spec["stamina"]) / len(spec["stamina"]), "active_samples": active,
-            "total_samples": total, "action_diversity": spec["actions"], "bonus": spec["fulltime"]}
+    return {
+        "target_score": score,
+        "opponent_score": opp_score,
+        "target_shots": shots,
+        "opponent_shots": opp_shots,
+        "target_possession": possession,
+        "opponent_possession": opp_possession,
+        "game_time": spec["time"],
+        "stamina_ratio": sum(spec["stamina"]) / len(spec["stamina"]),
+        "active_samples": active,
+        "total_samples": total,
+        "action_diversity": spec["actions"],
+        "bonus": spec["fulltime"],
+    }
 
 
 # {
@@ -277,12 +567,17 @@ def score_cases() -> list[dict]:
     rows = []
     for spec in SCORE_CASES:
         score_value, shots, opp_score, opp_shots, possession, opp_possession = spec["target"]
-        target = SimpleNamespace(score=score_value, shots=shots, possession=possession,
-                                 players=[SimpleNamespace(stamina_ratio=value) for value in spec["stamina"]])
+        target = SimpleNamespace(
+            score=score_value,
+            shots=shots,
+            possession=possession,
+            players=[SimpleNamespace(stamina_ratio=value) for value in spec["stamina"]],
+        )
         opponent = SimpleNamespace(score=opp_score, shots=opp_shots, possession=opp_possession, players=[])
         home, away = (target, opponent) if spec["home"] else (opponent, target)
-        match = SimpleNamespace(home=home, away=away, game_time=spec["time"],
-                                state="FULLTIME" if spec["fulltime"] else "PLAYING")
+        match = SimpleNamespace(
+            home=home, away=away, game_time=spec["time"], state="FULLTIME" if spec["fulltime"] else "PLAYING"
+        )
         active, total = spec["active"]
         score, metrics = team_tuner._score_match_sample(match, target, Counter(range(spec["actions"])), active, total)
         rows.append({"name": spec["name"], "sample": score_sample_input(spec), "score": score, "metrics": metrics})
@@ -305,9 +600,17 @@ def scripted_job_result(job: dict, trial: int, order: int) -> dict:
     if SCRIPT["mode"] == "flat":
         score = 0.5
     completed = 0 if SCRIPT["mode"] == "incomplete" or (trial % 4 == 3 and order == 0) else 1
-    metrics = {"得点": float(order % 4), "失点": float((trial + order) % 3), "シュート": 8.0 + order,
-               "被シュート": 7.0 + trial % 5, "支配率": 45.0 + total % 11, "残スタミナ": 62.0 + order,
-               "行動種類": 9.0, "活動率": 66.0, "進行率": 100.0}
+    metrics = {
+        "得点": float(order % 4),
+        "失点": float((trial + order) % 3),
+        "シュート": 8.0 + order,
+        "被シュート": 7.0 + trial % 5,
+        "支配率": 45.0 + total % 11,
+        "残スタミナ": 62.0 + order,
+        "行動種類": 9.0,
+        "活動率": 66.0,
+        "進行率": 100.0,
+    }
     return {"score": score, "metrics": metrics, "completed_matches": completed, "opponent_key": job["opponent_key"]}
 
 
@@ -344,8 +647,14 @@ class RecordingExecutor:
             self.trials.append({"candidate": deepcopy(job["candidate"]), "jobs": [], "results": []})
         trial = len(self.trials) - 1
         order = len(self.trials[trial]["jobs"])
-        self.trials[trial]["jobs"].append({"opponent_key": job["opponent_key"], "is_home": job["venues"][0],
-                                           "seed": job["fixture_seeds"][0], "target_game_time": job["target_game_time"]})
+        self.trials[trial]["jobs"].append(
+            {
+                "opponent_key": job["opponent_key"],
+                "is_home": job["venues"][0],
+                "seed": job["fixture_seeds"][0],
+                "target_game_time": job["target_game_time"],
+            }
+        )
         result = scripted_job_result(job, trial, order)
         self.trials[trial]["results"].append(result)
         future: Future = Future()
@@ -369,13 +678,22 @@ class RecordingExecutor:
 #   戻り値: [dict: 比較に使う状態]
 # }
 def snapshot(session: TeamTunerSession) -> dict:
-    return {"trials": session.trials, "accepted": session.accepted_trials, "stagnant": session.stagnant_trials,
-            "completed": session.completed_matches, "ready": session.opponent_weights_ready,
-            "weights": dict(session.opponent_weights), "classes": dict(session.opponent_classes),
-            "signals": dict(session.opponent_signals), "active": sorted(session.active_opponent_keys),
-            "best_score": session.best_score if session.best_score != float("-inf") else None,
-            "last_score": session.last_score, "finished": session.finished, "finish_reason": session.finish_reason,
-            "status": session.status_text()}
+    return {
+        "trials": session.trials,
+        "accepted": session.accepted_trials,
+        "stagnant": session.stagnant_trials,
+        "completed": session.completed_matches,
+        "ready": session.opponent_weights_ready,
+        "weights": dict(session.opponent_weights),
+        "classes": dict(session.opponent_classes),
+        "signals": dict(session.opponent_signals),
+        "active": sorted(session.active_opponent_keys),
+        "best_score": session.best_score if session.best_score != float("-inf") else None,
+        "last_score": session.last_score,
+        "finished": session.finished,
+        "finish_reason": session.finish_reason,
+        "status": session.status_text(),
+    }
 
 
 # {
@@ -401,21 +719,43 @@ def run_session(spec: dict) -> dict:
         return 1e6 if session.trials >= expire_after else 0.0
 
     clock_patch = patch.object(team_tuner.time, "perf_counter", clock) if expire_after is not None else nullcontext()
-    with patch.object(team_tuner, "ProcessPoolExecutor", RecordingExecutor), \
-            patch.object(team_tuner, "limited_worker_count", lambda budget, _cpu: budget), \
-            patch.object(team_tuner, "worker_duty_cycle", lambda *_args: 1.0), \
-            patch("os.cpu_count", return_value=8), clock_patch:
+    with (
+        patch.object(team_tuner, "ProcessPoolExecutor", RecordingExecutor),
+        patch.object(team_tuner, "limited_worker_count", lambda budget, _cpu: budget),
+        patch.object(team_tuner, "worker_duty_cycle", lambda *_args: 1.0),
+        patch("os.cpu_count", return_value=8),
+        clock_patch,
+    ):
         try:
             session = TeamTunerSession(
-                payload, opponents, category_mean_values(payload, tuner_categories), tuner_categories,
-                time_limit=spec.get("time_limit"), include_hidden=True, stagnant_limit=spec["stagnant"],
-                worker_count=2, max_workers=2, cpu_limit_percent=100, adaptive_opponent_limit=spec["limit"],
-                evaluation_mode=spec["mode"], speed_evaluation_minutes=spec["speed_minutes"],
-                speed_max_trials=spec["speed_max"], rng=random.Random(spec["seed"]),
+                payload,
+                opponents,
+                category_mean_values(payload, tuner_categories),
+                tuner_categories,
+                time_limit=spec.get("time_limit"),
+                include_hidden=True,
+                stagnant_limit=spec["stagnant"],
+                worker_count=2,
+                max_workers=2,
+                cpu_limit_percent=100,
+                adaptive_opponent_limit=spec["limit"],
+                evaluation_mode=spec["mode"],
+                speed_evaluation_minutes=spec["speed_minutes"],
+                speed_max_trials=spec["speed_max"],
+                rng=random.Random(spec["seed"]),
             )
         except ValueError as error:
-            return {"name": spec["name"], "seed": spec["seed"], "mode": spec["mode"], "opponents": opponents,
-                    "payload": payload, "raises": str(error), "trials": [], "trace": [], "final": None}
+            return {
+                "name": spec["name"],
+                "seed": spec["seed"],
+                "mode": spec["mode"],
+                "opponents": opponents,
+                "payload": payload,
+                "raises": str(error),
+                "trials": [],
+                "trace": [],
+                "final": None,
+            }
         holder["session"] = session
         trace = [snapshot(session)]
         cancel_after = spec.get("cancel_after")
@@ -431,11 +771,24 @@ def run_session(spec: dict) -> dict:
         else:
             raise RuntimeError(f"session case did not finish: {spec['name']}")
     trials = RecordingExecutor.instances[-1].trials
-    return {"name": spec["name"], "seed": spec["seed"], "mode": spec["mode"], "opponents": opponents,
-            "payload": payload, "limit": spec["limit"], "stagnant": spec["stagnant"],
-            "speed_minutes": spec["speed_minutes"], "speed_max": spec["speed_max"],
-            "time_limit": spec.get("time_limit"), "expire_after": expire_after, "cancel_after": cancel_after,
-            "script": spec["script"], "trials": trials, "trace": trace, "final": snapshot(session)}
+    return {
+        "name": spec["name"],
+        "seed": spec["seed"],
+        "mode": spec["mode"],
+        "opponents": opponents,
+        "payload": payload,
+        "limit": spec["limit"],
+        "stagnant": spec["stagnant"],
+        "speed_minutes": spec["speed_minutes"],
+        "speed_max": spec["speed_max"],
+        "time_limit": spec.get("time_limit"),
+        "expire_after": expire_after,
+        "cancel_after": cancel_after,
+        "script": spec["script"],
+        "trials": trials,
+        "trace": trace,
+        "final": snapshot(session),
+    }
 
 
 # {
@@ -462,12 +815,23 @@ def adjust_cases() -> list[dict]:
         source = deepcopy(payload["選手一覧"])
         rng = random.Random(spec["seed"])
         outcome = service.adjust_team_payload(payload, AdjustRequest(**spec["request"]), options=options, rng=rng)
-        rows.append({"name": spec["name"], "request": spec["request"], "seed": spec["seed"], "input": source,
-                     "changes": outcome.changes, "changed_players": outcome.changed_players,
-                     "targets": outcome.targets, "include_hidden": outcome.include_hidden,
-                     "before": {key: [value[0], value[1]] for key, value in outcome.before.items()},
-                     "after": {key: [value[0], value[1]] for key, value in outcome.after.items()},
-                     "players": payload["選手一覧"], "settings": payload["チームチューナー"], "probe": probe(rng)})
+        rows.append(
+            {
+                "name": spec["name"],
+                "request": spec["request"],
+                "seed": spec["seed"],
+                "input": source,
+                "changes": outcome.changes,
+                "changed_players": outcome.changed_players,
+                "targets": outcome.targets,
+                "include_hidden": outcome.include_hidden,
+                "before": {key: [value[0], value[1]] for key, value in outcome.before.items()},
+                "after": {key: [value[0], value[1]] for key, value in outcome.after.items()},
+                "players": payload["選手一覧"],
+                "settings": payload["チームチューナー"],
+                "probe": probe(rng),
+            }
+        )
     return rows
 
 
@@ -481,12 +845,18 @@ def document() -> dict:
     if not check_contract():
         raise ValueError("Godot team editor contract is stale; regenerate explicitly with godot_team_editor_contract --write")
     parts = {
-        "auto_adjust": auto_adjust_cases(), "mutate": mutate_cases(), "priority": priority_cases(),
-        "score": score_cases(), "adjust": adjust_cases(), "session": session_cases(),
+        "auto_adjust": auto_adjust_cases(),
+        "mutate": mutate_cases(),
+        "priority": priority_cases(),
+        "score": score_cases(),
+        "adjust": adjust_cases(),
+        "session": session_cases(),
     }
     parts["summary"] = summary_case()
     parts["enforce"] = enforce_cases()
-    parts["counts"] = {key: len(parts[key]) for key in ("auto_adjust", "mutate", "priority", "score", "adjust", "session", "enforce")}
+    parts["counts"] = {
+        key: len(parts[key]) for key in ("auto_adjust", "mutate", "priority", "score", "adjust", "session", "enforce")
+    }
     return parts
 
 
