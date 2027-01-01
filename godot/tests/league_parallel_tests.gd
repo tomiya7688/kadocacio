@@ -487,10 +487,9 @@ func _check_spawn_limit_falls_back() -> void:
 # }
 func _wait_for_ready(pool: LeagueMatchPool, count: int) -> Array:
 	var started: int = Time.get_ticks_msec()
+	# 準備の待ちは中止・終了の時間ではないため、停止時間には含めません（子の起動は主スレッドで行われます）。
 	while pool.spawn_stats().size() < count and Time.get_ticks_msec() - started < WAIT_MSEC:
-		var tick: int = Time.get_ticks_usec()
 		pool.pump()
-		_note_stall(tick)
 		OS.delay_msec(10)
 	var pids: Array = []
 	for stat_value: Variant in pool.spawn_stats():

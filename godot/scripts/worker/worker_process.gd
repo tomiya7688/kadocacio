@@ -131,9 +131,19 @@ func _probe_running() -> bool:
 #   戻り値: [bool: 動いていればtrue]
 # }
 static func pid_is_alive(value: int) -> bool:
+	return pid_is_alive_by(value, DirAccess.dir_exists_absolute("/proc"))
+
+
+# {
+#   責務: [pid_is_alive_by: 確認の方法を指定して、番号の子が生きているかを返します（試験で両方の経路を通すために分けています）]
+#   処理: [1: 番号が不正なら偽; 2: /procを使わない時はOS.is_process_runningで調べる（Windowsはこの経路です。Linuxでは終了後に刈り取るため、終了後の再確認はしません）; 3: /procを使う時は状態を読み、ゾンビは終わった扱いにする]
+#   引数: [value: 子プロセスの番号; use_proc: /procで調べるか]
+#   戻り値: [bool: 生きていればtrue]
+# }
+static func pid_is_alive_by(value: int, use_proc: bool) -> bool:
 	if value <= 0:
 		return false
-	if not DirAccess.dir_exists_absolute("/proc"):
+	if not use_proc:
 		return OS.is_process_running(value)
 	var stat_path: String = "/proc/%d/stat" % value
 	if not FileAccess.file_exists(stat_path):

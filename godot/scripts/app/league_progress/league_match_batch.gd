@@ -157,7 +157,7 @@ func _begin(fixtures: Array, keep_id: String, synced: bool) -> void:
 	_clock = LeagueSyncClock.new()
 	_pool = LeagueMatchPool.new(board, _clock)
 	if synced:
-		_pool.start_synced(jobs, worker_count, duty_cycle, step_limit, multiplier)
+		_pool.start_synced(jobs, worker_count, duty_cycle, step_limit, multiplier, play)
 	else:
 		_pool.start_full(jobs, worker_count, duty_cycle, play, step_limit, multiplier)
 

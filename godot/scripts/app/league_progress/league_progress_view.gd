@@ -173,14 +173,13 @@ func _process(_delta: float) -> void:
 
 
 # {
-#   責務: [_exit_tree: 画面を外す時に、計算を中止してスレッドを待ち合わせます]
-#   処理: [1: session.shutdownを呼びます]
+#   責務: [_exit_tree: 画面を外しても裏の計算を止めません（観戦へ移る時も他会場が進み続けるため）]
+#   処理: [1: 何もしません。計算の中止はリーグの画面を離れる時にbootstrapのshow_routeで行います]
 #   引数: []
 #   戻り値: [void]
 # }
 func _exit_tree() -> void:
-	if session != null:
-		session.shutdown()
+	pass
 
 
 # {

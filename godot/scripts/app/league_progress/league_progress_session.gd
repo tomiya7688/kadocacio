@@ -157,12 +157,13 @@ func toggle_watch(fixture_id: String) -> void:
 
 # {
 #   責務: [watchable_fixture_id: 今すぐ観戦できる予約の試合IDを返します]
-#   処理: [1: 計算中は空にします; 2: 予約の試合が現在日までの未消化にあり、両チームがそろっていればそのIDを返します]
+#   処理: [1: 通常の計算中は空にします（観戦に合わせる計算は除きます）; 2: 予約の試合が現在日までの未消化にあり、両チームがそろっていればそのIDを返します]
 #   引数: []
 #   戻り値: [String: 試合ID（観戦できなければ空）]
 # }
 func watchable_fixture_id() -> String:
-	if is_busy() or state.watch_fixture_id.is_empty():
+	# 観戦に合わせて他会場を進めている間も、観戦中の予約の試合は観戦の入力として有効です。
+	if (is_busy() and not batch.is_synced()) or state.watch_fixture_id.is_empty():
 		return ""
 	for fixture: Dictionary in pending_fixtures():
 		if str(fixture.get("id", "")) == state.watch_fixture_id and has_teams(fixture):

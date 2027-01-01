@@ -12,6 +12,7 @@ const RESULT_NAME: String = "distribution_smoke.json"
 const MARKER: String = "KADOCALCIO_DISTRIBUTION_SMOKE:"
 const ROUTES: PackedStringArray = ["menu", "league_start", "league_progress", "league_editor", "team_editor", "match_test"]
 const SMOKE_LEAGUE_NAME: String = "配布スモーク"
+const CHILD_WAIT_MSEC: int = 120000
 
 var _checks: Array = []
 var _failures: int = 0
@@ -50,6 +51,7 @@ func run(host: KadocalcioBootstrap) -> Dictionary:
 	var catalog: TeamCatalog = TeamJsonRepository.new().discover(MigrationPaths.team_roots())
 	_record("teams", catalog.teams.size() > 0, "%d チームを読み込みました" % catalog.teams.size())
 	_check_match(catalog)
+	_check_child_match(catalog)
 	_check_team_save(catalog)
 	_check_uniform_save()
 	var league: LeagueStartSession = _check_league(catalog)
@@ -101,6 +103,35 @@ func _check_match(catalog: TeamCatalog) -> void:
 #   引数: [team: 読込済みのチーム（sourceは読込ルートからの相対パス）]
 #   戻り値: [String: ファイルの中身（無ければ空）]
 # }
+# {
+#   責務: [_check_child_match: 書き出した実行ファイルで裏試合を子プロセスに計算させ、逐次の計算と全項目で一致することを確かめます]
+#   処理: [1: 2チームがなければ失敗; 2: 逐次で1試合を計算する; 3: 同じ試合を計算用プロセス（子）へ渡して結果を待つ; 4: 辞書の全項目が一致するかを記録する]
+#   引数: [catalog: 読み込んだチーム一覧]
+#   戻り値: [void]
+# }
+func _check_child_match(catalog: TeamCatalog) -> void:
+	if catalog.teams.size() < 2:
+		_record("child_match", false, "子プロセスの検査に必要な2チームがありません")
+		return
+	var home: Dictionary = catalog.teams[0].to_choice()
+	var away: Dictionary = catalog.teams[1].to_choice()
+	var fixture: Dictionary = {"id": "distribution-smoke-child", "home_name": home.get("name", ""), "away_name": away.get("name", ""), "league": "配布"}
+	var sequential: Dictionary = LeagueMatchSimulator.play_match(fixture, home, away, STEPS, 1.0)
+	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
+	pool.start_full([{"fixture_id": fixture["id"], "label": "配布", "fixture": fixture, "home": home, "away": away}], 1, 1.0, Callable(), STEPS, 1.0)
+	var child: Dictionary = {}
+	var started: int = Time.get_ticks_msec()
+	while pool.is_running() and Time.get_ticks_msec() - started < CHILD_WAIT_MSEC:
+		for envelope_value: Variant in pool.drain():
+			child = (envelope_value as Dictionary).get("result", {}) as Dictionary
+		OS.delay_msec(5)
+	for envelope_value: Variant in pool.drain():
+		child = (envelope_value as Dictionary).get("result", {}) as Dictionary
+	pool.join_all()
+	var same: bool = not child.is_empty() and child == sequential
+	_record("child_match", same and pool.spawn_count() >= 1, "子プロセスで1試合を計算し、逐次と全項目で比べました: 一致=%s 起動=%d" % [str(same), pool.spawn_count()])
+
+
 func _team_source_text(team: TeamDefinition) -> String:
 	for root: String in MigrationPaths.team_roots():
 		var path: String = root.path_join(team.source)

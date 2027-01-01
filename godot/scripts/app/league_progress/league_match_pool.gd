@@ -28,6 +28,7 @@ var _spawn_limit: int = 1
 var _config: Dictionary = {}
 var _stats: Array = []
 var _target_sent: Variant = null
+var _test_play: Callable = Callable()
 
 
 # {
@@ -66,15 +67,20 @@ func start_full(jobs: Array, workers: int, duty: float, play: Callable, step_lim
 
 # {
 #   責務: [start_synced: 観戦中の同じ日の試合を、子プロセスへ分けて表の試合の演算秒に合わせて進めます]
-#   処理: [1: 計算の前に共有の遅延読込みを済ませる; 2: 試合を並列数の組に分ける; 3: 子を組ごとに起動し、組を最初の仕事として渡す; 4: 1つも起動できなければ代替へ落とす]
-#   引数: [jobs: 仕事の配列; workers: 並列数; duty: 稼働割合; step_limit: 刻み上限; multiplier: AI判断の倍率]
+#   処理: [1: 計算の前に共有の遅延読込みを済ませる; 2: 計算関数が渡されたら（試験用）代替の1本へ渡す; 3: 試合を並列数の組に分ける; 4: 子を組ごとに起動し、組を最初の仕事として渡す; 5: 1つも起動できなければ代替へ落とす]
+#   引数: [jobs: 仕事の配列; workers: 並列数; duty: 稼働割合; step_limit: 刻み上限; multiplier: AI判断の倍率; play: 計算関数（空なら子プロセスで計算する）]
 #   戻り値: [int: 起動できた子（代替の時は1）]
 # }
-func start_synced(jobs: Array, workers: int, duty: float, step_limit: int, multiplier: float) -> int:
+func start_synced(jobs: Array, workers: int, duty: float, step_limit: int, multiplier: float, play: Callable = Callable()) -> int:
 	LeagueThreadWarmup.prepare()
 	_sync = true
 	_config = _make_config(step_limit, multiplier, duty, false)
 	_control.set_jobs([])
+	if play.is_valid():
+		_control.set_jobs(jobs)
+		_test_play = play
+		_start_fallback(Callable(self, "_gated_play"))
+		return 1
 	_prepare_limits(jobs.size(), workers)
 	var count: int = maxi(1, mini(_workers, jobs.size()))
 	var buckets: Array = []
@@ -409,6 +415,20 @@ func _send_targets() -> void:
 #   引数: [play: 試験用の計算関数（空なら実際の計算）]
 #   戻り値: [void]
 # }
+# {
+#   責務: [_gated_play: 試験用の計算関数を、表の試合が終わって最高速になるまで動かしません（子プロセスの計算が表の試合の進みに従うことの試験用の置き換えです）]
+#   処理: [1: 時計が最高速になるまで待つ; 2: 中止されたら未完了の結果を返す; 3: 許されたら試験用の計算関数へ渡す]
+#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; should_stop: 中止の確認]
+#   戻り値: [Dictionary: 試験用の計算関数の結果、または中止時の未完了の結果]
+# }
+func _gated_play(fixture: Dictionary, home: Dictionary, away: Dictionary, should_stop: Callable) -> Dictionary:
+	while not _control.clock.is_fast():
+		if should_stop.call():
+			return {"fixture_id": fixture.get("id", ""), "fulltime": false}
+		OS.delay_msec(2)
+	return _test_play.call(fixture, home, away, should_stop) as Dictionary
+
+
 func _start_fallback(play: Callable) -> void:
 	var jobs: Array = _control.take_all()
 	_fallback = LeagueMatchFallback.new(_control)

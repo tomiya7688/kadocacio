@@ -56,6 +56,7 @@ func _run() -> void:
 	_check_child_exits_when_parent_dies()
 	_check_equal_across_process_counts()
 	_check_cancel_and_join()
+	_check_pid_liveness_methods()
 	_check_crash_recovery()
 	_check_launch_failure_falls_back()
 	print("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
@@ -268,6 +269,27 @@ func _check_cancel_and_join() -> void:
 #   引数: []
 #   戻り値: [void]
 # }
+# {
+#   責務: [_check_pid_liveness_methods: 生存確認の2つの経路（/proc と OS.is_process_running）が、生きている子と終わった子で同じ答えを返すことを確かめます]
+#   処理: [1: 子を起動して両方の経路で生きていることを確かめる; 2: 子を止め、/procの経路で終わったことを確かめる（刈り取る経路は終わりの後に呼ばない）; 3: 子を閉じる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_pid_liveness_methods() -> void:
+	var child: WorkerProcess = WorkerProcess.spawn(OS.get_executable_path(), WorkerLaunch.child_arguments(WorkerJobRegistry.KIND_LEAGUE_MATCH, PackedStringArray()))
+	_expect(child != null, "a child starts for the liveness check")
+	if child == null:
+		return
+	var pid: int = child.pid
+	_expect(WorkerProcess.pid_is_alive_by(pid, true) and WorkerProcess.pid_is_alive_by(pid, false), "both checks see a live child")
+	child.kill()
+	var limit: int = Time.get_ticks_msec() + 5000
+	while WorkerProcess.pid_is_alive_by(pid, true) and Time.get_ticks_msec() < limit:
+		OS.delay_msec(10)
+	_expect(not WorkerProcess.pid_is_alive_by(pid, true), "the /proc check sees a killed child as ended")
+	child.close()
+
+
 func _check_crash_recovery() -> void:
 	var jobs: Array = _jobs(2)
 	var baseline: Dictionary = _collect(_new_pool(), jobs, 1, STEP_LIMIT)

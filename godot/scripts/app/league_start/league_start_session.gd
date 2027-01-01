@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueStartSession: リーグ戦を開始する画面の状態です。セーブの一覧・新規作成・再開・削除の確認を、画面に依存せず扱います]
-#   フィールド: [batch: 裏の試合計算（画面をまたいで持ち、メニューへ戻る時に止めます）; store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態; adoption_notice: 旧単独セーブの引き継ぎの結果の文（無ければ空）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
+#   フィールド: [batch: 裏の試合計算（画面をまたいで持ち、メニューへ戻る時に止めます）; _active_progress: 計算の記録先を保つ最後に開いた進行の状態（画面を外れても参照を切らないため）; store: セーブ置き場の操作（LeagueSaveStore）; templates: 新規作成に使うテンプレートの選択・複製・改名・削除（編集の状態。保存はしません）; current_state: 再開または作成した状態; adoption_notice: 旧単独セーブの引き継ぎの結果の文（無ければ空）; current_file: current_stateに対応する置き場直下のファイル名（無ければ空）; pending_delete: 削除の確認待ちのファイル名]
 #   補足: [一覧を開いただけではファイルを書きません。旧単独セーブは、自動セーブが無い時に限り自動セーブへ複製し、元のファイルは変えません。引き継ぎの印で、同じ旧ファイルを二度目は複製しません]
 # }
 class_name LeagueStartSession
@@ -16,6 +16,7 @@ var templates: LeagueEditorSession
 var current_state: LeagueSeasonState = null
 var current_file: String = ""
 var batch: LeagueMatchBatch = null
+var _active_progress: LeagueProgressSession = null
 var pending_delete: String = ""
 var adoption_notice: String = ""
 # 旧版（Python版）の単独セーブの名前。置き場の直下にあります。
@@ -244,6 +245,41 @@ func request_delete(file_name: String) -> Dictionary:
 
 
 # {
+#   責務: [is_batch_busy: 裏の試合計算が動いているかを返します（画面を外れていても計算は続くため、bootstrapが見ます）]
+#   処理: [1: 計算の組が無ければ偽; 2: あればbatch.is_busyを返す]
+#   引数: []
+#   戻り値: [bool: 計算中ならtrue]
+# }
+func is_batch_busy() -> bool:
+	return batch != null and batch.is_busy()
+
+
+# {
+#   責務: [poll_batch: 画面を外れている間も、終わった裏の計算を記録します（bootstrapの毎フレームから呼びます）]
+#   処理: [1: 計算の組が無ければ何もしない; 2: 記録先にしている進行の状態のpollを呼ぶ（無ければ作る）]
+#   引数: []
+#   戻り値: [bool: 状態や進み具合が変わればtrue]
+# }
+func poll_batch() -> bool:
+	if not is_batch_busy():
+		return false
+	if _active_progress == null:
+		open_progress()
+	return _active_progress.poll()
+
+
+# {
+#   責務: [stop_watch_batch: 観戦に合わせて計算中の他会場を、観戦を途中でやめた時に止めます（完了分は記録し、残りは未消化のままです）]
+#   処理: [1: 観戦に合わせる計算でなければ何もしない; 2: batch.shutdownで子を止めて待ち合わせる]
+#   引数: []
+#   戻り値: [void]
+# }
+func stop_watch_batch() -> void:
+	if batch != null and batch.is_synced():
+		batch.shutdown()
+
+
+# {
 #   責務: [stop_batch: 裏の計算を中止して全スレッドを待ち合わせます（メニューへ移る・終了する時に呼びます）]
 #   処理: [1: 計算の組が無ければ何もしない; 2: batch.shutdownで中止と待ち合わせをする]
 #   引数: []
@@ -264,7 +300,9 @@ func open_progress() -> LeagueProgressSession:
 	store.save_path = store.save_dir.path_join(current_file)
 	if batch == null:
 		batch = LeagueMatchBatch.new(current_state, Callable())
-	return LeagueProgressSession.new(store, current_state, batch)
+	# 裏の計算の記録先を、この進行の状態に向けます。記録先は参照を保つため_active_progressに持ちます。
+	_active_progress = LeagueProgressSession.new(store, current_state, batch)
+	return _active_progress
 
 
 # {
