@@ -8,7 +8,7 @@ extends SceneTree
 
 # {
 #   責務: [_init: 引数を読み、実行して終了コードでプロセスを終えます]
-#   処理: [1: 引数からパスを取り出す; 2: 入力を読む（誤りは2）; 3: 出力先が入力と同じなら2; 4: 実行して出力を書く（書けなければ2）; 5: 終了コードで終える]
+#   処理: [1: 引数からパスを取り出す; 2: 入力を読む（誤りは2）; 3: 出力先が入力・チーム・相手のどれかと同じなら何も書かず2; 4: 実行して出力を書く（書けなければ2）; 5: 終了コードで終える]
 #   引数: []
 #   戻り値: [void]
 #   副作用: [出力JSONを書きます。プロセスを終了します]
@@ -17,13 +17,19 @@ func _init() -> void:
 	var args: Dictionary = _parse_args(OS.get_cmdline_user_args())
 	var input_path: String = str(args.get("input", ""))
 	var output_path: String = str(args.get("output", ""))
-	if input_path.is_empty() or output_path.is_empty() or input_path == output_path:
-		push_error("使い方: --input 入力.json --output 出力.json（入力と出力は別のパス）")
+	if input_path.is_empty() or output_path.is_empty():
+		push_error("使い方: --input 入力.json --output 出力.json")
 		quit(2)
 		return
 	var loaded: Dictionary = TeamTunerCliInput.load(input_path)
 	if not loaded.get("ok", false):
 		push_error(str(loaded.get("error", "入力誤り")))
+		quit(2)
+		return
+	var guarded: Array = [input_path]
+	guarded.append_array((loaded["config"] as Dictionary)["paths"] as Array)
+	if _is_guarded(output_path, guarded):
+		push_error("出力先が入力・チーム・相手のファイルと同じなので書きません（元のファイルは書き換えません）: " + output_path)
 		quit(2)
 		return
 	var result: Dictionary = TeamTunerCliRun.execute(loaded["config"] as Dictionary, str(args.get("cancel", "")))
@@ -33,6 +39,38 @@ func _init() -> void:
 		return
 	print("KADOCALCIO_TEAM_TUNER_CLI: exit=%d" % TeamEditorNumber.as_int(result["exit_code"]))
 	quit(TeamEditorNumber.as_int(result["exit_code"]))
+
+
+# {
+#   責務: [_is_guarded: 出力先が、守るファイルのどれかと同じかを返します（正規化した絶対パスで比べ、Windowsでは大文字小文字を無視します）]
+#   処理: [1: 出力先を正規化する; 2: 守るファイルを一つずつ正規化して比べる]
+#   引数: [output_path: 出力先のパス; guarded: 守るファイルのパスの配列（入力・チーム・相手）]
+#   戻り値: [bool: どれかと同じファイルならtrue]
+# }
+static func _is_guarded(output_path: String, guarded: Array) -> bool:
+	var target: String = _normalized(output_path)
+	for path_value: Variant in guarded:
+		if _normalized(str(path_value)) == target:
+			return true
+	return false
+
+
+# {
+#   責務: [_normalized: パスを正規化した絶対パスにします（区切り・「.」「..」・相対パスを整え、Windowsでは小文字にします）]
+#   処理: [1: 区切りを/にする; 2: 相対パスなら今のフォルダを前に付ける; 3: 余分な区切りや「.」「..」を整える; 4: Windowsなら小文字にする]
+#   引数: [path: 元のパス]
+#   戻り値: [String: 正規化したパス]
+# }
+static func _normalized(path: String) -> String:
+	var text: String = path.replace("\\", "/")
+	if not text.is_absolute_path():
+		var folder: DirAccess = DirAccess.open(".")
+		if folder != null:
+			text = folder.get_current_dir().path_join(text)
+	text = text.simplify_path()
+	if OS.get_name() == "Windows":
+		text = text.to_lower()
+	return text
 
 
 # {
