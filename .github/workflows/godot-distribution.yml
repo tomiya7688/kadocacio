@@ -129,20 +129,23 @@ jobs:
           $game = Join-Path $base 'Kadocacio'
           $exe = Join-Path $game 'Kadocacio.exe'
           if (-not (Test-Path $exe)) { throw "EXE がありません: $exe" }
-          $appdata = Join-Path $env:APPDATA 'Godot\app_userdata'
-          $known = @(Get-ChildItem -LiteralPath $appdata -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          # 利用者データの保存先は配布版のユーザーフォルダ（%APPDATA%\Godot\app_userdata\カドカルチョ）に決まっています。
+          # 名前は godot/project.godot の config/name と同じです。この手順はリポジトリを取り出さないため、値を直接書きます。
+          # このフォルダはCIの使い捨ての機械のものなので、消してよいです。前の手順の通常起動が作った分も消し、この検査の結果だけを見ます。
+          $userData = Join-Path $env:APPDATA 'Godot\app_userdata\カドカルチョ'
+          if (Test-Path -LiteralPath $userData) { Remove-Item -LiteralPath $userData -Recurse -Force }
+          # EXEの隣の比較は、起動の前に取ったこの $before との差で見ます。
           $before = @(Get-ChildItem -LiteralPath $game -Recurse -Force | ForEach-Object { $_.FullName.Substring($game.Length) })
           $process = Start-Process -FilePath $exe -ArgumentList @('--headless', '--', '--kadocalcio-smoke', '--kadocalcio-smoke-unwritable') -WorkingDirectory $game -Wait -PassThru -NoNewWindow
-          # 検査で新しくできたユーザーフォルダだけを、終わりに消します（既存の利用者データには触れません）。
-          $created = @(Get-ChildItem -LiteralPath $appdata -Directory -ErrorAction SilentlyContinue | Where-Object { $known -notcontains $_.FullName })
           try {
             if ($process.ExitCode -ne 0) { throw "書けない扱いの自己検査の終了コードが $($process.ExitCode) です" }
             $after = @(Get-ChildItem -LiteralPath $game -Recurse -Force | ForEach-Object { $_.FullName.Substring($game.Length) })
             $added = @(Compare-Object -ReferenceObject $before -DifferenceObject $after | Where-Object { $_.SideIndicator -eq '=>' })
             if ($added.Count -gt 0) { throw "EXEの隣に作られたものがあります: $($added.InputObject -join ', ')" }
-            $reportFile = $created | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -Filter 'distribution_smoke.json' -ErrorAction SilentlyContinue } | Select-Object -First 1
-            if (-not $reportFile) { throw '利用者データの結果がありません' }
-            $report = Get-Content -Raw -Encoding utf8 $reportFile.FullName | ConvertFrom-Json
+            # 報告の書込み先は distribution_smoke.gd の _finish で、MigrationPaths.user_root() の下の user_data/logs です。
+            $reportFile = Join-Path $userData 'user_data/logs/distribution_smoke.json'
+            if (-not (Test-Path -LiteralPath $reportFile -PathType Leaf)) { throw '利用者データの結果がありません' }
+            $report = Get-Content -Raw -Encoding utf8 $reportFile | ConvertFrom-Json
             $report.checks | ForEach-Object { Write-Host ("{0}: {1} {2}" -f $_.name, $(if ($_.ok) { 'OK' } else { 'NG' }), $_.detail) }
             if (-not $report.ok) { throw '書けない扱いの自己検査が失敗しました' }
             foreach ($name in 'team_save', 'league', 'uniform_save') {
@@ -151,6 +154,7 @@ jobs:
             if (-not $report.paths.fallback) { throw '利用者データがユーザーフォルダへ退避していません' }
             Write-Host "SMOKE PASS (unwritable EXE folder): $game"
           } finally {
-            foreach ($dir in $created) { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            # 終わりに、この検査が使った利用者データ（上で消したフォルダ）と展開先を消します。
+            Remove-Item -LiteralPath $userData -Recurse -Force -ErrorAction SilentlyContinue
             Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
           }
