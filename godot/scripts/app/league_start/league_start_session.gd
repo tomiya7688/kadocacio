@@ -32,28 +32,34 @@ func _init(data_root: String, catalog: TeamCatalog, preferred_template: String =
 	var template: Dictionary = LeagueTemplateFiles.load_competition("", default_path, config.path_join("league_templates"))
 	store = LeagueSaveStore.new(data_root.path_join("user_data/saves"), template, base_choices(catalog))
 	templates = LeagueEditorSession.new(LeagueEditorLocations.new(data_root), base_choices(catalog))
-	if not preferred_template.is_empty() and _has_template(preferred_template):
+	if not preferred_template.is_empty() and _contains(templates.entries, preferred_template):
 		templates.open_template(preferred_template)
 
 
 # {
-#   責務: [refresh_templates: テンプレートの一覧を読み直します（編集画面で変わった内容を反映します）]
-#   処理: [1: 今選んでいるテンプレートを開き直します（消えていれば理由が残ります）]
-#   引数: []
-#   戻り値: [void: 状態だけを変えます]
+#   責務: [refresh_templates: テンプレートの一覧を読み直し、選ぶテンプレートを決め直します（編集画面で変わった内容を反映します）]
+#   処理: [1: 一覧をファイルから読み直します; 2: 希望のIDが一覧にあればそれを選びます; 3: 無ければ今のIDが一覧にあればそのまま、無ければ標準を開きます]
+#   引数: [preferred_id: 希望のテンプレートID（空なら希望無し。一覧に無ければ無視します）]
+#   戻り値: [void: 選ぶテンプレートの状態を変えます]
 # }
-func refresh_templates() -> void:
-	templates.open_template(templates.template_id)
+func refresh_templates(preferred_id: String = "") -> void:
+	var fresh: Array = LeagueTemplateFiles.list_templates(templates.locations.read_path(), templates.locations.template_dir)
+	var target: String = templates.template_id
+	if not preferred_id.is_empty() and _contains(fresh, preferred_id):
+		target = preferred_id
+	elif not _contains(fresh, target):
+		target = LeagueTemplateFiles.DEFAULT_ID
+	templates.open_template(target)
 
 
 # {
-#   責務: [_has_template: 指定のテンプレートIDが一覧にあるかを返します]
+#   責務: [_contains: 指定のテンプレートIDが一覧にあるかを返します]
 #   処理: [1: 一覧の項目のIDを順に比べます]
-#   引数: [id: テンプレートID]
+#   引数: [entries: テンプレートの一覧; id: テンプレートID]
 #   戻り値: [bool: あればtrue]
 # }
-func _has_template(id: String) -> bool:
-	for entry: Dictionary in templates.entries:
+func _contains(entries: Array, id: String) -> bool:
+	for entry: Dictionary in entries:
 		if str(entry["id"]) == id:
 			return true
 	return false

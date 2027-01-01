@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_test_duplicate_same_name()
 	_test_broken_standard_template()
 	_test_start_uses_selected_template()
+	_test_start_refresh_templates()
 	print("KADOCALCIO_LEAGUE_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -592,3 +593,34 @@ func _test_start_uses_selected_template() -> void:
 	var refused: Dictionary = broken_start.create("止まる")
 	var refused_ok: bool = refused["ok"]
 	_expect(not refused_ok and str(refused["message"]).find("開けない") >= 0, "a save is not created from a broken standard template")
+
+
+# {
+#   責務: [_test_start_refresh_templates: 開始画面のテンプレートの読み直しが、消えた選択を標準へ戻し、編集からの希望を存在する時だけ選ぶことを確かめます]
+#   処理: [1: 個別テンプレートを選んだ開始の状態を作ります; 2: そのファイルを消して読み直し、標準へ戻って新規作成できることを確かめます; 3: 希望のIDが存在する時だけ選び、利用者の選び直しを上書きしないことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_start_refresh_templates() -> void:
+	var folder: String = _root.path_join("start_refresh")
+	var templates: String = folder.path_join("user_data/config/league_templates")
+	DirAccess.make_dir_recursive_absolute(templates)
+	var individual: Dictionary = _individual_copy(templates)
+	var id: String = str(individual["id"])
+	var start: LeagueStartSession = LeagueStartSession.new(folder, null, id)
+	_expect(start.templates.template_id == id, "the start screen starts on the selected individual template")
+	DirAccess.remove_absolute(templates.path_join(id + ".json"))
+	start.refresh_templates()
+	_expect(start.templates.state != null and start.templates.template_id == LeagueTemplateFiles.DEFAULT_ID, "a deleted template falls back to the standard template")
+	var created: Dictionary = start.create("消えた後")
+	var created_ok: bool = created["ok"]
+	_expect(created_ok, "a new save can be created after the selected template was deleted")
+	var again: Dictionary = _individual_copy(templates)
+	var again_id: String = str(again["id"])
+	start.refresh_templates(again_id)
+	_expect(start.templates.template_id == again_id and start.templates.state != null, "a preferred template that exists is selected")
+	start.refresh_templates("存在しないID")
+	_expect(start.templates.template_id == again_id and start.templates.state != null, "a preferred template that does not exist is ignored")
+	start.templates.select_template(LeagueTemplateFiles.DEFAULT_ID)
+	start.refresh_templates()
+	_expect(start.templates.template_id == LeagueTemplateFiles.DEFAULT_ID, "a re-selection on the start screen is kept when no preference is given")

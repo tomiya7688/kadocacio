@@ -30,6 +30,8 @@ var _pending_session: MatchViewSession
 var _league_session: LeagueStartSession
 # リーグ編集で最後に開いたテンプレートID（開始画面の既定の選択に使います）
 var _editor_template_id: String = ""
+# エディタで開いたテンプレートが、まだ開始画面へ伝わっていないか（伝えたら偽に戻し、利用者の選び直しを上書きしません）
+var _editor_template_pending: bool = false
 # リーグの進行画面から観戦している間の試合です。進行画面は作り直すので、ここで持ちます。
 var _league_match: MatchViewSession
 var _league_match_id: String = ""
@@ -214,14 +216,20 @@ func show_route(route: String) -> void:
 		var editor_session: LeagueEditorSession = LeagueEditorSession.new(LeagueEditorLocations.new(MigrationPaths.data_root()), LeagueStartSession.base_choices(catalog))
 		league_editor.session = editor_session
 		_editor_template_id = editor_session.template_id
-		editor_session.changed.connect(func() -> void: _editor_template_id = editor_session.template_id)
+		_editor_template_pending = true
+		editor_session.changed.connect(func() -> void:
+			_editor_template_id = editor_session.template_id
+			_editor_template_pending = true
+		)
 	elif page is GodotTeamEditorView:
 		var locations: TeamEditorLocations = TeamEditorLocations.new(MigrationPaths.data_root(), not OS.has_feature("editor"))
 		(page as GodotTeamEditorView).session = TeamEditorSession.new(locations)
 	elif page is GodotLeagueStartView:
 		if _league_session == null:
 			_league_session = LeagueStartSession.new(MigrationPaths.data_root(), catalog, _editor_template_id)
-		_league_session.refresh_templates()
+		else:
+			_league_session.refresh_templates(_editor_template_id if _editor_template_pending else "")
+		_editor_template_pending = false
 		(page as GodotLeagueStartView).session = _league_session
 	elif page is GodotLeagueProgressView:
 		var progress_session: LeagueProgressSession = _league_session.open_progress()
