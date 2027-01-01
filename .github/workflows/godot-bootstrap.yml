@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+# 検査の結果をためずに出し、途中で止まった時も、どの検査まで終わったかが分かるようにします。
+env:
+  PYTHONUNBUFFERED: "1"
+
 concurrency:
   group: godot-bootstrap-${{ github.ref }}
   cancel-in-progress: true
