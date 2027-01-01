@@ -9,7 +9,7 @@ description: PRを作る前後のレビュー手順。組み込みの /code-revi
 
 1. **PR前（自己点検）**: 整形・関連テスト・`python3 tools/check_docs.py docs` と `python3 tools/check_links.py AGENTS.md docs/README.md`（存在するファイルだけ）を通す。通らない指摘は直す。
 2. **PR前（レビュー）**: 組み込みの `/code-review` を実行する。続けて agent `code-reviewer` に、差分（`git diff <base>...HEAD`）の本文を依頼文へ貼って1回レビューさせる。`code-reviewer` は読み取りツールを持たないため、ファイル名だけを渡すと空振りします（実績あり）。差分が大きすぎて貼れない時は、対象ファイルごとに分けて依頼する。秘密・個人情報・ローカル絶対パスを渡さない。有効な指摘は直して再度テストする。同じ指摘への再レビューは1回まで。
-3. **PR後**: PRを作成した直後に CodeRabbit のコメントを1回だけ確認する。「This repository does not receive automatic reviews because it has fewer than 10 stars.」などの対象外の表示があれば、その時点で「対象外（スター数未満）」と記録し、待たない（実績: この repo は自動レビューされない）。レビューが来ていれば有効な指摘を直す。GitHub Copilot へのレビュー依頼は停止方針のため行わない。
+3. **PR後**: PRを作成した直後と、マージ前に1回ずつ、CodeRabbit のコメントとチェックの両方を確認する。「This repository does not receive automatic reviews because it has fewer than 10 stars.」などの対象外の表示があれば「対象外」と記録する。結果が無ければ「未着」と記録する。待ち続けない（前景で待たない）。有効な指摘は直す。GitHub Copilot へのレビュー依頼は停止方針のため行わない。
 
 ## 証跡（PR本文の末尾に書く・実施した行だけ）
 
