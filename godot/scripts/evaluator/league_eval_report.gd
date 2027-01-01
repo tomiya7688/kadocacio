@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueEvalReport: 試合の行から集計（summary）・チーム別の表・コマンドの表・試合の表とCSVの文字列を作ります。Python版 scripts/tools/league_evaluation_report.py と同じ規則です]
-#   補足: [試合経路にはテレメトリ（行動・混雑・体力）が無いため、それらを見る欄は0か空になります。順位の並びは安定して同じ結果になるよう、元の位置で並びの同点を決めます]
+#   補足: [行動・混雑・体力の欄は、試合の行に入った観測（telemetry・remaining_stamina）から作ります。順位の並びは安定して同じ結果になるよう、元の位置で並びの同点を決めます]
 # }
 class_name LeagueEvalReport
 extends RefCounted
@@ -18,18 +18,65 @@ const PERFORMANCE_CSV_KEYS: Array[String] = [
 
 
 # {
-#   責務: [mean_of: 数の配列の平均を返します（空なら0.0）]
-#   処理: [1: 空なら0.0を返す; 2: 合計を件数で割る]
+#   責務: [mean_of: 数の配列の平均を返します（空なら0.0）。Python版 statistics.mean と同じく、和を誤差の少ない形で求めて商を正しく丸めます]
+#   処理: [1: 空なら0.0を返す; 2: 和を二重の浮動小数（上位と下位）で足す; 3: 上位と下位の和を件数で割り、商を正しく丸める]
 #   引数: [values: 数の配列]
 #   戻り値: [float: 平均]
 # }
 static func mean_of(values: Array) -> float:
 	if values.is_empty():
 		return 0.0
-	var total: float = 0.0
+	var high: float = 0.0
+	var low: float = 0.0
 	for value: Variant in values:
-		total += JsonValue.number(value, 0.0)
-	return total / float(values.size())
+		var item: float = JsonValue.number(value, 0.0)
+		var total: float = high + item
+		var virtual: float = total - high
+		# 丸めで失われた差を下位に積みます（二つの和の誤差を正確に求める方法）。
+		low += (high - (total - virtual)) + (item - virtual)
+		high = total
+	var folded: float = high + low
+	low = low - (folded - high)
+	return _round_quotient(folded, low, float(values.size()))
+
+
+# {
+#   責務: [_round_quotient: 二重の浮動小数の和を件数で割った商を、ほぼ正しく丸めた値にします]
+#   処理: [1: 上位を件数で割った商を作る; 2: 商と件数の積の丸め誤差を求め、和との差（残り）を出す; 3: 残りを件数で割って商に足す]
+#   引数: [high: 和の上位; low: 和の下位; count: 件数（1以上）]
+#   戻り値: [float: 商]
+# }
+static func _round_quotient(high: float, low: float, count: float) -> float:
+	var quotient: float = high / count
+	var product: float = quotient * count
+	var product_error: float = _product_error(quotient, count, product)
+	var remainder: float = ((high - product) - product_error) + low
+	return quotient + remainder / count
+
+
+# {
+#   責務: [_product_error: 積の丸めで失われた誤差（積の正確な値と丸めた値の差）を、分割の方法で求めます]
+#   処理: [1: 両方の数を上下の半分に分ける; 2: 上下の積の和から丸めた積を引いて誤差を取る]
+#   引数: [left: 数; right: 数; product: left と right の丸めた積]
+#   戻り値: [float: 誤差]
+# }
+static func _product_error(left: float, right: float, product: float) -> float:
+	var left_high: float = _split_high(left)
+	var left_low: float = left - left_high
+	var right_high: float = _split_high(right)
+	var right_low: float = right - right_high
+	return ((left_high * right_high - product) + left_high * right_low + left_low * right_high) + left_low * right_low
+
+
+# {
+#   責務: [_split_high: 浮動小数の上位の半分（26ビット相当）を返します（積の誤差を求めるための分割）]
+#   処理: [1: 2の27乗+1を掛けて大きくし、元との差で上位を取り出す]
+#   引数: [value: 分ける数]
+#   戻り値: [float: 上位の半分]
+# }
+static func _split_high(value: float) -> float:
+	var scaled: float = 134217729.0 * value
+	return scaled - (scaled - value)
 
 
 # {
@@ -154,21 +201,21 @@ static func _compare_team_entries(left: Dictionary, right: Dictionary) -> bool:
 
 
 # {
-#   責務: [_command_before: コマンドの件数の辞書で、件数の多い順・同数はコマンド名の順を比べます]
-#   処理: [1: 件数を比べる; 2: 同数ならコマンド名を比べる]
-#   引数: [counts: コマンド名から件数の辞書; left: 左のコマンド名; right: 右のコマンド名]
+#   責務: [_command_before: コマンドの件数の並びで、件数の多い順・同数は先に現れた順を比べます（Python版 Counter.most_common と同じ）]
+#   処理: [1: 件数を比べる; 2: 同数なら現れた順（添字）を比べる]
+#   引数: [counts: コマンド名から件数の辞書; order: コマンド名から現れた順の添字; left: 左のコマンド名; right: 右のコマンド名]
 #   戻り値: [bool: leftを先に置くならtrue]
 # }
-static func _command_before(counts: Dictionary, left: Variant, right: Variant) -> bool:
+static func _command_before(counts: Dictionary, order: Dictionary, left: Variant, right: Variant) -> bool:
 	var a: int = JsonValue.integer(counts[left])
 	var b: int = JsonValue.integer(counts[right])
 	if a != b:
 		return a > b
-	return str(left) < str(right)
+	return JsonValue.integer(order[left]) < JsonValue.integer(order[right])
 
 
 # {
-#   責務: [command_rows: 行動のコマンド件数の表を作ります（試合経路にテレメトリが無いため、通常は空です）]
+#   責務: [command_rows: 行動のコマンド件数の表を作ります（チームごとに件数の多い順、同数は現れた順。Python版と同じ）]
 #   処理: [1: 各行のチーム別のcommand_countsを足す; 2: 件数の多い順にチーム・コマンドごとの行にする]
 #   引数: [rows: 試合の行の配列]
 #   戻り値: [Array: チーム・コマンド・件数の行の配列]
@@ -192,7 +239,10 @@ static func command_rows(rows: Array) -> Array:
 	for team_id: Variant in commands.keys():
 		var counts: Dictionary = commands[team_id] as Dictionary
 		var keys: Array = counts.keys()
-		keys.sort_custom(func(a: Variant, b: Variant) -> bool: return _command_before(counts, a, b))
+		var order: Dictionary = {}
+		for index: int in range(keys.size()):
+			order[keys[index]] = index
+		keys.sort_custom(func(a: Variant, b: Variant) -> bool: return _command_before(counts, order, a, b))
 		for command: Variant in keys:
 			output.append({"team_id": team_id, "team_name": names.get(team_id, team_id), "command": command, "samples": counts[command]})
 	return output

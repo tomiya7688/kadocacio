@@ -1,5 +1,5 @@
 # {
-#   責務: [run_league_evaluator_checks: リーグ評価CLIの集計・CSV・小数表記・--processes の検査をPython参照fixtureと照合し、通し・再開・失敗の記録・本数による一致を確かめます]
+#   責務: [run_league_evaluator_checks: リーグ評価CLIの集計・CSV（計測欄のある行を含む）・小数表記・--processes の検査をPython参照fixtureと照合し、試合の仕事の一致・子プロセスの一致と後始末・観測の間隔・評価の失敗で止めるかの違い・通し・再開・失敗の記録を確かめます]
 #   フィールド: [_assertions: 検査条件の数; _failures: 満たされなかった条件の数; _scratch: 検査の出力先の絶対パス]
 #   補足: [--oracle にPython参照fixtureのパスを渡します。試合は決まった計算の差し込み（play_override）で置き換え、子プロセスは使いません。子プロセスの検査はCLI検査側で行います]
 # }
@@ -8,6 +8,11 @@ extends SceneTree
 const MARKER: String = "KADOCALCIO_LEAGUE_EVALUATOR_TESTS"
 const CLI_SCRIPT: String = "res://scripts/evaluator/league_evaluator_cli.gd"
 const IGNORED_KEYS: Array[String] = ["recorded_at", "created_at"]
+const CHECK_STEP_LIMIT: int = 600
+const FULL_STEP_LIMIT: int = 18000
+const CHILD_WAIT_MSEC: int = 5
+const CHILD_TIMEOUT_MSEC: int = 600000
+const TIMED_KEYS: Array[String] = ["wall_seconds", "recorded_at", "created_at"]
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -16,7 +21,7 @@ var _scratch: String = ""
 
 # {
 #   責務: [_initialize: fixtureを読み、各検査を順に行って完了マーカーを出します]
-#   処理: [1: --oracle を読む; 2: 集計・CSV・小数表記・--processes を照合する; 3: 通し・本数による一致・再開・失敗の記録を確かめる; 4: 件数を出して終了する]
+#   処理: [1: --oracle を読む; 2: 集計・CSV（計測あり・なし）・小数表記・--processes を照合する; 3: 試合の仕事と逐次の試合の一致、子プロセスの一致と中断後の後始末、観測の間隔を確かめる; 4: 評価の失敗で止めるかの違い・通し・再開・失敗の記録を確かめる; 5: 件数を出して終了する]
 #   引数: []
 #   戻り値: [void: 完了時に終了コードを設定して終了します]
 #   副作用: [検査用の出力フォルダ（user:// の下）に結果を書きます]
@@ -35,6 +40,13 @@ func _initialize() -> void:
 	_check_report(oracle)
 	_check_py_float(oracle)
 	_check_processes(oracle)
+	var cli: Script = load(CLI_SCRIPT) as Script
+	var choices: Array = cli.call("_base_choices") as Array
+	var competition: Dictionary = cli.call("_competition", "default", cli.call("_locations")) as Dictionary
+	_check_job(choices)
+	_check_sampling(choices)
+	_check_children(choices)
+	_check_stop_on_error(choices, competition)
 	_check_runs()
 	_remove_tree(_scratch)
 	_finish()
@@ -63,17 +75,28 @@ func _arguments() -> Dictionary:
 #   戻り値: [void: 照合の結果を数えます]
 # }
 func _check_report(oracle: Dictionary) -> void:
-	var rows: Array = oracle["rows"] as Array
+	_check_report_set(oracle, "rows", "summary", "csv", "")
+	_check_report_set(oracle, "telemetry_rows", "telemetry_summary", "telemetry_csv", "計測あり: ")
+
+
+# {
+#   責務: [_check_report_set: 一組の試合の行について、集計と三つのCSVがPython参照と一致するかを照合します]
+#   処理: [1: 行と参照の欄を取り出す; 2: 集計を作って照合する; 3: 三つのCSVを作って照合する]
+#   引数: [oracle: fixtureの本体; rows_key: 行の欄の名前; summary_key: 集計の参照の欄; csv_key: CSVの参照の欄; label: 表示の接頭辞]
+#   戻り値: [void: 照合の結果を数えます]
+# }
+func _check_report_set(oracle: Dictionary, rows_key: String, summary_key: String, csv_key: String, label: String) -> void:
+	var rows: Array = oracle[rows_key] as Array
 	var seasons: Array = oracle["seasons"] as Array
 	var summary: Dictionary = LeagueEvalReport.build_summary(rows, seasons, "completed", 0.0)
-	_expect(_same(oracle["summary"], summary), "summaryがPython参照と一致する")
-	var csv: Dictionary = oracle["csv"] as Dictionary
+	_expect(_same(oracle[summary_key], summary), label + "summaryがPython参照と一致する")
+	var csv: Dictionary = oracle[csv_key] as Dictionary
 	var team_text: String = LeagueEvalReport.csv_text(LeagueEvalReport.team_rows(rows), LeagueEvalReport.TEAM_CSV_KEYS)
-	_expect_text(str(csv["team_summary"]), team_text, "team_summary.csvがPython参照と一致する")
+	_expect_text(str(csv["team_summary"]), team_text, label + "team_summary.csvがPython参照と一致する")
 	var command_text: String = LeagueEvalReport.csv_text(LeagueEvalReport.command_rows(rows), [])
-	_expect_text(str(csv["commands"]), command_text, "commands.csvがPython参照と一致する")
+	_expect_text(str(csv["commands"]), command_text, label + "commands.csvがPython参照と一致する")
 	var performance_text: String = LeagueEvalReport.csv_text(LeagueEvalReport.performance_rows(rows), LeagueEvalReport.PERFORMANCE_CSV_KEYS)
-	_expect_text(str(csv["performance"]), performance_text, "performance.csvがPython参照と一致する")
+	_expect_text(str(csv["performance"]), performance_text, label + "performance.csvがPython参照と一致する")
 
 
 # {
@@ -230,6 +253,226 @@ func _result_of(folder: String) -> Dictionary:
 	if not summary is Dictionary:
 		return {"folder": folder, "status": "no-summary", "summary": {}}
 	return {"folder": folder, "status": str((summary as Dictionary).get("status", "")), "summary": summary}
+
+
+# {
+#   責務: [_check_job: 1試合の仕事（LeagueEvalJob）と逐次の試合（LeagueMatchSimulator）が、同じ試合で同じ結果になることを確かめます]
+#   処理: [1: 同じ試合の入力を作る; 2: 刻み上限つきで両方を計算する; 3: 得点・シュート・支配・得点者・歩数・完走・終了理由を比べる; 4: 計測の欄（行動・体力・再開）が入っていることを見る]
+#   引数: [choices: チームの選択肢の配列]
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [試合を計算します（ファイルは書きません）]
+# }
+func _check_job(choices: Array) -> void:
+	var fixture: Dictionary = _check_fixture(0)
+	var home: Dictionary = choices[0] as Dictionary
+	var away: Dictionary = choices[1] as Dictionary
+	var job: Dictionary = LeagueEvalJob.run(_job(fixture, home, away, CHECK_STEP_LIMIT, LeagueEvalJob.DEFAULT_SAMPLE_EVERY_STEPS))
+	var simulated: Dictionary = LeagueMatchSimulator.play_match(fixture, home, away, CHECK_STEP_LIMIT, 1.0)
+	for key: String in ["home_score", "away_score", "home_shots", "away_shots", "home_possession", "away_possession", "goal_scorers", "game_time", "engine_steps", "fulltime", "finish_reason"]:
+		_expect(job.has(key) and simulated.has(key) and _same(job[key], simulated[key]), "LeagueEvalJob と LeagueMatchSimulator の " + key + " が一致する")
+	_expect(not (job.get("home_telemetry", {}) as Dictionary).is_empty(), "計測の欄 home_telemetry が入る")
+	_expect(job.has("restart_counts") and job.has("simulation_elapsed") and job.has("home_remaining_stamina"), "再開と体力の欄が入る")
+
+
+# {
+#   責務: [_check_sampling: 観測の刻み間隔を変えても試合結果は変わらず、行動の欄だけが変わることを確かめます]
+#   処理: [1: 同じ試合を既定の間隔と5刻みの間隔で計算する; 2: 得点・シュート・支配・歩数が一致することを見る; 3: 行動の欄が変わることを見る]
+#   引数: [choices: チームの選択肢の配列]
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [試合を二度計算します（ファイルは書きません）]
+# }
+func _check_sampling(choices: Array) -> void:
+	var fixture: Dictionary = _check_fixture(0)
+	var home: Dictionary = choices[0] as Dictionary
+	var away: Dictionary = choices[1] as Dictionary
+	var sparse: Dictionary = LeagueEvalJob.run(_job(fixture, home, away, CHECK_STEP_LIMIT, 18))
+	var dense: Dictionary = LeagueEvalJob.run(_job(fixture, home, away, CHECK_STEP_LIMIT, 5))
+	var same_result: bool = _same(sparse["home_score"], dense["home_score"]) and _same(sparse["home_shots"], dense["home_shots"])
+	same_result = same_result and _same(sparse["home_possession"], dense["home_possession"]) and _same(sparse["engine_steps"], dense["engine_steps"])
+	same_result = same_result and _same(sparse["goal_scorers"], dense["goal_scorers"])
+	_expect(same_result, "観測の間隔を変えても試合結果は変わらない")
+	_expect(not _same(sparse["home_telemetry"], dense["home_telemetry"]), "観測の間隔を変えると行動の欄が変わる")
+
+
+# {
+#   責務: [_check_children: 試合の仕事を子プロセスの本数1と2で動かし、同じ結果になること・中断後に子が残らないことを確かめます]
+#   処理: [1: 三つの仕事を本数1と2で動かす; 2: 結果を同じプロセス内の計算と比べる（時刻の欄は除く）; 3: 本数1と2の結果を比べる; 4: 長い仕事を二つ始めて中断し、子が残らないことを見る]
+#   引数: [choices: チームの選択肢の配列]
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [子プロセスを起動し、終わった後に片付けます]
+# }
+func _check_children(choices: Array) -> void:
+	var jobs: Array = []
+	for index: int in range(3):
+		jobs.append(_job(_check_fixture(index + 1), choices[index] as Dictionary, choices[index + 1] as Dictionary, CHECK_STEP_LIMIT, 18))
+	var single: Dictionary = _pool_run(jobs, 1)
+	var pair: Dictionary = _pool_run(jobs, 2)
+	var direct: Array = []
+	for job_value: Variant in jobs:
+		direct.append(LeagueEvalJob.run(job_value as Dictionary))
+	_expect(_same_rows(single["results"] as Array, direct), "子1本の結果が同じプロセス内の計算と一致する（時刻の欄は除く）")
+	_expect(_same_rows(single["results"] as Array, pair["results"] as Array), "子1本と2本の結果が一致する（時刻の欄は除く）")
+	_expect(_pids_gone(single["pids"] as Array) and _pids_gone(pair["pids"] as Array), "計算の終了後に子が残らない")
+	var long_jobs: Array = [
+		_job(_check_fixture(10), choices[0] as Dictionary, choices[1] as Dictionary, FULL_STEP_LIMIT, 18),
+		_job(_check_fixture(11), choices[1] as Dictionary, choices[2] as Dictionary, FULL_STEP_LIMIT, 18),
+	]
+	var pool: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_LEAGUE_EVAL, 2, 1.0, Callable(LeagueEvalJob, "run"))
+	pool.begin(long_jobs)
+	OS.delay_msec(CHILD_WAIT_MSEC * 20)
+	pool.poll()
+	var started: Array = pool.spawned_pids()
+	pool.cancel()
+	_expect(pool.running_count() == 0 and _pids_gone(started), "中断の後に子が残らない")
+	pool.dispose()
+
+
+# {
+#   責務: [_check_stop_on_error: 評価の失敗で止める時と続ける時の違い（記録・停止の理由）を確かめます]
+#   処理: [1: 一日目の一試合を拒否する差し込みで、止める設定と続ける設定の二つを実行する; 2: 止める時は停止の理由が出て未完走の記録が無いことを見る; 3: 続ける時は従来どおり未完走の記録が残ることを見る]
+#   引数: [choices: チームの選択肢の配列; competition: テンプレート]
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [保存先に評価の記録を書きます]
+# }
+func _check_stop_on_error(choices: Array, competition: Dictionary) -> void:
+	var stopped: Dictionary = _stop_case("stop_on", true, choices, competition)
+	var continued: Dictionary = _stop_case("stop_off", false, choices, competition)
+	_expect(str(stopped.get("status", "")) == "error", "評価の失敗で止める時は状態が error")
+	_expect(str(stopped.get("message", "")).begins_with("試合評価に失敗しました: "), "評価の失敗で止める時は最初の試合IDを理由にする")
+	_expect(not _has_event(stopped.get("errors", []) as Array, "match_incomplete_after_retry"), "評価の失敗で止める時は未完走の記録を残さない")
+	_expect(str(continued.get("status", "")) == "error", "評価の失敗で続ける時も状態は error")
+	_expect(_has_event(continued.get("errors", []) as Array, "match_incomplete_after_retry"), "評価の失敗で続ける時は未完走の記録を残す")
+
+
+# {
+#   責務: [_stop_case: 一日目の一試合を拒否する差し込みで、評価の失敗で止めるかの設定を変えて実行し、状態・記録・理由を返します]
+#   処理: [1: 保存先を作り、設定の stop_on_error を入れる; 2: 差し込みつきで準備と実行をする; 3: 状態・errors.jsonl の行・最後の理由をまとめる]
+#   引数: [name: 保存先の名前; stop: stop_on_error の値; choices: チームの選択肢; competition: テンプレート]
+#   戻り値: [Dictionary: status・errors（行の配列）・message（最後の理由）]
+#   副作用: [保存先に評価の記録を書きます]
+# }
+func _stop_case(name: String, stop: bool, choices: Array, competition: Dictionary) -> Dictionary:
+	var folder: String = _scratch.path_join(name)
+	DirAccess.make_dir_recursive_absolute(folder)
+	var config: Dictionary = _config(1, "1")
+	config["stop_on_error"] = stop
+	var runner: LeagueEvalRunner = LeagueEvalRunner.new(config, folder, {}, false)
+	runner.play_override = Callable(self, "_rejecting_play")
+	var prepared: Dictionary = runner.prepare(choices, competition)
+	_expect(prepared.get("ok", false) as bool, "実行の準備（" + name + "）")
+	if prepared.get("ok", false) != true:
+		return {"status": "prepare-failed", "errors": [], "message": ""}
+	runner.run()
+	return {
+		"status": str(_result_of(folder).get("status", "")),
+		"errors": LeagueEvalStore.read_rows(folder.path_join("errors.jsonl")),
+		"message": runner.last_error,
+	}
+
+
+# {
+#   責務: [_check_fixture: 検査用の試合（ID だけを持つ）を作ります]
+#   処理: [1: 番号つきの試合IDを作る; 2: 2チームのIDを入れた辞書を返す]
+#   引数: [index: 試合の番号]
+#   戻り値: [Dictionary: 試合]
+# }
+func _check_fixture(index: int) -> Dictionary:
+	return {"id": "league-eval-check:R1:M%d" % (index + 1), "home_id": "h", "away_id": "a", "home_name": "", "away_name": ""}
+
+
+# {
+#   責務: [_job: LeagueEvalJob に渡す仕事の辞書を作ります]
+#   処理: [1: 試合と2チームの入力を入れる; 2: 刻み上限・AI倍率・観測の間隔を入れる]
+#   引数: [fixture: 試合; home: ホーム; away: アウェイ; step_limit: 刻み上限; sample: 観測の間隔]
+#   戻り値: [Dictionary: 仕事の辞書]
+# }
+func _job(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, sample: int) -> Dictionary:
+	return {"fixture": fixture, "home": home, "away": away, "step_limit": step_limit, "ai_rethink_multiplier": 1.0, "sample_every_steps": sample}
+
+
+# {
+#   責務: [_pool_run: 試合の仕事を本数を指定して子プロセスで動かし、結果・使った子の番号を返します]
+#   処理: [1: 親を作って仕事を渡す; 2: 完了まで待つ（時間の上限つき）; 3: 結果と子の番号を取り、親を片付ける]
+#   引数: [jobs: 仕事の配列; workers: 子の本数]
+#   戻り値: [Dictionary: results（仕事と同じ順の結果）・pids（起動した子の番号）]
+#   副作用: [子プロセスを起動し、終わったら片付けます]
+# }
+func _pool_run(jobs: Array, workers: int) -> Dictionary:
+	var pool: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_LEAGUE_EVAL, workers, 1.0, Callable(LeagueEvalJob, "run"))
+	pool.begin(jobs)
+	var started: int = Time.get_ticks_msec()
+	while not pool.poll():
+		if Time.get_ticks_msec() - started > CHILD_TIMEOUT_MSEC:
+			break
+		OS.delay_msec(CHILD_WAIT_MSEC)
+	var results: Array = pool.results()
+	var pids: Array = pool.spawned_pids()
+	pool.dispose()
+	return {"results": results, "pids": pids}
+
+
+# {
+#   責務: [_pids_gone: 子の番号がすべて終わっているかを、少しの間待って確かめます]
+#   処理: [1: 生きている番号が無くなるまで短く待つ（上限つき）; 2: 全て無ければ真を返す]
+#   引数: [pids: 子の番号の配列]
+#   戻り値: [bool: 全て終わっていれば真]
+# }
+func _pids_gone(pids: Array) -> bool:
+	var started: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - started < 3000:
+		var alive: bool = false
+		for pid_value: Variant in pids:
+			if WorkerProcess.pid_is_alive(pid_value as int):
+				alive = true
+		if not alive:
+			return true
+		OS.delay_msec(CHILD_WAIT_MSEC)
+	return false
+
+
+# {
+#   責務: [_same_rows: 仕事の結果の配列を、時刻の欄を除いて比べます]
+#   処理: [1: 件数を比べる; 2: 各行の時刻の欄を外して _same で比べる]
+#   引数: [left: 結果の配列; right: 結果の配列]
+#   戻り値: [bool: 一致すれば真]
+# }
+func _same_rows(left: Array, right: Array) -> bool:
+	if left.size() != right.size():
+		return false
+	for index: int in range(left.size()):
+		var a: Dictionary = (left[index] as Dictionary).duplicate(true)
+		var b: Dictionary = (right[index] as Dictionary).duplicate(true)
+		for key: String in TIMED_KEYS:
+			a.erase(key)
+			b.erase(key)
+		if not _same(a, b):
+			return false
+	return true
+
+
+# {
+#   責務: [_has_event: 記録の行の中に、指定の出来事の行があるかを返します]
+#   処理: [1: 行を順に見て event の欄を比べる]
+#   引数: [rows: 記録の行の配列; event: 出来事の名前]
+#   戻り値: [bool: あれば真]
+# }
+func _has_event(rows: Array, event: String) -> bool:
+	for row_value: Variant in rows:
+		if str((row_value as Dictionary).get("event", "")) == event:
+			return true
+	return false
+
+
+# {
+#   責務: [_rejecting_play: 一日目の一試合を拒否された結果にする計算の差し込みです（評価の失敗の検査用）]
+#   処理: [1: 試合IDが一日目の試合なら拒否の結果を返す; 2: それ以外は _fake_play と同じ]
+#   引数: [fixture: 試合; home: ホーム; away: アウェイ; should_stop: 中止の問い合わせ]
+#   戻り値: [Dictionary: 試合の結果]
+# }
+func _rejecting_play(fixture: Dictionary, home: Dictionary, away: Dictionary, should_stop: Callable) -> Dictionary:
+	if str(fixture.get("id", "")).contains(":R1:M1"):
+		return {"fulltime": false, "finish_reason": "rejected", "failure": "検査用の拒否", "engine_steps": 0, "game_time": 0.0, "wall_seconds": 0.0}
+	return _fake_play(fixture, home, away, should_stop)
 
 
 # {

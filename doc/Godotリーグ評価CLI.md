@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: Python版の `scripts/tools/developer_league_evaluator.py` が行う、全リーグの長時間評価（複数シーズンの無人実行、試合の並列、失敗の記録、チェックポイントによる再開）を、Godot 4.7.2 のヘッドレスCLIで行えるようにします。
-- 状態: 実装し、Godot内の検査 `run_league_evaluator_checks`（集計・CSV・小数表記・入力の検査を参照値と照合し、通し・本数による一致・再開・未完走の記録を確かめます）と、CLIを実プロセスで起動する検査（7件）が通っています。
+- 状態: 実装済みです。試合は計算用の子プロセス（`WorkerJobPool` の `league_eval` の種類）で行い、Python版で値を持っていた項目（試合時間、行動の件数、奪取・失い、密集、横幅、残りのスタミナ、再開の欄）を埋めています。検査は `run_league_evaluator_checks`（GDScript）と、CLIを実プロセスで起動する検査（10件）が通っています。
 - 範囲: 引数名・既定値・終了コード・出力ファイル名・JSONの欄・CSVの列は、Python版と同じにしています。違う所は「既知の差」に書いています。
 - 配布: Pythonが無くても、Godot本体と `--script` の引数だけで動きます。
 - 利用者のリーグのセーブ（`league_save/` など）は読み書きしません。テンプレートとチームの原本は読むだけです。
@@ -49,11 +49,11 @@ Python版と同じ名前と既定値です。
 | `--seasons` | `0` | 完走するシーズン数の上限。`0` で無制限 |
 | `--quality` | `PRECISE` | `ULTRA_PRECISE` / `PRECISE` / `NORMAL` / `LIGHT` |
 | `--cpu-limit` | `100` | 使うCPUの割合（%）。稼働割合の計算に使う |
-| `--processes` | `auto` | 同時に計算する試合の数。`auto` または1以上の整数。0以下と数でない値は終了コード2 |
+| `--processes` | `auto` | 同時に計算する試合の数（子プロセスの本数）。`auto` または1以上の整数。0以下と数でない値は終了コード2 |
 | `--max-processes` | `8` | `auto` のときの上限 |
-| `--sample-every-steps` | `18` | 受け付けますが、Godot版では効果がありません（既知の差を参照） |
+| `--sample-every-steps` | `18` | 行動・混雑・横幅・体力を観測する刻みの間隔（最小1）。試合の結果は変わりません |
 | `--max-matchdays` | `0` | 実行する試合日の上限。`0` で無制限 |
-| `--stop-on-error` / `--no-stop-on-error` | 両方無し | 同時指定は受け付けます。Godot版は未完走の試合日で必ず止まります（後述） |
+| `--stop-on-error` / `--no-stop-on-error` | 両方無し | `--stop-on-error` は、評価の失敗（子の異常終了・拒否・返らない試合）が出た時点で止めます。再試行も未完走の記録もしません。両方付けた時は `--no-stop-on-error` が優先します（Godot版の動き）|
 | `--output-name` | 実行時刻 | 保存先のフォルダ名（記号は `_` に置き換えます） |
 | `--resume` | 無し | 再開する保存先のフォルダ、または `checkpoint.json` |
 | `--list-templates` | 無し | テンプレートの一覧を表示して終了 |
@@ -72,14 +72,14 @@ Python版と同じ名前と既定値です。
 | ファイル | 内容 |
 | --- | --- |
 | `config.json` | 実行時の設定 |
-| `matches.jsonl` | 試合ごとの結果（一行に一試合。時刻の欄あり） |
+| `matches.jsonl` | 試合ごとの結果（一行に一試合。時刻の欄あり。計測の欄を含みます） |
 | `seasons.jsonl` | シーズンごとの記録 |
 | `events.jsonl` | 開始・試合日の開始と完了などの出来事 |
 | `errors.jsonl` | 失敗と未完走の試合。理由つき |
 | `checkpoint.json` | 再開のための状態（試合日ごとに更新） |
 | `summary.json` | 集計（状態・試合数・シーズン数・失敗数・時間の統計・チームの順位表） |
 | `team_summary.csv` | チームごとの集計（Python版と同じ列） |
-| `commands.csv` | 行動の件数（Godot版では空。BOMだけのCSV） |
+| `commands.csv` | 行動の件数（チーム・行動・件数。件数の多い順、同数は最初に現れた順） |
 | `performance.csv` | 試合ごとの時間・刻み数・完走の有無 |
 
 `--output` の結果JSONは、`command`、`status`、`errors`、`warnings`、`artifacts`、`summary` を持ちます（共通の形は[開発者CLI契約](開発者CLI契約.md)に従います）。
@@ -103,35 +103,42 @@ Python版と同じ名前と既定値です。
 
 ## 失敗と未完走
 
-- 試合が計算の途中で失敗したときは、理由を `errors.jsonl` に書き、その試合は失敗として扱います。
-- 未完走の試合は、刻みの上限を2倍にして1回だけ計算し直します。それでも完走しなければ、`match_incomplete_after_retry` を `errors.jsonl` に書きます。
-- 未完走の試合が一つでもある試合日は記録しません。実行の状態は `error` になり、終了コードは4です。Python版も同じ動きです。
-- 試合の計算は子プロセス（`LeagueMatchPool`）で行います。終了時には、子プロセスを待つか止めてから終わります。
+- 試合の計算は子プロセス（`WorkerJobPool`、種類 `league_eval`）で行います。子の本数は `--processes` と CPU上限で決めます。
+- 子が異常終了した試合は `ChildCrashed`、拒否された試合は `MatchRejected`、返らなかった試合は `NoResult` として `errors.jsonl` に理由を書き、その試合は失敗として扱います。
+- 未完走の試合（刻みの上限に達した試合）は、刻みの上限を2倍にして1回だけ計算し直します。それでも完走しなければ、`match_incomplete_after_retry` を `errors.jsonl` に書きます。
+- `--stop-on-error` を付けると、評価の失敗の最初の一試合で止めます。止めた時は `試合評価に失敗しました: <試合ID>` を理由にし、再試行も `match_incomplete_after_retry` の記録もしません（Python版の `_failed_result` と同じ）。未完走（刻みの上限）は評価の失敗ではないため、付けていても従来どおり再試行と記録を行います。
+- 未完走の試合が一つでもある試合日は記録しません。実行の状態は `error` になり、終了コードは4です。`--stop-on-error` の有無に関わらず、試合日は記録されず、状態は `error` です（Python版も同じ動きです）。
+- 中断（内部の中断要求）の時は、子プロセスを止めて終わるまで待ってから終了します。
 
 ## 既知の差
 
 Python版と違う所は次のとおりです。
 
-1. 試合ごとの計算時間（`wall_seconds`）は0です。子プロセスの結果に計算時間が無いためです。そのため、時間の平均・95パーセンタイル・最大は0になります。
-2. 行動の件数、奪取、ターンオーバー、残りのスタミナ、密集、横幅などの詳細項目は0です（Godotの試合結果に無いためです）。`commands.csv` は見出しの無いBOMだけのCSVになります。
+1. 計測の値（行動の件数、奪取・失い、密集、横幅、ボールまでの距離、残りのスタミナ）は、Godotの試合から Python版と同じ定義で集計します。ただし、同じ試合を Python版と並べて値が一致するかは確かめていません。浮動小数点の計算の順が違う可能性があります。
+2. 平均の丸めは、Python版の `statistics.mean` と同じ結果になるように、和を二重の浮動小数で求めて商を正しく丸めます。検査では一致を確かめています。
 3. 既定の品質（`PRECISE`）とCPUの割合（`100`）は、Python版のように `performance_settings.json` を読まず、コードの既定値を使います。
 4. リーグの定義は、ゲームの読み込み先（利用者の設定を先に、無ければ同梱の既定）から読みます。Python版のようにリポジトリのファイルだけは読みません。
 5. チェックポイントの `manager_state` の中身は、Godotのセーブ形式（`LeagueSaveCodec`）です。Python版のチェックポイントとは互換がありません。
-6. `--sample-every-steps` は受け付けますが、何もしません。`--debug` も、追加の表示はしません（GDScriptの流れに例外の追跡はありません）。
+6. `--debug` は、追加の表示をしません（GDScriptの流れに例外の追跡はありません）。
 7. Ctrl+C（割り込み）は扱いません。プロセスが止まるだけです。最後に書いた試合日の次から、`--resume` で再開できます。
 8. 未完走の扱いは、Python版の実際の動き（試合日を記録せず、実行を `error` で止める）に合わせました。仕様の文言（「他の試合は続ける」）とは違うため、利用者の判断が必要です。
-9. `--stop-on-error` と `--no-stop-on-error` は受け付けますが、Godot版では値を使いません。未完走の試合日では常に止まります。
-10. Godot版だけの引数として `--output-dir` と `--step-limit` があります。
+9. Godot版だけの引数として `--output-dir` と `--step-limit` があります。
 
 ## 試験
 
-- `godot/tests/run_league_evaluator_checks.gd`（`--oracle` に参照fixtureを渡す）: 集計（summary）と三つのCSVを、Pythonの参照値と照合します。小数の表記、`--processes` の受け入れ、本数1と2の一致、再開と通しの一致、未完走の記録、日の記録の有無を確かめます。試合は決まった計算の差し替えで動かし、子プロセスは使いません。約4秒です。
-- `scripts/tools/godot_evaluator_cli_checks.py` の `run_league_evaluator_cli_checks`: CLIを実プロセスで7回起動します。dry-run、`--processes` の誤り、リーグ名の誤り、再開先の不在、壊れたチェックポイント、既存の `--output` の保護、子プロセスによる未完走の記録（終了コード4）を確かめます。
-- `scripts/tools/godot_league_evaluator_fixture.py`: 参照値（集計・CSV・小数表記・`--processes`）を書き出します。`tests/test_godot_league_evaluator_fixture.py` で確かめます。
-- 実行: `python3 -m scripts.tools.godot_runner test --one run_league_evaluator_checks`（両方を順に行います。約23秒）。
+- `godot/tests/run_league_evaluator_checks.gd`（`--oracle` に参照fixtureを渡す）: 次を確かめます。
+  - 1試合の仕事（`LeagueEvalJob`）と逐次の試合（`LeagueMatchSimulator`）が、得点・シュート・支配・得点者・歩数・完走・終了理由で一致すること。
+  - 集計（summary）と三つのCSVを、Pythonの参照値と照合すること。合成の行（計測欄は0と0でない値の両方）を使います。
+  - 子プロセスの本数1と2、同じプロセス内の計算の結果が一致すること。中断の後に子が残らないこと。
+  - 観測の間隔を変えても試合結果が変わらず、行動の欄だけが変わること。
+  - 評価の失敗で止める時と続ける時の違い（停止の理由、未完走の記録の有無）。
+  - 再開と通しの一致、未完走の記録、日の記録の有無、小数の表記、`--processes` の受け入れ。
+- `scripts/tools/godot_evaluator_cli_checks.py` の `run_league_evaluator_cli_checks`: CLIを実プロセスで10回起動します。dry-run、`--processes` の誤り、リーグ名の誤り、再開先の不在、壊れたチェックポイント、既存の `--output` の保護、子プロセスによる未完走の記録（終了コード4）、子プロセス1本と2本の未完走の記録の一致、`--stop-on-error` を付けても未完走の記録が変わらないことを確かめます。
+- `scripts/tools/godot_league_evaluator_fixture.py`: 参照値（集計・CSV・計測ありの集計・CSV・小数表記・`--processes`）を書き出します。`tests/test_godot_league_evaluator_fixture.py` で確かめます。
+- 実行: `python3 -m scripts.tools.godot_runner test --one run_league_evaluator_checks`（両方を順に行います）。
 
-確認できていないこと:
+## 確認できていないこと
 
-- 子プロセスを使った本数2の通しと再開の一致は、CLIの起動では確かめていません（一致の確認は差し替えの計算で行いました）。
-- 子プロセスが終了後に残らないことは、確かめていません。
-- 実際のシーズンを完走させる長時間の実行は行っていません。
+- 完走する長時間の実行（1シーズン）の結果は、「1シーズンの実行結果」の欄に書きます。
+- 同じ試合をPython版と並べた計測値の一致は確かめていません（既知の差の1）。
+- 子プロセスを使った完走の試合の本数一致と、途中で止めての再開は、CLIの起動では確かめていません。GDScriptの検査（子プロセスの結果の一致・中断後の後始末）と、差し替えの計算による再開の一致で確かめています。

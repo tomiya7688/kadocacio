@@ -26,6 +26,18 @@ class LeagueEvaluatorFixtureTests(unittest.TestCase):
         self.assertTrue(any(row["home_score"] == row["away_score"] and row["fulltime"] for row in rows))
         self.assertTrue(all(row["wall_seconds"] == 0.0 for row in rows))
 
+    def test_telemetry_rows_carry_nonzero_measurements(self) -> None:
+        """計測の欄（行動・混雑・体力）を0でない値で持ち、同数の行動の並びを含むことを確認する。"""
+        rows = module._telemetry_rows()
+        self.assertTrue(any(row["home_telemetry"]["command_counts"] for row in rows if "home_telemetry" in row))
+        self.assertTrue(any(row["home_telemetry"]["crowded_player_ratio"] > 0.0 for row in rows if "home_telemetry" in row))
+        self.assertTrue(any(row["home_remaining_stamina"] > 0.0 for row in rows if "home_remaining_stamina" in row))
+        first = rows[0]["home_telemetry"]["command_counts"]
+        self.assertEqual(list(first.items())[0][1], list(first.values())[0])
+        self.assertEqual(list(first), list(dict(sorted(first.items(), key=lambda item: -item[1])).keys()))
+        self.assertIn("telemetry_csv", self.document)
+        self.assertIn("telemetry_summary", self.document)
+
     def test_csv_texts_start_with_bom_and_use_crlf(self) -> None:
         """書き出したCSVの全文がBOMで始まり、改行がCRLFであることを確認する。"""
         csv_texts = self.document["csv"]

@@ -1,8 +1,8 @@
 # {
 #   責務: [LeagueEvalRunner: リーグを放置で進め、試合を計算用の子プロセスへ並列に割り振り、日ごとに記録してチェックポイントを残します。Python版 league_evaluation_runner.py に当たります]
-#   フィールド: [config: 評価の設定; output_dir: 保存先の絶対パス; checkpoint: 再開元の内容（新規は空）; json_mode: JSON表示か; state: リーグ進行の状態; matches_completed・matchdays_completed・seasons_completed: 記録済みの件数; previous_elapsed_seconds: 前回までの経過秒; worker_count・worker_duty_cycle: 並列数と稼働割合; step_limit: 刻み上限（再試行は2倍）; play_override: 試験用の計算関数（空なら子プロセス）; interrupted: 中断の要求]
+#   フィールド: [config: 評価の設定; output_dir: 保存先の絶対パス; checkpoint: 再開元の内容（新規は空）; json_mode: JSON表示か; state: リーグ進行の状態; matches_completed・matchdays_completed・seasons_completed: 記録済みの件数; previous_elapsed_seconds: 前回までの経過秒; worker_count・worker_duty_cycle: 並列数と稼働割合; step_limit: 刻み上限（再試行は2倍）; sample_every_steps: 観測の刻み間隔（既定18、最小1）; play_override: 試験用の計算関数（空なら子プロセス）; interrupted: 中断の要求]
 #   処理: [1: prepare で状態と並列数を作る（新規か再開）; 2: run で日ごとに試合を並列に計算し、全部が完走した日だけ記録する; 3: 記録・年度の締め・チェックポイントを残す; 4: 終わりに集計とCSVを書く]
-#   補足: [失敗の試合は errors.jsonl に理由を残します。未完走のまま再試行しても残る日は記録せず、状態を error にして止めます（Python版と同じ）。記録の前に止まった日は、再開で同じ日をもう一度計算するため二重に数えません]
+#   補足: [失敗の試合は errors.jsonl に理由を残します。未完走のまま再試行しても残る日は記録せず、状態を error にして止めます（Python版と同じ）。stop_on_error が真なら、最初の評価の失敗で再試行せずに止めます（Python版の _failed_result と同じ）。記録の前に止まった日は、再開で同じ日をもう一度計算するため二重に数えません]
 # }
 class_name LeagueEvalRunner
 extends RefCounted
@@ -37,6 +37,7 @@ var previous_elapsed_seconds: float = 0.0
 var worker_count: int = 1
 var worker_duty_cycle: float = 1.0
 var step_limit: int = LeagueMatchSimulator.DEFAULT_STEP_LIMIT
+var sample_every_steps: int = LeagueEvalOptions.DEFAULT_SAMPLE_EVERY_STEPS
 var multiplier: float = 1.0
 var last_error: String = ""
 
@@ -69,6 +70,7 @@ func _init(settings: Dictionary, folder: String, resume: Dictionary, as_json: bo
 	matchdays_completed = int(JsonValue.number(checkpoint.get("matchdays_completed", 0), 0.0))
 	seasons_completed = int(JsonValue.number(checkpoint.get("seasons_completed", 0), 0.0))
 	step_limit = int(JsonValue.number(config.get("step_limit", LeagueMatchSimulator.DEFAULT_STEP_LIMIT), 0.0))
+	sample_every_steps = maxi(1, int(JsonValue.number(config.get("sample_every_steps", LeagueEvalOptions.DEFAULT_SAMPLE_EVERY_STEPS), 0.0)))
 	multiplier = LeagueSimulationMode.ai_rethink_multiplier(config.get("quality", LeagueEvalOptions.DEFAULT_QUALITY))
 
 
@@ -257,6 +259,9 @@ func _run_batch(fixtures: Array) -> Dictionary:
 		var fixture_id: String = str(fixture.get("id", ""))
 		var raw: Dictionary = (first["results"] as Dictionary).get(fixture_id, _missing(fixture_id)) as Dictionary
 		var result: Dictionary = _settle(fixture, raw)
+		var stop_message: String = _stop_message(result)
+		if not stop_message.is_empty():
+			return {"ok": false, "interrupted": false, "message": stop_message, "results": []}
 		by_id[fixture_id] = result
 		if _needs_retry(result):
 			retry.append(fixture)
@@ -270,7 +275,11 @@ func _run_batch(fixtures: Array) -> Dictionary:
 			var fixture: Dictionary = fixture_value as Dictionary
 			var fixture_id: String = str(fixture.get("id", ""))
 			var raw: Dictionary = (second["results"] as Dictionary).get(fixture_id, _missing(fixture_id)) as Dictionary
-			by_id[fixture_id] = _settle(fixture, raw)
+			var retried: Dictionary = _settle(fixture, raw)
+			var retry_stop: String = _stop_message(retried)
+			if not retry_stop.is_empty():
+				return {"ok": false, "interrupted": false, "message": retry_stop, "results": []}
+			by_id[fixture_id] = retried
 	var ordered: Array = []
 	for fixture_value: Variant in fixtures:
 		ordered.append(by_id[str((fixture_value as Dictionary).get("id", ""))])
@@ -278,11 +287,11 @@ func _run_batch(fixtures: Array) -> Dictionary:
 
 
 # {
-#   責務: [_play_fixtures: 試合の仕事を子プロセス（試験では代替の計算関数）の並列へ渡し、返った結果を試合IDごとに集めます]
-#   処理: [1: チームの選択肢を引けるか確かめ、仕事の配列を作る; 2: 並列のプールを作って起動する; 3: 結果が全部そろうか、中断されるまで受け取る; 4: プールを片付けてから返す]
+#   責務: [_play_fixtures: 試合の仕事を計算用の子プロセス（試験では代替の計算関数）の並列へ渡し、試合の順に結果を集めます]
+#   処理: [1: チームの選択肢を引けるか確かめ、仕事の辞書を作る; 2: 試験の計算関数があれば同じプロセスで順に計算して返す; 3: WorkerJobPool を起動し、結果がそろうか中断されるまで待つ; 4: 中断なら子を止めて待ってから返す; 5: 子の結果を、子が落ちた・返らない試合の形にそろえて返す]
 #   引数: [fixtures: 試合の配列; limit: 刻み上限]
 #   戻り値: [Dictionary: ok・interrupted・message・results（試合IDから結果の辞書）]
-#   副作用: [子プロセスを起動し、終わったら必ず片付けます]
+#   副作用: [子プロセスを起動し、終わったら必ず片付けます（中断時も子を止めて待ちます）]
 # }
 func _play_fixtures(fixtures: Array, limit: int) -> Dictionary:
 	var jobs: Array = []
@@ -293,40 +302,69 @@ func _play_fixtures(fixtures: Array, limit: int) -> Dictionary:
 		if not state.choices_by_id.has(home_id) or not state.choices_by_id.has(away_id):
 			return {"ok": false, "interrupted": false, "message": "試合のチームが見つかりません: %s" % str(fixture.get("id", "")), "results": {}}
 		jobs.append({
-			"fixture_id": str(fixture.get("id", "")), "label": "league", "fixture": fixture.duplicate(true),
+			"fixture_id": str(fixture.get("id", "")), "fixture": fixture.duplicate(true),
 			"home": (state.choices_by_id[home_id] as Dictionary).duplicate(true),
 			"away": (state.choices_by_id[away_id] as Dictionary).duplicate(true),
+			"step_limit": limit, "ai_rethink_multiplier": multiplier, "sample_every_steps": sample_every_steps,
 		})
-	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
-	pool.start_full(jobs, worker_count, worker_duty_cycle, play_override, limit, multiplier)
-	var collected: Dictionary = {}
-	while true:
-		_collect(pool, collected)
-		if collected.size() >= jobs.size() or _interrupted or not pool.is_running():
+	if play_override.is_valid():
+		var direct: Dictionary = {}
+		for job_value: Variant in jobs:
+			var job: Dictionary = job_value as Dictionary
+			direct[str(job["fixture_id"])] = play_override.call(job["fixture"], job["home"], job["away"], Callable())
+		return {"ok": true, "interrupted": false, "message": "", "results": direct}
+	var pool: WorkerJobPool = WorkerJobPool.new(WorkerJobRegistry.KIND_LEAGUE_EVAL, worker_count, worker_duty_cycle, Callable(LeagueEvalJob, "run"))
+	pool.begin(jobs)
+	while not pool.poll():
+		if _interrupted:
 			break
 		OS.delay_msec(WAIT_STEP_MSEC)
 	if _interrupted:
 		pool.cancel()
-	_collect(pool, collected)
-	pool.join_all()
+	var raws: Array = pool.results()
+	var notice: String = pool.notice()
+	pool.dispose()
 	if _interrupted:
 		return {"ok": false, "interrupted": true, "message": "", "results": {}}
+	if not notice.is_empty():
+		_say(notice)
+	var collected: Dictionary = {}
+	for index: int in range(jobs.size()):
+		var fixture_id: String = str((jobs[index] as Dictionary)["fixture_id"])
+		collected[fixture_id] = _pool_result(fixture_id, raws[index] as Dictionary)
 	return {"ok": true, "interrupted": false, "message": "", "results": collected}
 
 
 # {
-#   責務: [_collect: プールの届いた結果を試合IDごとに集めます]
-#   処理: [1: 届いた封筒を読む; 2: 封筒の試合IDで結果を入れる（無ければ結果の中の試合ID）]
-#   引数: [pool: 並列のプール; collected: 集めた結果（書き込む辞書）]
-#   戻り値: [void: collected を更新します]
+#   責務: [_pool_result: 子プロセスの仕事の結果を、記録の判定で使う形（完走・未完走・失敗の理由つき）にそろえます]
+#   処理: [1: 計算の結果が返っていればそのまま返す; 2: 子が落ちた時は異常終了の理由、それ以外は返らなかった理由の結果にする]
+#   引数: [fixture_id: 試合ID; raw: WorkerJobPool が返した結果（未完了や異常終了は error を持つ）]
+#   戻り値: [Dictionary: fulltime・finish_reason・failure を持つ結果]
 # }
-func _collect(pool: LeagueMatchPool, collected: Dictionary) -> void:
-	for envelope_value: Variant in pool.drain():
-		var envelope: Dictionary = envelope_value as Dictionary
-		var result: Dictionary = envelope.get("result", {}) as Dictionary
-		var fixture_id: String = str(envelope.get("fixture_id", result.get("fixture_id", "")))
-		collected[fixture_id] = result
+func _pool_result(fixture_id: String, raw: Dictionary) -> Dictionary:
+	if raw.has("fulltime") or not raw.has("error"):
+		return raw
+	var crashed: bool = str(raw["error"]) == WorkerJobPool.CRASHED_ERROR
+	return {
+		"fixture_id": fixture_id, "fulltime": false,
+		"finish_reason": "crashed" if crashed else "missing",
+		"failure": CRASHED_REASON if crashed else MISSING_REASON,
+	}
 
+
+# {
+#   責務: [_stop_message: stop_on_error の時に、評価の失敗で止めるべきかを判定して停止の理由を返します]
+#   処理: [1: stop_on_error が真でなければ空を返す; 2: 評価の失敗でなければ空を返す; 3: 失敗の試合IDを入れた理由を返す]
+#   引数: [result: 記録用の結果]
+#   戻り値: [String: 停止の理由（止めない時は空）]
+#   副作用: [なし（errors.jsonl への記録は _settle が済ませています）]
+# }
+func _stop_message(result: Dictionary) -> String:
+	if config.get("stop_on_error", false) != true:
+		return ""
+	if result.get("evaluation_failed", false) != true:
+		return ""
+	return "試合評価に失敗しました: " + str(result.get("fixture_id", ""))
 
 # {
 #   責務: [_settle: 一試合の計算結果を、記録してよい形（完走・未完走・失敗）の結果にします]
@@ -446,7 +484,8 @@ func _record_batch(fixtures: Array, results: Array) -> Dictionary:
 				"finish_reason": str(result.get("finish_reason", "unknown")),
 				"engine_steps": int(JsonValue.number(result.get("engine_steps", 0), 0.0)),
 				"game_time": float(JsonValue.number(result.get("game_time", 0.0), 0.0)),
-				"restart_type": "", "restart_elapsed": 0.0,
+				"restart_type": str(result.get("restart_type", "")),
+				"restart_elapsed": float(JsonValue.number(result.get("restart_elapsed", 0.0), 0.0)),
 			})
 		return {"ok": false, "message": "再試行後も未完走の試合が%d件あります。順位表には反映しません" % incomplete.size()}
 	for result_value: Variant in results:
