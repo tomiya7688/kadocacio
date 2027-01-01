@@ -157,16 +157,17 @@ func cancel() -> void:
 
 # {
 #   責務: [join_all: 残っている子を強制終了して片付け、代替のスレッドも待ち合わせます（終わった後に呼びます）]
-#   処理: [1: 残った子を強制終了してパイプを閉じる; 2: 代替のスレッドを待つ]
+#   処理: [1: 残った子をすべて先に強制終了する（他の子が同じパイプを持っていても読取りが止まらないように）; 2: その後で全員のパイプを閉じる; 3: 代替のスレッドを待つ]
 #   引数: []
 #   戻り値: [void]
 # }
 func join_all() -> void:
-	for child_value: Variant in _children.duplicate():
-		var child: Dictionary = child_value as Dictionary
-		var process: WorkerProcess = child["process"] as WorkerProcess
-		process.kill()
-		process.close()
+	for child_value: Variant in _children:
+		var killed: WorkerProcess = (child_value as Dictionary)["process"] as WorkerProcess
+		killed.kill()
+	for child_value: Variant in _children:
+		var closed: WorkerProcess = (child_value as Dictionary)["process"] as WorkerProcess
+		closed.close()
 	_children.clear()
 	if _fallback != null:
 		_fallback.join()
@@ -201,6 +202,26 @@ func notice() -> String:
 # }
 func spawn_stats() -> Array:
 	return _stats.duplicate()
+
+
+# {
+#   責務: [spawn_count: これまでに子プロセスを起動しようとした回数を返します（本数の上限の検査に使います）]
+#   処理: [1: 起動回数を返す]
+#   引数: []
+#   戻り値: [int: 起動を試みた回数]
+# }
+func spawn_count() -> int:
+	return _spawns
+
+
+# {
+#   責務: [spawn_limit: 子プロセスの起動回数の上限を返します（仕事の数と試行回数と並列数から決まります）]
+#   処理: [1: 上限を返す]
+#   引数: []
+#   戻り値: [int: 起動回数の上限]
+# }
+func spawn_limit() -> int:
+	return _spawn_limit
 
 
 # {

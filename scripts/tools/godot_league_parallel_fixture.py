@@ -44,9 +44,14 @@ def budget_case(tasks: int, logical: int, available: int, cpu_limit: int, reserv
         full = recommended_worker_count(tasks, reserve_for_ui=reserve, cpu_limit_percent=cpu_limit, available_memory=available)
     workers = limited_worker_count(full, cpu_limit)
     return {
-        "tasks": tasks, "logical_cores": logical, "available_memory": available,
-        "cpu_limit": cpu_limit, "reserve_for_ui": reserve,
-        "full_budget": full, "workers": workers, "duty_cycle": worker_duty_cycle(full, cpu_limit, workers),
+        "tasks": tasks,
+        "logical_cores": logical,
+        "available_memory": available,
+        "cpu_limit": cpu_limit,
+        "reserve_for_ui": reserve,
+        "full_budget": full,
+        "workers": workers,
+        "duty_cycle": worker_duty_cycle(full, cpu_limit, workers),
     }
 
 
@@ -58,11 +63,21 @@ def budget_case(tasks: int, logical: int, available: int, cpu_limit: int, reserv
 # }
 def build_budget_cases() -> list[dict]:
     combos = [
-        (12, 4, 8 * GIB, 100, False), (12, 4, 8 * GIB, 100, True), (12, 4, 8 * GIB, 50, False),
-        (12, 8, 16 * GIB, 100, True), (12, 16, 32 * GIB, 100, True), (12, 16, 32 * GIB, 25, False),
-        (12, 32, 64 * GIB, 100, False), (3, 16, 64 * GIB, 100, True), (1, 4, 8 * GIB, 100, True),
-        (12, 8, 2 * GIB, 100, False), (12, 8, 1 * GIB, 100, True), (12, 6, 5 * GIB, 75, True),
-        (12, 1, 8 * GIB, 10, False), (12, 2, 8 * GIB, 100, True), (10, 12, 6 * GIB, 10, True),
+        (12, 4, 8 * GIB, 100, False),
+        (12, 4, 8 * GIB, 100, True),
+        (12, 4, 8 * GIB, 50, False),
+        (12, 8, 16 * GIB, 100, True),
+        (12, 16, 32 * GIB, 100, True),
+        (12, 16, 32 * GIB, 25, False),
+        (12, 32, 64 * GIB, 100, False),
+        (3, 16, 64 * GIB, 100, True),
+        (1, 4, 8 * GIB, 100, True),
+        (12, 8, 2 * GIB, 100, False),
+        (12, 8, 1 * GIB, 100, True),
+        (12, 6, 5 * GIB, 75, True),
+        (12, 1, 8 * GIB, 10, False),
+        (12, 2, 8 * GIB, 100, True),
+        (10, 12, 6 * GIB, 10, True),
     ]
     return [budget_case(*combo) for combo in combos]
 
@@ -78,7 +93,9 @@ def build_mode_cases() -> dict:
     cpu_inputs = [5, 150, 37.6, "50", "abc", None, 100, 10]
     return {
         "modes": modes,
-        "normalize_cpu": [{"input": value if value is not None else "null", "expected": normalize_cpu_limit(value)} for value in cpu_inputs],
+        "normalize_cpu": [
+            {"input": value if value is not None else "null", "expected": normalize_cpu_limit(value)} for value in cpu_inputs
+        ],
     }
 
 
@@ -90,11 +107,22 @@ def build_mode_cases() -> dict:
 # }
 def build_live_cases() -> dict:
     statuses = [
-        {"fixture_id": f"M{index}", "league": "1部", "home_name": f"ホーム{index}", "away_name": f"アウェイ{index}",
-         "game_time": 60.0 * index + 0.5, "minute": index, "home_score": index % 3, "away_score": index % 2, "state": "PLAYING"}
+        {
+            "fixture_id": f"M{index}",
+            "league": "1部",
+            "home_name": f"ホーム{index}",
+            "away_name": f"アウェイ{index}",
+            "game_time": 60.0 * index + 0.5,
+            "minute": index,
+            "home_score": index % 3,
+            "away_score": index % 2,
+            "state": "PLAYING",
+        }
         for index in range(12)
     ]
-    statuses.append({"fixture_id": "M99", "league": "2部", "home_name": "X", "away_name": "Y", "minute": 33, "state": "PLAYING"})
+    statuses.append(
+        {"fixture_id": "M99", "league": "2部", "home_name": "X", "away_name": "Y", "minute": 33, "state": "PLAYING"}
+    )
     results = [{"fixture_id": "M2", "home_score": 4, "away_score": 1}, {"fixture_id": "M99", "home_score": 0, "away_score": 2}]
     counts = [0, 1, 3, 4, 27, 28, 30]
     scrolls = [-1, 0, 1, 2, 9]
@@ -104,7 +132,14 @@ def build_live_cases() -> dict:
         "merged": merged_live_results(statuses, results),
         "max_scroll": [{"count": count, "expected": other_match_max_scroll(count)} for count in counts],
         "clamp_scroll": [{"row": row, "count": 30, "expected": clamp_other_match_scroll(row, 30)} for row in scrolls],
-        "visible": [{"row": row, "expected_first": visible_other_matches(statuses, row)[1], "expected_last": visible_other_matches(statuses, row)[2]} for row in scrolls],
+        "visible": [
+            {
+                "row": row,
+                "expected_first": visible_other_matches(statuses, row)[1],
+                "expected_last": visible_other_matches(statuses, row)[2],
+            }
+            for row in scrolls
+        ],
     }
 
 
@@ -115,8 +150,13 @@ def build_live_cases() -> dict:
 #   戻り値: [dict: 書き出すfixture]
 # }
 def build_fixture() -> dict:
-    return {"format": FORMAT_NAME, "version": FORMAT_VERSION, "budget": build_budget_cases(),
-            "mode": build_mode_cases(), "live": build_live_cases()}
+    return {
+        "format": FORMAT_NAME,
+        "version": FORMAT_VERSION,
+        "budget": build_budget_cases(),
+        "mode": build_mode_cases(),
+        "live": build_live_cases(),
+    }
 
 
 # {

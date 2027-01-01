@@ -2,7 +2,7 @@
 #   責務: [WorkerChildMain: 計算用プロセスの本体です。標準入力から親の指示を読み、仕事の処理を進め、結果を標準出力へ1行ずつ書きます]
 #   フィールド: [_inbox: 読み取り済みの指示の待ち行列（読取りの別スレッドが書き、主スレッドが読む）; _input_closed: 入力の終わり（親の終了）を示す印]
 #   処理: [1: 読取りの別スレッドで標準入力を行単位に分け、仕事の行だけを受け取る; 2: 主スレッドで指示を処理し、仕事を1回分進める; 3: 送る行を標準出力へ書く; 4: 入力が終わった時か end の後で仕事が無くなったら終わる]
-#   補足: [標準出力にはGodotの起動表示も出るため、仕事の行は印（WorkerProtocol.MARKER）で区別します。親が終わると入力が閉じるので、子は自分で終わります]
+#   補足: [標準出力にはGodotの起動表示も出るため、仕事の行は印（WorkerProtocol.MARKER）で区別します。親が終わると入力が閉じるので、子は自分で終わります。試験用の --crash-once-file と --crash-fixture=識別子 を付けた時だけ、その印の試合で異常終了します]
 # }
 class_name WorkerChildMain
 extends RefCounted
@@ -31,13 +31,14 @@ func run(kind: String) -> int:
 	_reader.start(_read_input)
 	_write("ready", {"pid": OS.get_process_id(), "rss_kb": _rss_kb()})
 	var crash_file: String = WorkerLaunch.child_option("crash-once-file")
+	var crash_fixture: String = WorkerLaunch.child_option("crash-fixture")
 	var finishing: bool = false
 	while true:
 		for message: Dictionary in _take_inbox():
 			if message["type"] == "end":
 				finishing = true
 				continue
-			if message["type"] == "jobs" and _crash_once(crash_file):
+			if message["type"] == "jobs" and (_crash_once(crash_file) or _has_fixture(message["payload"], crash_fixture)):
 				OS.kill(OS.get_process_id())
 			session.accept(message)
 		if _is_input_closed():
@@ -58,7 +59,7 @@ func run(kind: String) -> int:
 
 # {
 #   責務: [_read_input: 標準入力を読み、行ごとに指示へ変えて待ち行列へ入れます（別スレッドで動きます）]
-#   処理: [1: バイト列を読む（空なら入力の終わり）; 2: 改行で行に分ける; 3: 仕事の行だけを待ち行列へ入れる; 4: 終わりに入力の終わりの印を立てる]
+#   処理: [1: バイト列を読む（空なら入力の終わり）; 2: 改行ごとに行を作る（1バイトずつ追加し、改行で区切るため長い行でも時間が増えない）; 3: 仕事の行だけを待ち行列へ入れる; 4: 終わりに入力の終わりの印を立てる]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -68,17 +69,17 @@ func _read_input() -> void:
 		var chunk: PackedByteArray = OS.read_buffer_from_stdin(READ_CHUNK)
 		if chunk.is_empty():
 			break
-		buffer.append_array(chunk)
-		var at: int = buffer.find(10)
-		while at >= 0:
-			var line: String = buffer.slice(0, at).get_string_from_utf8()
-			buffer = buffer.slice(at + 1)
-			var message: Dictionary = WorkerProtocol.decode_line(line)
+		# 1バイトずつ届くため、改行が来た時だけ行を作ります（毎回の検索は長い行で時間がかかるため）。
+		for byte: int in chunk:
+			if byte != 10:
+				buffer.append(byte)
+				continue
+			var message: Dictionary = WorkerProtocol.decode_line(buffer.get_string_from_utf8())
+			buffer.clear()
 			if not message.is_empty():
 				_mutex.lock()
 				_inbox.append(message)
 				_mutex.unlock()
-			at = buffer.find(10)
 	_mutex.lock()
 	_input_closed = true
 	_mutex.unlock()
@@ -119,6 +120,21 @@ func _is_input_closed() -> bool:
 # }
 func _write(message_type: String, payload: Variant) -> void:
 	print(WorkerProtocol.encode_line(message_type, payload).trim_suffix("\n"))
+
+
+# {
+#   責務: [_has_fixture: 受け取った仕事の中に、試験で異常終了させる試合の識別子があるかを返します]
+#   処理: [1: 識別子が空なら偽; 2: 仕事の配列を順に見て、識別子が一致する仕事があれば真]
+#   引数: [payload: 仕事の配列（jobs の中身）; fixture_id: 異常終了させる試合の識別子（空なら無効）]
+#   戻り値: [bool: 該当する仕事があればtrue]
+# }
+func _has_fixture(payload: Variant, fixture_id: String) -> bool:
+	if fixture_id.is_empty() or not (payload is Array):
+		return false
+	for job_value: Variant in payload as Array:
+		if job_value is Dictionary and str((job_value as Dictionary).get("fixture_id", "")) == fixture_id:
+			return true
+	return false
 
 
 # {

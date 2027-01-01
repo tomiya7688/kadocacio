@@ -1,7 +1,7 @@
 # {
-#   責務: [league_parallel_tests: 裏試合の並列数・CPU割合・計算モード・他会場速報の規則をPython参照値と照合し、並列と逐次で試合結果が完全に一致することと、中止・失敗の隔離・観戦に合わせる進め方を実Godotで検査する]
-#   フィールド: [STEP_LIMIT: 検査に使う刻み上限（全体の時間を抑えるため短くします）; MATCH_FILES: 公開チームの選択データのファイル名; _assertions: 検査数; _failures: 失敗数; _oracle: Python参照値; _teams: 読み込んだ公開チーム; _measure: 実測を出すか]
-#   補足: [試合全体のPython照合ではありません。並列と逐次の一致はGodot内で検査します。実測は--measureを付けた時だけ出します]
+#   責務: [league_parallel_tests: 裏試合の並列数・CPU割合・計算モード・他会場速報の規則をPython参照値と照合し、子プロセスの計算が逐次と全項目で完全に一致することと、再試行・本数の上限・中止・主スレッドの停止時間を実Godotで検査する]
+#   フィールド: [STEP_LIMIT: 検査に使う刻み上限（全体の時間を抑えるため短くします）; FULL_STEP_LIMIT: 中止の検査に使う全長の刻み上限; STALL_LIMIT_USEC: 主スレッドが1回に止まってよい上限（1フレーム分）; WAIT_MSEC: 待ちの上限; MATCH_FILES: 公開チームの選択データのファイル名; _assertions: 検査数; _failures: 失敗数; _oracle: Python参照値; _teams: 読み込んだ公開チーム; _measure: 実測を出すか; _timing: 実測の値; _stall_usec: 主スレッドが止まった最大時間（マイクロ秒）]
+#   補足: [試合全体のPython照合ではありません。並列と逐次の一致はGodot内で検査します。子プロセスは実行中のエンジン自身です。実測は--measureを付けた時だけ出します]
 # }
 extends SceneTree
 
@@ -13,8 +13,8 @@ const MATCH_FILES: Array[String] = [
 	"kadoka_original_A/仙台フォレスト.json", "kadoka_original_A/信州アルプス.json",
 	"kadoka_original_A/北海スノーフォックス.json", "kadoka_original_A/千葉マリナーズ.json",
 ]
-const COMPARED_KEYS: Array[String] = ["home_score", "away_score", "home_shots", "away_shots", "home_possession",
-	"away_possession", "goal_scorers", "game_time", "engine_steps", "fulltime", "finish_reason"]
+const WAIT_MSEC: int = 120000
+const STALL_LIMIT_USEC: int = 50000
 const PAIRS: Array[Array] = [[0, 1], [2, 3], [4, 5], [6, 7], [1, 2], [3, 4], [5, 6], [7, 0]]
 
 var _assertions: int = 0
@@ -23,6 +23,8 @@ var _oracle: Dictionary = {}
 var _teams: Array[Dictionary] = []
 var _measure: bool = false
 var _timing: Dictionary = {}
+var _stall_usec: int = 0
+var _sequential_cache: Dictionary = {}
 
 
 # {
@@ -61,19 +63,31 @@ func _run() -> void:
 	else:
 		_teams = _load_teams()
 		_expect(_teams.size() == MATCH_FILES.size(), "public teams load")
-		_check_budget()
-		_check_modes_and_cpu()
-		_check_live_rows()
-		_check_sync_clock_and_limiter()
-		_check_board()
-		_check_parallel_matches_equal_sequential()
-		_check_watch_pacing_matches_sequential()
-		_check_failure_isolation()
-		_check_cancel_and_join()
+		_step("check_budget", Callable(self, "_check_budget"))
+		_step("check_modes_and_cpu", Callable(self, "_check_modes_and_cpu"))
+		_step("check_live_rows", Callable(self, "_check_live_rows"))
+		_step("check_sync_clock_and_limiter", Callable(self, "_check_sync_clock_and_limiter"))
+		_step("check_board", Callable(self, "_check_board"))
+		_step("check_parallel_matches_equal_sequential", Callable(self, "_check_parallel_matches_equal_sequential"))
+		_step("check_watch_pacing_matches_sequential", Callable(self, "_check_watch_pacing_matches_sequential"))
+		_step("check_crash_isolation", Callable(self, "_check_crash_isolation"))
+		_step("check_spawn_limit_falls_back", Callable(self, "_check_spawn_limit_falls_back"))
+		_step("check_cancel_and_join", Callable(self, "_check_cancel_and_join"))
 		if _measure:
-			_report_timing()
+			_step("report_timing", Callable(self, "_report_timing"))
 	print("KADOCALCIO_LEAGUE_PARALLEL_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
 	quit(0 if _failures == 0 else 1)
+
+# {
+#   責務: [_step: 1件の検査を実行し、開始から終わりまでの時間を出します（どこで時間がかかるかを見るため）]
+#   処理: [1: 開始の時刻を取る; 2: 検査を呼ぶ; 3: 名前と経過ミリ秒を出す]
+#   引数: [name: 検査の名前; check: 実行する関数]
+#   戻り値: [void]
+# }
+func _step(name: String, check: Callable) -> void:
+	var started: int = Time.get_ticks_msec()
+	check.call()
+	print("KADOCALCIO_LEAGUE_PARALLEL_STEP: %s msec=%d" % [name, Time.get_ticks_msec() - started])
 
 
 # {
@@ -259,29 +273,39 @@ func _check_board() -> void:
 
 
 # {
-#   責務: [_full_results: 1本の主スレッドの逐次と同じ入力を、複数スレッドの共有の待ち行列で最後まで計算して結果を集めます]
-#   処理: [1: 箱と同期時計と組を作る; 2: 全試合を並べて起動する; 3: 終わった封筒を随時集める; 4: 全員終わったら待ち合わせる]
+#   責務: [_full_results: 1本の逐次と同じ入力を、子プロセスへ並列数ぶん割り振って最後まで計算し、結果を集めます]
+#   処理: [1: 箱と同期時計と組を作る; 2: 全試合を並べて子を起動する; 3: 終わった封筒を随時集める; 4: 全員終わったら待ち合わせる]
 #   引数: [jobs: 試合の仕事の配列; workers: 並列数; limit: 刻み上限]
 #   戻り値: [Dictionary: 試合IDから結果の辞書（封筒の中身）]
 # }
 func _full_results(jobs: Array, workers: int, limit: int) -> Dictionary:
 	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
 	pool.start_full(jobs, workers, 1.0, Callable(), limit, 1.0)
+	var collected: Dictionary = _collect(pool)
+	pool.join_all()
+	return collected
+
+# {
+#   責務: [_collect: 計算プールの封筒を全員終わるまで集めます（主スレッドから待ちながら呼びます）]
+#   処理: [1: 実行中なら drain で封筒を取る; 2: 終わるか上限時間を超えたら抜ける; 3: 少し待って繰り返す]
+#   引数: [pool: 起動済みの計算プール]
+#   戻り値: [Dictionary: 試合IDから結果の辞書]
+# }
+func _collect(pool: LeagueMatchPool) -> Dictionary:
 	var collected: Dictionary = {}
+	var started: int = Time.get_ticks_msec()
 	while true:
 		var running: bool = pool.is_running()
 		for envelope_value: Variant in pool.drain():
 			var envelope: Dictionary = envelope_value as Dictionary
 			collected[str(envelope["fixture_id"])] = envelope["result"]
-		if not running:
+		if not running or Time.get_ticks_msec() - started > WAIT_MSEC:
 			break
 		OS.delay_msec(2)
-	pool.join_all()
 	return collected
 
-
 # {
-#   責務: [_synced_results: 観戦の演算秒の進みに合わせて、同じ入力を複数スレッドで進め、最後に最高速で完走させて結果を集めます]
+#   責務: [_synced_results: 観戦の演算秒の進みに合わせて、同じ入力を子プロセスで進め、最後に最高速で完走させて結果を集めます]
 #   処理: [1: 目標を少しずつ上げて渡す; 2: 途中で最高速へ切り替える; 3: 全員終わったら待ち合わせる]
 #   引数: [jobs: 試合の仕事の配列; workers: 並列数; limit: 刻み上限]
 #   戻り値: [Dictionary: 試合IDから結果の辞書]
@@ -308,32 +332,41 @@ func _synced_results(jobs: Array, workers: int, limit: int) -> Dictionary:
 	pool.join_all()
 	return collected
 
-
 # {
-#   責務: [_same_result: 2つの結果が検査項目で完全に一致するかを返します]
-#   処理: [1: 比べる項目を順に見る; 2: 1つでも違えばfalse]
+#   責務: [_same_result: 2つの結果が辞書の全項目で完全に一致するかを返します]
+#   処理: [1: 辞書どうしを == で比べる（小数も含めて全項目）]
 #   引数: [left: 結果; right: 結果]
 #   戻り値: [bool: 一致すればtrue]
 # }
 func _same_result(left: Dictionary, right: Dictionary) -> bool:
-	for key: String in COMPARED_KEYS:
-		if left.get(key) != right.get(key):
-			return false
-	return true
-
+	return left == right
 
 # {
-#   責務: [_check_parallel_matches_equal_sequential: 同じ試合の組を1本で順番に計算した結果と、複数スレッドで同時に計算した結果が完全に一致することを確かめます]
-#   処理: [1: 逐次で全試合を計算する; 2: 複数スレッドで同じ入力を計算する; 3: 試合ごとに検査項目を比べる]
+#   責務: [_sequential: 同じ仕事を親の中で1本ずつ逐次に計算し、識別子ごとの結果を返します（基準の値）]
+#   処理: [1: 識別子の結果が無ければ LeagueMatchSimulator.play_match を刻み上限つきで呼んで保存する（同じ試合は1回だけ計算する）; 2: 識別子をキーに辞書へ入れる]
+#   引数: [jobs: 試合の仕事の配列]
+#   戻り値: [Dictionary: 試合IDから結果の辞書]
+# }
+func _sequential(jobs: Array) -> Dictionary:
+	var results: Dictionary = {}
+	for job_value: Variant in jobs:
+		var job: Dictionary = job_value as Dictionary
+		var key: String = str(job["fixture_id"])
+		if not _sequential_cache.has(key):
+			_sequential_cache[key] = LeagueMatchSimulator.play_match(job["fixture"] as Dictionary, job["home"] as Dictionary, job["away"] as Dictionary, STEP_LIMIT, 1.0)
+		results[key] = _sequential_cache[key]
+	return results
+
+# {
+#   責務: [_check_parallel_matches_equal_sequential: 同じ試合の組を逐次で1本ずつ計算した結果と、子プロセスへ割り振って計算した結果が全項目で完全に一致することを確かめます]
+#   処理: [1: 逐次で全試合を計算する; 2: 子プロセス2本で同じ入力を計算する; 3: 試合ごとに辞書の全項目を比べる]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_parallel_matches_equal_sequential() -> void:
 	var jobs: Array[Dictionary] = _fixtures()
 	var sequential_started: int = Time.get_ticks_usec()
-	var sequential: Dictionary = {}
-	for job: Dictionary in jobs:
-		sequential[job["fixture_id"]] = LeagueMatchSimulator.play_match(job["fixture"] as Dictionary, job["home"] as Dictionary, job["away"] as Dictionary, STEP_LIMIT, 1.0)
+	var sequential: Dictionary = _sequential(jobs)
 	var sequential_seconds: float = (Time.get_ticks_usec() - sequential_started) / 1000000.0
 	var parallel_started: int = Time.get_ticks_usec()
 	var parallel: Dictionary = _full_results(jobs, 2, STEP_LIMIT)
@@ -341,75 +374,49 @@ func _check_parallel_matches_equal_sequential() -> void:
 	_expect(parallel.size() == jobs.size(), "parallel returns every match")
 	for job: Dictionary in jobs:
 		var key: String = str(job["fixture_id"])
-		_expect(parallel.has(key) and _same_result(sequential[key] as Dictionary, parallel[key] as Dictionary), "parallel equals sequential: " + key)
+		_expect(parallel.has(key) and _same_result(sequential[key] as Dictionary, parallel[key] as Dictionary), "parallel equals sequential in every field: " + key)
 	_expect((sequential.values()[0] as Dictionary).get("engine_steps", 0) > 0, "matches actually advanced")
 	_timing = {"sequential": sequential_seconds, "parallel": parallel_seconds}
 
-
 # {
-#   責務: [_check_watch_pacing_matches_sequential: 観戦の進みに合わせた計算の結果も、逐次の結果と完全に一致することを確かめます]
-#   処理: [1: 逐次の結果を使う; 2: 観戦に合わせて複数スレッドで進める; 3: 試合ごとに検査項目を比べる]
+#   責務: [_check_watch_pacing_matches_sequential: 観戦の進みに合わせた子プロセスの計算の結果も、逐次の結果と全項目で完全に一致することを確かめます]
+#   処理: [1: 逐次の結果を使う; 2: 観戦に合わせて子プロセス3本で進める; 3: 試合ごとに辞書の全項目を比べる]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_watch_pacing_matches_sequential() -> void:
 	var jobs: Array[Dictionary] = _fixtures()
-	var sequential: Dictionary = {}
-	for job: Dictionary in jobs:
-		sequential[job["fixture_id"]] = LeagueMatchSimulator.play_match(job["fixture"] as Dictionary, job["home"] as Dictionary, job["away"] as Dictionary, STEP_LIMIT, 1.0)
+	var sequential: Dictionary = _sequential(jobs)
 	var synced: Dictionary = _synced_results(jobs, 3, STEP_LIMIT)
 	_expect(synced.size() == jobs.size(), "synced returns every match")
 	for job: Dictionary in jobs:
 		var key: String = str(job["fixture_id"])
-		_expect(synced.has(key) and _same_result(sequential[key] as Dictionary, synced[key] as Dictionary), "synced equals sequential: " + key)
-
+		_expect(synced.has(key) and _same_result(sequential[key] as Dictionary, synced[key] as Dictionary), "synced equals sequential in every field: " + key)
 
 # {
-#   責務: [_check_failure_isolation: 1試合の失敗や異常な結果が他の試合を止めないことを確かめます]
-#   処理: [1: 一部が辞書でない結果・拒否を返す仕事を混ぜる; 2: 全件の封筒が届くことを確かめる; 3: 失敗の試合だけ完了扱いにならないことを確かめる]
+#   責務: [_check_crash_isolation: 1試合が何度も異常終了しても、他の試合は完了し、その試合だけが失敗として返ることを確かめます]
+#   処理: [1: 子に「P1」で異常終了させる印を渡す; 2: 4試合を計算して全件の封筒が届くか見る; 3: P1 は2回で失敗になり、他は逐次と全項目で一致することを見る; 4: 起動回数が上限内に収まるかを見る]
 #   引数: []
 #   戻り値: [void]
 # }
-func _check_failure_isolation() -> void:
-	var jobs: Array = []
-	for index: int in range(4):
-		jobs.append({"fixture_id": "F%d" % index, "label": "f%d" % index, "fixture": {"id": "F%d" % index}, "home": {}, "away": {}})
+func _check_crash_isolation() -> void:
+	var jobs: Array = _fixtures().slice(0, 4)
+	var sequential: Dictionary = _sequential(jobs)
 	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
-	pool.start_full(jobs, 2, 1.0, Callable(self, "_fake_play"), STEP_LIMIT, 1.0)
-	var collected: Dictionary = {}
-	var guard: int = 0
-	while collected.size() < jobs.size() and guard < 5000:
-		for envelope_value: Variant in pool.drain():
-			var envelope: Dictionary = envelope_value as Dictionary
-			collected[str(envelope["fixture_id"])] = envelope["result"]
-		guard += 1
-		OS.delay_msec(2)
+	pool.child_extra_args = PackedStringArray(["--crash-fixture=P1"])
+	pool.start_full(jobs, 2, 1.0, Callable(), STEP_LIMIT, 1.0)
+	var collected: Dictionary = _collect(pool)
 	pool.join_all()
-	_expect(collected.size() == jobs.size(), "every job reports even when others fail")
-	_expect((collected["F0"] as Dictionary).get("fulltime") == true, "healthy match completes")
-	_expect((collected["F1"] as Dictionary).is_empty(), "non-dictionary result is an abnormal empty result")
-	_expect((collected["F2"] as Dictionary).get("fulltime") == false, "incomplete result is not complete")
-	_expect((collected["F3"] as Dictionary).get("fulltime") == true, "healthy match after failures completes")
-
-
-# {
-#   責務: [_fake_play: 検査用の計算関数です。試合IDで正常・異常を切り替えます（計算スレッドで呼ばれます）]
-#   処理: [1: F1は辞書でない値を返す; 2: F2は未完了を返す; 3: それ以外は完了の辞書を返す]
-#   引数: [fixture: 試合辞書; home: ホーム; away: アウェイ; should_stop: 中止の確認]
-#   戻り値: [Variant: 結果の辞書、または異常な値]
-# }
-func _fake_play(fixture: Dictionary, home: Dictionary, away: Dictionary, should_stop: Callable) -> Variant:
-	var fixture_id: String = str(fixture["id"])
-	if fixture_id == "F1":
-		return 5
-	if fixture_id == "F2":
-		return {"fixture_id": fixture_id, "fulltime": false, "finish_reason": "step_limit", "failure": "検査の未完了"}
-	return {"fixture_id": fixture_id, "home_score": 1, "away_score": 0, "fulltime": true, "finish_reason": "fulltime"}
-
+	_expect(collected.size() == jobs.size(), "every job reports even when one keeps crashing")
+	var failed: Dictionary = collected.get("P1", {}) as Dictionary
+	_expect(str(failed.get("finish_reason", "")) == "crashed" and failed.get("fulltime") == false, "a match that crashes twice is reported as crashed")
+	for key: String in ["P0", "P2", "P3"]:
+		_expect(collected.has(key) and _same_result(sequential[key] as Dictionary, collected[key] as Dictionary), "other matches equal sequential after a crash: " + key)
+	_expect(pool.spawn_count() <= pool.spawn_limit(), "spawns stay within the limit after crashes")
 
 # {
-#   責務: [_check_cancel_and_join: 中止を要求した時に、計算スレッドが必ず待ち合わせられることを確かめます]
-#   処理: [1: 全長の試合を並べて起動する; 2: 少し待って中止する; 3: 全員の待ち合わせが返ることを確かめる; 4: 観戦に合わせる組も、目標が止まったまま中止できることを確かめる]
+#   責務: [_check_cancel_and_join: 中止と終了の時に子プロセスが残らず、主スレッドが50ms以上止まらないことを確かめます]
+#   処理: [1: 全長の試合を子2本で始め、準備を待つ; 2: 中止し、止まるまで pump を呼ぶ; 3: 待ち合わせて子が残らないことを見る; 4: 観戦の組も同じく確かめる; 5: 主スレッドが1回に止まった最大時間を見る]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -417,22 +424,91 @@ func _check_cancel_and_join() -> void:
 	var jobs: Array[Dictionary] = _fixtures()
 	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
 	pool.start_full(jobs, 2, 1.0, Callable(), FULL_STEP_LIMIT, 1.0)
+	var pids: Array = _wait_for_ready(pool, 2)
+	_expect(pids.size() == 2, "both children report ready before cancel")
 	OS.delay_msec(100)
-	pool.cancel()
 	var started: int = Time.get_ticks_usec()
+	pool.cancel()
+	_note_stall(started)
+	var limit_started: int = Time.get_ticks_msec()
+	while pool.is_running() and Time.get_ticks_msec() - limit_started < WAIT_MSEC:
+		var tick: int = Time.get_ticks_usec()
+		pool.drain()
+		_note_stall(tick)
+		OS.delay_msec(10)
+	_expect(not pool.is_running(), "cancel stops the pool")
+	started = Time.get_ticks_usec()
 	pool.join_all()
-	_expect(Time.get_ticks_usec() - started < 20000000, "cancelled full batch joins promptly")
+	_note_stall(started)
+	for pid_value: Variant in pids:
+		_expect(not WorkerProcess.pid_is_alive(pid_value as int), "no child survives cancel and join")
+
 	var watch_pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
 	watch_pool.start_synced(jobs, 3, 1.0, FULL_STEP_LIMIT, 1.0)
-	OS.delay_msec(50)
+	var watch_pids: Array = _wait_for_ready(watch_pool, 3)
+	_expect(watch_pids.size() == 3, "all watched children report ready before cancel")
+	started = Time.get_ticks_usec()
 	watch_pool.cancel()
+	_note_stall(started)
+	started = Time.get_ticks_usec()
 	watch_pool.join_all()
-	_expect(not watch_pool.is_running(), "cancelled synced batch has no running thread")
-
+	_note_stall(started)
+	_expect(not watch_pool.is_running(), "cancelled synced batch stops")
+	for pid_value: Variant in watch_pids:
+		_expect(not WorkerProcess.pid_is_alive(pid_value as int), "no watched child survives cancel and join")
+	print("KADOCALCIO_LEAGUE_PARALLEL_STALL: max_msec=%.1f limit_msec=%.1f" % [_stall_usec / 1000.0, STALL_LIMIT_USEC / 1000.0])
+	_expect(_stall_usec <= STALL_LIMIT_USEC, "the main thread stops at most 50 ms on cancel, drain and join")
 
 # {
-#   責務: [_report_timing: 全長の試合を1本と複数スレッドで計算した時間を、実測として出します（--measureの時だけ）]
-#   処理: [1: 全長の試合を逐次で計算して時間を測る; 2: 同じ入力を複数スレッドで計算して時間を測る; 3: 行として出す]
+#   責務: [_check_spawn_limit_falls_back: 子が準備を返さず落ち続ける時に、起動回数が上限で止まり、残りは代替で全件完了することを確かめます]
+#   処理: [1: 起動できるが直ぐ終わる実行ファイル（/bin/false）を指定する; 2: 2試合を計算する; 3: 起動回数が上限と等しく、代替の案内が出て、結果が逐次と一致することを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_spawn_limit_falls_back() -> void:
+	var jobs: Array = _fixtures().slice(0, 2)
+	var sequential: Dictionary = _sequential(jobs)
+	var pool: LeagueMatchPool = LeagueMatchPool.new(LeagueLiveBoard.new(), LeagueSyncClock.new())
+	pool.engine_path = "/bin/false"
+	pool.start_full(jobs, 2, 1.0, Callable(), STEP_LIMIT, 1.0)
+	var collected: Dictionary = _collect(pool)
+	pool.join_all()
+	_expect(pool.spawn_count() == pool.spawn_limit(), "restarts stop at the spawn limit (%d)" % pool.spawn_limit())
+	_expect(not pool.notice().is_empty(), "running out of spawns falls back with a notice")
+	_expect(collected.size() == jobs.size(), "the fallback returns every match")
+	for key: String in sequential.keys():
+		_expect(collected.has(key) and _same_result(sequential[key] as Dictionary, collected[key] as Dictionary), "fallback equals sequential in every field: " + key)
+
+# {
+#   責務: [_wait_for_ready: 子が準備完了を返すまで pump しながら待ち、起動した子のプロセス番号を返します]
+#   処理: [1: 準備完了の数が足りない間は pump して待つ; 2: 準備完了の記録からプロセス番号を集める]
+#   引数: [pool: 起動済みの計算プール; count: 待つ子の数]
+#   戻り値: [Array: プロセス番号の配列]
+# }
+func _wait_for_ready(pool: LeagueMatchPool, count: int) -> Array:
+	var started: int = Time.get_ticks_msec()
+	while pool.spawn_stats().size() < count and Time.get_ticks_msec() - started < WAIT_MSEC:
+		var tick: int = Time.get_ticks_usec()
+		pool.pump()
+		_note_stall(tick)
+		OS.delay_msec(10)
+	var pids: Array = []
+	for stat_value: Variant in pool.spawn_stats():
+		pids.append((stat_value as Dictionary)["pid"])
+	return pids
+
+# {
+#   責務: [_note_stall: 主スレッドが1回の処理で止まった時間を記録し、最大を更新します]
+#   処理: [1: 開始からの経過（マイクロ秒）を求める; 2: 最大より大きければ置き換える]
+#   引数: [started: 処理の開始時刻（マイクロ秒）]
+#   戻り値: [void]
+# }
+func _note_stall(started: int) -> void:
+	_stall_usec = maxi(_stall_usec, Time.get_ticks_usec() - started)
+
+# {
+#   責務: [_report_timing: 全長の試合を1本と子プロセスで計算した時間を、実測として出します（--measureの時だけ）]
+#   処理: [1: 全長の試合を逐次で計算して時間を測る; 2: 同じ入力を子プロセスで計算して時間を測る; 3: 行として出す]
 #   引数: []
 #   戻り値: [void]
 # }

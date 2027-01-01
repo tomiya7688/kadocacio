@@ -19,8 +19,10 @@ def test_budget_cases_match_python_formulas_with_patched_cpu_count():
     for case in cases:
         with patch("os.cpu_count", return_value=case["logical_cores"]):
             full = recommended_worker_count(
-                case["tasks"], reserve_for_ui=case["reserve_for_ui"],
-                cpu_limit_percent=case["cpu_limit"], available_memory=case["available_memory"],
+                case["tasks"],
+                reserve_for_ui=case["reserve_for_ui"],
+                cpu_limit_percent=case["cpu_limit"],
+                available_memory=case["available_memory"],
             )
         workers = limited_worker_count(full, case["cpu_limit"])
         assert case["full_budget"] == full
@@ -57,7 +59,10 @@ def test_write_fixture_writes_only_the_log_folder(tmp_path, monkeypatch):
 def test_run_league_parallel_checks_runs_the_script_with_the_fixture(tmp_path):
     # 検査の実行が参照値を作ってからGodotの検査を走らせることを確かめます。
     oracle = tmp_path / "oracle.json"
-    with patch.object(fixture, "write_fixture", return_value=oracle), patch.object(godot_runner, "run_checked", return_value=0) as checked:
+    with (
+        patch.object(fixture, "write_fixture", return_value=oracle),
+        patch.object(godot_runner, "run_checked", return_value=0) as checked,
+    ):
         status = godot_runner.run_league_parallel_checks(Path("engine"), Path("project"), 5)
     assert status == 0
     command = checked.call_args.args[0]

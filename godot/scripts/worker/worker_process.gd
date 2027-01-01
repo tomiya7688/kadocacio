@@ -14,6 +14,7 @@ var _mutex: Mutex = Mutex.new()
 var _inbox: Array = []
 var _ended: bool = false
 var _bad_lines: int = 0
+var _exited: bool = false
 
 
 # {
@@ -50,7 +51,7 @@ func _read_output() -> void:
 		var line: String = _stdio.get_line()
 		# execute_with_pipe の読取りは eof_reached が立たないため、終了済みで空行なら終わりと判定します。
 		if line.is_empty():
-			if not OS.is_process_running(pid):
+			if not _probe_running():
 				break
 			OS.delay_msec(1)
 			continue
@@ -99,12 +100,52 @@ func is_output_ended() -> bool:
 
 # {
 #   責務: [is_alive: 子のプロセスがまだ動いているかを返します]
-#   処理: [1: 番号が有効か調べる; 2: OS に問い合わせる]
+#   処理: [1: 終了を確認済みなら偽を返す（OS へ問い合わせない）; 2: OS に問い合わせる]
 #   引数: []
 #   戻り値: [bool: 動いていればtrue]
 # }
 func is_alive() -> bool:
-	return pid > 0 and OS.is_process_running(pid)
+	return _probe_running()
+
+
+# {
+#   責務: [_probe_running: 子が動いているかを調べます。回収しない方法（Linux は /proc の状態）で見るため、終了した子を回収する時のエラー表示が出ず、一度終了を確かめたら以後は調べません]
+#   処理: [1: 鍵を取る; 2: 終了済みか番号が無ければ偽; 3: 状態を調べ、終わっていれば終了済みの印を立てる]
+#   引数: []
+#   戻り値: [bool: 動いていればtrue]
+# }
+func _probe_running() -> bool:
+	_mutex.lock()
+	var running: bool = false
+	if pid > 0 and not _exited:
+		running = pid_is_alive(pid)
+		_exited = not running
+	_mutex.unlock()
+	return running
+
+
+# {
+#   責務: [pid_is_alive: 番号のプロセスが動いているかを、回収せずに調べます（試験用。Linux は /proc の状態を見ます）]
+#   処理: [1: /proc があれば状態を読み、終了済み（Z）・無い番号は偽; 2: /proc が無ければ OS に問い合わせる]
+#   引数: [value: プロセス番号]
+#   戻り値: [bool: 動いていればtrue]
+# }
+static func pid_is_alive(value: int) -> bool:
+	if value <= 0:
+		return false
+	if not DirAccess.dir_exists_absolute("/proc"):
+		return OS.is_process_running(value)
+	var stat_path: String = "/proc/%d/stat" % value
+	if not FileAccess.file_exists(stat_path):
+		return false
+	# /proc のファイルは長さが 0 と表示されるため、長さで読むと空になります。決まった大きさを読みます。
+	var stat_file: FileAccess = FileAccess.open(stat_path, FileAccess.READ)
+	if stat_file == null:
+		return false
+	var text: String = stat_file.get_buffer(512).get_string_from_utf8()
+	stat_file.close()
+	var after_name: int = text.rfind(")")
+	return after_name >= 0 and text.length() > after_name + 2 and text.substr(after_name + 2, 1) != "Z"
 
 
 # {

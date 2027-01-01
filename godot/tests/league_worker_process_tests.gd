@@ -51,17 +51,12 @@ func _expect(condition: Variant, label: String) -> void:
 func _run() -> void:
 	_teams = _load_teams()
 	_expect(_teams.size() == MATCH_FILES.size(), "public teams load")
-	print("WPT start _check_protocol")
 	_check_protocol()
-	print("WPT start _check_child_exits_when_parent_dies")
+	_check_float_round_trip()
 	_check_child_exits_when_parent_dies()
-	print("WPT start _check_equal_across_process_counts")
 	_check_equal_across_process_counts()
-	print("WPT start _check_cancel_and_join")
 	_check_cancel_and_join()
-	print("WPT start _check_crash_recovery")
 	_check_crash_recovery()
-	print("WPT start _check_launch_failure_falls_back")
 	_check_launch_failure_falls_back()
 	print("KADOCALCIO_LEAGUE_WORKER_PROCESS_TESTS: passed=%d failed=%d" % [_assertions - _failures, _failures])
 	quit(0 if _failures == 0 else 1)
@@ -166,6 +161,27 @@ func _check_protocol() -> void:
 
 
 # {
+#   責務: [_check_float_round_trip: 小数2万個を1行の往復で送ったとき、1ビットも変わらないことを確かめます]
+#   処理: [1: 乱数（固定の種）で2万個の小数を作る; 2: 1件ずつ encode_line と decode_line で往復させる; 3: 型と値が完全に同じかを数え、0件であることを見る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_float_round_trip() -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 20260101
+	var mismatches: int = 0
+	for index: int in range(20000):
+		var value: float = float(rng.randi_range(0, 9999999)) / 100000.0 + rng.randf() * 0.000001
+		var line: String = WorkerProtocol.encode_line("float", value).trim_suffix("\n")
+		var back: Dictionary = WorkerProtocol.decode_line(line)
+		if back.is_empty() or typeof(back["payload"]) != TYPE_FLOAT or (back["payload"] as float) != value:
+			mismatches += 1
+	_expect(mismatches == 0, "20000 floats round trip exactly (mismatches=%d)" % mismatches)
+	var exact: Dictionary = WorkerProtocol.decode_line(WorkerProtocol.encode_line("float", 11.950000000000035).trim_suffix("\n"))
+	_expect(not exact.is_empty() and (exact["payload"] as float) == 11.950000000000035, "the one-bit case 11.950000000000035 keeps its last bit")
+
+
+# {
 #   責務: [_check_child_exits_when_parent_dies: 親の標準入力が閉じた子プロセスが自分で終わることを確かめます]
 #   処理: [1: 標準入力を /dev/null にして子を起動する; 2: 一定時間内に終わるかを見る; 3: 後始末する]
 #   引数: []
@@ -187,20 +203,34 @@ func _check_child_exits_when_parent_dies() -> void:
 
 
 # {
-#   責務: [_check_equal_across_process_counts: 1・2・3プロセスの結果が完全に一致することを確かめます]
-#   処理: [1: 1プロセスで基準の結果を作る; 2: 2プロセスと3プロセスで同じ仕事を計算して比べる]
+#   責務: [_check_equal_across_process_counts: 逐次（本体で1本ずつ計算）と1・2・3プロセスの結果が、辞書の全項目で完全に一致することを確かめます]
+#   処理: [1: 逐次で基準の結果を作る; 2: 1プロセスで同じ仕事を計算して基準と比べる; 3: 2プロセスと3プロセスでも同じく比べる]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_equal_across_process_counts() -> void:
 	var jobs: Array = _jobs(4)
-	var baseline: Dictionary = _collect(_new_pool(), jobs, 1, STEP_LIMIT)
-	_expect(baseline.size() == jobs.size(), "one process returns every match")
-	for workers: int in [2, 3]:
+	var sequential: Dictionary = _sequential(jobs)
+	_expect(sequential.size() == jobs.size(), "sequential returns every match")
+	for workers: int in [1, 2, 3]:
 		var got: Dictionary = _collect(_new_pool(), jobs, workers, STEP_LIMIT)
 		_expect(got.size() == jobs.size(), "%d processes return every match" % workers)
-		for key: Variant in baseline.keys():
-			_expect(got.has(key) and _same(baseline[key] as Dictionary, got[key] as Dictionary), "%d processes equal one process: %s" % [workers, str(key)])
+		for key: Variant in sequential.keys():
+			_expect(got.has(key) and (got[key] as Dictionary) == (sequential[key] as Dictionary), "%d processes equal sequential in every field: %s" % [workers, str(key)])
+
+
+# {
+#   責務: [_sequential: 同じ仕事を親の中で1本ずつ計算し、識別子ごとの結果を返します（基準の値）]
+#   処理: [1: 仕事ごとに LeagueMatchSimulator.play_match を刻み上限つきで呼ぶ; 2: 識別子をキーに辞書へ入れる]
+#   引数: [jobs: 仕事の配列]
+#   戻り値: [Dictionary: 識別子から結果の辞書]
+# }
+func _sequential(jobs: Array) -> Dictionary:
+	var results: Dictionary = {}
+	for job_value: Variant in jobs:
+		var job: Dictionary = job_value as Dictionary
+		results[str(job["fixture_id"])] = LeagueMatchSimulator.play_match(job["fixture"] as Dictionary, job["home"] as Dictionary, job["away"] as Dictionary, STEP_LIMIT, 1.0)
+	return results
 
 
 # {
@@ -229,7 +259,7 @@ func _check_cancel_and_join() -> void:
 	_expect(not pool.is_running(), "cancel stops the pool")
 	pool.join_all()
 	for pid_value: Variant in pids:
-		_expect(not OS.is_process_running(pid_value as int), "no child survives cancel and join")
+		_expect(not WorkerProcess.pid_is_alive(pid_value as int), "no child survives cancel and join")
 
 
 # {
@@ -273,8 +303,4 @@ func _check_launch_failure_falls_back() -> void:
 	_expect(not pool.notice().is_empty(), "fallback leaves a notice")
 	for key: Variant in baseline.keys():
 		var same: bool = got.has(key) and _same(baseline[key] as Dictionary, got[key] as Dictionary)
-		if not same and got.has(key):
-			for item: String in COMPARED_KEYS:
-				if (baseline[key] as Dictionary).get(item) != (got[key] as Dictionary).get(item):
-					print("WPT diff %s %s base=%s fb=%s" % [str(key), item, str((baseline[key] as Dictionary).get(item)), str((got[key] as Dictionary).get(item))])
 		_expect(same, "fallback equals processes: %s" % str(key))
