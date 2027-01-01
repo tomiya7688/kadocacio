@@ -431,6 +431,19 @@ func toggle_other_matches() -> void:
 
 
 # {
+#   責務: [close_on_escape: Escで閉じるもの（開いている他会場の速報）があれば閉じます。bootstrapのEsc処理から呼ばれます]
+#   処理: [1: 速報を開いていなければfalseを返す; 2: 開いていれば閉じてtrueを返す]
+#   引数: []
+#   戻り値: [bool: 閉じたらtrue（設定は開きません）]
+# }
+func close_on_escape() -> bool:
+	if other_matches == null or not other_matches.visible:
+		return false
+	other_matches.visible = false
+	return true
+
+
+# {
 #   責務: [_other_matches_key: 速報を開いている間のキーを扱います（閉じる・スクロール）]
 #   処理: [1: OかEscなら閉じる; 2: 矢印・ページ・HomeとEndなら行を動かす; 3: それ以外は扱わない]
 #   引数: [key: 押されたキー]

@@ -292,16 +292,23 @@ func stop_batch() -> void:
 
 # {
 #   責務: [open_progress: 読み込んだ状態を進める画面の状態を作ります]
-#   処理: [1: 保存先を現在のファイルに合わせます（後の作成失敗などで別の枠を指すことがあるためです）; 2: 裏の計算を一つに保つため共有の計算を作るか再利用する; 3: 同じ置き場と状態でセッションを作る]
+#   処理: [1: 保存先を現在のファイルに合わせます（後の作成失敗などで別の枠を指すことがあるためです）; 2: 裏の計算を一つに保つため共有の計算を作るか再利用する; 3: 同じ置き場と状態でセッションを作る; 4: 同じ状態の前の進行から保存の失敗と、失敗した試合の文を引き継ぐ]
 #   引数: []
 #   戻り値: [LeagueProgressSession: 進行の状態（current_stateがある時だけ呼びます）]
+#   補足: [前の進行が別のセーブの状態なら引き継ぎません。保存の失敗は次の保存が成功すると空になります]
 # }
 func open_progress() -> LeagueProgressSession:
 	store.save_path = store.save_dir.path_join(current_file)
 	if batch == null:
 		batch = LeagueMatchBatch.new(current_state, Callable())
+	var previous: LeagueProgressSession = _active_progress
 	# 裏の計算の記録先を、この進行の状態に向けます。記録先は参照を保つため_active_progressに持ちます。
 	_active_progress = LeagueProgressSession.new(store, current_state, batch)
+	if previous != null and previous.state == current_state:
+		# 観戦中に開き直しても、保存の失敗と裏の計算の失敗の文を消さないように引き継ぎます。
+		_active_progress.save_error = previous.save_error
+		if not batch.failures().is_empty():
+			_active_progress.message = batch.summary
 	return _active_progress
 
 
