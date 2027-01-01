@@ -14,6 +14,30 @@ AI_MARKER = "KADOCALCIO_AI_EVALUATOR_CLI"
 REPRO_MARKER = "KADOCALCIO_MATCH_REPRO_CLI"
 LEAGUE_SCRIPT = "res://scripts/evaluator/league_evaluator_cli.gd"
 LEAGUE_MARKER = "KADOCALCIO_LEAGUE_EVALUATOR_CLI"
+STRESS_SCRIPT = "res://scripts/evaluator/league_stress_cli.gd"
+STRESS_MARKER = "KADOCALCIO_LEAGUE_STRESS_CLI"
+STRESS_PAYLOAD_KEYS = frozenset({"status", "command", "summary", "warnings", "errors", "artifacts"})
+STRESS_SUMMARY_KEYS = frozenset(
+    {
+        "measurement_limit_reached",
+        "configured_matches",
+        "configured_speed",
+        "legacy_visible_update",
+        "elapsed_seconds",
+        "played_matches",
+        "rendered_matches",
+        "headless_matches",
+        "unplayed_matches",
+        "worker_results",
+        "errors",
+        "rendered_score",
+        "playing_frame_interval",
+        "postmatch_frame_interval",
+        "draw_time",
+        "match_update_time",
+        "league_poll_time",
+    }
+)
 CLI_CHECK_COUNT = 10
 TEAM_HOME = "熊本"
 TEAM_AWAY = "多摩"
@@ -337,3 +361,72 @@ def _incomplete_rows(folder: Path) -> list[dict]:
         if row.get("event") == "match_incomplete_after_retry"
     ]
     return sorted(cleaned, key=lambda row: str(row.get("fixture_id", "")))
+
+
+# {
+#   責務: [run_league_stress_cli_checks: 負荷試験CLIを実プロセスで起動し、dry-runの計画・数字でない引数の誤り・既存の--outputの保護を確かめます]
+#   処理: [1: dry-runで計画の項目（90試合の設定）を照合する; 2: 数字でない --matches を終了コード2と分類名で照合する; 3: 既存の --output を終了コード2で拒否し、中身を変えないことを照合する]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
+#   戻り値: [int: 失敗の件数（0なら成功）]
+#   副作用: [一時フォルダへ既存の出力の見本を書きます。負荷試験の画面は開きません]
+# }
+def run_league_stress_cli_checks(engine: Path, project: Path, timeout: float) -> int:
+    failures = 0
+    with tempfile.TemporaryDirectory(prefix="league-stress-cli-") as folder:
+        root = Path(folder)
+        code, out, _ = _run(engine, project, timeout, STRESS_SCRIPT, ["--dry-run", "--json"])
+        summary = _json_from_output(out).get("summary", {}) if code == 0 else {}
+        failures += _expect_case(
+            "dry-run",
+            code,
+            0,
+            summary.get("dry_run") is True and summary.get("matches") == 90,
+            "",
+            STRESS_MARKER,
+        )
+        code, out, _ = _run(engine, project, timeout, STRESS_SCRIPT, ["--matches", "x", "--json"])
+        issues = _json_from_output(out).get("errors", []) if code == 2 else []
+        failures += _expect_case(
+            "数字でない --matches",
+            code,
+            2,
+            bool(issues) and issues[0].get("rule") == "invalid-value",
+            "",
+            STRESS_MARKER,
+        )
+        output = root / "result.json"
+        output.write_text("既存", encoding="utf-8")
+        code, _, _ = _run(engine, project, timeout, STRESS_SCRIPT, ["--dry-run", "--output", str(output), "--json"])
+        failures += _expect_case(
+            "既存の --output を上書きしない",
+            code,
+            2,
+            output.read_text(encoding="utf-8") == "既存",
+            "",
+            STRESS_MARKER,
+        )
+    print(f"{STRESS_MARKER}: 3件の起動の照合、失敗{failures}件")
+    return 1 if failures else 0
+
+
+# {
+#   責務: [_check_stress_headless_run: 2試合・--seconds 8 の実行で終了コード4と結果の項目がそろうことを確かめます（画面の計測の検証が済むまで run_league_stress_cli_checks からは呼びません）]
+#   処理: [1: 2試合・8秒の実行を一度起動する（_run が --headless を付ける）; 2: 終了コード4を照合する; 3: 結果の項目（payload と summary の項目）がそろうかを照合する]
+#   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
+#   戻り値: [int: 失敗の件数（0なら成功）]
+#   副作用: [Godotを一度起動します。保存先は指定しません]
+# }
+def _check_stress_headless_run(engine: Path, project: Path, timeout: float) -> int:
+    code, out, _ = _run(engine, project, timeout, STRESS_SCRIPT, ["--matches", "2", "--seconds", "8", "--json"])
+    payload = _json_from_output(out) if code == 4 else {}
+    summary = payload.get("summary", {})
+    failures = _expect_case(
+        "2試合の実行（子）",
+        code,
+        4,
+        STRESS_PAYLOAD_KEYS <= set(payload) and STRESS_SUMMARY_KEYS <= set(summary),
+        "",
+        STRESS_MARKER,
+    )
+    print(f"{STRESS_MARKER}: 1件の実行の照合、失敗{failures}件")
+    return 1 if failures else 0

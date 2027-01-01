@@ -1,6 +1,6 @@
 # {
 #   責務: [LeagueMatchBatch: 渡された試合を裏の複数スレッドで計算し、完了した順に記録・中止・失敗の集計を主スレッドで受け持ちます]
-#   フィールド: [play: 計算関数（空なら実際の試合計算）; step_limit: 実際の試合計算の刻み上限; total: 今回の試合数; completed: 処理し終えた試合数; cancelling: 中止の待ち中か; summary: 直近の計算の結果の文; cpu_limit_percent: CPU上限の割合; simulation_mode: 裏試合のモード; worker_count: 直近に起動した並列数; duty_cycle: 1スレッドの稼働割合; watching: 観戦に合わせて進めているか; _state: 進行中の状態（主スレッドだけが読み書きします）; _on_result: 完了した結果と今回の試合IDの集合を受けて記録する関数; _ids: 今回の試合IDの集合; _pool: 計算スレッドの組（計算中だけ持ちます）; _clock: 観戦の目標の時計; _board: 速報の箱; _failures: 失敗の説明; _recorded: 今回記録した試合数; _cancelled: 直近の計算が中止されたか; _last_statuses: 計算が終わった時の速報の複製（計算中は持ちません）; _wanted_cpu: 計算中に受けたCPU上限の希望（次の計算の最初に適用）; _wanted_mode: 計算中に受けたモードの希望; _has_wanted: 希望が残っているか]
+#   フィールド: [play: 計算関数（空なら実際の試合計算）; step_limit: 実際の試合計算の刻み上限; total: 今回の試合数; completed: 処理し終えた試合数; cancelling: 中止の待ち中か; summary: 直近の計算の結果の文; cpu_limit_percent: CPU上限の割合; simulation_mode: 裏試合のモード; worker_count: 直近に起動した並列数; duty_cycle: 1スレッドの稼働割合; watching: 観戦に合わせて進めているか; _state: 進行中の状態（主スレッドだけが読み書きします）; _on_result: 完了した結果と今回の試合IDの集合を受けて記録する関数; _ids: 今回の試合IDの集合; _pool: 計算スレッドの組（計算中だけ持ちます）; _clock: 観戦の目標の時計; _board: 速報の箱; _failures: 失敗の説明; _recorded: 今回記録した試合数; _cancelled: 直近の計算が中止されたか; _last_statuses: 計算が終わった時の速報の複製（計算中は持ちません）; _last_spawn_stats: 計算が終わった時の子ごとの起動記録の複製（計算中は持ちません）; _wanted_cpu: 計算中に受けたCPU上限の希望（次の計算の最初に適用）; _wanted_mode: 計算中に受けたモードの希望; _has_wanted: 希望が残っているか]
 #   補足: [状態の書換えと保存は_on_resultの呼出し先が行います。計算スレッドは状態へ触れません]
 # }
 class_name LeagueMatchBatch
@@ -32,6 +32,7 @@ var _recorded: int = 0
 var _notice: String = ""
 var _cancelled: bool = false
 var _last_statuses: Array = []
+var _last_spawn_stats: Array = []
 var _wanted_cpu: int = 100
 var _wanted_mode: String = LeagueSimulationMode.DEFAULT_MODE
 var _has_wanted: bool = false
@@ -128,6 +129,7 @@ func _begin(fixtures: Array, keep_id: String, synced: bool) -> void:
 	if is_busy():
 		return
 	_last_statuses = []
+	_last_spawn_stats = []
 	if _has_wanted:
 		cpu_limit_percent = _wanted_cpu
 		simulation_mode = _wanted_mode
@@ -232,6 +234,7 @@ func poll() -> bool:
 		_pool.join_all()
 		_notice = _pool.notice()
 		_last_statuses = _pool.board().statuses()
+		_last_spawn_stats = _pool.spawn_stats()
 		_pool = null
 		_clock = null
 		_finish()
@@ -254,6 +257,7 @@ func shutdown() -> void:
 		_apply(envelope_value as Dictionary)
 	_notice = _pool.notice()
 	_last_statuses = _pool.board().statuses()
+	_last_spawn_stats = _pool.spawn_stats()
 	_pool = null
 	_clock = null
 	_finish()
@@ -308,6 +312,19 @@ func live_statuses() -> Array:
 	if _pool != null:
 		return _pool.board().statuses()
 	return _last_statuses.duplicate(true)
+
+
+# {
+#   責務: [spawn_stats: 計算用の子プロセスごとの準備完了までの時間と常駐メモリを、読み取り専用の複製で返します（負荷測定の実測用）]
+#   処理: [1: 計算中ならプールの記録の複製を返す; 2: 計算が終わっていれば終わった時の記録の複製を返す]
+#   引数: []
+#   戻り値: [Array: {"ready_msec", "rss_kb"} の辞書の配列]
+#   補足: [計算の状態は変えません。次の計算が始まるまで終わった時の記録を残します]
+# }
+func spawn_stats() -> Array:
+	if _pool != null:
+		return _pool.spawn_stats()
+	return _last_spawn_stats.duplicate(true)
 
 
 # {

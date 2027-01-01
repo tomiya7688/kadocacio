@@ -431,12 +431,6 @@ func _send_targets() -> void:
 
 
 # {
-#   責務: [_start_fallback: 残りの仕事を1本のスレッドの代替で計算させます（子を起こせない時の最後の手段）]
-#   処理: [1: 待ち行列の残りを取り出す; 2: 代替を作って始める; 3: 代替へ落ちた旨を記録する]
-#   引数: [play: 試験用の計算関数（空なら実際の計算）]
-#   戻り値: [void]
-# }
-# {
 #   責務: [_gated_play: 試験用の計算関数を、表の試合が終わって最高速になるまで動かしません（子プロセスの計算が表の試合の進みに従うことの試験用の置き換えです）]
 #   処理: [1: 時計が最高速になるまで待つ; 2: 中止されたら未完了の結果を返す; 3: 許されたら試験用の計算関数へ渡す]
 #   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; should_stop: 中止の確認]
@@ -450,6 +444,12 @@ func _gated_play(fixture: Dictionary, home: Dictionary, away: Dictionary, should
 	return _test_play.call(fixture, home, away, should_stop) as Dictionary
 
 
+# {
+#   責務: [_start_fallback: 残りの仕事を1本のスレッドの代替で計算させます（子を起こせない時の最後の手段）]
+#   処理: [1: 待ち行列の残りを取り出す; 2: 代替を作って始める; 3: 代替へ落ちた旨を記録する]
+#   引数: [play: 試験用の計算関数（空なら実際の計算）]
+#   戻り値: [void]
+# }
 func _start_fallback(play: Callable) -> void:
 	var jobs: Array = _control.take_all()
 	_fallback = LeagueMatchFallback.new(_control)
