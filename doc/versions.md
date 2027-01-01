@@ -22,6 +22,438 @@ ver num.num.num
 
 ---
 
+ver 0.7.148
+
+Godotでチームチューナー・観客席と審判・試合中の操作を使えるようにし、試合計算を速くしました
+
+追加したファイル
+
+- doc/Godotチームチューナー.md
+
+  チームチューナーの設計書
+
+- godot/scripts/app/match_view/match_abort_dialog.gd
+
+  試合を途中でやめる前に、続けるか中断するかを尋ねる確認欄を出します（試合は進めません）
+
+- godot/scripts/app/match_view/match_box_batch.gd
+
+  同じ材質の箱を1つのメッシュにまとめ、描画呼出しを1回にします（観客席の建物の部品で使います）
+
+- godot/scripts/app/match_view/match_crowd_view.gd
+
+  観客席の観客とレア観客を3Dの部品として作り、歓声の揺れを時間だけで動かします
+
+- godot/scripts/app/match_view/match_key_router.gd
+
+  試合画面のキー入力と選手一覧の開閉を、各操作へ振り分けます（試合の演算はしません）
+
+- godot/scripts/app/match_view/match_lighting.gd
+
+  試合場の照明（太陽の影・環境光・スタンドの投光器）を作ります
+
+- godot/scripts/app/match_view/match_limb_mesh.gd
+
+  腕・脚の単位の箱を、模様の画素が長さ方向（付け根が上）に並び、見る人から見て読める向きに貼られるメッシュとして作ります
+
+- godot/scripts/app/match_view/match_rare_sprites.gd
+
+  レア観客の画像（assets/の鉢巻きの画像）を実行時に読み、透過の外側を切って板（ビルボード）の部品にします
+
+- godot/scripts/app/match_view/match_referee_node.gd
+
+  審判1人（黄色の胴・黒い短パン・脚・腕・頭・地面の影）と頭上のカードの3D部品を持ち、読み取り値の位置・歩き・カードを反映します
+
+- godot/scripts/app/match_view/match_skip_runner.gd
+
+  残りの試合を通常再生と同じ固定刻みのSTEPだけで、1フレームの時間の上限つきに進めて試合終了まで運びます（描画はしません）
+
+- godot/scripts/app/match_view/match_stand_builder.gd
+
+  ピッチの奥の観客席（段・座席の背・屋根・支柱）と両端の段（手すり付き）の3D部品を組み立てます
+
+- godot/scripts/app/match_view/match_stand_layout.gd
+
+  観客席の座標（Python版の座席格子）を、ピッチを囲むスタンドの3D位置へ写す計算をまとめます
+
+- godot/scripts/app/match_view/match_uniform_pattern.gd
+
+  チームの部位（胸・左腕・右腕・左脚・右脚）の画素模様を、試合の色で解いた材質にします（チームごとに部位ごとに1つ作り、選手で共有します）
+
+- godot/scripts/app/team_editor/team_editor_tuner.gd
+
+  チューナー画面の状態と設定・選択の操作を、Nodeを使わずに持ちます。表示は持たず、案内文と状態だけを渡します
+
+- godot/scripts/app/team_editor/team_editor_tuner_flow.gd
+
+  チューナーの開始・中止・毎フレームの進行・結果の適用と取消し・基準値への自動調整を、Python版の手順と同じ順に行います
+
+- godot/scripts/app/team_editor/team_editor_tuner_opponents.gd
+
+  対戦相手の候補を複数選択の一覧にし、重み・分類・重点か予備かを各行に添えて表示します
+
+- godot/scripts/app/team_editor/team_editor_tuner_panel.gd
+
+  チームチューナーの画面を組み立て、表示対象・分野カード・単体の選手・試合の欄を並べます
+
+- godot/scripts/app/team_editor/team_editor_tuner_run.gd
+
+  チューナーの探索を画面の毎フレームの予算の内で進め、候補の仕事と結果の受け渡しを受け持ちます
+
+- godot/scripts/app/team_editor/team_editor_tuner_run_panel.gd
+
+  試合シミュレーションの設定（時間・終了・裏能力・評価）、相手の選択、開始と中止、進み具合、適用と取消しを右の欄に表示します
+
+- godot/scripts/app/team_editor/team_editor_tuner_targets.gd
+
+  分野ごとのカードを並べ、基準値の入力・ランク指定・平均と評価を表示します
+
+- godot/scripts/app/team_editor/team_editor_tuner_workers.gd
+
+  ヘッドレス試合を同時に動かす数を、Python版（TeamTunerSessionの並列数）と同じ式で決めます
+
+- godot/scripts/tuner/team_adjust_outcome.gd
+
+  自動調整の結果（変更件数・基準値・調整前後の要約）を値として表します
+
+- godot/scripts/tuner/team_adjust_request.gd
+
+  チームの能力値の自動調整の依頼条件を値として表します（画面とCLIで共有します）
+
+- godot/scripts/tuner/team_adjust_service.gd
+
+  能力値の自動調整を画面に依存せず行い、チームの調整設定を読み書きします
+
+- godot/scripts/tuner/team_tuner_adjust.gd
+
+  分野ごとの能力値の自動調整・分野の平均と順位の集計を行います
+
+- godot/scripts/tuner/team_tuner_cli.gd
+
+  コマンドラインの引数を読み、チューナーを実行して出力JSONを書き、終了コードでプロセスを終えます
+
+- godot/scripts/tuner/team_tuner_cli_input.gd
+
+  CLIの入力JSONと、そこから指定されたチームファイルを読んで検証し、実行の設定へ変換します
+
+- godot/scripts/tuner/team_tuner_cli_run.gd
+
+  読み込んだ設定でチューナーを動かし、出力の辞書と終了コードを作ります
+
+- godot/scripts/tuner/team_tuner_distribution.gd
+
+  能力値の配分の変異・平均の固定・カテゴリ内の正規化を行います
+
+- godot/scripts/tuner/team_tuner_field.gd
+
+  選手1人・能力1項目について、役割・タイプから配分の向き（係数）を求めます
+
+- godot/scripts/tuner/team_tuner_match_runner.gd
+
+  探索の候補1件・相手1チーム・会場1つの試合を、描画なしで刻み上限まで進めて採点します（Python _simulate_tuner_job の1試合分）
+
+- godot/scripts/tuner/team_tuner_parallel_driver.gd
+
+  探索の候補ごとの仕事を裏のプールへ渡し、主スレッドのpollで結果を集めて探索を終わりまで進めます
+
+- godot/scripts/tuner/team_tuner_scoring.gd
+
+  試合の観測から相手の重み（偵察）と候補の採点を計算します
+
+- godot/scripts/tuner/team_tuner_session.gd
+
+  候補の生成・相手の重みの校正・採点・収束・最良案の保持を、候補単位の流れとして進めます
+
+- godot/scripts/tuner/team_tuner_weights.gd
+
+  チューナーが能力配分の向きに使う役割別・タイプ別の係数表を保持します
+
+- godot/scripts/tuner/team_tuner_worker_pool.gd
+
+  探索の評価の仕事を、同時実行数を上限に裏のスレッドで実行し、主スレッドのpollで結果を受け取ります
+
+- godot/tests/match_operation_layout_tests.gd
+
+  試合中の操作の画面（通常の試合・中断の確認・スキップ中・試合終了）が4つの画面サイズで重ならず、指定があれば撮影もします
+
+- godot/tests/match_operation_tests.gd
+
+  試合中の操作（スキップと通常再生の一致、1フレームの上限、中断の確認、キー、選択の保持、再戦）を、公開チームと実エンジンで検査します
+
+- godot/tests/match_stand_tests.gd
+
+  観客席の3D配置（座席の写し、レア観客の除外、観客の部品数、照明の設定）を実Godotで検査します
+
+- godot/tests/match_visual_tests.gd
+
+  審判の3D部品・胸の模様・レア観客の画像・スタンドの描画呼出しと、描画が試合の状態を変えないことを実Godotで検査します
+
+- godot/tests/run_team_tuner_checks.gd
+
+  チューナーの純粋計算・採点・調整サービス・探索の流れを、Python参照fixtureと実エンジンで照合します
+
+- godot/tests/run_team_tuner_runtime_checks.gd
+
+  実試合の評価・裏の実行・中止の確かめを、実エンジンの試合で行います
+
+- godot/tests/team_tuner_parallel_screen_tests.gd
+
+  実試合の評価を画面から動かす検査（中止・閉じる操作を含む）
+
+- godot/tests/team_tuner_screen_tests.gd
+
+  チューナー画面の検査
+
+- scripts/tools/godot_team_tuner_fixture.py
+
+  Python版のチューナーから照合用データを作る道具
+
+- tests/test_godot_team_tuner.py
+
+  照合用データの道具の検査
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  観客席・審判・模様・照明・試合中の操作の節を追加
+
+- godot/data/team_editor_contract.json
+
+  チューナーの画面が使う選択肢を追加
+
+- godot/scripts/app/bootstrap.gd
+
+  試合中の中断・再戦と、チューナーの終了処理を画面の切替へつなぐ
+
+- godot/scripts/app/match_test_view.gd
+
+  試合テストから再戦できるようにした
+
+- godot/scripts/app/match_view/match_frame.gd
+
+  審判とカードの表示値を追加
+
+- godot/scripts/app/match_view/match_frame_reader.gd
+
+  審判とカードの状態を読む
+
+- godot/scripts/app/match_view/match_hud.gd
+
+  スキップ・中断・再戦の操作と進み具合を追加
+
+- godot/scripts/app/match_view/match_meshes.gd
+
+  観客席と模様の部品で使う形と材質を追加
+
+- godot/scripts/app/match_view/match_player_node.gd
+
+  胸・腕・脚の模様を表示
+
+- godot/scripts/app/match_view/match_stage.gd
+
+  観客席・観客・照明・審判を配置
+
+- godot/scripts/app/match_view/match_team_colors.gd
+
+  部位ごとの模様の色を返す
+
+- godot/scripts/app/match_view/match_view.gd
+
+  キー操作・スキップ・中断の確認・再戦を追加
+
+- godot/scripts/app/match_view/match_view_session.gd
+
+  同じ条件での再戦を作れるようにした
+
+- godot/scripts/app/settings_overlay.gd
+
+  試合中の操作に合わせて設定画面の開閉を調整
+
+- godot/scripts/app/team_editor/team_editor_session.gd
+
+  チューナーの結果を編集中のチームへ反映
+
+- godot/scripts/app/team_editor/team_editor_view.gd
+
+  チューナーの画面を追加
+
+- godot/scripts/app/team_picker.gd
+
+  選んだチームを保持する
+
+- godot/scripts/core/observed_match_random.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/core/stat_scale.gd
+
+  チューナーで使う値の換算を追加
+
+- godot/scripts/match/aerial_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/ball_contact_query.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/ball_contact_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/ball_possession_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/carry_skill_rules.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/clear_release_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/corner_phase_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/defensive_action_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/dynamic_state_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/foul_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/intelligence_rules.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/jump_rules.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/keeper_contact_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/keeper_distribution_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/keeper_save_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/manager_ai_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/match_team_forecast.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/movement_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/off_ball_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/owner_decision_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/pass_decision_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/pass_release_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/player_body_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/player_contact_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/player_state.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/positioning_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/set_piece_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/shot_release_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/tackle_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/team_state.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/scripts/match/throw_in_system.gd
+
+  試合計算の高速化（結果は変えない）
+
+- godot/tests/league_auto_tests.gd
+
+  試合中の操作の追加に合わせた検査
+
+- godot/tests/league_progress_screen_tests.gd
+
+  試合中の操作の追加に合わせた検査
+
+- scripts/tools/godot_runner.py
+
+  観客席・見た目・試合中の操作・チューナーの検査を追加
+
+- scripts/tools/godot_team_editor_contract.py
+
+  チューナーの画面が使う選択肢をPython版から書き出す
+
+- tests/test_godot_runner.py
+
+  追加した検査の登録を確認
+
+- AGENTS.md
+
+  チューナーのGodot版の場所を対応表へ追加
+
+- doc/Godot移行.md
+
+  #135・#140・#142の進捗を追加
+
+- doc/versions.md
+
+  本バージョンの記録を追加
+
+- doc/クラス一覧.md
+
+  追加したクラスの説明を追加
+
+- godot/README.md
+
+  画面の適用範囲を更新
+
 ver 0.7.147
 
 Godotでリーグ・トーナメント・試合日・テンプレートを編集できるようにしました
