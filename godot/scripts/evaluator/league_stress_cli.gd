@@ -255,20 +255,19 @@ static func _message_for(code: int) -> String:
 
 # {
 #   責務: [_write_output: 結果を --output へ書き、書けなければ終了コードを3にします]
-#   処理: [1: 既存のファイルを --overwrite の時だけ消す; 2: 結果の報告を足してJSONを書く; 3: 失敗なら報告を外し、終了コードを3にして理由を一件足す; 4: 変更の件数を合わせる]
+#   処理: [1: 結果の報告を足してJSONの文字列を作る; 2: --overwrite の時は置き換え、そうでなければ新規に書く; 3: 失敗なら報告を外し、終了コードを3にして理由を一件足す; 4: 変更の件数を合わせる]
 #   引数: [result: 結果の辞書]
 #   戻り値: [Dictionary: 書いた後の結果]
-#   副作用: [--output のファイルを書きます（既存は --overwrite の時だけ置き換えます）]
+#   副作用: [--output のファイルを書きます（--overwrite の時は一時ファイルから置き換え、失敗時は既存の中身を残します）]
 #   エラー: [書込みの失敗は分類 output-write-failed の一件のエラーにします]
 # }
 func _write_output(result: Dictionary) -> Dictionary:
 	var payload: Dictionary = result["payload"] as Dictionary
 	var artifacts: Array = payload["artifacts"] as Array
 	var report: Dictionary = {"path": _output, "action": "report"}
-	if _overwrite and FileAccess.file_exists(_output):
-		DirAccess.remove_absolute(_output)
 	artifacts.append(report)
-	var error: Error = CliOutputFiles.write_new(_output, JSON.stringify(payload, "  "))
+	var text: String = JSON.stringify(payload, "  ")
+	var error: Error = CliOutputFiles.replace(_output, text) if _overwrite else CliOutputFiles.write_new(_output, text)
 	if error != OK:
 		artifacts.erase(report)
 		result["exit_code"] = CliExitCode.EXECUTION

@@ -30,7 +30,7 @@ func run(kind: String) -> int:
 	_reader = Thread.new()
 	_reader.start(_read_input)
 	_write_stderr_noise(WorkerLaunch.child_option("stderr-noise").to_int())
-	_write("ready", {"pid": OS.get_process_id(), "rss_kb": _rss_kb()})
+	_write("ready", {"pid": OS.get_process_id(), "rss_kb": ProcessMemory.rss_kb()})
 	var crash_file: String = WorkerLaunch.child_option("crash-once-file")
 	var crash_fixture: String = WorkerLaunch.child_option("crash-fixture")
 	var finishing: bool = false
@@ -160,20 +160,3 @@ func _crash_once(path: String) -> bool:
 		return false
 	DirAccess.remove_absolute(path)
 	return true
-
-
-# {
-#   責務: [_rss_kb: このプロセスの常駐メモリ（VmRSS、KB）を /proc から読みます（Linux以外は0）]
-#   処理: [1: cat で /proc/自分のpid/status を読む; 2: VmRSS の行の数字を取り出す]
-#   引数: []
-#   戻り値: [int: KB。読めない時は0]
-# }
-func _rss_kb() -> int:
-	var output: Array = []
-	OS.execute("cat", ["/proc/%d/status" % OS.get_process_id()], output, true)
-	if output.is_empty():
-		return 0
-	for line: String in str(output[0]).split("\n"):
-		if line.begins_with("VmRSS:"):
-			return line.substr(6).strip_edges().split(" ")[0].to_int()
-	return 0

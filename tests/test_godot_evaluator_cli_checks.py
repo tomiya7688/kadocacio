@@ -172,15 +172,27 @@ class RunnerWrapperTests(unittest.TestCase):
         cli.assert_called_once()
 
 
+def _stress_headless_answer(
+    code: int = 4, rss_kb: object = 1234, temp_removed: object = True, noise: str = ""
+) -> tuple[int, str, str]:
+    """2試合の実行の応答を模し、必須項目をそろえたJSONの前に任意の標準出力の行（noise）を付ける。"""
+    summary = {key: 0 for key in module.STRESS_SUMMARY_KEYS}
+    summary.update({"main_rss_kb": rss_kb, "temp_removed": temp_removed})
+    payload = {key: [] for key in module.STRESS_PAYLOAD_KEYS}
+    payload["summary"] = summary
+    return code, noise + json.dumps(payload), ""
+
+
 class LeagueStressCliTests(unittest.TestCase):
-    """負荷試験CLIの起動検査が、dry-run・数字でない引数・既存の出力の各分岐を通ることを検査する。"""
+    """負荷試験CLIの起動検査が、dry-run・数字でない引数・既存の出力・2試合の実行の各分岐を通ることを検査する。"""
 
     def test_stress_cli_checks_pass_when_the_cli_behaves(self) -> None:
-        """負荷試験CLIの三つの起動が期待どおりの終了コードと中身を返すとき、失敗0件になることを確認する。"""
+        """負荷試験CLIの四つの起動が期待どおりの終了コードと中身を返すとき、失敗0件になることを確認する。"""
         answers = [
             (0, json.dumps({"summary": {"dry_run": True, "matches": 90}}), ""),
             (2, json.dumps({"errors": [{"rule": "invalid-value"}]}), ""),
             (2, "", ""),
+            _stress_headless_answer(),
         ]
 
         def fake_run(engine, project, timeout, script, args):
@@ -188,13 +200,55 @@ class LeagueStressCliTests(unittest.TestCase):
             self.assertEqual(module.STRESS_SCRIPT, script)
             return answers.pop(0)
 
-        with mock.patch.object(module, "_run", side_effect=fake_run):
+        with (
+            mock.patch.object(module, "_run", side_effect=fake_run),
+            mock.patch.object(module.platform, "system", return_value="Linux"),
+        ):
             self.assertEqual(0, module.run_league_stress_cli_checks(ENGINE, PROJECT, 5.0))
+        self.assertEqual([], answers)
 
     def test_stress_cli_checks_count_a_wrong_dry_run(self) -> None:
         """dry-run が計画を返さなければ、失敗として1を返すことを確認する。"""
         with mock.patch.object(module, "_run", return_value=(1, "", "")):
             self.assertEqual(1, module.run_league_stress_cli_checks(ENGINE, PROJECT, 5.0))
+
+    def _headless_failures(self, answer: tuple[int, str, str], system: str = "Linux") -> int:
+        """2試合の実行の応答と OS の名前を差し替えて、_check_stress_headless_run の失敗件数を返す。"""
+        with (
+            mock.patch.object(module, "_run", return_value=answer),
+            mock.patch.object(module.platform, "system", return_value=system),
+        ):
+            return module._check_stress_headless_run(ENGINE, PROJECT, 5.0)
+
+    def test_headless_run_passes_on_linux_with_a_positive_rss(self) -> None:
+        """Linuxで常駐メモリが正の値、一時フォルダが消え、標準出力に STRESS90 が無ければ失敗0件になることを確認する。"""
+        self.assertEqual(0, self._headless_failures(_stress_headless_answer()))
+
+    def test_headless_run_counts_a_stress_line_on_stdout(self) -> None:
+        """標準出力に STRESS90 の行が混ざると、その一件だけが失敗になることを確認する。"""
+        self.assertEqual(1, self._headless_failures(_stress_headless_answer(noise="STRESS90_START 1\n")))
+
+    def test_headless_run_counts_a_temp_folder_left_behind(self) -> None:
+        """temp_removed が偽なら、その一件だけが失敗になることを確認する。"""
+        self.assertEqual(1, self._headless_failures(_stress_headless_answer(temp_removed=False)))
+
+    def test_headless_run_counts_a_bad_rss_on_linux(self) -> None:
+        """Linuxで main_rss_kb が null や0なら、その一件だけが失敗になることを確認する。"""
+        self.assertEqual(1, self._headless_failures(_stress_headless_answer(rss_kb=None)))
+        self.assertEqual(1, self._headless_failures(_stress_headless_answer(rss_kb=0)))
+
+    def test_headless_run_expects_null_rss_off_linux(self) -> None:
+        """Linux以外では main_rss_kb が null なら成功、値があれば失敗になることを確認する。"""
+        self.assertEqual(0, self._headless_failures(_stress_headless_answer(rss_kb=None), system="Windows"))
+        self.assertEqual(1, self._headless_failures(_stress_headless_answer(rss_kb=5), system="Windows"))
+
+    def test_headless_run_counts_a_wrong_exit_code(self) -> None:
+        """終了コードが4でなければ、四つの照合すべてが失敗になることを確認する。"""
+        self.assertEqual(4, self._headless_failures(_stress_headless_answer(code=3)))
+
+    def test_headless_run_counts_missing_payload_keys(self) -> None:
+        """必須項目が無いJSONは、項目の照合・一時フォルダ・常駐メモリの三つが失敗になることを確認する。"""
+        self.assertEqual(3, self._headless_failures((4, json.dumps({"summary": {}}), "")))
 
 
 if __name__ == "__main__":

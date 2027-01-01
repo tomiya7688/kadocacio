@@ -16,6 +16,7 @@ const PROGRESS_INTERVAL_USEC: int = 5000000
 const STARTUP_TAG: String = "STRESS90_START"
 const PROGRESS_TAG: String = "STRESS90_PROGRESS"
 const UNMEASURED_MATCH_UPDATE: String = "表示する試合の更新時間は、本番コードに計測を埋め込まないと外から測れないため未計測です"
+const UNMEASURED_DRAW: String = "描画時間は本番の描画の中で区切って測れないため未計測です"
 const UNMEASURED_LEAGUE_POLL: String = "裏の計算の受け取り（poll）は画面の毎フレームの中で行われ、外から区切って測れないため未計測です"
 
 var settings: Dictionary = {"matches": 90, "speed": 1, "seconds": 600.0, "progress_to_stderr": false}
@@ -242,6 +243,7 @@ func _summary(timed_out: bool) -> Dictionary:
 		"measurement_limit_reached": timed_out,
 		"configured_matches": _matches,
 		"configured_speed": _speed,
+		"legacy_visible_update": false,
 		"elapsed_seconds": snappedf(float(Time.get_ticks_usec() - _started_usec) / 1000000.0, 0.001),
 		"played_matches": played_count,
 		"rendered_matches": rendered,
@@ -252,6 +254,7 @@ func _summary(timed_out: bool) -> Dictionary:
 		"rendered_score": rendered_score,
 		"playing_frame_interval": LeagueStressTiming.summary(_playing_intervals),
 		"postmatch_frame_interval": LeagueStressTiming.summary(_postmatch_intervals),
+		"draw_time": null,
 		"match_update_time": null,
 		"league_poll_time": null,
 		"process_time": LeagueStressTiming.summary(_process_times),
@@ -262,7 +265,7 @@ func _summary(timed_out: bool) -> Dictionary:
 		"headless_game_minutes_total": total_minutes,
 		"main_rss_kb": _main_rss_kb(),
 		"scores": scores,
-		"unmeasured": {"match_update_time": UNMEASURED_MATCH_UPDATE, "league_poll_time": UNMEASURED_LEAGUE_POLL},
+		"unmeasured": {"draw_time": UNMEASURED_DRAW, "match_update_time": UNMEASURED_MATCH_UPDATE, "league_poll_time": UNMEASURED_LEAGUE_POLL},
 	}
 	if not _start_error.is_empty():
 		summary["start_error"] = _start_error
@@ -430,38 +433,53 @@ func _make_temp_root() -> String:
 
 # {
 #   責務: [_remove_tree: 一時フォルダを中身ごと消します（この検査が作ったフォルダだけを対象にします）]
-#   処理: [1: 名前が一時フォルダの印で始まるか確かめる; 2: 中のファイルを消す; 3: 中の下位フォルダを再帰で消す; 4: 自分自身を消す]
+#   処理: [1: 名前が一時フォルダの印で始まるか確かめる（印が無ければ何もしない）; 2: 中身を _remove_children で消す; 3: 中身が消せたら自分自身を消す]
 #   引数: [path: 消すフォルダのパス]
 #   戻り値: [bool: 消せたか（空の指定や印の無いフォルダは消さず偽）]
+#   副作用: [指定のフォルダの中身と、フォルダ自身を消します]
 # }
 func _remove_tree(path: String) -> bool:
 	if path.is_empty() or not path.get_file().begins_with(TEMP_PREFIX):
 		return false
 	if not DirAccess.dir_exists_absolute(path):
 		return true
-	var dir: DirAccess = DirAccess.open(path)
-	if dir == null:
+	if not _remove_children(path):
 		return false
-	for name: String in dir.get_files():
-		DirAccess.remove_absolute(path.path_join(name))
-	for name: String in dir.get_directories():
-		_remove_tree(path.path_join(name))
 	return DirAccess.remove_absolute(path) == OK
 
 
 # {
-#   責務: [_main_rss_kb: このプロセスの常駐メモリをKB単位で返します（Linuxだけ読めます）]
-#   処理: [1: Linux以外はnull; 2: /proc/self/status の VmRSS の行から数値を取る; 3: 見つからなければnull]
+#   責務: [_remove_children: フォルダの中の項目を隠しファイルも含めて消します。リンクはたどらず、リンク自体だけを消します（印の確認は_remove_treeで済ませます）]
+#   処理: [1: 隠しの項目も含めて開く; 2: ファイルとリンクは消す; 3: 実体の下位フォルダは中身ごと再帰で消す; 4: 一件でも消せなければ偽を返す]
+#   引数: [path: 中身を消すフォルダのパス]
+#   戻り値: [bool: 全て消せたらtrue]
+#   副作用: [フォルダの中の項目を消します]
+# }
+func _remove_children(path: String) -> bool:
+	var dir: DirAccess = DirAccess.open(path)
+	if dir == null:
+		return false
+	dir.set_include_hidden(true)
+	var all_removed: bool = true
+	for name: String in dir.get_files():
+		if DirAccess.remove_absolute(path.path_join(name)) != OK:
+			all_removed = false
+	for name: String in dir.get_directories():
+		var child: String = path.path_join(name)
+		if dir.is_link(name):
+			if DirAccess.remove_absolute(child) != OK:
+				all_removed = false
+		elif not _remove_children(child) or DirAccess.remove_absolute(child) != OK:
+			all_removed = false
+	return all_removed
+
+
+# {
+#   責務: [_main_rss_kb: このプロセスの常駐メモリをKB単位で返します（ProcessMemoryで読み、Linux以外や測れない時はnull）]
+#   処理: [1: ProcessMemory.rss_kb で読む; 2: 0なら測れなかったためnullを返す; 3: 正の値ならその値を返す]
 #   引数: []
 #   戻り値: [Variant: 常駐メモリのKB（int）。測れなければnull]
 # }
 func _main_rss_kb() -> Variant:
-	if OS.get_name() != "Linux":
-		return null
-	var text: String = FileAccess.get_file_as_string("/proc/self/status")
-	for line: String in text.split("\n"):
-		if line.begins_with("VmRSS:"):
-			var parts: PackedStringArray = line.split(" ", false)
-			if parts.size() >= 2:
-				return int(parts[1])
-	return null
+	var kb: int = ProcessMemory.rss_kb()
+	return null if kb <= 0 else kb

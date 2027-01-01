@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import subprocess
 import tempfile
 from pathlib import Path
@@ -16,6 +17,8 @@ LEAGUE_SCRIPT = "res://scripts/evaluator/league_evaluator_cli.gd"
 LEAGUE_MARKER = "KADOCALCIO_LEAGUE_EVALUATOR_CLI"
 STRESS_SCRIPT = "res://scripts/evaluator/league_stress_cli.gd"
 STRESS_MARKER = "KADOCALCIO_LEAGUE_STRESS_CLI"
+STRESS_LINE_PREFIX = "STRESS90_"
+STRESS_CLI_CHECK_COUNT = 7
 STRESS_PAYLOAD_KEYS = frozenset({"status", "command", "summary", "warnings", "errors", "artifacts"})
 STRESS_SUMMARY_KEYS = frozenset(
     {
@@ -364,11 +367,11 @@ def _incomplete_rows(folder: Path) -> list[dict]:
 
 
 # {
-#   責務: [run_league_stress_cli_checks: 負荷試験CLIを実プロセスで起動し、dry-runの計画・数字でない引数の誤り・既存の--outputの保護を確かめます]
-#   処理: [1: dry-runで計画の項目（90試合の設定）を照合する; 2: 数字でない --matches を終了コード2と分類名で照合する; 3: 既存の --output を終了コード2で拒否し、中身を変えないことを照合する]
+#   責務: [run_league_stress_cli_checks: 負荷試験CLIを実プロセスで起動し、dry-runの計画・数字でない引数の誤り・既存の--outputの保護・2試合の画面つき実行を確かめます]
+#   処理: [1: dry-runで計画の項目（90試合の設定）を照合する; 2: 数字でない --matches を終了コード2と分類名で照合する; 3: 既存の --output を終了コード2で拒否し、中身を変えないことを照合する; 4: _check_stress_headless_run で2試合の実行を照合する]
 #   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
 #   戻り値: [int: 失敗の件数（0なら成功）]
-#   副作用: [一時フォルダへ既存の出力の見本を書きます。負荷試験の画面は開きません]
+#   副作用: [一時フォルダへ既存の出力の見本を書きます。2試合の実行では画面を一度開きます（保存先は指定しません）]
 # }
 def run_league_stress_cli_checks(engine: Path, project: Path, timeout: float) -> int:
     failures = 0
@@ -405,13 +408,14 @@ def run_league_stress_cli_checks(engine: Path, project: Path, timeout: float) ->
             "",
             STRESS_MARKER,
         )
-    print(f"{STRESS_MARKER}: 3件の起動の照合、失敗{failures}件")
+    failures += _check_stress_headless_run(engine, project, timeout)
+    print(f"{STRESS_MARKER}: {STRESS_CLI_CHECK_COUNT}件の起動の照合、失敗{failures}件")
     return 1 if failures else 0
 
 
 # {
-#   責務: [_check_stress_headless_run: 2試合・--seconds 8 の実行で終了コード4と結果の項目がそろうことを確かめます（画面の計測の検証が済むまで run_league_stress_cli_checks からは呼びません）]
-#   処理: [1: 2試合・8秒の実行を一度起動する（_run が --headless を付ける）; 2: 終了コード4を照合する; 3: 結果の項目（payload と summary の項目）がそろうかを照合する]
+#   責務: [_check_stress_headless_run: 2試合・--seconds 8 の実行で終了コード4と結果の項目がそろい、標準出力に進捗の行が混ざらず、一時フォルダが消え、常駐メモリが測れることを確かめます]
+#   処理: [1: 2試合・8秒の実行を一度起動する（_run が --headless を付ける）; 2: 終了コード4と結果の項目（payload と summary の項目）がそろうかを照合する; 3: 標準出力に STRESS90_ の行が無いことを照合する; 4: summary の temp_removed が真であることを照合する; 5: Linuxでは main_rss_kb が正の整数、それ以外では null であることを照合する]
 #   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
 #   戻り値: [int: 失敗の件数（0なら成功）]
 #   副作用: [Godotを一度起動します。保存先は指定しません]
@@ -420,7 +424,13 @@ def _check_stress_headless_run(engine: Path, project: Path, timeout: float) -> i
     code, out, _ = _run(engine, project, timeout, STRESS_SCRIPT, ["--matches", "2", "--seconds", "8", "--json"])
     payload = _json_from_output(out) if code == 4 else {}
     summary = payload.get("summary", {})
-    failures = _expect_case(
+    rss = summary.get("main_rss_kb")
+    if platform.system() == "Linux":
+        rss_ok = isinstance(rss, int) and not isinstance(rss, bool) and rss > 0
+    else:
+        rss_ok = rss is None
+    failures = 0
+    failures += _expect_case(
         "2試合の実行（子）",
         code,
         4,
@@ -428,5 +438,28 @@ def _check_stress_headless_run(engine: Path, project: Path, timeout: float) -> i
         "",
         STRESS_MARKER,
     )
-    print(f"{STRESS_MARKER}: 1件の実行の照合、失敗{failures}件")
-    return 1 if failures else 0
+    failures += _expect_case(
+        "--json の標準出力に STRESS90 の行が無い",
+        code,
+        4,
+        STRESS_LINE_PREFIX not in out,
+        "",
+        STRESS_MARKER,
+    )
+    failures += _expect_case(
+        "一時フォルダを消す（temp_removed）",
+        code,
+        4,
+        summary.get("temp_removed") is True,
+        "",
+        STRESS_MARKER,
+    )
+    failures += _expect_case(
+        "常駐メモリ（Linuxは正の整数）",
+        code,
+        4,
+        rss_ok,
+        f"main_rss_kb={rss!r}",
+        STRESS_MARKER,
+    )
+    return failures

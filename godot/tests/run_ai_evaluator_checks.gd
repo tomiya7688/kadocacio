@@ -6,6 +6,7 @@
 extends SceneTree
 
 const MARKER: String = "KADOCALCIO_AI_EVALUATOR_TESTS"
+const AiEvaluatorCliScript = preload("res://scripts/evaluator/ai_evaluator_cli.gd")
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -13,7 +14,7 @@ var _failures: int = 0
 
 # {
 #   責務: [_initialize: fixtureを読み、各判定を照合して完了マーカーを出します]
-#   処理: [1: --oracle を読む; 2: 入力・並列・パラメータを照合する; 3: 計画・書き換え・集計を照合する; 4: 件数を出して終了コードを設定する]
+#   処理: [1: --oracle を読む; 2: 入力・並列・パラメータを照合する; 3: 計画・書き換え・集計を照合する; 4: 試合の打ち切り時間の既定を照合する; 5: 件数を出して終了コードを設定する]
 #   引数: []
 #   戻り値: [void: 完了時に終了コードを設定して終了します]
 # }
@@ -31,7 +32,29 @@ func _initialize() -> void:
 	_check_plans(oracle)
 	_check_variants(oracle)
 	_check_aggregate(oracle)
+	_check_wall_seconds_default()
 	_finish()
+
+
+# {
+#   責務: [_check_wall_seconds_default: --wall-secondsの既定を照合します（--full-matchだけなら無制限の0、明示したらその値、どちらも無ければ30）]
+#   処理: [1: 三つの引数の並びをCliOptionsにする; 2: 数値を読む関数（_numbers）に通す; 3: 打ち切り時間の値を照合する]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [試合は動かさず、数値を読む関数だけを呼びます]
+# }
+func _check_wall_seconds_default() -> void:
+	var cases: Array = [
+		[PackedStringArray(["--full-match"]), 0.0, "--full-matchだけの既定（0）"],
+		[PackedStringArray(["--full-match", "--wall-seconds", "12"]), 12.0, "--full-matchと--wall-seconds 12"],
+		[PackedStringArray([]), 30.0, "どちらも無しの既定（30）"],
+	]
+	for case_value: Variant in cases:
+		var case_row: Array = case_value as Array
+		var parsed: CliOptions = CliOptions.parse(case_row[0] as PackedStringArray, AiEvaluatorCliScript.FLAGS, AiEvaluatorCliScript.OPTIONS)
+		var numbers: Dictionary = AiEvaluatorCliScript._numbers(parsed)
+		_expect(TeamEditorNumber.truthy(numbers["ok"]), "打ち切り時間の読取り %s" % str(case_row[2]))
+		_expect(is_equal_approx(TeamEditorNumber.as_float(numbers["wall_seconds"]), TeamEditorNumber.as_float(case_row[1])), "打ち切り時間 %s" % str(case_row[2]))
 
 
 # {

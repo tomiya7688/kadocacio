@@ -82,6 +82,7 @@ Forbidden / avoid:
 - `godot_league_save_fixture.py`
 - `godot_league_schedule_fixture.py`
 - `godot_league_season_fixture.py`
+- `godot_league_stress_fixture.py`
 - `godot_league_team_history_fixture.py`
 - `godot_loose_ball_fixture.py`
 - `godot_manager_fixture.py`

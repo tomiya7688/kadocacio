@@ -34,8 +34,8 @@ static func emit(result: Dictionary, json_mode: bool) -> void:
 
 
 # {
-#   責務: [ascii_json: JSON文字列の非ASCII文字を\uXXXXの形に置き換えます]
-#   処理: [1: 文字を一つずつ読む; 2: ASCIIの文字はそのまま、それ以外はUTF-16の単位で\uXXXXにする]
+#   責務: [ascii_json: JSON文字列の非ASCII文字を\uXXXXの形に置き換えます（U+FFFFを超える文字はサロゲートペアの二つの\uXXXXにします）]
+#   処理: [1: 文字を一つずつ読む; 2: ASCIIの文字はそのまま; 3: U+FFFF以下は\uXXXXにする; 4: それより大きい文字は上位・下位のサロゲートへ分けて二つの\uXXXXにする]
 #   引数: [text: JSON文字列]
 #   戻り値: [String: ASCIIだけの文字列]
 # }
@@ -45,8 +45,11 @@ static func ascii_json(text: String) -> String:
 		var code: int = text.unicode_at(index)
 		if code < 128:
 			out += char(code)
-		else:
+		elif code <= 0xFFFF:
 			out += "\\u%04x" % code
+		else:
+			var offset: int = code - 0x10000
+			out += "\\u%04x\\u%04x" % [0xD800 + (offset >> 10), 0xDC00 + (offset & 0x3FF)]
 	return out
 
 

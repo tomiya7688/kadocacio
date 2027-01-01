@@ -114,12 +114,26 @@ flowchart LR
 - 主スレッドの停止時間: 中止・取り出し・待ち合わせで1回に止まった最大時間を、検査 `check_cancel_and_join` が測ります。1フレーム（50ms）以下を検査します。最終の実行で最大28.3msでした（検査の実行ごとに変わります）。
 - 4本は3本より少し速いですが、4論理コアの機械では物理コアの推定（2）の式を超えます。本数の式は変えていません（[既知の差](#既知の差)）。
 
+## 90試合の負荷試験CLI
+
+90試合の日を実際の画面で動かし、フレーム間隔と裏試合の計算時間を測ります。Python版の `league_stress_test` と同じ項目を出します。
+
+```text
+godot --path godot --script res://scripts/evaluator/league_stress_cli.gd -- --matches 90 --seconds 1500 --json --output result.json
+```
+
+- 画面を使うため `--headless` は付けません。フレーム間隔はGPUのある実機で測ってください。
+- `--json` の標準出力は結果のJSON1件です。途中経過は標準エラーへ出します。
+- `--overwrite` は、新しい内容を一時ファイルへ書き終えてから置き換えます。書込みに失敗しても元のファイルは残ります。
+- 保存データは一時フォルダに作り、終了時に消します。消せたかは `temp_removed` に出ます。
+- 終了コード: 0=成功・dry-run、2=入力の誤り、3=起動・書込みの失敗、4=計測の上限・未完了・試合のエラーを含む実行。
+
 ## 試験
 
 | 検査 | ファイル | 内容 |
 | --- | --- | --- |
 | 通信の形式・2万個の小数 | `godot/tests/league_worker_process_tests.gd` | 壊れた行・大きな行・小数2万個の1行往復（不一致0件）・1ビットの例 |
-| 親の終了 | 同上 | 標準入力が閉じた子が自分で終わること |
+| 親の終了 | 同上 | 親のパイプが全て閉じた子が自分で終わること |
 | 逐次との全項目一致 | 同上、`godot/tests/league_parallel_tests.gd` | 逐次・1・2・3プロセスの辞書が全項目で一致すること |
 | 再試行・失敗の隔離・本数の上限 | `godot/tests/league_parallel_tests.gd` | 2回落ちた試合だけ `crashed`、他は一致、起動回数は上限以内、起動できない時は代替で全件完了 |
 | 中止と待ち合わせ | 同上 | 中止後に子が残らないこと、主スレッドの停止が50ms以下であること |
@@ -128,7 +142,8 @@ flowchart LR
 | 画面の後始末 | `godot/tests/league_progress_screen_tests.gd` | 計算中の閉じる操作・画面切替・観戦の離脱・観戦中の閉じる・画面の解放（閉じる操作を経ない）で、計算が止まり子が残らないこと |
 
 - 画面の検査は `run_league_progress_checks`、オート進行の検査は `run_league_auto_checks` です（`check_order` に登録されており、`test --one` で動きます）。
-- `run_league_worker_process_checks` と `run_league_parallel_checks`（`scripts/tools/godot_runner.py`）は、`check_order` に登録されていないため `test --one` では動かず、CIの全体テストにも入っていません（[残る制限](#残る制限)）。
+- `run_league_worker_process_checks` と `run_league_parallel_checks`（`scripts/tools/godot_runner.py`）も `check_order` に登録されており、CIの全体テストで動きます。
+- Windowsでは、子の標準入力に `NUL`（`/dev/null`）を渡さないでください。Godot 4.7.2 の `OS.read_buffer_from_stdin` は `NUL` に対して空を返さず、子が入力の終わりに気付けません。製品の使い方（パイプ）では、親が終わると読取りが失敗して空が返るため、子は終わります。
 - 子は実行中のエンジン自身です。検査の後、子が残っていないことを `ps` で確かめます。
 
 ## 既知の差
@@ -144,8 +159,5 @@ flowchart LR
 
 - 子の後始末は、次の経路で止まります。リーグの画面を離れる時（`bootstrap` の `show_route`）、観戦を途中でやめた時（`_abort_match` の `stop_watch_batch`）、閉じる操作（`_close_window`）、画面の解放（`bootstrap` の `_exit_tree`）です。
 - 観戦画面へ移る時は計算を止めません。観戦の間も他会場は進み、観戦の後は進行画面へ戻って残りを続けられます。リーグの画面を離れる時だけ、`bootstrap` が止めます。進行画面の `_exit_tree` は空で、計算は止めていません。
-- 中止時の子の終了は、計算の途中では最大3秒かかる場合があります（その後は強制終了します）。
-- 代替（1本のスレッド）は、起動できない環境のための最後の手段です。計算は1本で、速くはありません。
-- `run_league_worker_process_checks` と `run_league_parallel_checks` は `check_order` に未登録です。そのため `test --one` と全体テストで動かず、CI（godot-bootstrap）の対象になっていません。登録するかは別に判断します（全体の検査時間が増えます）。
 - 中止時の子の終了は、計算の途中では最大3秒かかる場合があります（その後は強制終了します）。
 - 代替（1本のスレッド）は、起動できない環境のための最後の手段です。計算は1本で、速くはありません。

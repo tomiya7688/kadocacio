@@ -1,7 +1,7 @@
 # {
 #   責務: [AiEvaluatorCli: 引数を読み、描画なしの試合で選手パラメータの差を比べ、JSONとCSVを書いて終了コードでプロセスを終えます]
 #   処理: [1: 引数を解釈する（誤りは2）; 2: 対象・相手・パラメータ・比較値・並列数を検査して計画を作る（誤りは2）; 3: dry-runなら計画だけを表示する; 4: 仕事を本数と稼働割合で動かし、比較値ごとに集計して報告を作る; 5: 重ならない名前でJSONとCSVを書く; 6: 結果を表示して終了コードを返す]
-#   補足: [使い方: godot --headless --path godot --script res://scripts/evaluator/ai_evaluator_cli.gd -- --team 名前 --opponent 名前 --parameter インテリジェンス --values 0,2750,5500 [--matches 2] [--json] [--dry-run]。終了コード: 0=成功・dry-run、2=入力の誤り、3=実行・保存の失敗。既存のファイルは上書きしません]
+#   補足: [使い方: godot --headless --path godot --script res://scripts/evaluator/ai_evaluator_cli.gd -- --team 名前 --opponent 名前 --parameter インテリジェンス --values 0,2750,5500 [--matches 2] [--full-match] [--wall-seconds 秒] [--json] [--dry-run]。--wall-secondsの既定は30秒（--full-match時は0=無制限）。終了コード: 0=成功・dry-run、2=入力の誤り、3=実行・保存の失敗。既存のファイルは上書きしません]
 # }
 extends SceneTree
 
@@ -130,7 +130,7 @@ static func _dry_run(plan: Dictionary, output_dir: String, stem: String) -> Dict
 
 # {
 #   責務: [_numbers: 整数・小数の引数を読み、誤りなら理由を返します]
-#   処理: [1: --matches・--seed・--max-processes・--cpu-limitを整数として読む; 2: --game-minutes・--wall-secondsを小数として読む; 3: 誤りは invalid-value にする]
+#   処理: [1: --matches・--seed・--max-processes・--cpu-limitを整数として読む; 2: --game-minutesを小数として読む（既定15）; 3: --wall-secondsを小数として読む（既定は--full-match時0＝無制限、それ以外30）; 4: 誤りは invalid-value にする]
 #   引数: [parsed: 解釈済みの引数]
 #   戻り値: [Dictionary: ok（真偽）・message・matches・seed・max_processes・cpu_limit・game_minutes・wall_seconds]
 # }
@@ -145,7 +145,10 @@ static func _numbers(parsed: CliOptions) -> Dictionary:
 		result[key] = text.strip_edges().to_int()
 	for key: String in ["game_minutes", "wall_seconds"]:
 		var option_name: String = key.replace("_", "-")
-		var decimal: String = parsed.text(option_name, "15" if key == "game_minutes" else "30")
+		var fallback: String = "15"
+		if key == "wall_seconds":
+			fallback = "0" if parsed.has("full-match") else "30"
+		var decimal: String = parsed.text(option_name, fallback)
 		if not decimal.strip_edges().is_valid_float():
 			return {"ok": false, "message": "--%s は数字で指定してください: %s" % [option_name, decimal]}
 		result[key] = decimal.strip_edges().to_float()

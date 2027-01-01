@@ -200,24 +200,47 @@ func _check_float_round_trip() -> void:
 
 
 # {
-#   責務: [_check_child_exits_when_parent_dies: 親の標準入力が閉じた子プロセスが自分で終わることを確かめます]
-#   処理: [1: 標準入力を /dev/null にして子を起動する; 2: 一定時間内に終わるかを見る; 3: 後始末する]
+#   責務: [_check_child_exits_when_parent_dies: 親のパイプが全部閉じた子プロセスが自分で終わることを確かめます（Windows でも動くよう sh と /dev/null は使いません）]
+#   処理: [1: execute_with_pipe で子を直接起動する; 2: ready の行が来るまで標準出力を読む（上限あり・子が死んだら抜ける）; 3: ready の後に標準入出力と標準エラーを閉じ、親が死んだ状態を再現する; 4: WAIT_MSEC 以内に子が終わるかを見る; 5: 終わらなければ強制終了する]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_child_exits_when_parent_dies() -> void:
-	var args: PackedStringArray = PackedStringArray(["-c", "exec \"$0\" \"$@\" < /dev/null", OS.get_executable_path()])
-	args.append_array(WorkerLaunch.child_arguments(WorkerJobRegistry.KIND_LEAGUE_MATCH, PackedStringArray()))
-	var process: WorkerProcess = WorkerProcess.spawn("sh", args)
-	_expect(process != null, "child starts through sh")
-	if process == null:
+	var launched: Dictionary = OS.execute_with_pipe(OS.get_executable_path(), WorkerLaunch.child_arguments(WorkerJobRegistry.KIND_LEAGUE_MATCH, PackedStringArray()))
+	var launched_ok: bool = launched.has("pid") and launched.has("stdio") and launched.has("stderr")
+	_expect(launched_ok, "child starts for the parent-death check")
+	if not launched_ok:
 		return
+	var pid: int = launched["pid"] as int
+	var stdio: FileAccess = launched["stdio"] as FileAccess
+	var stderr: FileAccess = launched["stderr"] as FileAccess
+	var ready: bool = false
 	var started: int = Time.get_ticks_msec()
-	while process.is_alive() and Time.get_ticks_msec() - started < WAIT_MSEC:
+	while not ready and Time.get_ticks_msec() - started < WAIT_MSEC:
+		var line: String = stdio.get_line()
+		if line.is_empty():
+			# 空の行が続く時は子の生死を見てから少し待ちます（子が死んでいれば読み続けません）。
+			if not WorkerProcess.pid_is_alive(pid):
+				break
+			OS.delay_msec(1)
+			continue
+		ready = str(WorkerProtocol.decode_line(line).get("type", "")) == "ready"
+	_expect(ready, "the child reports ready before the parent side closes")
+	if not ready:
+		if WorkerProcess.pid_is_alive(pid):
+			OS.kill(pid)
+		stdio.close()
+		stderr.close()
+		return
+	# 親が死んで全パイプが閉じた状態を再現します。子は標準入力の EOF で終わるはずです。
+	stdio.close()
+	stderr.close()
+	started = Time.get_ticks_msec()
+	while WorkerProcess.pid_is_alive(pid) and Time.get_ticks_msec() - started < WAIT_MSEC:
 		OS.delay_msec(20)
-	_expect(not process.is_alive(), "child exits when its stdin reaches EOF")
-	process.kill()
-	process.close()
+	_expect(not WorkerProcess.pid_is_alive(pid), "child exits when its stdin reaches EOF")
+	if WorkerProcess.pid_is_alive(pid):
+		OS.kill(pid)
 
 
 # {
@@ -281,14 +304,8 @@ func _check_cancel_and_join() -> void:
 
 
 # {
-#   責務: [_check_crash_recovery: 子が一度だけ異常終了しても、その試合が再試行されて同じ結果になることを確かめます]
-#   処理: [1: 基準の結果を作る; 2: 1回だけ異常終了させる印を置いて同じ仕事を計算する; 3: 結果が基準と一致し、印が消えたかを見る]
-#   引数: []
-#   戻り値: [void]
-# }
-# {
-#   責務: [_check_pid_liveness_methods: 生存確認の2つの経路（/proc と OS.is_process_running）が、生きている子と終わった子で同じ答えを返すことを確かめます]
-#   処理: [1: 子を起動して両方の経路で生きていることを確かめる; 2: 子を止め、/procの経路で終わったことを確かめる（刈り取る経路は終わりの後に呼ばない）; 3: 子を閉じる]
+#   責務: [_check_pid_liveness_methods: 生存確認の経路が、生きている子と終わった子で正しい答えを返すことを確かめます（Linux は /proc の経路と OS の経路の両方、それ以外は OS の経路だけ）]
+#   処理: [1: 子を起動して生きていることを確かめる; 2: Linux では両経路で生きていることを見て、子を止めて /proc の経路で終わったことを見る; 3: それ以外は OS の経路で生きていることを見て、子を止めて5秒以内に偽になることを見る; 4: 子を閉じる]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -298,15 +315,30 @@ func _check_pid_liveness_methods() -> void:
 	if child == null:
 		return
 	var pid: int = child.pid
-	_expect(WorkerProcess.pid_is_alive_by(pid, true) and WorkerProcess.pid_is_alive_by(pid, false), "both checks see a live child")
-	child.kill()
-	var limit: int = Time.get_ticks_msec() + 5000
-	while WorkerProcess.pid_is_alive_by(pid, true) and Time.get_ticks_msec() < limit:
-		OS.delay_msec(10)
-	_expect(not WorkerProcess.pid_is_alive_by(pid, true), "the /proc check sees a killed child as ended")
+	if OS.get_name() == "Linux":
+		_expect(WorkerProcess.pid_is_alive_by(pid, true) and WorkerProcess.pid_is_alive_by(pid, false), "both checks see a live child")
+		child.kill()
+		var limit: int = Time.get_ticks_msec() + 5000
+		while WorkerProcess.pid_is_alive_by(pid, true) and Time.get_ticks_msec() < limit:
+			OS.delay_msec(10)
+		_expect(not WorkerProcess.pid_is_alive_by(pid, true), "the /proc check sees a killed child as ended")
+	else:
+		# /proc の無い環境（Windows など）では OS の経路だけを確かめます。
+		_expect(WorkerProcess.pid_is_alive_by(pid, false), "the OS check sees a live child")
+		child.kill()
+		var limit_os: int = Time.get_ticks_msec() + 5000
+		while WorkerProcess.pid_is_alive_by(pid, false) and Time.get_ticks_msec() < limit_os:
+			OS.delay_msec(10)
+		_expect(not WorkerProcess.pid_is_alive_by(pid, false), "the OS check sees a killed child as ended within 5 seconds")
 	child.close()
 
 
+# {
+#   責務: [_check_crash_recovery: 子が一度だけ異常終了しても、その試合が再試行されて同じ結果になることを確かめます]
+#   処理: [1: 基準の結果を作る; 2: 1回だけ異常終了させる印を置いて同じ仕事を計算する; 3: 結果が基準と一致し、印が消えたかを見る]
+#   引数: []
+#   戻り値: [void]
+# }
 func _check_crash_recovery() -> void:
 	var jobs: Array = _jobs(2)
 	var baseline: Dictionary = _collect(_new_pool(), jobs, 1, STEP_LIMIT)

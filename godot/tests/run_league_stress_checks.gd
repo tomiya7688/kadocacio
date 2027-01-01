@@ -15,7 +15,7 @@ var _failures: int = 0
 
 # {
 #   責務: [_initialize: fixtureを読み、各検査を順に行って完了マーカーを出します]
-#   処理: [1: --oracle を読む; 2: 集計の式を照合する; 3: 対戦表の並びを照合する; 4: 終了コードを照合する; 5: 引数の解釈を照合する; 6: 件数を出して終える]
+#   処理: [1: --oracle を読む; 2: 集計の式を照合する; 3: 対戦表の並びを照合する; 4: 終了コードを照合する; 5: 引数の解釈を照合する; 6: 常駐メモリの読みを照合する; 7: 出力ファイルの置換と新規書込みを照合する; 8: JSONのASCII化を照合する; 9: 件数を出して終える]
 #   引数: []
 #   戻り値: [void: 完了時に終了コードを設定して終了します]
 # }
@@ -30,6 +30,9 @@ func _initialize() -> void:
 	_check_fixtures(oracle)
 	_check_exit_codes()
 	_check_arguments()
+	_check_process_memory()
+	_check_output_files()
+	_check_ascii_json()
 	_finish()
 
 
@@ -132,6 +135,113 @@ func _check_arguments() -> void:
 	_expect(not _ok(_settings(cli, PackedStringArray(["--seconds", "abc"]))), "--seconds の文字は誤り")
 	var unknown: CliOptions = cli.call("parse_arguments", PackedStringArray(["--bogus"])) as CliOptions
 	_expect(not unknown.error.is_empty(), "未知の引数は誤り")
+
+
+# {
+#   責務: [_check_process_memory: 常駐メモリの読みが、Linuxでは正の値、それ以外では0になることを確かめます]
+#   処理: [1: ProcessMemory.rss_kb を呼ぶ; 2: Linuxなら正の値、それ以外なら0であることを照合する]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+# }
+func _check_process_memory() -> void:
+	var kb: int = ProcessMemory.rss_kb()
+	if OS.get_name() == "Linux":
+		_expect(kb > 0, "常駐メモリ（Linuxは正の値）: %d" % kb)
+	else:
+		_expect(kb == 0, "常駐メモリ（Linux以外は0）")
+
+
+# {
+#   責務: [_check_output_files: 出力ファイルの置換が成功で中身を変え、失敗で元を残し、新規書込みが既存を消さないことを確かめます]
+#   処理: [1: 隔離フォルダを作る; 2: 既存のファイルを置換して中身が変わることを照合する; 3: 存在しないフォルダへの置換が失敗し、元が残ることを照合する; 4: 同名のフォルダへの置換が失敗し、フォルダが残ることを照合する; 5: 既存への新規書込みが失敗し、中身が残ることを照合する; 6: 隔離フォルダを片付ける]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+#   副作用: [OSの一時フォルダに隔離フォルダを作り、終わりに消します]
+# }
+func _check_output_files() -> void:
+	var folder: String = OS.get_temp_dir().path_join("kadocalcio_stress_checks_%d" % randi())
+	DirAccess.make_dir_recursive_absolute(folder)
+	var target: String = folder.path_join("result.json")
+	_write_text(target, "元")
+	var replaced: Error = CliOutputFiles.replace(target, "新しい")
+	_expect(replaced == OK and _read_text(target) == "新しい", "置換は成功で中身を変える")
+	var missing: Error = CliOutputFiles.replace(folder.path_join("missing").path_join("x.json"), "新しい")
+	_expect(missing != OK, "存在しないフォルダへの置換は失敗する")
+	_expect(_read_text(target) == "新しい", "置換に失敗しても元の中身を残す")
+	var blocker: String = folder.path_join("blocker.json")
+	DirAccess.make_dir_recursive_absolute(blocker)
+	_write_text(blocker.path_join("child.txt"), "子")
+	var blocked: Error = CliOutputFiles.replace(blocker, "新しい")
+	_expect(blocked != OK and DirAccess.dir_exists_absolute(blocker), "置換に失敗したら同名のフォルダを残す")
+	_expect(_read_text(blocker.path_join("child.txt")) == "子", "置換に失敗したら中身を残す")
+	var existing: Error = CliOutputFiles.write_new(target, "別")
+	_expect(existing == ERR_ALREADY_EXISTS and _read_text(target) == "新しい", "新規書込みは既存を消さない")
+	_remove_folder(folder)
+
+
+# {
+#   責務: [_check_ascii_json: U+FFFFを超える文字を含むJSONがASCIIだけになり、読み直すと元の文字に戻ることを確かめます]
+#   処理: [1: 絵文字と日本語を含むJSON文字列を作る; 2: CliConsole.ascii_json で変換する; 3: 全ての文字がASCIIであることを照合する; 4: JSON.parse_string で読み直し、元の文字と同じことを照合する]
+#   引数: []
+#   戻り値: [void: 照合の結果を数えます]
+# }
+func _check_ascii_json() -> void:
+	var sample: String = "絵文字😀と日本語"
+	var text: String = JSON.stringify({"text": sample})
+	var ascii: String = CliConsole.ascii_json(text)
+	var only_ascii: bool = true
+	for index: int in ascii.length():
+		if ascii.unicode_at(index) >= 128:
+			only_ascii = false
+	_expect(only_ascii, "JSONの変換後はASCIIだけになる")
+	var parsed: Variant = JSON.parse_string(ascii)
+	_expect(parsed is Dictionary and str((parsed as Dictionary).get("text", "")) == sample, "変換後のJSONは元の文字に戻る")
+
+
+# {
+#   責務: [_write_text: 文字列をファイルへ書きます（検査の準備用）]
+#   処理: [1: 書込みを開く; 2: 文字列を書いて閉じる]
+#   引数: [path: 書込み先の絶対パス; text: 書く文字列]
+#   戻り値: [void]
+#   副作用: [ファイルを作るか上書きします]
+# }
+func _write_text(path: String, text: String) -> void:
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+# {
+#   責務: [_read_text: ファイルの中身を文字列で返します（読めなければ空）]
+#   処理: [1: 読めるか確かめる; 2: 中身を文字列で返す]
+#   引数: [path: 読むファイルの絶対パス]
+#   戻り値: [String: 中身（読めなければ空）]
+# }
+func _read_text(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		return ""
+	return FileAccess.get_file_as_string(path)
+
+
+# {
+#   責務: [_remove_folder: 検査が作った隔離フォルダを、中身ごと消します（直下の一段のみ対応）]
+#   処理: [1: 直下のファイルを消す; 2: 直下のフォルダの中のファイルを消してそのフォルダを消す; 3: 自分自身を消す]
+#   引数: [folder: 隔離フォルダの絶対パス]
+#   戻り値: [void]
+#   副作用: [隔離フォルダの中身と自身を消します]
+# }
+func _remove_folder(folder: String) -> void:
+	var dir: DirAccess = DirAccess.open(folder)
+	if dir == null:
+		return
+	for name: String in dir.get_files():
+		DirAccess.remove_absolute(folder.path_join(name))
+	for name: String in dir.get_directories():
+		var child: String = folder.path_join(name)
+		for child_name: String in DirAccess.get_files_at(child):
+			DirAccess.remove_absolute(child.path_join(child_name))
+		DirAccess.remove_absolute(child)
+	DirAccess.remove_absolute(folder)
 
 
 # {

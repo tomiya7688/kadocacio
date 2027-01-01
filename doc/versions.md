@@ -350,11 +350,51 @@ ver 0.7.149
 
   Godotのファイル識別子
 
+- godot/scripts/evaluator/league_stress_cli.gd
+
+  90試合の負荷試験CLIの入口。引数を読み、結果と終了コードを出します
+
+- godot/scripts/evaluator/league_stress_cli.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_run.gd
+
+  90試合の日を実際の画面で動かし、フレーム間隔と計算時間を測ります
+
+- godot/scripts/evaluator/league_stress_run.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_timing.gd
+
+  測った時間の平均・百分位・最大を求めます
+
+- godot/scripts/evaluator/league_stress_timing.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/evaluator/league_stress_fixtures.gd
+
+  負荷試験に使う試合日を作ります
+
+- godot/scripts/evaluator/league_stress_fixtures.gd.uid
+
+  Godotのファイル識別子
+
 - godot/scripts/league/league_worker_budget.gd
 
   裏試合の並列数と1スレッドあたりのCPU割合を、Pythonのrecommended_worker_count・limited_worker_count・worker_duty_cycleと同じ式で決めます
 
 - godot/scripts/league/league_worker_budget.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/worker/process_memory.gd
+
+  自分のプロセスの常駐メモリをLinuxの/procから読みます
+
+- godot/scripts/worker/process_memory.gd.uid
 
   Godotのファイル識別子
 
@@ -466,6 +506,14 @@ ver 0.7.149
 
   AI評価CLIの参照値を作る
 
+- godot/tests/run_league_stress_checks.gd
+
+  負荷試験CLIの引数・集計・書込みの検査
+
+- godot/tests/run_league_stress_checks.gd.uid
+
+  Godotのファイル識別子
+
 - scripts/tools/godot_evaluator_cli_checks.py
 
   評価CLIと再現確認CLIを起動して検査する
@@ -507,6 +555,10 @@ ver 0.7.149
   引き継ぎを知らせる入力フックの試験
 
 変更したファイル
+
+- .github/workflows/godot-bootstrap.yml
+
+  構文検査の重複を無くし、検査の結果をためずに文字化けなく出します
 
 - .claude/cloud-rules/HANDOFF.md
 

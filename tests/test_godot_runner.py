@@ -796,5 +796,93 @@ class GodotParallelChecksTests(unittest.TestCase):
             self.assertEqual(parallel.call_args.args[4], 2)
 
 
+# {
+#   責務: [GodotScriptCheckTests: 構文検査の並列化・構文検査の省略・時間切れの途中出力を確かめる]
+#   フィールド: []
+# }
+class GodotScriptCheckTests(unittest.TestCase):
+    # {
+    #   責務: [test_parallel_check_returns_first_failure_in_script_order: 並列の構文検査が並び順で最初の失敗の終了コードを返すことを確かめる]
+    #   処理: [1: 3本の.gdのうち2本を失敗させる; 2: jobs 3 と jobs 1 のそれぞれで終了コードと呼び出し回数を確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_parallel_check_returns_first_failure_in_script_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            for name in ("a.gd", "b.gd", "c.gd"):
+                (project / name).touch()
+            statuses = {"b.gd": 5, "c.gd": 7}
+
+            def fake_run(command, timeout, markers=()):
+                # --import には --script が無いので、対象外として成功にします。
+                script = Path(command[command.index("--script") + 1]).name if "--script" in command else ""
+                return statuses.get(script, 0)
+
+            with patch.object(runner, "run_checked", side_effect=fake_run) as checked:
+                self.assertEqual(runner.check_scripts(Path("engine"), project, 5, jobs=3), 5)
+                self.assertEqual(checked.call_count, 4)
+            # 逐次（jobs 1）は従来どおり最初の失敗で止まります。
+            with patch.object(runner, "run_checked", side_effect=fake_run) as checked:
+                self.assertEqual(runner.check_scripts(Path("engine"), project, 5), 5)
+                self.assertEqual(checked.call_count, 3)
+
+    # {
+    #   責務: [test_skip_script_check_is_used_only_for_smoke_and_ui_test: 構文検査の省略が smoke と ui-test だけで効き、test では効かないことを確かめる]
+    #   処理: [1: smoke と ui-test を skip_scripts 付きで実行し、構文検査が呼ばれないことを確かめる; 2: test を skip_scripts 付きで実行し、構文検査が呼ばれて失敗で止まることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_skip_script_check_is_used_only_for_smoke_and_ui_test(self):
+        with patch.object(runner, "check_scripts", return_value=0) as scripts, patch.object(runner, "run_smoke", return_value=0) as smoke:
+            self.assertEqual(runner.execute("smoke", Path("engine"), Path("project"), 5, False, skip_scripts=True), 0)
+            scripts.assert_not_called()
+            smoke.assert_called_once()
+        with patch.object(runner, "check_scripts", return_value=0) as scripts, patch.object(runner, "run_ui_checks", return_value=6) as ui:
+            self.assertEqual(runner.execute("ui-test", Path("engine"), Path("project"), 5, False, skip_scripts=True), 6)
+            scripts.assert_not_called()
+            ui.assert_called_once()
+        with patch.object(runner, "check_scripts", return_value=1) as scripts, patch.object(runner, "run_ui_checks") as ui:
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, skip_scripts=True), 1)
+            scripts.assert_called_once()
+            ui.assert_not_called()
+
+    # {
+    #   責務: [test_skip_script_check_flag_is_rejected_for_check_and_test: --skip-script-check を check と test で指定すると argparse の誤りになることを確かめる]
+    #   処理: [1: test と check に指定して SystemExit を確かめる; 2: smoke に指定した時だけ execute へ skip_scripts を渡すことを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_skip_script_check_flag_is_rejected_for_check_and_test(self):
+        for mode in ("test", "check"):
+            with self.subTest(mode=mode), patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                runner.main([mode, "--skip-script-check"])
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["smoke", "--skip-script-check", "--timeout", "5"]), 0)
+            execute.assert_called_once_with("smoke", Path("engine"), runner.GODOT_PROJECT, 5, False, skip_scripts=True)
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["smoke", "--timeout", "5"]), 0)
+            execute.assert_called_once_with("smoke", Path("engine"), runner.GODOT_PROJECT, 5, False)
+
+    # {
+    #   責務: [test_timeout_shows_output_collected_so_far: 時間切れの時に、それまでの出力を表示してから同じ例外を投げ直すことを確かめる]
+    #   処理: [1: bytesとstrの出力を持つ時間切れの例外を模擬する; 2: 例外が投げ直されること、出力が表示されることを確かめる]
+    #   引数: []
+    #   戻り値: [None: 食い違いは試験失敗]
+    # }
+    def test_timeout_shows_output_collected_so_far(self):
+        for stdout, stderr, expected in (
+            ("途中の出力\n".encode("utf-8"), None, "途中の出力"),
+            (None, "途中のエラー\n", "途中のエラー"),
+        ):
+            with self.subTest(expected=expected):
+                out = io.StringIO()
+                error = subprocess.TimeoutExpired("engine", 5, output=stdout, stderr=stderr)
+                with patch.object(runner.subprocess, "run", side_effect=error), patch("sys.stdout", out):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        runner.run_checked(["engine"], 5)
+                self.assertIn(expected, out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
