@@ -143,6 +143,7 @@ func _check_cancel_real_run(own: String) -> void:
 	_expect(not _view.tuner.is_busy(), "cancel stops the search")
 	_expect(_view.tuner.run._pool == null, "cancel releases the worker pool")
 	_expect(pool == null or pool.running_count() == 0, "no worker thread remains after cancel")
+	_expect(pool == null or _pids_gone(pool.spawned_pids()), "no child process remains after cancel")
 	_expect(_view.session.draft.payload == before, "cancel does not apply the unfinished best plan")
 	print("KADOCALCIO_TEAM_TUNER_PARALLEL_CANCEL: wait %.1f ms (click to idle)" % wait_ms)
 	_expect(_view.session.open(own), "reopen own team after cancel")
@@ -170,6 +171,7 @@ func _check_leave_real_run(own: String) -> void:
 	var wait_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
 	_expect(_view.session.entries.size() > 0 and not _view.editor.visible, "leaving returns to the list after the stop")
 	_expect(pool == null or pool.running_count() == 0, "leaving leaves no worker thread")
+	_expect(pool == null or _pids_gone(pool.spawned_pids()), "leaving leaves no child process")
 	print("KADOCALCIO_TEAM_TUNER_PARALLEL_LEAVE: %d frames, wait %.1f ms" % [frames, wait_ms])
 	_expect(_view.session.open(own), "reopen own team after leaving")
 	await _settle()
@@ -194,6 +196,7 @@ func _check_close_real_run(own: String) -> void:
 	var wait_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
 	_expect(not _view.tuner.is_busy(), "closing stops the search before the window closes")
 	_expect(pool == null or pool.running_count() == 0, "closing leaves no worker thread")
+	_expect(pool == null or _pids_gone(pool.spawned_pids()), "closing leaves no child process")
 	print("KADOCALCIO_TEAM_TUNER_PARALLEL_CLOSE: closed=%s, wait %.1f ms" % [str(closed), wait_ms])
 	_expect(_view.session.open(own), "reopen own team after closing")
 	await _settle()
@@ -280,6 +283,19 @@ func _click(control: Control) -> void:
 		event.pressed = pressed
 		root.push_input(event, true)
 		await _settle()
+
+
+# {
+#   責務: [_pids_gone: 番号の全ての子プロセスが終わっているかを返します（画面を離れた後に子が残らないことを確かめます）]
+#   処理: [1: 番号を順に調べ、1つでも生きていれば偽]
+#   引数: [pids: 子プロセスの番号の配列]
+#   戻り値: [bool: 全て終わっていればtrue]
+# }
+func _pids_gone(pids: Array) -> bool:
+	for value: Variant in pids:
+		if WorkerProcess.pid_is_alive(value as int):
+			return false
+	return true
 
 
 # {

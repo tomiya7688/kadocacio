@@ -136,18 +136,19 @@ func results() -> Array:
 
 # {
 #   責務: [cancel: 中止を全ての子へ伝え、子が終わるのを少し待ってから残りを強制終了し、未完了の仕事を捨てます]
-#   処理: [1: 中止の印を立てる; 2: 子へ cancel と end を送る; 3: 終わった子から片付けつつ、上限の時間まで待つ; 4: まだ残る子を強制終了して片付ける; 5: 待ち行列を空にする]
-#   引数: []
+#   処理: [1: 中止の印を立てる; 2: 子へ cancel と end を送る; 3: 終わった子から片付けつつ、待ち時間の上限まで待つ; 4: まだ残る子を強制終了して片付ける; 5: 待ち行列を空にする]
+#   引数: [join_msec: 子が自分で終わるのを待つ上限（ミリ秒）。0なら待たずに全て強制終了します（既定は JOIN_TIMEOUT_MSEC）]
 #   戻り値: [void]
+#   補足: [画面の中止のように素早さが要る時は 0 を渡します。計算中の子は1件の計算が終わるまで自分では止まれないためです]
 # }
-func cancel() -> void:
+func cancel(join_msec: int = JOIN_TIMEOUT_MSEC) -> void:
 	_cancelled = true
 	for child_value: Variant in _children:
 		var process: WorkerProcess = (child_value as Dictionary)["process"] as WorkerProcess
 		process.send("cancel", null)
 		process.send("end", null)
 	var started: int = Time.get_ticks_msec()
-	while not _children.is_empty() and Time.get_ticks_msec() - started < JOIN_TIMEOUT_MSEC:
+	while not _children.is_empty() and Time.get_ticks_msec() - started < join_msec:
 		_reap_ended()
 		if not _children.is_empty():
 			OS.delay_msec(WAIT_STEP_MSEC)
