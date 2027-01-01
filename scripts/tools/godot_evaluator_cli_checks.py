@@ -14,6 +14,7 @@ AI_MARKER = "KADOCALCIO_AI_EVALUATOR_CLI"
 REPRO_MARKER = "KADOCALCIO_MATCH_REPRO_CLI"
 LEAGUE_SCRIPT = "res://scripts/evaluator/league_evaluator_cli.gd"
 LEAGUE_MARKER = "KADOCALCIO_LEAGUE_EVALUATOR_CLI"
+CLI_CHECK_COUNT = 10
 TEAM_HOME = "熊本"
 TEAM_AWAY = "多摩"
 
@@ -179,8 +180,8 @@ __all__ = ("run_ai_evaluator_cli_checks", "run_match_repro_cli_checks")
 
 
 # {
-#   責務: [run_league_evaluator_cli_checks: リーグ評価CLIを実プロセスで起動し、dry-run・入力の誤り・再開の誤り・子プロセスによる未完走の記録（終了コード4）・既存の出力の保護を確かめます]
-#   処理: [1: dry-runで保存先が作られないことを照合する; 2: 並列・リーグ・再開先の誤りを終了コード2と分類名で照合する; 3: 壊れたチェックポイントを終了コード1で照合する; 4: 刻みの上限を小さくした1日の実行を子プロセスで動かし、終了コード4・errors.jsonl・試合の行が残らないことを照合する; 5: 既存の --output を上書きしないことを照合する]
+#   責務: [run_league_evaluator_cli_checks: リーグ評価CLIを実プロセスで起動し、dry-run・入力の誤り・再開の誤り・子プロセスによる未完走の記録（終了コード4）・本数による記録の一致・--stop-on-error の違い・既存の出力の保護を確かめます]
+#   処理: [1: dry-runで保存先が作られないことを照合する; 2: 並列・リーグ・再開先の誤りを終了コード2と分類名で照合する; 3: 壊れたチェックポイントを終了コード1で照合する; 4: 刻みの上限を小さくした1日の実行を子プロセスで動かし、終了コード4・errors.jsonl・試合の行が残らないことを照合する; 5: 既存の --output を上書きしないことを照合する; 6: 本数1と2の未完走の記録が一致することを照合する; 7: --stop-on-error を付けても未完走の記録が変わらないことを照合する]
 #   引数: [engine: 実行ファイル; project: プロジェクト; timeout: 一起動の上限秒]
 #   戻り値: [int: 失敗の件数（0なら成功）]
 #   副作用: [一時フォルダへ保存先と報告を書きます（リーグの保存・原本は読み書きしません）]
@@ -247,5 +248,92 @@ def run_league_evaluator_cli_checks(engine: Path, project: Path, timeout: float)
             f"記録 {len(incomplete)}件",
             LEAGUE_MARKER,
         )
-    print(f"{LEAGUE_MARKER}: 7件の起動の照合、失敗{failures}件")
-    return 1 if failures else 0
+        # 本数による記録の一致（子プロセス1本と2本）。未完走の記録は刻みの上限で決まる結果なので、並びを比べられます。
+        by_processes: dict[str, list[dict]] = {}
+        for name, processes in (("p1", "1"), ("p2", "2")):
+            folder = root / name
+            folder.mkdir()
+            code, _, _ = _run(
+                engine,
+                project,
+                timeout,
+                LEAGUE_SCRIPT,
+                [
+                    "--processes",
+                    processes,
+                    "--max-matchdays",
+                    "1",
+                    "--step-limit",
+                    "20",
+                    "--hours",
+                    "0",
+                    "--output-dir",
+                    str(folder),
+                    "--json",
+                ],
+            )
+            by_processes[name] = _incomplete_rows(folder)
+            failures += _expect_case(
+                f"本数{processes}の未完走の記録",
+                code,
+                4,
+                bool(by_processes[name]),
+                f"記録 {len(by_processes[name])}件",
+                LEAGUE_MARKER,
+            )
+        failures += _expect_case(
+            "本数1と2の未完走の記録が一致", 0, 0, by_processes["p1"] == by_processes["p2"], "", LEAGUE_MARKER
+        )
+        folder = root / "stop"
+        folder.mkdir()
+        code, _, _ = _run(
+            engine,
+            project,
+            timeout,
+            LEAGUE_SCRIPT,
+            [
+                "--processes",
+                "2",
+                "--max-matchdays",
+                "1",
+                "--step-limit",
+                "20",
+                "--hours",
+                "0",
+                "--stop-on-error",
+                "--output-dir",
+                str(folder),
+                "--json",
+            ],
+        )
+        failures += _expect_case(
+            "--stop-on-error でも未完走の記録は変わらない",
+            code,
+            4,
+            _incomplete_rows(folder) == by_processes["p2"],
+            "",
+            LEAGUE_MARKER,
+        )
+        print(f"{LEAGUE_MARKER}: {CLI_CHECK_COUNT}件の起動の照合、失敗{failures}件")
+        return 1 if failures else 0
+
+
+# {
+#   責務: [_incomplete_rows: 保存先の errors.jsonl から未完走の記録（時刻の欄を除く）を試合ID順に読みます]
+#   処理: [1: 保存先の最初の実行フォルダを探す; 2: errors.jsonl を読み、未完走の記録だけを残す; 3: 時刻の欄を外して試合ID順に並べる]
+#   引数: [folder: 保存先の親フォルダ]
+#   戻り値: [list[dict]: 未完走の記録（時刻を除く）]
+#   副作用: [読むだけです]
+# }
+def _incomplete_rows(folder: Path) -> list[dict]:
+    runs = sorted(folder.glob("league_eval_*"))
+    path = (runs[0] if runs else folder) / "errors.jsonl"
+    if not path.exists():
+        return []
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    cleaned = [
+        {key: value for key, value in row.items() if key != "created_at"}
+        for row in rows
+        if row.get("event") == "match_incomplete_after_retry"
+    ]
+    return sorted(cleaned, key=lambda row: str(row.get("fixture_id", "")))

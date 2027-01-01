@@ -127,6 +127,21 @@ func _nearest_teammate(players: Array[PlayerState], me: PlayerState, here: Vecto
 
 
 # {
+#   責務: [insertion_counts: 指定のチームの行動の回数を、最初に現れた順のまま（並べ替えずに）返します]
+#   処理: [1: 添字を求める; 2: 無ければ空を返す; 3: 集計の複製を返す]
+#   引数: [team: 対象のチーム状態]
+#   戻り値: [Dictionary: 行動名から回数（現れた順）。チームが無ければ空]
+#   副作用: [なし。集計を書き換えません]
+#   補足: [Python版 Counter の出現順と同じです。同数の並びを決める時に使います]
+# }
+func insertion_counts(team: TeamState) -> Dictionary:
+	var index: int = _team_index(team)
+	if index < 0:
+		return {}
+	return (_data[index]["counts"] as Dictionary).duplicate()
+
+
+# {
 #   責務: [metrics_for: 指定のチームの集計を、Python版 TeamTelemetry.as_dict と同じ項目の辞書にします]
 #   処理: [1: 行動の回数を多い順（同数は名前順）に並べる; 2: 割合と平均を0での割り算を避けて作る; 3: 奪取と失いを入れる]
 #   引数: [team: 対象のチーム状態]
