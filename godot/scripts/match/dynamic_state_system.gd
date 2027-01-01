@@ -35,7 +35,7 @@ static func update_possession_stagnation(state: MatchState, dt: float, _rng: Obj
 		state.possession_anchor.set_values(owner.position.x, owner.position.y)
 		state.possession_stagnation = 0.0
 		return
-	var anchor_distance: float = PlaneMath.distance(PlaneMath.point_of(owner.position), PlaneMath.point_of(state.possession_anchor))
+	var anchor_distance: float = sqrt((owner.position.x - state.possession_anchor.x) * (owner.position.x - state.possession_anchor.x) + (owner.position.y - state.possession_anchor.y) * (owner.position.y - state.possession_anchor.y))  # PlaneMath.distance の展開
 	if anchor_distance <= 92.0:
 		state.possession_stagnation = minf(12.0, state.possession_stagnation + dt)
 	else:
@@ -72,7 +72,7 @@ static func update_dynamic_player_states(state: MatchState, dt: float, rng: Obje
 	var interval: float = 0.40 * state.ai_rethink_multiplier
 	state.dynamic_state_timer += interval
 	var match_seconds: float = (MatchProtocol.values()["kernel"] as Dictionary)["match_seconds"] as float
-	var late_match: float = _clamp((state.clock.game_time - match_seconds * 0.64) / (match_seconds * 0.36), 0.0, 1.0)
+	var late_match: float = (maxf(0.0, minf(1.0, float((state.clock.game_time - match_seconds * 0.64) / (match_seconds * 0.36)))))  # 展開: _clamp
 	for team: TeamState in [state.home, state.away]:
 		var opponent_team: TeamState = state.away if team == state.home else state.home
 		var score_delta: int = team.score - opponent_team.score
@@ -122,25 +122,25 @@ static func _update_tactic(team: TeamState, player: PlayerState, score_delta: in
 #   副作用: [confidence・tactical_loyalty・aggressiveness・zone_awareness・position_awarenessと戦術係数キャッシュを更新します]
 # }
 static func _update_mood(_state: MatchState, team: TeamState, player: PlayerState, score_delta: int, late_match: float, has_ball: bool) -> void:
-	var confidence_target: float = _clamp(PlayerBodySystem.stat(player, "Confidence") + score_delta * 0.035 + (0.018 if has_ball else -0.006), 0.05, 0.98)
+	var confidence_target: float = (maxf(0.05, minf(0.98, float((player.definition.normalized_stats["Confidence"] as float) + score_delta * 0.035 + (0.018 if has_ball else -0.006)))))  # 展開: _clamp
 	player.confidence += (confidence_target - player.confidence) * 0.012
 	var loyalty_target: float = player.definition.tactical_discipline
-	loyalty_target += _clamp(score_delta * late_match * 0.06, -0.18, 0.14)
+	loyalty_target += (maxf(-0.18, minf(0.14, float(score_delta * late_match * 0.06))))  # 展開: _clamp
 	if team.tactic == "RANDOM":
 		loyalty_target -= 0.22
-	player.tactical_loyalty += (_clamp(loyalty_target, 0.0, 1.0) - player.tactical_loyalty) * 0.08
+	player.tactical_loyalty += ((maxf(0.0, minf(1.0, float(loyalty_target)))) - player.tactical_loyalty) * 0.08  # 展開: _clamp
 	var style_drive: float = (PlayerBodySystem.behavior(player, "pressing") + PlayerBodySystem.behavior(player, "overlap")
 		+ PlayerBodySystem.behavior(player, "diagonal_run") + PlayerBodySystem.behavior(player, "run_into_space")
 		+ PlayerBodySystem.behavior(player, "goal_poaching")) / 5.0
 	var tactic: Dictionary = team.tactical_settings(player)
-	var tactic_drive: float = _clamp(((tactic["push"] as float) - 0.52) / 0.48, 0.0, 1.0)
-	var urgency: float = _clamp(-score_delta * late_match * 0.14, -0.16, 0.30)
-	var aggression_target: float = _clamp(0.24 + style_drive * 0.28 + player.confidence * 0.24 + tactic_drive * 0.16 + urgency, 0.08, 0.98)
+	var tactic_drive: float = (maxf(0.0, minf(1.0, float(((tactic["push"] as float) - 0.52) / 0.48))))
+	var urgency: float = (maxf(-0.16, minf(0.30, float(-score_delta * late_match * 0.14))))
+	var aggression_target: float = (maxf(0.08, minf(0.98, float(0.24 + style_drive * 0.28 + player.confidence * 0.24 + tactic_drive * 0.16 + urgency))))  # 展開: _clamp
 	player.aggressiveness += (aggression_target - player.aggressiveness) * 0.10
 	var random_disorder: float = 0.17 if team.tactic == "RANDOM" else 0.0
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
-	var zone_target: float = _clamp(0.18 + player.tactical_loyalty * 0.53 + intelligence * 0.25 - player.aggressiveness * 0.10 - random_disorder, 0.05, 0.98)
-	var position_target: float = _clamp(0.20 + player.tactical_loyalty * 0.49 + intelligence * 0.23 - player.aggressiveness * 0.12 - random_disorder, 0.05, 0.98)
+	var zone_target: float = (maxf(0.05, minf(0.98, float(0.18 + player.tactical_loyalty * 0.53 + intelligence * 0.25 - player.aggressiveness * 0.10 - random_disorder))))
+	var position_target: float = (maxf(0.05, minf(0.98, float(0.20 + player.tactical_loyalty * 0.49 + intelligence * 0.23 - player.aggressiveness * 0.12 - random_disorder))))  # 展開: _clamp
 	player.zone_awareness += (zone_target - player.zone_awareness) * 0.12
 	player.position_awareness += (position_target - player.position_awareness) * 0.12
 
@@ -155,14 +155,15 @@ static func _update_mood(_state: MatchState, team: TeamState, player: PlayerStat
 static func _update_alertness(state: MatchState, player: PlayerState, opponent_team: TeamState, rng: Object) -> void:
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	for opponent: PlayerState in opponent_team.players:
-		var threat: float = PlayerBodySystem.stat(opponent, "ShootingTechnique") * 0.24 + PlayerBodySystem.stat(opponent, "ShotPower") * 0.16 \
-			+ PlayerBodySystem.stat(opponent, "PassingTechnique") * 0.17 + PlayerBodySystem.stat(opponent, "DribbleTechnique") * 0.18 \
+		var threat: float = (opponent.definition.normalized_stats["ShootingTechnique"] as float) * 0.24 + (opponent.definition.normalized_stats["ShotPower"] as float) * 0.16 \
+			+ (opponent.definition.normalized_stats["PassingTechnique"] as float) * 0.17 + (opponent.definition.normalized_stats["DribbleTechnique"] as float) * 0.18 \
 			+ opponent.confidence * 0.12 \
 			+ PassDecisionSystem.team_progress(opponent_team.direction, opponent.position.x) * 0.13
 		if state.ball.owner == opponent:
 			threat += 0.24
-		threat += _clamp(1.0 - PlaneMath.distance(PlaneMath.point_of(player.position), PlaneMath.point_of(opponent.position)) / 620.0, 0.0, 1.0) * 0.12
+		# 展開: _clamp
+		threat += (maxf(0.0, minf(1.0, float(1.0 - sqrt((player.position.x - opponent.position.x) * (player.position.x - opponent.position.x) + (player.position.y - opponent.position.y) * (player.position.y - opponent.position.y)) / 620.0)))) * 0.12  # PlaneMath.distance の展開
 		var perception_noise: float = (rng.call("uniform", -0.20, 0.20) as float) * (1.0 - intelligence)
-		var target_alertness: float = _clamp(threat + perception_noise, 0.02, 1.0)
+		var target_alertness: float = (maxf(0.02, minf(1.0, float(threat + perception_noise))))  # 展開: _clamp
 		var current: float = player.alertness.get(opponent.identity, 0.50) as float
 		player.alertness[opponent.identity] = current + (target_alertness - current) * 0.18

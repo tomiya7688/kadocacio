@@ -24,8 +24,8 @@ static func clamp01(value: float) -> float:
 #   戻り値: [float: 0..1の判断値]
 # }
 static func blended_judgment(specialist_skill: float, intelligence: float, specialist_weight: float = 0.68) -> float:
-	var weight: float = clamp01(specialist_weight)
-	return clamp01(specialist_skill * weight + intelligence * (1.0 - weight))
+	var weight: float = (clampf(float(specialist_weight), 0.0, 1.0))
+	return (clampf(float(specialist_skill * weight + intelligence * (1.0 - weight)), 0.0, 1.0))  # 展開: clamp01
 
 
 # {
@@ -36,7 +36,7 @@ static func blended_judgment(specialist_skill: float, intelligence: float, speci
 #   副作用: [乱数を1回(uniform)消費します]
 # }
 static func perceived_utility(utility: float, intelligence: float, rng: Object, noise_span: float = 0.24) -> float:
-	var noise: float = noise_span * (1.0 - clamp01(intelligence)) + 0.012
+	var noise: float = noise_span * (1.0 - (clampf(float(intelligence), 0.0, 1.0))) + 0.012  # 展開: clamp01
 	return utility + (rng.call("uniform", -noise, noise) as float)
 
 
@@ -65,11 +65,11 @@ static func choose_utility_action(utilities: Dictionary, intelligence: float, rn
 #   戻り値: [Array: [パス罰則, ドリブル罰則]]
 # }
 static func strategic_possession_risk(intelligence: float, field_progress: float, pressure: float, dribble_quality: float, interception_risk: float) -> Array:
-	var smart: float = clamp01(intelligence)
-	var own_goal_danger: float = clamp01((0.46 - clamp01(field_progress)) / 0.46)
-	var press: float = clamp01(pressure)
-	var pass_penalty: float = clamp01(interception_risk) * smart * (0.16 + own_goal_danger * 0.48)
-	var dribble_penalty: float = press * (1.0 - clamp01(dribble_quality)) * smart * (0.14 + own_goal_danger * 0.52)
+	var smart: float = (clampf(float(intelligence), 0.0, 1.0))
+	var own_goal_danger: float = (clampf(float((0.46 - (clampf(float(field_progress), 0.0, 1.0))) / 0.46), 0.0, 1.0))
+	var press: float = (clampf(float(pressure), 0.0, 1.0))
+	var pass_penalty: float = (clampf(float(interception_risk), 0.0, 1.0)) * smart * (0.16 + own_goal_danger * 0.48)
+	var dribble_penalty: float = press * (1.0 - (clampf(float(dribble_quality), 0.0, 1.0))) * smart * (0.14 + own_goal_danger * 0.52)  # 展開: clamp01
 	return [pass_penalty, dribble_penalty]
 
 
@@ -82,11 +82,11 @@ static func strategic_possession_risk(intelligence: float, field_progress: float
 # }
 static func slide_tackle_utility(distance: float, closing_speed: float, steal_skill: float, ball_control: float, safe_play: float,
 		intelligence: float, goal_danger: float, rng: Object) -> float:
-	var timing: float = clamp01(1.0 - absf(distance - 48.0) / 34.0)
-	var advantage: float = (clamp01(steal_skill) - clamp01(ball_control)) * 0.42
-	var closing_bonus: float = clamp01(closing_speed / 210.0) * 0.10
-	var foul_risk: float = (1.0 - clamp01(safe_play)) * (0.18 + clamp01(closing_speed / 250.0) * 0.22)
-	var base: float = 0.20 + timing * 0.34 + advantage + closing_bonus + clamp01(goal_danger) * 0.25 - foul_risk
+	var timing: float = (clampf(float(1.0 - absf(distance - 48.0) / 34.0), 0.0, 1.0))
+	var advantage: float = ((clampf(float(steal_skill), 0.0, 1.0)) - (clampf(float(ball_control), 0.0, 1.0))) * 0.42
+	var closing_bonus: float = (clampf(float(closing_speed / 210.0), 0.0, 1.0)) * 0.10
+	var foul_risk: float = (1.0 - (clampf(float(safe_play), 0.0, 1.0))) * (0.18 + (clampf(float(closing_speed / 250.0), 0.0, 1.0)) * 0.22)
+	var base: float = 0.20 + timing * 0.34 + advantage + closing_bonus + (clampf(float(goal_danger), 0.0, 1.0)) * 0.25 - foul_risk  # 展開: clamp01
 	return perceived_utility(base, intelligence, rng, 0.16)
 
 
@@ -112,11 +112,11 @@ static func slide_start_probability(utility: float, dt: float) -> float:
 # }
 static func header_attempt_utility(purpose: String, distance: float, predicted_height: float, reading: float, intelligence: float,
 		goal_distance: float, rng: Object) -> float:
-	var reach_timing: float = clamp01(1.0 - distance / 135.0)
-	var useful_height: float = clamp01((predicted_height - 25.0) / 65.0)
+	var reach_timing: float = (clampf(float(1.0 - distance / 135.0), 0.0, 1.0))
+	var useful_height: float = (clampf(float((predicted_height - 25.0) / 65.0), 0.0, 1.0))  # 展開: clamp01
 	var situation: float = 0.26
 	if purpose == "SHOOT":
-		situation = clamp01(1.0 - goal_distance / 330.0) * 0.42
+		situation = (clampf(float(1.0 - goal_distance / 330.0), 0.0, 1.0)) * 0.42  # 展開: clamp01
 	elif purpose == "BLOCK":
 		situation = 0.42
 	var base: float = 0.16 + reach_timing * 0.22 + useful_height * 0.16 + reading * 0.18 + situation

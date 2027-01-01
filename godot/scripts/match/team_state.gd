@@ -149,9 +149,13 @@ static func _round_half_even_digits2(value: float) -> float:
 #   処理: [1: チーム戦術が基本戦術ならその表、そうでなければ選手個人の戦術（基本戦術のとき）かBALANCEを選ぶ; 2: 選手が無ければ選んだ表を返す; 3: 丸め前の鍵が前回と一致し値があればその値を返す; 4: 丸め後（小数2桁）の鍵を作り、丸め前の鍵を保存して、一致し値があればその値を返す; 5: 忠実度（0.18..1.0、RANDOMは0.72以上）で数値項目をBALANCEと混ぜ、pressersは偶数丸めで1以上にする; 6: 丸め後の鍵と値を保存]
 #   引数: [player: 対象の選手（nullなら選んだ表を返す）]
 #   戻り値: [Dictionary: 戦術係数。キャッシュ命中時は同じ辞書を返すので呼び出し側は変更しない]
-#   副作用: [playerの_tactical_cache_key・_tactical_cache_raw_key・_tactical_cache_valueを更新する]
+#   副作用: [playerの_tactical_cache_key・_tactical_raw_*（生の入力の照合値）・_tactical_cache_valueを更新する]
 # }
 func tactical_settings(player: PlayerState = null) -> Dictionary:
+	# 命中時は選んだ表を作らず、選手の生の入力（戦術・個人戦術・規律・忠誠）が前回と同じならキャッシュを返します。
+	if player != null and player._tactical_raw_set and player._tactical_raw_tactic == tactic and player._tactical_raw_personal == player.personal_tactic \
+			and player._tactical_raw_discipline == tactical_discipline and player._tactical_raw_loyalty == player.tactical_loyalty and player._tactical_cache_value != null:
+		return player._tactical_cache_value as Dictionary
 	var selected: Dictionary
 	if tactic in BASE_TACTIC_KEYS:
 		selected = BASE_TACTICS[tactic] as Dictionary
@@ -161,11 +165,12 @@ func tactical_settings(player: PlayerState = null) -> Dictionary:
 		selected = BASE_TACTICS["BALANCE"] as Dictionary
 	if player == null:
 		return selected.duplicate()
-	var raw_key: Array = [tactic, player.personal_tactic, tactical_discipline, player.tactical_loyalty]
-	if player._tactical_cache_raw_key != null and player._tactical_cache_raw_key == raw_key and player._tactical_cache_value != null:
-		return player._tactical_cache_value as Dictionary
 	var cache_key: Array = [tactic, player.personal_tactic, _round_half_even_digits2(tactical_discipline), _round_half_even_digits2(player.tactical_loyalty)]
-	player._tactical_cache_raw_key = raw_key
+	player._tactical_raw_set = true
+	player._tactical_raw_tactic = tactic
+	player._tactical_raw_personal = player.personal_tactic
+	player._tactical_raw_discipline = tactical_discipline
+	player._tactical_raw_loyalty = player.tactical_loyalty
 	if player._tactical_cache_key != null and player._tactical_cache_key == cache_key and player._tactical_cache_value != null:
 		return player._tactical_cache_value as Dictionary
 	var balance: Dictionary = BASE_TACTICS["BALANCE"] as Dictionary

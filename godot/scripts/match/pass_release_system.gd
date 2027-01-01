@@ -27,14 +27,14 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	var right: float = left + (field[2] as float)
 	var bottom: float = top + (field[3] as float)
 	var ball: BallState = state.ball
-	var pass_accuracy: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassAccuracy"))
-	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassPower")))
-	var passing: float = maxf(PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique")), set_piece_skill)
+	var pass_accuracy: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassAccuracy"] as float))
+	var kick_output: float = KickOutcomeRules.kick_power_output(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassPower"] as float)))
+	var passing: float = maxf(PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassingTechnique"] as float)), set_piece_skill)  # 展開: kick_power_output
 	var intelligence: float = PlayerBodySystem.effective_intelligence(owner)
 	var error_factor: float = PlayerBodySystem.mistake_error_factor(owner)
 	var owner_point: Array = PlaneMath.point_of(owner.position)
 	var destination: Array = (planned_destination as Array).duplicate() if planned_destination != null else (route["destination"] as Array).duplicate()
-	var distance: float = PlaneMath.distance(owner_point, destination)
+	var distance: float = sqrt(((owner_point[0] as float) - (destination[0] as float)) * ((owner_point[0] as float) - (destination[0] as float)) + ((owner_point[1] as float) - (destination[1] as float)) * ((owner_point[1] as float) - (destination[1] as float)))  # PlaneMath.distance の展開
 	var opponents: Array[PlayerState] = state.away.players if owner.identity.begins_with("HOME:") else state.home.players
 	# 最も近い守備者を、同距離なら先に並ぶ選手として選びます。
 	var closest: PlayerState = null
@@ -48,8 +48,8 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	var congestion: float = 1.0 - clampf(lane_clearance / 105.0, 0.0, 1.0)
 	var original_lane: Array = PlaneMath.sub(destination, owner_point)
 	var lane_progress: float = 0.5
-	if PlaneMath.dot(original_lane, original_lane) > 0.0001:
-		lane_progress = clampf(PlaneMath.dot(PlaneMath.sub(PlaneMath.point_of(closest.position), owner_point), original_lane) / PlaneMath.dot(original_lane, original_lane), 0.0, 1.0) if closest != null else 0.5
+	if ((original_lane[0] as float) * (original_lane[0] as float) + (original_lane[1] as float) * (original_lane[1] as float)) > 0.0001:
+		lane_progress = clampf(((closest.position.x - (owner_point[0] as float)) * (original_lane[0] as float) + (closest.position.y - (owner_point[1] as float)) * (original_lane[1] as float)) / ((original_lane[0] as float) * (original_lane[0] as float) + (original_lane[1] as float) * (original_lane[1] as float)), 0.0, 1.0) if closest != null else 0.5  # PlaneMath.dot の展開
 	var obstacle_ahead: bool = lane_clearance < 52.0 and lane_progress > 0.08 and lane_progress < 0.92
 	var touchline_clearance: float = minf(minf(destination[0] as float - left, right - (destination[0] as float)), minf(destination[1] as float - top, bottom - (destination[1] as float)))
 	if touchline_clearance < 40.0:
@@ -90,7 +90,7 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	ball.pass_outcome = outcome
 	ball.intended_destination.set_values(destination[0] as float, destination[1] as float)
 	state.pass_outcome_counts[outcome] = (state.pass_outcome_counts[outcome] as int) + 1
-	ball.eye_contact_bonus = clampf(0.18 + passing * 0.34 + PlayerBodySystem.effective_stat(target, PlayerBodySystem.stat(target, "TrapTechnique")) * 0.18, 0.0, 0.62) if active == "SKILL_SIGNAL_LINK" else 0.0
+	ball.eye_contact_bonus = clampf(0.18 + passing * 0.34 + PlayerBodySystem.effective_stat(target, (target.definition.normalized_stats["TrapTechnique"] as float)) * 0.18, 0.0, 0.62) if active == "SKILL_SIGNAL_LINK" else 0.0
 	ball.pickup_lock = 0.18
 	ball.position.set_values(owner.position.x + (direction[0] as float) * 12.0, owner.position.y + (direction[1] as float) * 12.0, ball.position.z)
 	var ideal_power: float = clampf(0.34 + distance / 470.0 + congestion * 0.16, 0.32, 1.0)

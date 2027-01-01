@@ -74,7 +74,7 @@ static func _follow_ball(state: MatchState, owner: PlayerState, dt: float) -> vo
 static func _nearest_distance(point: Array, players: Array[PlayerState]) -> float:
 	var result: float = INF
 	for player: PlayerState in players:
-		result = minf(result, PlaneMath.distance(point, PlaneMath.point_of(player.position)))
+		result = minf(result, sqrt(((point[0] as float) - player.position.x) * ((point[0] as float) - player.position.x) + ((point[1] as float) - player.position.y) * ((point[1] as float) - player.position.y)))  # PlaneMath.distance の展開
 	return result
 
 
@@ -141,12 +141,12 @@ static func update_owner(state: MatchState, dt: float, rng: Object) -> void:
 		return
 	var centrality: float = absf(owner.position.y - center_y)
 	var settings: Dictionary = team.tactical_settings(owner)
-	var shooting: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShootingTechnique"))
-	var shot_power: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShotPower"))
-	var shot_accuracy: float = PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "ShotAccuracy"))
+	var shooting: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["ShootingTechnique"] as float))
+	var shot_power: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["ShotPower"] as float))
+	var shot_accuracy: float = PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["ShotAccuracy"] as float))
 	var shooting_decision: float = IntelligenceRules.blended_judgment(shooting, intelligence, 0.72)
 	var shoot_distance: float = (settings["shoot_distance"] as float) + shooting_decision * 70.0 \
-		+ KickOutcomeRules.kick_power_output(shot_power) * shooting_decision * 46.0
+		+ (0.06 + pow(clampf(float(shot_power), 0.0, 1.0), 1.35) * 0.88) * shooting_decision * 46.0  # 展開: kick_power_output
 	var remaining_match_time: float = (kernel_rules["match_seconds"] as float) - state.clock.game_time
 	if body.skill_command == "IDLE" and remaining_match_time <= 55.0:
 		var buzzer_situation: float = clampf(0.54 + (55.0 - remaining_match_time) / 62.0, 0.54, 1.0)
@@ -196,7 +196,7 @@ static func update_owner(state: MatchState, dt: float, rng: Object) -> void:
 				break
 		if goalkeeper != null:
 			var keeper_position_error: float = clampf(absf(goalkeeper.position.y - center_y) / 125.0, 0.0, 1.0)
-			var keeper_quality: float = PlayerBodySystem.effective_stat(goalkeeper, PlayerBodySystem.stat(goalkeeper, "GoalStopping"))
+			var keeper_quality: float = PlayerBodySystem.effective_stat(goalkeeper, (goalkeeper.definition.normalized_stats["GoalStopping"] as float))
 			shot_utility += keeper_position_error * shooting_decision * 0.14
 			shot_utility -= keeper_quality * (1.0 - range_quality) * intelligence * 0.10
 
@@ -215,23 +215,23 @@ static func update_owner(state: MatchState, dt: float, rng: Object) -> void:
 			pass_utility -= (54.0 - (route["touchline_margin"] as float)) / 150.0 * (0.12 + intelligence * 0.26)
 	var conservation: float = PlayerBodySystem.conservation(owner)
 	if target != null and conservation > 0.0:
-		pass_utility += conservation * (0.38 + PlayerBodySystem.stat(owner, "StaminaManagement") * 0.34)
+		pass_utility += conservation * (0.38 + (owner.definition.normalized_stats["StaminaManagement"] as float) * 0.34)
 
 	if body.skill_command == "IDLE" and nearest_pressure < 105.0:
 		var no_look_target: PlayerState = PassDecisionSystem.choose_no_look_target(state, owner, rng)
 		if no_look_target != null:
 			var no_look_execution: float = IntelligenceRules.blended_judgment(
-				PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "PassingTechnique")), intelligence, 0.72)
+				PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["PassingTechnique"] as float)), intelligence, 0.72)
 			if SkillSystem.try_activate(state, owner, BLIND_FEED, 0.38 + clampf((105.0 - nearest_pressure) / 145.0, 0.0, 0.42), no_look_execution, rng,
 					PlayerBodySystem.kick_contact_time(owner) + 0.56) and PassDecisionSystem.pass_ball(state, owner, no_look_target, rng):
 				return
 	var dribble_quality: float = IntelligenceRules.blended_judgment(
-		PlayerBodySystem.effective_stat(owner, PlayerBodySystem.stat(owner, "DribbleTechnique")), intelligence, 0.72)
+		PlayerBodySystem.effective_stat(owner, (owner.definition.normalized_stats["DribbleTechnique"] as float)), intelligence, 0.72)
 	var dribble_utility: float = 0.24 + (settings["dribble"] as float) * 0.72 + dribble_quality * 0.16
 	dribble_utility += clampf((distance_to_goal - 260.0) / 500.0, 0.0, 0.16)
 	dribble_utility -= clampf((72.0 - nearest_pressure) / 110.0, 0.0, 0.28)
 	if conservation > 0.0:
-		dribble_utility -= conservation * (0.42 + PlayerBodySystem.stat(owner, "StaminaManagement") * 0.28)
+		dribble_utility -= conservation * (0.42 + (owner.definition.normalized_stats["StaminaManagement"] as float) * 0.28)
 
 	var pressure_urgency: float = clampf((110.0 - nearest_pressure) / 86.0, 0.0, 1.0)
 	var risk: Array = IntelligenceRules.strategic_possession_risk(intelligence, PassDecisionSystem.team_progress(owner.direction, owner.position.x),
