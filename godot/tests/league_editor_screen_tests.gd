@@ -30,6 +30,10 @@ func _initialize() -> void:
 	await _test_large_list()
 	await _test_layout(Vector2(1280, 720))
 	await _test_layout(Vector2(800, 600))
+	await _test_fill_height()
+	await _test_no_tournament()
+	await _test_template_note()
+	await _test_progress_edit_tab()
 	print("KADOCALCIO_LEAGUE_EDITOR_SCREEN_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -139,22 +143,22 @@ func _inside_list(node: Node, list: Node) -> bool:
 func _test_basic_screen() -> void:
 	var session: LeagueEditorSession = _session("basic", 6)
 	var view: GodotLeagueEditorView = await _mount(session)
-	_expect(view.league_panel.visible and view.team_panel.visible and not view.tournament_panel.visible, "league team view is the first screen")
-	_expect(not view.schedule_panel.visible, "schedule is hidden in team view")
+	_expect(view.body.league_panel.visible and view.body.team_panel.visible and not view.body.tournament_panel.visible, "league team view is the first screen")
+	_expect(not view.body.schedule_panel.visible, "schedule is hidden in team view")
 	view.focus_start()
 	await _settle()
 	_expect(view.template_bar.selector.has_focus(), "focus starts on the template list")
-	view.league_panel.name_edit.text = " "
-	view.league_panel._on_add()
+	view.body.league_panel.name_edit.text = " "
+	view.body.league_panel._on_add()
 	await _settle()
 	_expect(view.message.text == "リーグ名が空です" and session.message_is_error, "empty league name reason is shown on screen")
 	session.set_kind(LeagueEditorSession.KIND_TOURNAMENT)
 	await _settle()
-	_expect(view.tournament_panel.visible and not view.league_panel.visible, "tournament view replaces league view")
+	_expect(view.body.tournament_panel.visible and not view.body.league_panel.visible, "tournament view replaces league view")
 	session.set_kind(LeagueEditorSession.KIND_LEAGUE)
 	session.set_mode(LeagueEditorSession.MODE_SCHEDULE)
 	await _settle()
-	_expect(view.schedule_panel.visible and not view.team_panel.visible, "schedule view replaces team view")
+	_expect(view.body.schedule_panel.visible and not view.body.team_panel.visible, "schedule view replaces team view")
 
 
 # {
@@ -172,21 +176,21 @@ func _test_unsaved_back() -> void:
 	session.say("変更", false)
 	await _settle()
 	_expect(view.heading.text.ends_with("●未保存"), "dirty state shows the unsaved mark")
-	view.template_bar._on_back()
+	view._on_back()
 	var held: int = emitted[0]
 	_expect(held == 0, "first back press is held while dirty")
-	view.template_bar._on_back()
+	view._on_back()
 	var left: int = emitted[0]
 	_expect(left == 1, "second back press leaves")
 	session.open_detail("team001")
 	await _settle()
-	_expect(view.team_panel.detail_box.visible, "detail box opens")
+	_expect(view.body.team_panel.detail_box.visible, "detail box opens")
 	var escape: InputEventAction = InputEventAction.new()
 	escape.action = "ui_cancel"
 	escape.pressed = true
 	view._unhandled_input(escape)
 	await _settle()
-	_expect(session.detail_team_id == "" and not view.team_panel.detail_box.visible, "escape closes the detail first")
+	_expect(session.detail_team_id == "" and not view.body.team_panel.detail_box.visible, "escape closes the detail first")
 
 
 # {
@@ -198,7 +202,7 @@ func _test_unsaved_back() -> void:
 func _test_large_list() -> void:
 	var session: LeagueEditorSession = _session("large", 999)
 	var view: GodotLeagueEditorView = await _mount(session)
-	var panel: LeagueEditorTeamPanel = view.team_panel
+	var panel: LeagueEditorTeamPanel = view.body.team_panel
 	var rows: int = session.team_rows().size()
 	_expect(panel.content.custom_minimum_size.y == rows * LeagueEditorRows.ROW_HEIGHT, "list height covers every row")
 	_expect(panel.content.get_child_count() > 0 and panel.content.get_child_count() <= 30, "only a window of rows is built")
@@ -218,6 +222,125 @@ func _test_large_list() -> void:
 
 
 # {
+#   責務: [_test_fill_height: 1280x720で、チーム一覧が画面の下まで伸びることを確かめます]
+#   処理: [1: 6チームの画面を1280x720で開きます; 2: チーム一覧の下端が画面の下端の近くまで届くことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_fill_height() -> void:
+	var session: LeagueEditorSession = _session("fill", 6)
+	_holder.size = Vector2(1280, 720)
+	var view: GodotLeagueEditorView = await _mount(session)
+	_holder.size = Vector2(1280, 720)
+	await _settle()
+	var list_bottom: float = view.body.team_panel.scroll.get_global_rect().end.y
+	var screen_bottom: float = _holder.global_position.y + 720.0
+	_expect(list_bottom >= screen_bottom - 40.0, "the team list fills the rest of the 1280x720 screen (bottom %d)" % int(list_bottom))
+
+
+# {
+#   責務: [_test_no_tournament: トーナメントが無い時の案内と、効かないボタンの無効化を確かめます]
+#   処理: [1: トーナメントを空にして画面を開きます; 2: 案内が出て名前変更・◀▶・日付・前年順位が無効なことを確かめます; 3: 名前を入れて新規追加すると案内が消え、ボタンが使えることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_no_tournament() -> void:
+	var session: LeagueEditorSession = _session("notournament", 6)
+	session.state.tournaments.clear()
+	session.view_tournament = ""
+	session.set_kind(LeagueEditorSession.KIND_TOURNAMENT)
+	var view: GodotLeagueEditorView = await _mount(session)
+	var panel: LeagueEditorTournamentPanel = view.body.tournament_panel
+	_expect(panel.empty_label.visible and panel.empty_label.text.find("『新規追加』") >= 0, "a notice explains how to add a tournament")
+	_expect(panel.rename_button.disabled, "rename is disabled without a tournament")
+	var all_disabled: bool = true
+	for button: Button in panel.cycle_buttons + panel.day_buttons + panel.rank_buttons:
+		all_disabled = all_disabled and button.disabled
+	_expect(all_disabled, "cycle, day and rank buttons are disabled without a tournament")
+	_expect(panel.name_edit.editable, "the name field stays usable for adding")
+	panel.name_edit.text = "大会A"
+	panel._on_add()
+	await _settle()
+	_expect(not panel.empty_label.visible and not panel.rename_button.disabled, "adding a tournament enables the controls")
+	_expect(session.view_tournament == "大会A", "the added tournament is shown")
+
+
+# {
+#   責務: [_test_template_note: テンプレートの日程で、試合日の変更が確認用だと明示されることを確かめます]
+#   処理: [1: 日程の表示に切り替えます; 2: テンプレートでは注意の文が見えることを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_template_note() -> void:
+	var session: LeagueEditorSession = _session("note", 6)
+	var view: GodotLeagueEditorView = await _mount(session)
+	session.set_mode(LeagueEditorSession.MODE_SCHEDULE)
+	await _settle()
+	var note: Label = view.body.schedule_panel.template_note
+	_expect(note.visible and note.text.find("テンプレートには保存されません") >= 0, "the template schedule says the change is not saved")
+
+
+# {
+#   責務: [_test_progress_edit_tab: 進行画面の『リーグ戦編集』で、テンプレートを変えずにセーブへ書き、計算中は隠すことを確かめます]
+#   処理: [1: チームを配置したテンプレートから進行中のセーブを作ります; 2: 進行画面を開き、リーグ戦編集のタブがあることを確かめます; 3: 試合日の変更がセーブに残りテンプレートが変わらないことを確かめます; 4: オート中は本体を隠して案内を出すことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_progress_edit_tab() -> void:
+	var session: LeagueEditorSession = _session("progress_tab", 6)
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	actions.add_league("A")
+	var ids: Array = []
+	for choice: Variant in session.state.team_choices:
+		ids.append(str((choice as Dictionary)["id"]))
+	for index: int in 4:
+		actions.assign_team(str(ids[index]))
+	session.save_template()
+	var template_path: String = session.locations.default_path
+	var template_before: String = FileAccess.get_file_as_string(template_path)
+	var template: Dictionary = LeagueTemplateFiles.load_competition(LeagueTemplateFiles.DEFAULT_ID, template_path, session.locations.template_dir)
+	var store: LeagueSaveStore = LeagueSaveStore.new(session.locations.data_root.path_join("user_data/saves"), template, session.base_choices)
+	var created: Dictionary = store.create_new_save("画面テスト", template)
+	var created_ok: bool = created["ok"]
+	_expect(created_ok, "a season save is created for the progress screen")
+	var progress: LeagueProgressSession = LeagueProgressSession.new(store, created["state"] as LeagueSeasonState)
+	var progress_view: GodotLeagueProgressView = GodotLeagueProgressView.new()
+	progress_view.session = progress
+	_holder.add_child(progress_view)
+	await _settle()
+	_expect(progress_view.tabs.get_tab_count() == 3 and progress_view.tabs.get_tab_title(2) == "リーグ戦編集", "the progress screen has the league edit tab")
+	var tab: GodotLeagueProgressEditTab = progress_view.edit_tab
+	_expect(tab.edit.state == progress.state and tab.edit.season_mode, "the tab edits the season state")
+	var fixture: Dictionary = {}
+	for item: Variant in progress.state.fixtures:
+		var candidate: Dictionary = item as Dictionary
+		if str(candidate.get("league", "")) == "A" and candidate.get("played", false) != true and str(candidate.get("fixture_type", "REGULAR")) == "REGULAR":
+			fixture = candidate
+			break
+	_expect(not fixture.is_empty(), "the progress edit has an unplayed fixture to move")
+	var moved: bool = LeagueEditorActions.new(tab.edit).shift_fixture(str(fixture.get("id", "")), 1)
+	_expect(moved and not tab.edit.message_is_error, "the fixture day can be moved from the progress screen")
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.save_path)) as Dictionary
+	var saved_day: int = -1
+	for saved: Variant in data.get("fixtures", []) as Array:
+		if str((saved as Dictionary).get("id", "")) == str(fixture.get("id", "")):
+			saved_day = JsonValue.integer((saved as Dictionary).get("day", -1))
+	_expect(saved_day == JsonValue.integer(fixture.get("day", 0)), "the moved day is written to the season save")
+	_expect(FileAccess.get_file_as_string(template_path) == template_before, "the template is not changed by the progress edit")
+	progress.auto_running = true
+	progress_view.refresh()
+	await _settle()
+	_expect(not tab.body.visible and tab.notice.visible, "the edit is hidden while auto progress runs")
+	progress.auto_running = false
+	progress_view.refresh()
+	await _settle()
+	_expect(tab.body.visible and not tab.notice.visible, "the edit comes back after auto progress stops")
+	_holder.remove_child(progress_view)
+	progress_view.queue_free()
+	await _settle()
+
+
+# {
 #   責務: [_test_layout: 指定の大きさで、ボタンが重ならず、横にはみ出さないことを確かめます]
 #   処理: [1: 箱の大きさを変えて描画させます; 2: 行の領域の外の表示中のボタンを集めます; 3: 互いの重なりと横のはみ出しを確かめます]
 #   引数: [size: 画面の大きさ]
@@ -234,7 +357,7 @@ func _test_layout(size: Vector2) -> void:
 	_buttons(view, buttons)
 	var visible_buttons: Array = []
 	for button: Button in buttons:
-		if button.is_visible_in_tree() and not _inside_list(button, view.team_panel.content):
+		if button.is_visible_in_tree() and not _inside_list(button, view.body.team_panel.content):
 			visible_buttons.append(button)
 	var overlaps: int = 0
 	for index: int in visible_buttons.size():

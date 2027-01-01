@@ -7,6 +7,7 @@ class_name LeagueEditorSchedulePanel
 extends VBoxContainer
 
 var caption_label: Label
+var template_note: Label
 var list_box: VBoxContainer
 var page_label: Label
 var prev_button: Button
@@ -35,6 +36,10 @@ func _init(session: LeagueEditorSession, actions: LeagueEditorActions) -> void:
 func _ready() -> void:
 	caption_label = UiLayout.label("自動生成後の未消化試合日を変更できます（入れ替え戦は固定）", 13)
 	add_child(caption_label)
+	# テンプレートでの変更は確認用です（テンプレートに保存欄が無く、開き直すと消えます）。
+	template_note = UiLayout.label("ここでの変更は確認用で、テンプレートには保存されません。進行中のリーグの『リーグ戦編集』で変更できます", 13)
+	template_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(template_note)
 	list_box = VBoxContainer.new()
 	list_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(list_box)
@@ -59,6 +64,7 @@ func _ready() -> void:
 func refresh() -> void:
 	if list_box == null or _session.state == null:
 		return
+	template_note.visible = not _session.season_mode
 	var fixtures: Array = _session.schedule_fixtures()
 	var per_page: int = LeagueEditorSession.SCHEDULE_PER_PAGE
 	var last_page: int = maxi(0, ceili(float(fixtures.size()) / per_page) - 1)
@@ -97,15 +103,31 @@ func _turn(amount: int) -> void:
 #   戻り値: [Control: 行]
 # }
 func _build_row(fixture: Dictionary) -> Control:
-	var row: HFlowContainer = HFlowContainer.new()
-	row.add_child(UiLayout.label("第%d節" % JsonValue.integer(fixture.get("round", 0)), 13))
-	var match_label: Label = UiLayout.label("%s vs %s" % [str(fixture.get("home_name", "")), str(fixture.get("away_name", ""))], 14)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var round_label: Label = UiLayout.label("第%d節" % JsonValue.integer(fixture.get("round", 0)), 13)
+	round_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	row.add_child(round_label)
+	# 対戦名は空きいっぱいまで出し、入りきらない時だけ省略記号にします（全文はツールチップで見せます）。
+	var full_match: String = "%s vs %s" % [str(fixture.get("home_name", "")), str(fixture.get("away_name", ""))]
+	var match_label: Label = UiLayout.label(full_match, 14)
 	match_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	match_label.clip_text = true
-	match_label.custom_minimum_size.x = 260
+	match_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	match_label.tooltip_text = full_match
+	match_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(match_label)
-	row.add_child(UiLayout.label("%d日目" % JsonValue.integer(fixture.get("day", 0)), 14))
+	# 数値とボタンを1つの並びにして離さないようにします（-7 -1 日付 +1 +7）。
 	var fixture_id: String = str(fixture.get("id", ""))
-	for amount: int in [-7, -1, 1, 7]:
-		row.add_child(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)))
+	var day_box: HBoxContainer = HBoxContainer.new()
+	day_box.add_theme_constant_override("separation", 4)
+	row.add_child(day_box)
+	for amount: int in [-7, -1]:
+		day_box.add_child(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)))
+	var day_label: Label = UiLayout.label("%d日目" % JsonValue.integer(fixture.get("day", 0)), 14)
+	day_label.custom_minimum_size = Vector2(80, 0)
+	day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	day_box.add_child(day_label)
+	for amount: int in [1, 7]:
+		day_box.add_child(TeamEditorWidgets.button("%+d" % amount, _actions.shift_fixture.bind(fixture_id, amount)))
 	return row

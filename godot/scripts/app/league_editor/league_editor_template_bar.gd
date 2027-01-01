@@ -1,12 +1,10 @@
 # {
 #   責務: [LeagueEditorTemplateBar: テンプレートの一覧・切替・保存・読込・複製・改名・削除を操作する帯の表示です。操作は状態クラスへ中継します]
 #   フィールド: [selector: テンプレートの一覧; name_edit: 改名と複製の名前の入力; _session: 画面の状態; _ids: 一覧の番号に対応するテンプレートID; _shown_id: 名前欄に写したテンプレートID]
-#   補足: [未保存の確認は状態クラスが行います。この帯は結果を表示へ写すだけです]
+#   補足: [未保存の確認は状態クラスが行います。この帯は結果を表示へ写すだけです。メニューへ戻るは画面の1行目に置きます]
 # }
 class_name LeagueEditorTemplateBar
 extends VBoxContainer
-
-signal back_requested
 
 var selector: OptionButton
 var name_edit: LineEdit
@@ -51,9 +49,6 @@ func _ready() -> void:
 	row.add_child(TeamEditorWidgets.button("名前変更", _on_rename))
 	row.add_child(TeamEditorWidgets.button("複製して新規作成", _on_duplicate))
 	row.add_child(TeamEditorWidgets.button("削除", _on_delete))
-	var leave: HFlowContainer = HFlowContainer.new()
-	add_child(leave)
-	leave.add_child(TeamEditorWidgets.button("メニューへ戻る", _on_back))
 	_session.changed.connect(refresh)
 	refresh()
 
@@ -147,14 +142,3 @@ func _on_delete() -> void:
 	if _session.delete_template():
 		_shown_id = ""
 		refresh()
-
-
-# {
-#   責務: [_on_back: 未保存の確認をしてから、メニューへ戻ることを知らせます]
-#   処理: [1: 状態の閉じる判定を確かめます; 2: 許されたらback_requestedを出します]
-#   引数: []
-#   戻り値: [void: 画面の切替は受け手に任せます]
-# }
-func _on_back() -> void:
-	if _session.request_close():
-		back_requested.emit()

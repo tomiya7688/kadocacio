@@ -41,6 +41,8 @@ func _init(session: LeagueEditorSession, actions: LeagueEditorActions) -> void:
 #   戻り値: [void: 子部品を追加します]
 # }
 func _ready() -> void:
+	# 残りの高さをチーム一覧へ渡します（画面の下まで一覧を伸ばします）。
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var bar: HFlowContainer = HFlowContainer.new()
 	add_child(bar)
 	bar.add_child(TeamEditorWidgets.caption("フォルダ"))
@@ -174,8 +176,10 @@ func _build_row(row: Dictionary, index: int) -> Control:
 	box.offset_top = index * LeagueEditorRows.ROW_HEIGHT
 	box.offset_bottom = index * LeagueEditorRows.ROW_HEIGHT + LeagueEditorRows.ROW_HEIGHT - 4
 	if row["kind"] == "folder":
-		var title: Label = UiLayout.label("フォルダ　%s" % LeagueEditorRows.shorten(str(row["folder"]), 30), 14)
+		var title: Label = UiLayout.label("フォルダ　%s" % str(row["folder"]), 14)
 		title.clip_text = true
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title.tooltip_text = str(row["folder"])
 		title.autowrap_mode = TextServer.AUTOWRAP_OFF
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.add_child(title)
@@ -206,17 +210,23 @@ func _build_cell(team: Dictionary) -> Control:
 	var texts: VBoxContainer = VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_child(texts)
-	var name_label: Label = UiLayout.label(LeagueEditorRows.shorten(str(team.get("name", team_id)), 16), 14)
+	# 名前は空きいっぱいまで出し、入りきらない時だけ省略記号にします（全文はツールチップで見せます）。
+	var full_name: String = str(team.get("name", team_id))
+	var name_label: Label = UiLayout.label(full_name, 14)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_label.clip_text = true
-	name_label.tooltip_text = str(team.get("name", team_id))
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_label.tooltip_text = full_name
 	texts.add_child(name_label)
 	var parts: PackedStringArray = []
 	for league_name: Variant in participations:
 		parts.append(("★" if str(league_name) == priority else "") + str(league_name))
-	var status: Label = UiLayout.label(LeagueEditorRows.shorten(" / ".join(parts) if not parts.is_empty() else "未所属", 24), 11)
+	var status_text: String = " / ".join(parts) if not parts.is_empty() else "未所属"
+	var status: Label = UiLayout.label(status_text, 11)
 	status.autowrap_mode = TextServer.AUTOWRAP_OFF
 	status.clip_text = true
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status.tooltip_text = status_text
 	texts.add_child(status)
 	var assign: Button = TeamEditorWidgets.button("外す" if selected else "追加", _actions.assign_team.bind(team_id))
 	assign.custom_minimum_size.x = 64

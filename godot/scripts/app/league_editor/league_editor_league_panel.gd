@@ -62,12 +62,19 @@ func _ready() -> void:
 		button.toggle_mode = true
 		modes.add_child(button)
 		mode_buttons.append(button)
-	modes.add_child(TeamEditorWidgets.caption("上位リーグ"))
-	modes.add_child(TeamEditorWidgets.button("◀", _cycle_upper.bind(-1)))
+	# 上位リーグは「◀ 名前 ▶」を1つの並びにして、離れないようにします。
+	var upper_box: HBoxContainer = HBoxContainer.new()
+	upper_box.add_theme_constant_override("separation", 4)
+	modes.add_child(upper_box)
+	upper_box.add_child(TeamEditorWidgets.caption("上位リーグ"))
+	upper_box.add_child(TeamEditorWidgets.button("◀", _cycle_upper.bind(-1)))
 	upper_label = UiLayout.label("", 14)
-	upper_label.custom_minimum_size = Vector2(200, 0)
-	modes.add_child(upper_label)
-	modes.add_child(TeamEditorWidgets.button("▶", _cycle_upper.bind(1)))
+	upper_label.custom_minimum_size = Vector2(120, 0)
+	upper_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	upper_label.clip_text = true
+	upper_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	upper_box.add_child(upper_label)
+	upper_box.add_child(TeamEditorWidgets.button("▶", _cycle_upper.bind(1)))
 	_session.changed.connect(refresh)
 	refresh()
 
@@ -95,6 +102,7 @@ func refresh() -> void:
 	var has_league: bool = index >= 0
 	var upper: String = _session.state.upper_league(_session.view_league) if has_league else ""
 	upper_label.text = upper if not upper.is_empty() else ("なし（最上位）" if has_league else "リーグなし")
+	upper_label.tooltip_text = upper_label.text
 	delete_button.text = "削除する" if _session.is_pending("delete_league:" + _session.view_league) else "削除"
 	for button: Button in mode_buttons:
 		button.button_pressed = false

@@ -114,6 +114,11 @@ func _close_window() -> void:
 	var stopping: LeagueProgressSession = (page as GodotLeagueProgressView).session if page is GodotLeagueProgressView else null
 	auto_progress.stop(stopping, LeagueAutoProgress.STOPPED)
 	if page is GodotLeagueEditorView and not (page as GodotLeagueEditorView).request_close():
+		# 設定を閉じてから案内を出し、設定の裏に隠れないようにします（チームエディタと同じ扱いです）。
+		if settings.visible:
+			close_settings()
+		if settings.visible:
+			settings.status.text = LeagueEditorSession.UNSAVED_CLOSE
 		return
 	if page is GodotTeamEditorView and not (page as GodotTeamEditorView).request_close():
 		if settings.visible:

@@ -1,7 +1,7 @@
 # {
 #   責務: [LeagueEditorSession: リーグ編集画面の状態です。テンプレートの一覧・読込・保存・複製・改名・削除と、未保存の変更の確認、表示の選択を画面に依存せず扱います]
 #   フィールド: [locations: 保存先; base_choices: チーム選択肢; state: 編集中の状態（セーブの状態とは別）; editing: 定義の編集（LeagueEditing）; template_id: 開いているテンプレートID; entries: テンプレート一覧; message: 案内; message_is_error: 案内が失敗か; view_league: 表示中のリーグ名; view_tournament: 表示中のトーナメント名; kind: リーグかトーナメントの編集; mode: チーム配置か日程; team_folder: チームの絞込フォルダ; team_filter: チーム名の絞込; schedule_page: 日程の頁; detail_team_id: 詳細を開いているチーム（無ければ空）; _saved_key: 最後に保存した内容の照合用の文字列; _pending: 確認待ちの操作]
-#   補足: [テンプレートの編集はセーブを書きません（LeagueEditingの保存先はnull）。未保存は保存の失敗などで定義が保存と違う時だけ起きます]
+#   補足: [テンプレートの編集はセーブを書きません（LeagueEditingの保存先はnull）。未保存は保存の失敗などで定義が保存と違う時だけ起きます。進行中の編集（season_mode）はテンプレートを書かず、編集の後に season_saver で進行中のセーブへ書きます]
 # }
 class_name LeagueEditorSession
 extends RefCounted
@@ -37,6 +37,8 @@ var team_folder: String = LeagueEditorRows.ALL_FOLDERS
 var team_filter: String = ""
 var schedule_page: int = 0
 var detail_team_id: String = ""
+var season_mode: bool = false
+var season_saver: Callable = Callable()
 var _saved_key: String = ""
 var _pending: String = ""
 
@@ -50,9 +52,32 @@ var _pending: String = ""
 func _init(location: LeagueEditorLocations, choices: Array) -> void:
 	locations = location
 	base_choices = choices
+	# 保存先が無い時（進行中の編集）は、テンプレートを読まずに attach_season を待ちます。
+	if location == null:
+		return
 	var failure: String = open_template(LeagueTemplateFiles.DEFAULT_ID)
 	if not failure.is_empty():
 		say(failure, true)
+
+
+# {
+#   責務: [attach_season: 進行中のセーブの状態を編集対象にします。テンプレートは読まず、書きもしません]
+#   処理: [1: 状態を差し替え、テンプレートへの保存を止めたLeagueEditingを作ります; 2: 保存済みの照合を今の内容にします; 3: 表示の選択を整えます; 4: 変化を知らせます]
+#   引数: [season: 進行中の状態（セーブと同じ参照）; saver: 編集が成功した後に呼ぶ関数（保存の失敗の文を返し、成功なら空を返す）]
+#   戻り値: [void: 状態だけを変えます]
+# }
+func attach_season(season: LeagueSeasonState, saver: Callable) -> void:
+	state = season
+	season_mode = true
+	season_saver = saver
+	editing = LeagueEditing.new(season, "", "", null, false)
+	_saved_key = _snapshot()
+	_pending = ""
+	detail_team_id = ""
+	schedule_page = 0
+	view_league = _first_or_keep(league_names(), view_league)
+	view_tournament = _first_or_keep(tournament_names(), view_tournament)
+	changed.emit()
 
 
 # {
@@ -357,7 +382,7 @@ func is_pending(key: String) -> bool:
 
 # {
 #   責務: [finish_edit: 定義の編集の結果を受け、成功なら保存済みの照合を更新します]
-#   処理: [1: 失敗なら案内に理由を出します（保存済みの照合は変えません）; 2: 成功なら照合を更新して成功の案内を出します]
+#   処理: [1: 失敗なら案内に理由を出します（保存済みの照合は変えません）; 2: 成功なら照合を更新します; 3: 進行中の編集は保存を呼び、失敗なら反映した旨と理由を出します; 4: 成功の案内を出します]
 #   引数: [failure: 編集の失敗の説明（成功は空）; success: 成功時の案内]
 #   戻り値: [bool: 成功ならtrue]
 # }
@@ -367,6 +392,12 @@ func finish_edit(failure: String, success: String) -> bool:
 		return false
 	_saved_key = _snapshot()
 	_pending = ""
+	# 進行中の編集は成功の後にセーブへ書きます。書けなければ反映済みの内容と理由を両方出します。
+	if season_saver.is_valid():
+		var error: String = str(season_saver.call())
+		if not error.is_empty():
+			say("%s。ただし保存できませんでした：%s" % [success, error], true)
+			return true
 	say(success, false)
 	return true
 

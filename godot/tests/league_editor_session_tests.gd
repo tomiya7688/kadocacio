@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_unsaved_guards()
 	_test_start_uses_edited_template()
 	_test_large_team_list()
+	_test_season_edits()
 	print("KADOCALCIO_LEAGUE_EDITOR_SESSION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -299,6 +300,106 @@ func _test_large_team_list() -> void:
 	_expect(actions.assign_team("team998"), "the last team can be placed")
 	_expect(session.state.team_in_league("team998", "Aリーグ"), "the placed team is a member")
 	_expect(session.state.team_choices.size() == 999, "team choices are kept whole")
+
+
+# {
+#   責務: [_test_season_edits: 進行中のセーブの編集を確かめます（試合日と配置はセーブに残り、テンプレートは変わらず、開幕後は理由を出します）]
+#   処理: [1: テンプレートを保存し、その文字を控えます; 2: 新規セーブを進行画面の状態にして、編集の状態へ載せます; 3: 試合日と配置をセーブへ書き、再読込で残ることを確かめます; 4: テンプレートの文字が変わらないことを確かめます; 5: 保存の失敗は反映済みの理由を出すことを確かめます; 6: 開幕後の制限の理由を出すことを確かめます]
+#   引数: []
+#   戻り値: [void: 検査結果を数えます]
+# }
+func _test_season_edits() -> void:
+	var session: LeagueEditorSession = _fresh_session("season", 6)
+	var actions: LeagueEditorActions = LeagueEditorActions.new(session)
+	actions.add_league("A")
+	var ids: Array = []
+	for choice: Variant in session.state.team_choices:
+		ids.append(str((choice as Dictionary)["id"]))
+	for index: int in 4:
+		actions.assign_team(str(ids[index]))
+	session.save_template()
+	var template_path: String = session.locations.default_path
+	var template_before: String = FileAccess.get_file_as_string(template_path)
+	# 進行中のセーブは、保存したテンプレートから新規作成の経路（LeagueSaveStore）で作ります。
+	var template: Dictionary = LeagueTemplateFiles.load_competition(LeagueTemplateFiles.DEFAULT_ID, session.locations.default_path, session.locations.template_dir)
+	var store: LeagueSaveStore = LeagueSaveStore.new(session.locations.data_root.path_join("user_data/saves"), template, session.base_choices)
+	var created: Dictionary = store.create_new_save("進行中テスト", template)
+	var created_ok: bool = created["ok"]
+	_expect(created_ok, "season save is created from the template")
+	var progress: LeagueProgressSession = LeagueProgressSession.new(store, created["state"] as LeagueSeasonState)
+	_expect(progress.store.save_path != "", "progress session has a save path")
+	var season: LeagueEditorSession = LeagueEditorSession.new(null, [])
+	var saver: Callable = func() -> String:
+		var saved: bool = progress.save_now()
+		return "" if saved else progress.save_error
+	season.attach_season(progress.state, saver)
+	var season_actions: LeagueEditorActions = LeagueEditorActions.new(season)
+	_expect(season.season_mode and not season.is_dirty(), "season edit starts clean")
+	var fixture: Dictionary = _first_open_fixture(progress.state, "A")
+	_expect(not fixture.is_empty(), "league A has an unplayed fixture")
+	var fixture_id: String = str(fixture.get("id", ""))
+	var day_before: int = JsonValue.integer(fixture.get("day", 0))
+	_expect(season_actions.shift_fixture(fixture_id, 1), "fixture day moves during the season")
+	_expect(JsonValue.integer(progress.state.fixture_by_id(fixture_id).get("day", 0)) == day_before + 1, "the moved day is in memory")
+	# セーブの中身を直接読み、試合日と追加したリーグが書かれていることを確かめます（読込の検査は別の試験が行います）。
+	var saved_day: int = _saved_fixture_day(progress.store.save_path, fixture_id)
+	_expect(saved_day == day_before + 1, "the moved day is kept in the season save")
+	_expect(FileAccess.get_file_as_string(template_path) == template_before, "the template file is not changed by a season edit")
+	_expect(season_actions.add_league("B"), "a league can be added before the season starts")
+	_expect(FileAccess.get_file_as_string(template_path) == template_before, "adding a league does not touch the template")
+	_expect(_saved_league_names(progress.store.save_path).has("B"), "the added league is kept in the season save")
+	progress.store.failed_save_path = progress.store.save_path
+	_expect(season_actions.shift_fixture(fixture_id, 1), "the edit is applied in memory when the save fails")
+	_expect(season.message_is_error and season.message.find("保存できませんでした") >= 0, "the save failure reason is shown")
+	progress.store.failed_save_path = ""
+	# 開幕後は一部の編集を拒否し、理由を出します（試合を1つ消化したことにして確かめます）。
+	var played: Dictionary = _first_open_fixture(progress.state, "A")
+	played["played"] = true
+	_expect(not season_actions.add_league("C"), "adding a league after the season starts is refused")
+	_expect(season.message == "開幕後はリーグを追加できません" and season.message_is_error, "the reason for the refusal is shown")
+
+
+# {
+#   責務: [_saved_fixture_day: セーブのファイルを読み、指定の試合の日を返します]
+#   処理: [1: ファイルを読んでJSONにします; 2: 試合の一覧から同じIDの日を返します]
+#   引数: [path: セーブのファイル; fixture_id: 試合ID]
+#   戻り値: [int: 試合の日（無ければ-1）]
+# }
+func _saved_fixture_day(path: String, fixture_id: String) -> int:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary
+	for fixture: Variant in data.get("fixtures", []) as Array:
+		if str((fixture as Dictionary).get("id", "")) == fixture_id:
+			return JsonValue.integer((fixture as Dictionary).get("day", -1))
+	return -1
+
+
+# {
+#   責務: [_saved_league_names: セーブのファイルに書かれたリーグ名を返します]
+#   処理: [1: ファイルを読んでJSONにします; 2: テンプレートのリーグ一覧の名前を集めます]
+#   引数: [path: セーブのファイル]
+#   戻り値: [Array: リーグ名の配列]
+# }
+func _saved_league_names(path: String) -> Array:
+	var names: Array = []
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary
+	var template: Dictionary = data.get("competition_template", {}) as Dictionary
+	for league: Variant in template.get("リーグ一覧", []) as Array:
+		names.append(str((league as Dictionary).get("リーグ名", "")))
+	return names
+
+
+# {
+#   責務: [_first_open_fixture: 指定のリーグで、まだ消化していない通常の試合を1つ返します]
+#   処理: [1: 試合を順に見て、リーグが一致し未消化で通常の試合を返します; 2: 無ければ空を返します]
+#   引数: [state: 状態; league_name: リーグ名]
+#   戻り値: [Dictionary: 試合（無ければ空）]
+# }
+func _first_open_fixture(state: LeagueSeasonState, league_name: String) -> Dictionary:
+	for fixture: Variant in state.fixtures:
+		var item: Dictionary = fixture as Dictionary
+		if str(item.get("league", "")) == league_name and item.get("played", false) != true and str(item.get("fixture_type", "REGULAR")) == "REGULAR":
+			return item
+	return {}
 
 
 # {

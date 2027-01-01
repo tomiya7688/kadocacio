@@ -9,12 +9,19 @@ extends VBoxContainer
 var selector: OptionButton
 var name_edit: LineEdit
 var sources_grid: GridContainer
+var sources_caption: Label
+var sources_scroll: ScrollContainer
 var mode_button: Button
 var rank_row: HBoxContainer
 var rank_label: Label
 var day_label: Label
 var count_label: Label
 var delete_button: Button
+var rename_button: Button
+var empty_label: Label
+var cycle_buttons: Array[Button] = []
+var day_buttons: Array[Button] = []
+var rank_buttons: Array[Button] = []
 var _session: LeagueEditorSession
 var _actions: LeagueEditorActions
 var _ids: Array = []
@@ -40,35 +47,45 @@ func _init(session: LeagueEditorSession, actions: LeagueEditorActions) -> void:
 #   戻り値: [void: 子部品を追加します]
 # }
 func _ready() -> void:
+	# 残りの高さを参加元の格子へ渡します（リーグ数が多い時に高さを使います）。
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var row: HFlowContainer = HFlowContainer.new()
 	add_child(row)
 	row.add_child(TeamEditorWidgets.caption("トーナメント"))
-	row.add_child(TeamEditorWidgets.button("◀", _cycle.bind(-1)))
+	cycle_buttons.append(TeamEditorWidgets.button("◀", _cycle.bind(-1)))
+	row.add_child(cycle_buttons[0])
 	selector = OptionButton.new()
 	selector.accessibility_name = "表示するトーナメント"
 	selector.custom_minimum_size = Vector2(200, 36)
 	selector.item_selected.connect(_on_selected)
 	row.add_child(selector)
-	row.add_child(TeamEditorWidgets.button("▶", _cycle.bind(1)))
+	cycle_buttons.append(TeamEditorWidgets.button("▶", _cycle.bind(1)))
+	row.add_child(cycle_buttons[1])
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "トーナメント名"
 	name_edit.accessibility_name = "トーナメント名"
 	name_edit.custom_minimum_size = Vector2(200, 36)
 	name_edit.max_length = LeagueEditing.TOURNAMENT_NAME_LIMIT
 	row.add_child(name_edit)
-	row.add_child(TeamEditorWidgets.button("名前変更", _on_rename))
+	rename_button = TeamEditorWidgets.button("名前変更", _on_rename)
+	row.add_child(rename_button)
 	row.add_child(TeamEditorWidgets.button("新規追加", _on_add))
 	delete_button = TeamEditorWidgets.button("削除", _on_delete)
 	row.add_child(delete_button)
-	add_child(TeamEditorWidgets.caption("参加元リーグ（複数選択・1つ以上）"))
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 120)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+	# トーナメントが無い時の案内です（名前欄と新規追加だけが使えます）。
+	empty_label = UiLayout.label("トーナメントがありません。名前を入れて『新規追加』を押してください", 15)
+	add_child(empty_label)
+	sources_caption = TeamEditorWidgets.caption("参加元リーグ（複数選択・1つ以上）")
+	add_child(sources_caption)
+	sources_scroll = ScrollContainer.new()
+	sources_scroll.custom_minimum_size = Vector2(0, 120)
+	sources_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sources_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(sources_scroll)
 	sources_grid = GridContainer.new()
 	sources_grid.columns = 3
 	sources_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(sources_grid)
+	sources_scroll.add_child(sources_grid)
 	var settings: HFlowContainer = HFlowContainer.new()
 	add_child(settings)
 	settings.add_child(TeamEditorWidgets.caption("参加方式"))
@@ -79,18 +96,35 @@ func _ready() -> void:
 	settings.add_child(rank_row)
 	rank_label = UiLayout.label("", 14)
 	rank_row.add_child(rank_label)
-	rank_row.add_child(TeamEditorWidgets.button("−", _actions.shift_rank.bind(-1)))
-	rank_row.add_child(TeamEditorWidgets.button("＋", _actions.shift_rank.bind(1)))
+	for amount: int in [-1, 1]:
+		var rank_button: Button = TeamEditorWidgets.button("−" if amount < 0 else "＋", _actions.shift_rank.bind(amount))
+		rank_row.add_child(rank_button)
+		rank_buttons.append(rank_button)
 	var day_row: HFlowContainer = HFlowContainer.new()
 	add_child(day_row)
 	day_row.add_child(TeamEditorWidgets.caption("開始希望日（リーグ開催日を自動回避）"))
+	# 数値とボタンを1つの並びにして離さないようにします（-7 -1 日付 +1 +7）。
+	var day_box: HBoxContainer = HBoxContainer.new()
+	day_box.add_theme_constant_override("separation", 4)
+	day_row.add_child(day_box)
+	for amount: int in [-7, -1]:
+		var before_button: Button = TeamEditorWidgets.button("%+d" % amount, _actions.shift_day.bind(amount))
+		day_box.add_child(before_button)
+		day_buttons.append(before_button)
 	day_label = UiLayout.label("", 14)
-	day_row.add_child(day_label)
-	for amount: int in [-7, -1, 1, 7]:
-		day_row.add_child(TeamEditorWidgets.button("%+d" % amount, _actions.shift_day.bind(amount)))
+	day_label.custom_minimum_size = Vector2(90, 0)
+	day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	day_box.add_child(day_label)
+	for amount: int in [1, 7]:
+		var after_button: Button = TeamEditorWidgets.button("%+d" % amount, _actions.shift_day.bind(amount))
+		day_box.add_child(after_button)
+		day_buttons.append(after_button)
 	count_label = UiLayout.label("", 13)
 	add_child(count_label)
 	add_child(UiLayout.label("各ラウンドは前ラウンド後の最短の空き日に進行します。year1は現在の配置順を使用します", 12))
+	# 参加元の格子は残りの高さを使うため、設定の並びの後ろへ移します。
+	move_child(sources_caption, get_child_count() - 1)
+	move_child(sources_scroll, get_child_count() - 1)
 	_session.changed.connect(refresh)
 	refresh()
 
@@ -117,6 +151,12 @@ func refresh() -> void:
 		name_edit.text = _shown_tournament
 	delete_button.text = "削除する" if _session.is_pending("delete_tournament:" + _session.view_tournament) else "削除"
 	delete_button.disabled = index < 0
+	# トーナメントが無い時は、効かないボタン（名前変更・◀▶・日付・前年順位）を無効にします。
+	var has_tournament: bool = index >= 0
+	empty_label.visible = not has_tournament
+	rename_button.disabled = not has_tournament
+	for button: Button in cycle_buttons + day_buttons + rank_buttons:
+		button.disabled = not has_tournament
 	_refresh_sources()
 	_refresh_settings()
 

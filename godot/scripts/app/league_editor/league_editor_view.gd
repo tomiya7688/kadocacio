@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotLeagueEditorView: リーグ編集画面の外枠です。テンプレートの帯・リーグとトーナメントの切替・チーム配置と日程を組み合わせ、操作は状態クラスへ中継します]
-#   フィールド: [session: 画面の状態（add_childの前に設定します）; actions: 操作の中継; heading: 見出し; message: 案内; template_bar: テンプレートの帯; kind_buttons: リーグとトーナメントの切替; league_panel: リーグの操作; tournament_panel: トーナメントの操作; team_panel: チーム配置; schedule_panel: 日程]
+#   フィールド: [session: 画面の状態（add_childの前に設定します）; actions: 操作の中継; heading: 見出し; message: 案内; template_bar: テンプレートの帯; back_button: メニューへ戻る（1行目の右端）; body: 種類の切替と各表示]
 #   補足: [閉じる・メニューへ戻るは未保存の確認を通してからback_requestedを出します。Escは詳細を開いている時は詳細を閉じ、それ以外は戻る操作と同じです]
 # }
 class_name GodotLeagueEditorView
@@ -10,22 +10,22 @@ signal back_requested
 
 const LIST_TITLE: String = "リーグ編集"
 const TITLE_NAME_LIMIT: int = 30
+# 案内の色は背景に対して4.5:1以上の明暗差を取ります（メニューの枠の色と同系統）。
+const OK_COLOR: Color = Color("75c6b0")
+const ERROR_COLOR: Color = Color("ffb4a8")
 
 var session: LeagueEditorSession
 var actions: LeagueEditorActions
 var heading: Label
 var message: Label
 var template_bar: LeagueEditorTemplateBar
-var kind_buttons: Array[Button] = []
-var league_panel: LeagueEditorLeaguePanel
-var tournament_panel: LeagueEditorTournamentPanel
-var team_panel: LeagueEditorTeamPanel
-var schedule_panel: LeagueEditorSchedulePanel
+var back_button: Button
+var body: LeagueEditorBody
 
 
 # {
-#   責務: [_ready: 状態と中継を用意し、帯・切替・各表示を組み立てます]
-#   処理: [1: 状態が無ければ既定の保存先で作ります（検査では画面の前に渡します）; 2: 見た目の文字の大きさをそろえます; 3: 見出し・案内・帯・切替を並べます; 4: リーグとトーナメントと日程・チーム配置の表示を作り、状態の変化をつなぎます]
+#   責務: [_ready: 状態と中継を用意し、見出し・戻る・案内・帯・切替と各表示を組み立てます]
+#   処理: [1: 状態が無ければ既定の保存先で作ります（検査では画面の前に渡します）; 2: 見た目の文字の大きさをそろえます; 3: 見出しと戻るを1行目に並べ、案内と帯を続けます; 4: 切替と表示を本体に任せ、状態の変化をつなぎます]
 #   引数: []
 #   戻り値: [void: 子部品を追加します]
 # }
@@ -46,35 +46,26 @@ func _ready() -> void:
 	margin.add_child(outer)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(column)
+	var top: HBoxContainer = HBoxContainer.new()
+	column.add_child(top)
 	heading = UiLayout.label(LIST_TITLE, 22)
 	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
 	heading.clip_text = true
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.accessibility_name = LIST_TITLE
-	column.add_child(heading)
+	top.add_child(heading)
+	back_button = TeamEditorWidgets.button("メニューへ戻る", _on_back)
+	top.add_child(back_button)
 	message = UiLayout.label("", 15)
 	message.max_lines_visible = 2
 	message.accessibility_name = "案内"
 	column.add_child(message)
 	template_bar = LeagueEditorTemplateBar.new(session)
-	# 未保存の確認は帯の側で済ませているため、ここでは二重に確認せず、そのまま中継します。
-	template_bar.back_requested.connect(back_requested.emit)
 	column.add_child(template_bar)
-	var kinds: HBoxContainer = HBoxContainer.new()
-	column.add_child(kinds)
-	for entry: Array in [["リーグ編集", LeagueEditorSession.KIND_LEAGUE], ["トーナメント編集", LeagueEditorSession.KIND_TOURNAMENT]]:
-		var button: Button = TeamEditorWidgets.button(str(entry[0]), session.set_kind.bind(str(entry[1])))
-		button.toggle_mode = true
-		kinds.add_child(button)
-		kind_buttons.append(button)
-	league_panel = LeagueEditorLeaguePanel.new(session, actions)
-	column.add_child(league_panel)
-	team_panel = LeagueEditorTeamPanel.new(session, actions)
-	column.add_child(team_panel)
-	schedule_panel = LeagueEditorSchedulePanel.new(session, actions)
-	column.add_child(schedule_panel)
-	tournament_panel = LeagueEditorTournamentPanel.new(session, actions)
-	column.add_child(tournament_panel)
+	body = LeagueEditorBody.new(session, actions)
+	column.add_child(body)
 	session.changed.connect(refresh)
 	refresh()
 
@@ -100,8 +91,8 @@ func request_close() -> bool:
 
 
 # {
-#   責務: [refresh: 見出し・案内・切替・表示する部品を今の状態に合わせます]
-#   処理: [1: 見出しに未保存の印を付けます; 2: 案内の色と文を写します; 3: 種類と表示の切替を写します; 4: 種類と表示に応じて部品の表示を決めます]
+#   責務: [refresh: 見出し・案内・本体を今の状態に合わせます]
+#   処理: [1: 見出しに未保存の印を付けます; 2: 案内の色と文を写します（失敗は読める赤、成功は読める緑）; 3: 本体の表示を状態に合わせます]
 #   引数: []
 #   戻り値: [void: 表示だけを変えます]
 # }
@@ -116,14 +107,7 @@ func refresh() -> void:
 		title = "%s　%s" % [LIST_TITLE, template]
 	heading.text = title + ("  ●未保存" if session.is_dirty() else "")
 	message.text = session.message
-	message.add_theme_color_override("font_color", Color(0.62, 0.16, 0.12) if session.message_is_error else Color(0.19, 0.41, 0.27))
-	var league: bool = session.kind == LeagueEditorSession.KIND_LEAGUE
-	kind_buttons[0].button_pressed = league
-	kind_buttons[1].button_pressed = not league
-	league_panel.visible = league
-	team_panel.visible = league and session.mode == LeagueEditorSession.MODE_TEAMS
-	schedule_panel.visible = league and session.mode == LeagueEditorSession.MODE_SCHEDULE
-	tournament_panel.visible = not league
+	message.add_theme_color_override("font_color", ERROR_COLOR if session.message_is_error else OK_COLOR)
 
 
 # {

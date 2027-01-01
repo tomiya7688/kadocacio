@@ -48,6 +48,14 @@ func _run() -> void:
 	await _key(KEY_ENTER)
 	_expect(_app.current_route == "league_editor", "Enter selects route")
 	_expect(_app.page is GodotLeagueEditorView, "league editor screen opens")
+	# 未保存の編集がある時に設定を開いたまま閉じると、設定を閉じて画面の案内に理由を出します。
+	var league_view: GodotLeagueEditorView = _app.page as GodotLeagueEditorView
+	league_view.session.state.template_name = "未保存の確認用"
+	league_view.refresh()
+	_app.open_settings()
+	_app._close_window()
+	_expect(not _app.settings.visible and _app.page == league_view, "closing with settings open closes the settings and keeps the dirty editor")
+	_expect(league_view.session.is_dirty() and league_view.heading.text.ends_with("●未保存"), "the unsaved mark remains after the refused close")
 	_app.show_route("menu")
 	await _settle()
 	_expect(_app.current_route == "menu", "menu returns from the league editor")
