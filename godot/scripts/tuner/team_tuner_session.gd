@@ -26,11 +26,16 @@ var include_hidden: bool = true
 var convergence_only: bool = true
 var time_limit: float = -1.0
 const NO_COMPLETED_CANDIDATE_LIMIT: int = 3
+# {
+#   責務: [DEFAULT_WORKER_MATCH_TIME_LIMIT: 1試合の壁時計の既定の上限（秒）。固まった試合を止める安全弁です]
+#   補足: [実測（開発機）は90分の1試合が約21秒（刻み12191）。刻み上限18000の最長の試合は約31秒で、遅い機器（4倍）でも約124秒。余裕を見て180秒にします。利用者の全体の制限時間（time_limit・deadline）は別に守ります。上限に達した試合は途中まで採点し、完走数には数えません]
+# }
+const DEFAULT_WORKER_MATCH_TIME_LIMIT: float = 180.0
 
 var stagnant_limit: int = 6
 var no_completed_streak: int = 0
 var clock_acceleration: float = 1.0
-var worker_match_time_limit: float = 8.0
+var worker_match_time_limit: float = DEFAULT_WORKER_MATCH_TIME_LIMIT
 var started_at: float = 0.0
 var deadline: float = INF
 var clock: Callable = Callable()
@@ -59,7 +64,7 @@ var step_limit: int = LeagueMatchSimulator.DEFAULT_STEP_LIMIT
 # {
 #   責務: [_init: 相手・分野・設定から探索の状態を作り、後半の候補の種を主スレッドで決めます]
 #   処理: [1: 相手が1チーム以上か確かめる; 2: 最良案と開始時の平均を複製して保存する; 3: 相手ごとの重みを既定値（1.0）で置く; 4: 相手の試合の種を乱数から作る; 5: 時間上限と収束の条件を決める]
-#   引数: [payload: 開始時のチームデータ; opponents_in: 相手の選択データの配列; targets: 基準値（参考。開始時平均を使います）; categories_in: 分野の定義; options: 設定の辞書（time_limit・include_hidden・stagnant_limit・evaluation_mode・speed_evaluation_minutes・minimum_score_improvement・speed_max_trials・adaptive_opponent_limit・worker_match_time_limit・clock_acceleration・match_seconds・step_limit）; rng_source: 乱数源; clock_source: 秒を返す時計（空なら実時計）]
+#   引数: [payload: 開始時のチームデータ; opponents_in: 相手の選択データの配列; targets: 基準値（参考。開始時平均を使います）; categories_in: 分野の定義; options: 設定の辞書（time_limit・include_hidden・stagnant_limit・evaluation_mode・speed_evaluation_minutes・minimum_score_improvement・speed_max_trials・adaptive_opponent_limit・worker_match_time_limit（省略時はDEFAULT_WORKER_MATCH_TIME_LIMIT）・clock_acceleration・match_seconds・step_limit）; rng_source: 乱数源; clock_source: 秒を返す時計（空なら実時計）]
 #   戻り値: [void]
 #   エラー: [相手が空の時はfinishedを真にして理由を入れます]
 # }
@@ -82,7 +87,8 @@ func _init(payload: Dictionary, opponents_in: Array, targets: Dictionary, catego
 	var limit_value: Variant = options.get("time_limit", null)
 	convergence_only = limit_value == null
 	time_limit = -1.0 if convergence_only else maxf(0.1, TeamTunerField.number(limit_value))
-	worker_match_time_limit = maxf(1.0, TeamTunerField.number(options.get("worker_match_time_limit", 8.0)) if convergence_only else minf(TeamTunerField.number(options.get("worker_match_time_limit", 8.0)), time_limit))
+	var match_limit: float = maxf(1.0, TeamTunerField.number(options.get("worker_match_time_limit", DEFAULT_WORKER_MATCH_TIME_LIMIT)))
+	worker_match_time_limit = match_limit if convergence_only else minf(match_limit, time_limit)
 	opponents = opponents_in.duplicate()
 	if opponents.is_empty():
 		finished = true
