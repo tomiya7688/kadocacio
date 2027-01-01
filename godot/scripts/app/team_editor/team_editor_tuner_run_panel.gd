@@ -20,6 +20,7 @@ var exclusion_note: Label
 var start_button: Button
 var progress: ProgressBar
 var status: Label
+var activity: Label
 var changed_label: Label
 var apply_button: Button
 var undo_button: Button
@@ -87,6 +88,10 @@ func _init(state: TeamEditorTuner = null) -> void:
 	status.max_lines_visible = 2
 	status.accessibility_name = "状態"
 	add_child(status)
+	activity = UiLayout.label("", 13)
+	activity.clip_text = true
+	activity.accessibility_name = "評価の経過"
+	add_child(activity)
 	var result_row: HBoxContainer = HBoxContainer.new()
 	result_row.add_theme_constant_override("separation", 6)
 	add_child(result_row)
@@ -168,6 +173,11 @@ func refresh_progress() -> void:
 	if status.text != text:
 		status.text = text
 		status.tooltip_text = text
+	# 評価中の試合数と経過秒を、秒が変わるたびに示します（1試合は数十秒かかるため、動いていることを見せます）。
+	var working: String = tuner.run.activity_text()
+	if activity.text != working:
+		activity.text = working
+		activity.tooltip_text = working
 
 
 # {

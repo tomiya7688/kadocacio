@@ -195,7 +195,7 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertIn("fixture.json", command)
 
     def test_execute_stops_after_failed_team_parity(self):
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=1), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_team_tuner_screen_checks", return_value=0), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -241,7 +241,7 @@ class GodotRunnerTests(unittest.TestCase):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     runner.run_match_checks(Path("engine"), Path("project"), 5)
                 unchanged.assert_called_once_with({})
-        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
+        with patch.object(runner, "check_scripts", return_value=0), patch.object(runner, "run_ui_checks", return_value=0), patch.object(runner, "run_team_checks", return_value=0), patch.object(runner, "run_team_tuner_checks", return_value=0), patch.object(runner, "run_team_tuner_screen_checks", return_value=0), patch.object(runner, "run_match_checks", return_value=1), patch.object(runner, "check_error_detection") as negative:
             self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True), 1)
             negative.assert_not_called()
 
@@ -480,11 +480,20 @@ class GodotRunnerTests(unittest.TestCase):
     def test_team_tuner_screen_checks_run_the_script_with_an_isolated_data_root(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
             self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 3)
+        # 最初の失敗で止まるため、最初の検査（決まった結果の画面）だけが呼ばれます。
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/team_tuner_screen_tests.gd", command)
         self.assertEqual("--data-root", command[-2])
         self.assertEqual(5.0, timeout)
         self.assertEqual(("KADOCALCIO_TEAM_TUNER_SCREEN_TESTS:",), markers)
+        self.assertEqual(1, checked.call_count)
+
+    def test_team_tuner_screen_checks_also_run_the_real_match_script_in_order(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_team_tuner_screen_checks(Path("engine"), Path("project"), 5), 0)
+        scripts = [call.args[0][call.args[0].index("--script") + 1] for call in checked.call_args_list]
+        self.assertEqual(["res://tests/team_tuner_screen_tests.gd", "res://tests/team_tuner_parallel_screen_tests.gd"], scripts)
+        self.assertEqual(("KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS:",), checked.call_args_list[1].args[2])
 
     # {
     #   責務: [test_match_view_dimensions_follow_python_settings: Godotの3D寸法とカメラの定数がPythonの正本と一致することを確かめる]

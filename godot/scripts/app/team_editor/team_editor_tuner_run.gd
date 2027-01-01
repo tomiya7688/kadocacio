@@ -11,6 +11,8 @@ var evaluator: Callable = Callable()
 var cpu_limit_percent: int = 100
 var _pool: TeamTunerWorkerPool = null
 var _counted: int = 0
+var _batch_total: int = 0
+var _batch_started_ms: int = 0
 var _jobs: Array = []
 var _results: Array = []
 var _batch_open: bool = false
@@ -121,6 +123,8 @@ func _poll_pool() -> void:
 		_pool.begin(jobs)
 		_batch_open = true
 		_counted = 0
+		_batch_total = jobs.size()
+		_batch_started_ms = Time.get_ticks_msec()
 	var all_done: bool = _pool.poll()
 	var values: Array = _pool.results()
 	var finished: int = _finished_count(values)
@@ -174,6 +178,19 @@ func dispose() -> void:
 		_pool.dispose()
 		_pool = null
 	_batch_open = false
+
+
+# {
+#   責務: [activity_text: 裏のプールで評価中の試合数・完了数・経過秒を一行で返します（毎フレーム呼んでも、秒が変わるまで同じ文です）]
+#   処理: [1: プールの候補の評価が無ければ空文字; 2: 動いている数・完了数・経過の整数秒を並べる]
+#   引数: []
+#   戻り値: [String: 表示用の一行。評価中でなければ空]
+# }
+func activity_text() -> String:
+	if _pool == null or not _batch_open:
+		return ""
+	var elapsed: int = (Time.get_ticks_msec() - _batch_started_ms) / 1000
+	return "評価中 %d試合（完了 %d/%d試合）・経過 %d秒" % [_pool.running_count(), _counted, _batch_total, elapsed]
 
 
 # {

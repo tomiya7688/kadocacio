@@ -10,6 +10,7 @@ var _assertions: int = 0
 var _view: GodotTeamEditorView
 var _max_frame_ms: float = 0.0
 var _frames_measured: int = 0
+var _over_budget: int = 0
 
 
 # {
@@ -61,7 +62,7 @@ func _run() -> void:
 	app.queue_free()
 	await _settle()
 	print("KADOCALCIO_TEAM_TUNER_PARALLEL_SCREEN_TESTS: %d assertions, %d failures" % [_assertions, _failures])
-	print("KADOCALCIO_TEAM_TUNER_PARALLEL_FRAME: max %.2f ms over %d frames (budget %.0f ms)" % [_max_frame_ms, _frames_measured, FRAME_BUDGET_MS])
+	print("KADOCALCIO_TEAM_TUNER_PARALLEL_FRAME: max %.2f ms over %d frames (budget %.0f ms), over budget %d frames" % [_max_frame_ms, _frames_measured, FRAME_BUDGET_MS, _over_budget])
 	quit(0 if _failures == 0 else 1)
 
 
@@ -226,6 +227,8 @@ func _frame_measured() -> void:
 	_view._process(0.0)
 	var elapsed_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
 	_max_frame_ms = maxf(_max_frame_ms, elapsed_ms)
+	if elapsed_ms > FRAME_BUDGET_MS:
+		_over_budget += 1
 	_frames_measured += 1
 
 
