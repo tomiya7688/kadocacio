@@ -150,6 +150,11 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 		var conservation: float = stamina_conservation * (1.0 - goal_emergency * 0.94)
 		utilities["PRESS"] -= conservation * 0.22
 		utilities["COVER"] += conservation * 0.16
+	# 判断の係数（守備のカバー）を、カバーの効用へ掛けます（係数が1.0なら変えません）。
+	var judgement: JudgementTable = JudgementTable.of(team)
+	var cover_factor: float = judgement.cover_factor_of(player) if judgement != null else 1.0
+	if cover_factor != 1.0:
+		utilities["COVER"] = JudgementMultipliers.apply(utilities["COVER"] as float, cover_factor)
 	var command: String = IntelligenceRules.choose_utility_action(utilities, intelligence, rng)
 	if command == "PRESS" and CarrySkillRules.can_consider_skill(player, RELENTLESS_PRESS) and distance < 155.0:
 		var press_execution: float = IntelligenceRules.blended_judgment(

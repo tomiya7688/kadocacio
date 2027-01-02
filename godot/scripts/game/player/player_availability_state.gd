@@ -11,7 +11,7 @@ const MIRROR_KEY: String = "fatigue"
 const FATIGUE_MAX: float = 100.0
 const QUANTUM: float = 1000.0
 const NO_WEEK: int = -1
-const KEYS: Array[String] = ["fatigue", "injury_id", "injury_weeks_remaining", "injury_week", "yellow_cards_by_competition", "suspended_matches_by_competition", "suspension_weeks_by_competition", "last_match_week", "last_match_distance"]
+const KEYS: Array[String] = ["fatigue", "injury_id", "injury_weeks_remaining", "injury_week", "yellow_cards_by_competition", "suspended_matches_by_competition", "suspension_weeks_by_competition", "last_match_week", "last_match_distance", "last_match_minutes"]
 
 var fatigue: float = 0.0
 var injury_id: String = ""
@@ -22,6 +22,8 @@ var suspended_matches_by_competition: Dictionary = {}
 var suspension_weeks_by_competition: Dictionary = {}
 var last_match_week: int = NO_WEEK
 var last_match_distance: float = 0.0
+# 直近の出場の分数（試合の記録の出場の区間から。分数が無い古い保存は0）。
+var last_match_minutes: float = 0.0
 
 
 # {
@@ -95,6 +97,11 @@ static func from_dictionary(data: Dictionary, fallback: float) -> Dictionary:
 	if distance == null or (distance as float) < 0.0:
 		return _failure("availability.last_match_distanceが不正です")
 	state.last_match_distance = distance as float
+	# 分数は後から足した項目なので、欠けていれば0として読みます（古い保存）。
+	var minutes: Variant = _finite_or_null(data.get("last_match_minutes", 0.0))
+	if minutes == null or (minutes as float) < 0.0:
+		return _failure("availability.last_match_minutesが不正です")
+	state.last_match_minutes = minutes as float
 	return {"ok": true, "state": state, "error": ""}
 
 
@@ -127,6 +134,7 @@ func to_dictionary() -> Dictionary:
 		"suspension_weeks_by_competition": suspension_weeks_by_competition.duplicate(true),
 		"last_match_week": last_match_week,
 		"last_match_distance": last_match_distance,
+		"last_match_minutes": last_match_minutes,
 	}
 
 

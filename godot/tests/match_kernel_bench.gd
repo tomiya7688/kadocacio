@@ -34,11 +34,15 @@ func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var mode: String = ""
 	var output: String = ""
+	var judgement_mode: bool = false
 	var index: int = 0
 	while index < args.size():
 		if args[index] == "--mode" and index + 1 < args.size():
 			mode = args[index + 1]
 			index += 2
+		elif args[index] == "--judgement":
+			judgement_mode = true
+			index += 1
 		elif args[index] == "--output" and index + 1 < args.size():
 			output = args[index + 1]
 			index += 2
@@ -60,6 +64,10 @@ func _run() -> void:
 			quit(2)
 			return
 	var teams: Array = AiEvaluatorTeams.team_choices()
+	# --judgement: 全チームに判断の係数（パス0.95・サポートとカバー1.05）を入れて、入力ありの速さを測ります。
+	if judgement_mode:
+		for team_index: int in teams.size():
+			teams[team_index] = _with_judgement(teams[team_index] as Dictionary)
 	if teams.size() < 3:
 		push_error("3 teams required, found %d" % teams.size())
 		quit(2)
@@ -290,3 +298,48 @@ func _time_mode(teams: Array) -> Dictionary:
 		best = minf(best, cpu_us_per_tick)
 		repeats.append({"ticks": ticks, "cpu_ticks_10ms": cpu_ticks, "cpu_us_per_tick": cpu_us_per_tick, "wall_us_per_tick": wall_us_per_tick})
 	return {"ok": true, "summary": "min cpu us/tick %.2f" % best, "min_cpu_us_per_tick": best, "repeats": repeats}
+
+
+# {
+#   責務: [_with_judgement: 一チームに選手IDの並びと判断の係数（固定値）を付けた複製を作ります（入力ありの速さの計測用）]
+#   処理: [1: 先発と控えの選手IDを記録の ID（無ければ背番号）から作る; 2: パスは全ての組に0.95、サポートとカバーは選手ごとに1.05を入れる]
+#   引数: [team: 選択データの一チーム]
+#   戻り値: [Dictionary: 係数つきのチームの複製]
+# }
+func _with_judgement(team: Dictionary) -> Dictionary:
+	var copy: Dictionary = team.duplicate(true)
+	var starter_ids: Array = []
+	for record: Variant in copy["starters"] as Array:
+		starter_ids.append(_bench_id(record as Dictionary))
+	var bench_ids: Array = []
+	for record: Variant in copy.get("bench", []) as Array:
+		bench_ids.append(_bench_id(record as Dictionary))
+	copy["player_ids"] = {"starters": starter_ids, "bench": bench_ids}
+	var pass_table: Dictionary = {}
+	var support: Dictionary = {}
+	var cover: Dictionary = {}
+	for passer: Variant in starter_ids:
+		var row: Dictionary = {}
+		for receiver: Variant in starter_ids:
+			if receiver != passer:
+				row[str(receiver)] = 0.95
+		pass_table[str(passer)] = row
+		support[str(passer)] = 1.05
+		cover[str(passer)] = 1.05
+	copy["judgement_multipliers"] = {"pass_receive": pass_table, "support_move": support, "defensive_cover": cover}
+	return copy
+
+
+# {
+#   責務: [_bench_id: 選手の記録から試合の選手IDを取ります（試合の記録と同じ規則: ID・選手ID・背番号の順）]
+#   処理: [1: raw の ID と 選手ID を順に見て、空でない最初の値を使う; 2: 無ければ背番号]
+#   引数: [record: 選手の記録]
+#   戻り値: [String: 選手ID]
+# }
+func _bench_id(record: Dictionary) -> String:
+	var raw: Dictionary = record.get("raw", {}) as Dictionary
+	for key: String in ["ID", "選手ID"]:
+		var value: Variant = raw.get(key, null)
+		if value != null and str(value) != "":
+			return str(value)
+	return str(record.get("number", 0))

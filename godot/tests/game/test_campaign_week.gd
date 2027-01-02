@@ -339,7 +339,7 @@ func _test_08_phase_order_fixed() -> void:
 	var state: CampaignState = _state(calendar)
 	var result: CampaignAdvanceResult = service.advance_week(state)
 	_expect(result.ok, "advance succeeds with recording phases")
-	_expect(calls == [&"negotiation", &"availability", &"fatigue_recovery", &"autonomous_training", &"contract_season"], "phases run in the fixed order")
+	_expect(calls == [&"negotiation", &"availability", &"fatigue_recovery", &"autonomous_training", &"cohesion_decay", &"contract_season"], "phases run in the fixed order")
 	_expect(calls == CampaignService.PHASE_ORDER, "the recorded order equals PHASE_ORDER")
 	# 公式戦が未消化の時は、差し込み口を一つも呼ばないことを確かめます。
 	calls.clear()

@@ -247,6 +247,8 @@ static func choose_pass_target(state: MatchState, owner: PlayerState, tactical_p
 	var best_player: PlayerState = null
 	var best_score: float = -9999.0
 	var best_route: Dictionary = {}
+	# 判断の表（パスの組）は試合の開始時に作った表を引くだけです。入力が無いチームは表が無く、係数は1.0です。
+	var judgement: JudgementTable = JudgementTable.of(team)
 	for candidate: PlayerState in candidates:
 		var distance: float = sqrt((candidate.position.x - (owner_point[0] as float)) * (candidate.position.x - (owner_point[0] as float)) + (candidate.position.y - (owner_point[1] as float)) * (candidate.position.y - (owner_point[1] as float)))  # PlaneMath.distance の展開
 		if distance < 42.0 or distance > max_distance:
@@ -272,6 +274,11 @@ static func choose_pass_target(state: MatchState, owner: PlayerState, tactical_p
 			score += 10.0 + intelligence * 18.0
 		var continuation: float = receiver_continuation_value(state, owner, candidate, route["destination"] as Array)
 		score += continuation * (18.0 + intelligence * 66.0 + decision * 24.0)
+		# 判断の係数（パスの受け手）を候補の評価へ掛けます（係数が1.0なら変えません）。
+		if judgement != null:
+			var pass_factor: float = judgement.pass_factor_of(owner, candidate)
+			if pass_factor != 1.0:
+				score = JudgementMultipliers.apply(score, pass_factor)
 		if score > best_score:
 			best_score = score
 			best_player = candidate

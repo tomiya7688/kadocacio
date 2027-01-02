@@ -60,7 +60,38 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 	tactical_discipline = maxf(0.0, minf(1.0, choice.get("tactical_discipline", 0.5) as float))
 	for record: Dictionary in choice["starters"] as Array:
 		definitions.append(TeamPayloadDecoder.decode_record(record, choice.get("tactical_discipline", 0.5) as float))
+	# 判断の係数の入力は試合の開始時に一度だけ検査し、表をメタ情報に付けます（入力が無ければ何も付けません）。
+	var judgement: Dictionary = JudgementMultipliers.read(choice)
+	if (judgement["ok"] as bool) and judgement["table"] != null:
+		set_meta(JudgementTable.META_KEY, judgement["table"])
 	reset_roster(rng)
+
+
+# {
+#   責務: [bind_judgement_id: 交代で入る選手に、控えの選手IDを判断の表の鍵として付けます]
+#   処理: [1: 判断の表が無いチームなら何もしない; 2: 控えの並びの番号の選手IDを選手に付ける]
+#   引数: [team: 交代するチーム; player: 入る選手; bench_index: 控えの並びの番号]
+#   戻り値: [void: 返り値はありません]
+#   副作用: [選手のメタ情報を書き換えます（試合の保存項目は変わりません）]
+# }
+static func bind_judgement_id(team: TeamState, player: PlayerState, bench_index: int) -> void:
+	var bench_ids: Array = team._player_id_list("bench")
+	if bench_index < bench_ids.size():
+		JudgementTable.bind_player(player, str(bench_ids[bench_index]))
+
+
+# {
+#   責務: [_player_id_list: 入力の選手IDの並び（starters か bench）を返します（無ければ空）]
+#   処理: [1: player_ids が辞書で、指定の項目が配列なら返す; 2: 無ければ空の配列を返す]
+#   引数: [group: "starters" か "bench"]
+#   戻り値: [Array: 選手IDの並び]
+# }
+func _player_id_list(group: String) -> Array:
+	var ids: Variant = choice.get("player_ids")
+	if not ids is Dictionary:
+		return []
+	var list: Variant = (ids as Dictionary).get(group)
+	return list as Array if list is Array else []
 
 
 func reset_roster(rng: ObservedMatchRandom) -> void:
@@ -70,6 +101,9 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 		var player: PlayerState = PlayerState.new(definitions[index], side, index, direction, rng, tactic)
 		# 生成直後に、所属チームの会場役割を選手の身体状態へ写します（Pythonのplayer.venue_role = team.venue_roleと同じ）。
 		player.body.venue_role = venue_role
+		var starter_ids: Array = _player_id_list("starters")
+		if index < starter_ids.size():
+			JudgementTable.bind_player(player, str(starter_ids[index]))
 		players.append(player)
 	assign_zone_ranks()
 
