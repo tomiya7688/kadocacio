@@ -18,24 +18,27 @@ var _kernel: MatchKernel = null
 var _match_state: MatchState = null
 var _steps: int = 0
 var _done: bool = false
+# 構造化された試合の記録を作るか（既定はfalse。裏の計算で自クラブの試合だけtrueにします）
+var _record_actions: bool = false
 # 刻みの長さ（開始時に一度だけ共有の契約から読みます。毎刻み読むと全スレッドで共有の辞書を触ります）
 var _max_dt: float = 0.0
 var _result: Dictionary = {}
 
 
 # {
-#   責務: [_init: 試合と2チームの選択データ、刻み上限、AI倍率を受け取ります]
-#   処理: [1: 試合IDと入力を保持する; 2: 刻み上限を1以上にする]
-#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; step_limit: 刻み上限; ai_rethink_multiplier: AIの再判断倍率]
+#   責務: [_init: 試合と2チームの選択データ、刻み上限、AI倍率、構造化記録の有無を受け取ります]
+#   処理: [1: 試合IDと入力を保持する; 2: 刻み上限を1以上にする; 3: 構造化記録の有無を保持する（既定は無効）]
+#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; step_limit: 刻み上限; ai_rethink_multiplier: AIの再判断倍率; record_actions: 構造化された試合の記録を作るか（既定false。結果にmatch_actionsを足します）]
 #   戻り値: [void: 試合核はまだ作りません（startで作ります）]
 # }
-func _init(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, ai_rethink_multiplier: float) -> void:
+func _init(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, ai_rethink_multiplier: float, record_actions: bool = false) -> void:
 	_fixture = fixture
 	_home = home
 	_away = away
 	fixture_id = str(fixture.get("id", ""))
 	_step_limit = maxi(1, step_limit)
 	_multiplier = ai_rethink_multiplier
+	_record_actions = record_actions
 	_result = _unfinished_result(fixture_id, "")
 
 
@@ -51,6 +54,10 @@ func start() -> bool:
 	_kernel = MatchKernel.from_input(_payload(seed_text))
 	if not _kernel.error.is_empty():
 		_reject("kernel create: " + _kernel.error)
+		return false
+	# 構造化の記録は試合の最初から残すため、STARTの前に有効にします（結果は変わりません）。
+	if _record_actions and not _kernel.enable_action_log():
+		_reject("action log: " + _kernel.error)
 		return false
 	if not _kernel.apply({"kind": "START"}):
 		_reject("START: " + _kernel.error)
@@ -151,6 +158,8 @@ func status() -> Dictionary:
 #   戻り値: [void]
 # }
 func _finish(fulltime: bool) -> void:
+	# 保持の区間と走行距離・体力の記録を、観測の前に完成させます（記録が無効なら何もしません）。
+	_kernel.finish_actions()
 	var observation: Dictionary = _kernel.observe()["snapshot"] as Dictionary
 	var status_value: Dictionary = observation["status"] as Dictionary
 	var home_observed: Dictionary = observation["home"] as Dictionary
@@ -166,6 +175,14 @@ func _finish(fulltime: bool) -> void:
 	_result["engine_steps"] = _steps
 	_result["fulltime"] = fulltime
 	_result["finish_reason"] = "fulltime" if fulltime else "step_limit"
+	# 記録を有効にした時だけ、結果に出来事の一覧を足します（既定の結果の形は変えません）。
+	if _record_actions and _kernel.action_log() != null:
+		_result["match_actions"] = _kernel.action_log().to_array()
+		# 蹴ったパスの総数（状態の結果の合計）。記録の pass_completed の件数と比べる試験に使います。
+		var pass_total: int = 0
+		for outcome_count: Variant in _match_state.pass_outcome_counts.values():
+			pass_total += outcome_count as int
+		_result["pass_sent_total"] = pass_total
 	_done = true
 
 

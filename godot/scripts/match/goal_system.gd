@@ -32,6 +32,9 @@ static func handle_goal(state: MatchState, scoring_team: TeamState, rng: Observe
 	for defender: PlayerState in conceding.players:
 		PlayerBodySystem.adjust_confidence(defender, -0.032 if PassDecisionSystem.is_keeper(defender) else -0.018)
 	state.events.append("GOAL! %s" % scorer_name, state.clock)
+	# 構造化の記録。得点者が不明（オウンゴール相当）の時は選手IDを空のままにします。
+	MatchActionRecorder.end_play(state)
+	MatchActionRecorder.record(state, &"goal", scoring_team, scorer if scorer_is_scoring_side else null, null, {})
 	state.goal_scorers.append([int(floorf(state.clock.game_time / 60.0)), scorer_name])
 	while state.goal_scorers.size() > MAX_GOAL_SCORERS:
 		state.goal_scorers.pop_front()

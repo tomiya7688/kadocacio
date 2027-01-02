@@ -169,6 +169,8 @@ static func resolve_keeper_contact(state: MatchState, keeper: PlayerState, incom
 		ball.catch_forbidden = false
 		ball.last_keeper_response = "PUNCH"
 		state.keeper_response_counts["PUNCH"] = (state.keeper_response_counts["PUNCH"] as int) + 1
+		# 構造化の記録（GKがパンチングで止めたセーブ）。
+		MatchActionRecorder.record(state, &"save", PassDecisionSystem.team_of(state, keeper), keeper, null, {"response": "PUNCH"})
 		PlayerBodySystem.spend_stamina(keeper, "PUNCH")
 		if counter_target != null:
 			PlayerBodySystem.issue_action(counter_target, "RECEIVE_PASS", PlaneMath.point_of(counter_target.position), 1.25, true)
@@ -184,6 +186,8 @@ static func resolve_keeper_contact(state: MatchState, keeper: PlayerState, incom
 	BallPossessionSystem.change_owner(state, keeper, rng, control_offset)
 	ball.last_keeper_response = "TRAP" if response == "TRAP" else "CATCH"
 	state.keeper_response_counts[ball.last_keeper_response] = (state.keeper_response_counts[ball.last_keeper_response] as int) + 1
+	# 構造化の記録（GKがキャッチかトラップで止めたセーブ）。
+	MatchActionRecorder.record(state, &"save", PassDecisionSystem.team_of(state, keeper), keeper, null, {"response": ball.last_keeper_response})
 	var action: String = "SKILL_SAVING_AURA" if guardian else response
 	PlayerBodySystem.spend_stamina(keeper, "TRAP" if response == "TRAP" else "CATCH")
 	PlayerBodySystem.issue_action(keeper, action, contact_point, -1.0, true)

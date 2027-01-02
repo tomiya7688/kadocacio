@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "note": "試合の自クラブのイベントの種類から育成用の課題の候補を作るデータです。候補のイベントは、今の試合側の構造化イベントが無いため、将来の構造化イベントの種類名で書いています（残課題は doc/Godotキャンペーン.md を参照）。",
+  "note": "試合の自クラブのイベントの種類から育成用の課題の候補を作るデータです。候補のイベントは、試合側の構造化された出来事（scripts/match/match_action_recorder.gd が記録する種類）の名前で書いています。位置取り（positioning）は対応する出来事が無いため、まだ候補がありません（残課題は doc/Godotキャンペーン.md を参照）。",
   "tasks": [
     {"id": "defending_interception", "category": "defending", "event_types": ["interception"], "weight": 1.0, "rarity": 1},
     {"id": "finishing_basic", "category": "finishing", "event_types": ["shot"], "weight": 1.0, "rarity": 1},
@@ -9,6 +9,9 @@
     {"id": "goalkeeping_save", "category": "goalkeeping", "event_types": ["save"], "weight": 1.0, "rarity": 1},
     {"id": "aerial_header", "category": "aerial", "event_types": ["aerial_duel"], "weight": 1.0, "rarity": 1},
     {"id": "set_piece_delivery", "category": "set_piece", "event_types": ["set_piece"], "weight": 1.0, "rarity": 1},
-    {"id": "tackling_dispossess", "category": "tackling", "event_types": ["tackle"], "weight": 1.0, "rarity": 1}
+    {"id": "tackling_dispossess", "category": "tackling", "event_types": ["tackle"], "weight": 1.0, "rarity": 1},
+    {"id": "passing_clean", "category": "passing", "event_types": ["pass_completed"], "weight": 1.0, "rarity": 1},
+    {"id": "possession_control", "category": "possession", "event_types": ["possession"], "weight": 1.0, "rarity": 1},
+    {"id": "stamina_endurance", "category": "stamina", "event_types": ["stamina"], "weight": 1.0, "rarity": 1}
   ]
 }

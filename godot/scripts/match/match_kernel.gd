@@ -101,7 +101,10 @@ func apply(payload: Variant) -> bool:
 	elif operation.kind == "PAUSE" or operation.kind == "RESUME":
 		_state.paused = operation.kind == "PAUSE"
 	else:
-		return _step(operation.to_payload()["dt"] as float)
+		var stepped: bool = _step(operation.to_payload()["dt"] as float)
+		# 構造化の記録は試合状態を読むだけで、記録が無効な時は何もしません。
+		MatchActionRecorder.observe_step(_state)
+		return stepped
 	return true
 
 
@@ -175,6 +178,43 @@ func observe(after_sequence: int = 0) -> Dictionary:
 		error = "START and nonnegative event cursor required"
 		return {}
 	return MatchSnapshot.capture(_state, after_sequence)
+
+
+# {
+#   責務: [enable_action_log: 構造化された試合の記録を有効にします（STARTの前に呼ぶと試合の最初から記録されます）]
+#   処理: [1: 試合状態が無い・既に開始済みなら拒否する; 2: 空の記録を試合状態へ置く]
+#   引数: []
+#   戻り値: [bool: 有効にできたらtrue（拒否の時は error に理由が入ります）]
+#   副作用: [試合状態の記録を空の MatchActionLog にします。試合の進行（結果）は変えません]
+# }
+func enable_action_log() -> bool:
+	if _state == null or _started:
+		error = "action log must be enabled before START"
+		return false
+	MatchActionRecorder.attach(_state, MatchActionLog.new())
+	return true
+
+
+# {
+#   責務: [action_log: 構造化された試合の記録を返します（有効でなければnull）]
+#   処理: [1: 試合状態が無ければnullを返す; 2: 記録を返す]
+#   引数: []
+#   戻り値: [MatchActionLog: 記録（読むだけに使います）。無効ならnull]
+# }
+func action_log() -> MatchActionLog:
+	return MatchActionRecorder.log_of(_state) if _state != null else null
+
+
+# {
+#   責務: [finish_actions: 試合の終わりの記録（保持の区間を閉じ、走行距離と体力を作る）を完成させます]
+#   処理: [1: 試合状態が無ければ何もしない; 2: MatchActionRecorder.finishへ渡す]
+#   引数: []
+#   戻り値: [void: 記録を完成させます]
+#   副作用: [記録が有効なら出来事を加えます（試合の進行は変えません）]
+# }
+func finish_actions() -> void:
+	if _state != null:
+		MatchActionRecorder.finish(_state)
 
 
 func is_ready() -> bool:

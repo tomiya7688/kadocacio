@@ -429,6 +429,12 @@ static func update_set_piece(state: MatchState, dt: float, rng: ObservedMatchRan
 	if started:
 		var labels: Dictionary = {"FREE_KICK": "フリーキック", "PENALTY_KICK": "ペナルティキック", "GOAL_KICK": "ゴールキック", "CORNER_KICK": "コーナーキック"}
 		state.events.append("%sの%s" % [taker.definition.name, labels[kind] as String], state.clock)
+		# 構造化の記録（セットプレーを始めた選手が主体。狙った受け手がいれば副次の選手）。
+		var set_piece_receiver: PlayerState = null
+		if target is PlayerState:
+			set_piece_receiver = target as PlayerState
+		MatchActionRecorder.end_play(state)
+		MatchActionRecorder.record(state, &"set_piece", PassDecisionSystem.team_of(state, taker), taker, set_piece_receiver, {"kind": kind})
 		if kind == "CORNER_KICK":
 			# コーナーの配置を短く保ち、守備側の接触後に反撃の出口を探せるようにする（Pythonと同じ）。
 			state.corner["phase_timer"] = 9.0
