@@ -1488,6 +1488,9 @@ CHECK_SECONDS = {
     "run_league_progress_checks": 49,
     "run_ball_contact_checks": 48,
     "run_campaign_match_checks": 47,
+    "run_match_replay_full_checks": 30,
+    "run_match_replay_checks": 12,
+    "run_match_record_equal_checks": 20,
     "run_loose_ball_checks": 42,
     "run_skill_checks": 39,
     "run_team_tuner_screen_checks": 38,
@@ -1779,6 +1782,42 @@ def run_campaign_match_checks(engine: Path, project: Path, timeout: float) -> in
 
 
 # {
+#   責務: [run_match_replay_checks: 試合の記録と再生の模型（出来事の形・版と読み直し・壊れた記録の説明・文だけの出来事・再生器の順番と速さ・結果の要約）を検査します]
+#   処理: [1: 参照fixtureを使わずに test_match_replay.gd を実行する（小さな記録を作る、1試合は計算しない）; 2: 完了の印 KADOCALCIO_MATCH_REPLAY_TESTS: を確かめる]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_match_replay_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/game/test_match_replay.gd",
+    ), timeout, ("KADOCALCIO_MATCH_REPLAY_TESTS:",))
+
+
+# {
+#   責務: [run_match_record_equal_checks: 出来事の記録を付けても試合の状態（指紋）が記録なしと1刻みも変わらないことを、短い試合で確かめます]
+#   処理: [1: test_match_record_equal.gd を実行する; 2: 完了の印 KADOCALCIO_MATCH_RECORD_EQUAL_TESTS: を確かめる]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_match_record_equal_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/game/test_match_record_equal.gd",
+    ), timeout, ("KADOCALCIO_MATCH_RECORD_EQUAL_TESTS:",))
+
+
+# {
+#   責務: [run_match_replay_full_checks: 監督観戦の1試合（90分・記録あり）を計算し、記録の中身・時計・結果の一致・再生で状態が変わらないことを検査します]
+#   処理: [1: 参照fixtureを使わずに test_match_replay_full.gd を実行する（1試合を記録ありで計算する）; 2: 完了の印 KADOCALCIO_MATCH_REPLAY_FULL_TESTS: を確かめる]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_match_replay_full_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/game/test_match_replay_full.gd",
+    ), timeout, ("KADOCALCIO_MATCH_REPLAY_FULL_TESTS:",))
+
+
+# {
 #   責務: [run_training_service_checks: 特訓の窓口（課題1〜3個・汎用と特別なレシピ・在庫と未特訓の検証・予告と確定の照合・原子的な更新・技と型の抽選・保存と読込後の制約・試合側の能力への反映）を検査します]
 #   処理: [1: 参照fixtureを使わずに test_training_service.gd を実行する（配布版のチームと課題・レシピを読む）; 2: 完了の印 KADOCALCIO_TRAINING_SERVICE_TESTS: を確かめる]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -1940,7 +1979,7 @@ def run_match_repro_checks(engine: Path, project: Path, timeout: float) -> int:
 #   戻り値: [tuple: 検査関数の組（順番が依存順）]
 # }
 def check_order() -> tuple[Callable[..., int], ...]:
-    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_league_parallel_checks, run_league_worker_process_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks, run_league_evaluator_checks, run_league_stress_checks, run_campaign_week_checks, run_match_task_reward_checks, run_match_action_checks, run_campaign_match_checks, run_training_service_checks, run_player_growth_checks, run_player_availability_checks, run_team_cohesion_checks, run_club_economy_checks, run_transfer_market_checks, run_campaign_flow_checks, run_campaign_competition_checks, run_practice_match_checks, run_fatigue_balance_checks, run_practice_balance_checks, run_campaign_factory_checks, run_campaign_renewal_checks, run_new_campaign_screen_checks)
+    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_league_parallel_checks, run_league_worker_process_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks, run_league_evaluator_checks, run_league_stress_checks, run_campaign_week_checks, run_match_task_reward_checks, run_match_action_checks, run_campaign_match_checks, run_match_replay_checks, run_match_record_equal_checks, run_match_replay_full_checks, run_training_service_checks, run_player_growth_checks, run_player_availability_checks, run_team_cohesion_checks, run_club_economy_checks, run_transfer_market_checks, run_campaign_flow_checks, run_campaign_competition_checks, run_practice_match_checks, run_fatigue_balance_checks, run_practice_balance_checks, run_campaign_factory_checks, run_campaign_renewal_checks, run_new_campaign_screen_checks)
 
 
 # {

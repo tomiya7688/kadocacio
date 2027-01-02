@@ -258,6 +258,9 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_match_task_reward_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_action_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_match_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_replay_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_replay_full_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_record_equal_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_training_service_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_player_growth_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_player_availability_checks", return_value=0))
@@ -541,6 +544,17 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/match_action_tests.gd", command)
         self.assertEqual(("KADOCALCIO_MATCH_ACTION_TESTS:",), markers)
+
+    def test_match_replay_checks_run_the_scripts_without_a_fixture(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_replay_checks(Path("engine"), Path("project"), 5), 0)
+            self.assertEqual(runner.run_match_replay_full_checks(Path("engine"), Path("project"), 5), 0)
+            self.assertEqual(runner.run_match_record_equal_checks(Path("engine"), Path("project"), 5), 0)
+        fast, full = checked.call_args_list[0].args, checked.call_args_list[1].args
+        self.assertIn("res://tests/game/test_match_replay.gd", fast[0])
+        self.assertEqual(("KADOCALCIO_MATCH_REPLAY_TESTS:",), fast[2])
+        self.assertIn("res://tests/game/test_match_replay_full.gd", full[0])
+        self.assertEqual(("KADOCALCIO_MATCH_REPLAY_FULL_TESTS:",), full[2])
 
     def test_campaign_match_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=0) as checked:
