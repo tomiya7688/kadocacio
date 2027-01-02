@@ -17,6 +17,8 @@ const ID_PATTERN: String = "^[a-z0-9_]{1,48}$"
 var leagues: Array[Dictionary] = []
 var cups: Array[Dictionary] = []
 var _by_id: Dictionary = {}
+# 日程のずらしでカップを優先するか（true ならカップの週を先に確保し、リーグの試合を後の週へずらす）。
+var cup_priority: bool = true
 
 
 # {
@@ -55,6 +57,10 @@ static func from_payload(payload: Variant) -> Dictionary:
 	if not cup_list is Array:
 		return _failure("cupsは配列で指定します")
 	var rules: CampaignCompetitionRules = CampaignCompetitionRules.new()
+	var schedule: Variant = data.get("schedule", {})
+	if not schedule is Dictionary or not (schedule as Dictionary).get("cup_priority", true) is bool:
+		return _failure("scheduleはオブジェクトで、cup_priorityは真偽値で指定します")
+	rules.cup_priority = (schedule as Dictionary).get("cup_priority", true) as bool
 	var known: Dictionary = {"league": {}, "cup": {}}
 	for raw: Variant in league_list as Array:
 		if not raw is Dictionary:
@@ -310,6 +316,17 @@ static func _cup_error(cup: Dictionary) -> String:
 		previous = week as int
 	if cup.get("tie_rule") != "single_match":
 		return "カップの試合の決まりはsingle_matchだけ対応します: " + cup_id
+	# 参加数は全ての回戦で相手が組めるように、回戦ごとに偶数のまま半分ずつ減って1になる数にします。
+	var teams: Variant = _whole(cup.get("teams"))
+	if teams == null or (teams as int) < 2 or (teams as int) > MAX_TEAMS:
+		return "カップの参加数は2〜%d の整数で指定します: %s" % [MAX_TEAMS, cup_id]
+	var remaining: int = teams as int
+	for round_index: int in rounds as int:
+		if remaining % 2 != 0:
+			return "カップの参加数と回戦数が合いません（回戦 %d で %d チームは組めません）: %s" % [round_index + 1, remaining, cup_id]
+		remaining /= 2
+	if remaining != 1:
+		return "カップの参加数は 2 の回戦数乗にしてください: " + cup_id
 	return ""
 
 

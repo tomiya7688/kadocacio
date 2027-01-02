@@ -45,6 +45,10 @@ func _run() -> void:
 	_check_qualification()
 	_check_schedule(env)
 	_check_progress_save()
+	_check_cup_and_schedule_rules()
+	_check_schedule_rules(env)
+	_check_cup_fill(env)
+	_check_thresholds(env)
 	_check_multi_season(env)
 	print("KADOCALCIO_CAMPAIGN_COMPETITION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
@@ -271,39 +275,73 @@ func _check_progress_save() -> void:
 #   引数: [env: 試験の係数]
 #   戻り値: [void: 条件を_expectで記録します]
 # }
+# {
+#   責務: [_check_multi_season: 5シーズンの通し（保存と読み直し・同じ種・予算0と更改なし・早い締め・昇降格・公式戦の数・怪我と停止の持ち越し）を確かめます]
+#   処理: [1: 標準の通しを行い数と整合を確かめる; 2: 予算0・更改なしの通しを行う; 3: 残りの週を飛ばす通しを行う]
+#   引数: [env: 係数の一式]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
 func _check_multi_season(env: Dictionary) -> void:
-	var first: Dictionary = _run_seasons(env, -1)
+	var first: Dictionary = _run_seasons(env, -1, {})
 	_expect(_ok(first), "5シーズンを最後まで進められる: " + str(first["error"]))
 	if not (_ok(first)):
 		return
 	_expect((first["seasons_completed"] as int) == SEASONS and (first["season"] as int) == SEASONS + 1, "5シーズン締めて次の季（6）になる")
 	_expect((first["history_count"] as int) == SEASONS and (first["membership_count"] as int) == SEASONS, "リーグの履歴と所属の履歴が5シーズン分ある")
 	_expect((first["fixture_total"] as int) > 0 and (first["club_fixtures"] as int) > 0, "クラブの公式戦が各季にある")
-	var second: Dictionary = _run_seasons(env, -1)
+	var regular: Array = first["regular_counts"] as Array
+	var cups: Array = first["cup_counts"] as Array
+	var same_counts: bool = regular.size() == SEASONS and cups.size() == SEASONS
+	for index: int in regular.size():
+		same_counts = same_counts and regular[index] == regular[0] and cups[index] == cups[0]
+	_expect(same_counts and (regular[0] as int) > 0 and (cups[0] as int) > 0, "季ごとのリーグ・カップの公式戦の数が同じで、0より多い")
+	_expect((first["up_moves"] as int) > 0 and (first["down_moves"] as int) > 0, "5シーズンの中で昇格と降格の両方が起きる（上 %d・下 %d）" % [first["up_moves"] as int, first["down_moves"] as int])
+	_expect(first["probe_ok"] == true, "季末に残り3週の怪我と残り1試合の停止を持つと、次の季で正しく減って復帰する: " + str(first["probe"]))
+	_expect(first["age_ok"] == true, "年齢は季ごとに52週進む")
+	_expect(first["pair_older"] == "league", "リーグの季が古い時は、古い方を示して拒否する")
+	_expect(str(first["double_error"]).contains("締め済み"), "同じ季を二度締めると締め済みと分かるエラーになる: " + str(first["double_error"]))
+	var second: Dictionary = _run_seasons(env, -1, {})
 	_expect(_ok(second) and second["digest"] == first["digest"], "同じ種なら5シーズンの結果が同じ")
-	var reloaded: Dictionary = _run_seasons(env, 2)
+	var reloaded: Dictionary = _run_seasons(env, 2, {})
 	_expect(_ok(reloaded), "2季目の終わりで保存して読み直しても続けられる: " + str(reloaded["error"]))
 	_expect(_ok(reloaded) and reloaded["digest"] == first["digest"], "途中の保存と読み直しでも結果が同じ")
+	# 予算0・誰も更改しない場合でも、先発とGKは緊急更改で保たれ、5季続けて締められます。
+	var poor: Dictionary = _run_seasons(env, -1, {"budget": 0, "renew": false})
+	_expect(_ok(poor) and (poor["seasons_completed"] as int) == SEASONS, "予算0で誰も更改しなくても5季続けて締められる: " + str(poor["error"]))
+	_expect(_ok(poor) and (poor["emergency_total"] as int) > 0, "切れる選手だけで足りない分は緊急更改で残る（%d人）" % [poor["emergency_total"] as int])
+	var poor_again: Dictionary = _run_seasons(env, -1, {"budget": 0, "renew": false})
+	_expect(_ok(poor_again) and poor_again["digest"] == poor["digest"], "緊急更改があっても同じ種なら結果が同じ")
+	# 公式戦が済んだ時点で残りの週を飛ばして締めても、年齢は季ごとに52週進みます。
+	var early: Dictionary = _run_seasons(env, -1, {"budget": 0, "renew": false, "early": true})
+	_expect(_ok(early) and (early["early_closed"] as int) == SEASONS, "公式戦が済めば残りの週を飛ばして締められる: " + str(early["error"]))
+	_expect(_ok(early) and early["age_ok"] == true, "残りの週を飛ばしても年齢は季ごとに52週進む")
+	_expect(_ok(early) and (early["close_weeks"] as Array).has(WEEKS) == false, "早く締めた季は52週目より前に締められる")
 
 
 # {
-#   責務: [_run_seasons: 一回分の通しを行います（reload_season が 0 以上なら、その季の締めの後で保存して読み直します）]
-#   処理: [1: 初期化しチームを登録する; 2: 週ごとに仮の結果を入れて進める; 3: 季末に更改して季を締める; 4: 指定の季の締めの後で保存の辞書を作って読み直す; 5: 結果の要約と保存の文字列を返す]
-#   引数: [env: 試験の係数; reload_season: 読み直す季（締めた季の番号。負なら読み直さない）]
-#   戻り値: [Dictionary: {ok, error, digest（保存の文字列）, season, seasons_completed, history_count, membership_count, fixture_total, club_fixtures}]
+#   責務: [_run_seasons: 一回分の通しを行います（options で予算・更改の有無・早い締めを変え、reload_season が 0 以上ならその季の締めの後で保存して読み直します）]
+#   処理: [1: 初期化しチームを登録する; 2: 週ごとに仮の結果を入れて進める; 3: 季末に（更改するなら更改して）季を締める; 4: 締めごとに数・所属の動き・年齢・緊急更改・予算の超過を集める; 5: 指定の季の締めの後で保存して読み直す; 6: 締め後の確認（二度目の締め・所属の古さ・怪我の持ち越し）を行う]
+#   引数: [env: 試験の係数; reload_season: 読み直す季（締めた季の番号。負なら読み直さない）; options: budget（初期の予算、省略時は BUDGET）・renew（既定 true、偽なら更改しない）・early（偽なら週52で締める、真なら公式戦が済んだら締める。renew が偽の時だけ）・probe（真なら1季目の締めで怪我と停止を持たせて確かめる）]
+#   戻り値: [Dictionary: {ok, error, digest, season, seasons_completed, history_count, membership_count, fixture_total, club_fixtures, regular_counts, cup_counts, up_moves, down_moves, emergency_total, early_closed, close_weeks, age_ok, probe_ok, probe, pair_older, double_error}]
+#   補足: [既定値のまま呼ぶと従来の通しと同じ結果になります]
 # }
-func _run_seasons(env: Dictionary, reload_season: int) -> Dictionary:
+func _run_seasons(env: Dictionary, reload_season: int, options: Dictionary) -> Dictionary:
+	var budget: int = options.get("budget", BUDGET) as int
+	var renew: bool = options.get("renew", true) as bool
+	var early: bool = (options.get("early", false) as bool) and not renew
+	var probe: bool = options.get("probe", true) as bool
 	var services: Dictionary = _services(env)
 	var advance: SeasonAdvanceService = services["advance"] as SeasonAdvanceService
 	var transfer: TransferService = services["transfer"] as TransferService
 	var economy: ClubEconomyService = services["economy"] as ClubEconomyService
+	var rules: CampaignCompetitionRules = env["competition"] as CampaignCompetitionRules
 	var choices: Array = _club_choices()
 	var begun: Dictionary = advance.begin_league(CAMPAIGN_SEED, 1, choices)
 	if not (_ok(begun)):
 		return _result_fail(str(begun["error"]))
 	var league: LeagueSeasonState = begun["league"] as LeagueSeasonState
 	var club_id: String = str((choices[0] as Dictionary)["id"])
-	var campaign: CampaignService = CampaignService.new(CampaignCalendar.new(league))
+	var campaign: CampaignService = _campaign_for(env, league, transfer)
 	var created: Dictionary = campaign.create_campaign(CAMPAIGN_ID, CAMPAIGN_SEED, 1, club_id, "playable_league")
 	if not (_ok(created)):
 		return _result_fail(str(created["error"]))
@@ -313,11 +351,25 @@ func _run_seasons(env: Dictionary, reload_season: int) -> Dictionary:
 	if not (_ok(registered)):
 		return _result_fail("クラブの登録: " + str(registered["error"]))
 	var club_state: ClubState = economy.read_club(state)["club"] as ClubState
-	club_state.annual_budget = BUDGET
+	club_state.annual_budget = budget
 	economy.save_club(state, club_state)
 	var club_fixtures: int = 0
 	var fixture_total: int = 0
-	var history_count: int = 0
+	var regular_counts: Array = []
+	var cup_counts: Array = []
+	var up_moves: int = 0
+	var down_moves: int = 0
+	var emergency_total: int = 0
+	var early_closed: int = 0
+	var close_weeks: Array = []
+	var age_ok: bool = true
+	var age_player: String = ""
+	var last_age: int = -1
+	var probe_ok: bool = false
+	var probe_detail: Dictionary = {}
+	var injected: bool = false
+	var pair_older: String = ""
+	var double_error: String = ""
 	while state.progress.seasons_completed < SEASONS:
 		_play_week(league, state.season, state.week_index)
 		var prepared: Dictionary = advance.prepare_playoffs(state.season, league)
@@ -331,35 +383,371 @@ func _run_seasons(env: Dictionary, reload_season: int) -> Dictionary:
 		var advanced: CampaignAdvanceResult = campaign.advance_week(state)
 		if not advanced.ok:
 			return _result_fail("週を進められない: " + str(advanced.error))
-		if state.week_index == WEEKS:
-			var renewed: String = _renew_all(transfer, state)
-			if not renewed.is_empty():
-				return _result_fail(renewed)
-			var closed: Dictionary = advance.advance_season(state, league)
+		# 1季目の最後の週の前に、怪我（残り3週）と出場停止（残り1試合）を選手に付けます（締めをまたぐ確認のため）。
+		if probe and not injected and state.season == 1 and state.week_index == WEEKS - 1:
+			var keys: Array = state.player_campaign_states.keys()
+			keys.sort()
+			injected = _inject(state, str(keys[0]), rules.league_ids()[0])
+		var closed: Dictionary = {}
+		var closing: bool = false
+		var close_season: int = state.season
+		var close_week: int = state.week_index
+		var before_memberships: Dictionary = league.league_memberships.duplicate(true)
+		var regular: int = 0
+		var cups: int = 0
+		for fixture: Dictionary in league.fixtures:
+			if fixture.get("fixture_type") == "REGULAR":
+				regular += 1
+			elif fixture.get("fixture_type") == "CUP":
+				cups += 1
+		if early:
+			# 公式戦が済んでいなければ拒否され、何も変わりません。
+			closed = advance.advance_season(state, league)
+			closing = _ok(closed)
+		if not closing and state.week_index == WEEKS:
+			if renew:
+				var renewed: String = _renew_all(transfer, state)
+				if not renewed.is_empty():
+					return _result_fail(renewed)
+			closed = advance.advance_season(state, league)
 			if not (_ok(closed)):
 				return _result_fail("季を締められない: " + str(closed["error"]))
-			fixture_total += league.fixtures.size()
-			if reload_season == state.progress.seasons_completed:
-				var reloaded: Dictionary = _reload(state, league, choices)
-				if not (_ok(reloaded)):
-					return _result_fail(str(reloaded["error"]))
-				state = reloaded["state"] as CampaignState
-				league = reloaded["league"] as LeagueSeasonState
-				services = _services(env)
-				advance = services["advance"] as SeasonAdvanceService
-				transfer = services["transfer"] as TransferService
-				economy = services["economy"] as ClubEconomyService
-				campaign = CampaignService.new(CampaignCalendar.new(league))
-			var check: String = _season_check(state, league, transfer, env["competition"] as CampaignCompetitionRules)
-			if not check.is_empty():
-				return _result_fail(check)
-	history_count = league.history.size()
+			closing = true
+		if not closing:
+			continue
+		var player_ids: Array = state.player_campaign_states.keys()
+		player_ids.sort()
+		if age_player.is_empty() and not player_ids.is_empty():
+			age_player = str(player_ids[0])
+		if probe and close_season == 1:
+			probe_detail = _probe_carry(state, env, rules.league_ids()[0], age_player)
+		fixture_total += league.fixtures.size()
+		regular_counts.append(regular)
+		cup_counts.append(cups)
+		close_weeks.append(close_week)
+		if close_week < WEEKS:
+			early_closed += 1
+		emergency_total += (closed["emergency_renewals"] as Array).size()
+		for team_value: Variant in before_memberships.keys():
+			var team_id: String = str(team_value)
+			var before_tier: int = rules.tier_of(str(before_memberships[team_id]))
+			var after_tier: int = rules.tier_of(str(league.league_memberships.get(team_id, before_memberships[team_id])))
+			if after_tier < before_tier:
+				up_moves += 1
+			elif after_tier > before_tier:
+				down_moves += 1
+		if not age_player.is_empty():
+			var age_now: int = _age_of(state, age_player)
+			if last_age >= 0 and age_now - last_age != WEEKS:
+				age_ok = false
+			last_age = age_now
+		if close_season == 1:
+			var stale: LeagueSeasonState = LeagueSeasonState.new()
+			stale.year = 1
+			pair_older = str(advance.check_pair(state, stale)["older"])
+			double_error = str(advance.advance_season(state, league, close_season)["error"])
+		if reload_season == state.progress.seasons_completed:
+			var reloaded: Dictionary = _reload(state, league, choices)
+			if not (_ok(reloaded)):
+				return _result_fail(str(reloaded["error"]))
+			state = reloaded["state"] as CampaignState
+			league = reloaded["league"] as LeagueSeasonState
+			services = _services(env)
+			advance = services["advance"] as SeasonAdvanceService
+			transfer = services["transfer"] as TransferService
+			economy = services["economy"] as ClubEconomyService
+			campaign = _campaign_for(env, league, transfer)
+		var check: String = _season_check(state, league, transfer, rules, economy)
+		if not check.is_empty():
+			return _result_fail(check)
+	probe_ok = _probe_ok(probe_detail)
 	var digest: String = _digest(state, league)
 	return {
 		"ok": true, "error": "", "digest": digest, "season": state.season,
-		"seasons_completed": state.progress.seasons_completed, "history_count": history_count,
+		"seasons_completed": state.progress.seasons_completed, "history_count": league.history.size(),
 		"membership_count": state.progress.membership_history.size(), "fixture_total": fixture_total, "club_fixtures": club_fixtures,
+		"regular_counts": regular_counts, "cup_counts": cup_counts, "up_moves": up_moves, "down_moves": down_moves,
+		"emergency_total": emergency_total, "early_closed": early_closed, "close_weeks": close_weeks, "age_ok": age_ok,
+		"probe_ok": probe_ok, "probe": probe_detail, "pair_older": pair_older, "double_error": double_error,
 	}
+
+
+# {
+#   責務: [_inject: 選手に怪我（残り3週・最後の週に発生）と出場停止（残り1試合）を付けます（締めをまたぐ確認の試験用）]
+#   処理: [1: 選手の状態を読む; 2: 怪我と停止の値を最後の週に合わせて書く; 3: 辞書へ書き戻す]
+#   引数: [state: キャンペーンの状態（書き換える）; player_id: 選手ID; competition_id: 停止を付ける大会ID]
+#   戻り値: [bool: 付けられた時は真]
+# }
+func _inject(state: CampaignState, player_id: String, competition_id: String) -> bool:
+	var entry: Dictionary = state.player_campaign_states[player_id] as Dictionary
+	var parsed: Dictionary = PlayerAvailabilityState.read(entry)
+	if not (_ok(parsed)):
+		return false
+	var availability: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
+	availability.injury_id = "sprain"
+	availability.injury_weeks_remaining = 3
+	availability.injury_week = WEEKS - 1
+	availability.suspended_matches_by_competition = {competition_id: 1}
+	availability.suspension_weeks_by_competition = {competition_id: WEEKS - 1}
+	availability.write(entry)
+	return true
+
+
+# {
+#   責務: [_probe_carry: 1季目の締めの後の状態で、怪我の残り週と出場停止が次の季の週で正しく減るかを作業用の複製で調べます]
+#   処理: [1: 選手の怪我を残り3週・最後の週に付けた状態を作る; 2: 次の季の週0・1・2で怪我と停止を順に進める; 3: 残りと停止の推移を返す]
+#   引数: [state: 1季目の締め後の状態（書き換えない）; env: 係数; competition_id: 大会ID; player_id: 選手ID]
+#   戻り値: [Dictionary: {remaining（週ごとの残り週）, suspended（週ごとの停止の残り試合）, injured_after（3週目の終わりに怪我が残るか）}]
+#   補足: [怪我と停止は締めの前に付けたものを想定するため、締めの後の状態に付けた値を使います（締め前に付けた値が締めで正しく戻されるかを確かめる）]
+# }
+func _probe_carry(state: CampaignState, env: Dictionary, competition_id: String, player_id: String) -> Dictionary:
+	var fatigue: FatigueRules = env["fatigue"] as FatigueRules
+	var copy: CampaignState = state.copy()
+	var injury: InjuryService = InjuryService.new(fatigue)
+	var suspension: SuspensionService = SuspensionService.new(fatigue)
+	var played: Array[String] = [competition_id]
+	var remaining: Array = []
+	var suspended: Array = []
+	var injured_after: bool = false
+	for week: int in range(0, 3):
+		var entry: Dictionary = copy.player_campaign_states[player_id] as Dictionary
+		var availability: PlayerAvailabilityState = PlayerAvailabilityState.read(entry)["state"] as PlayerAvailabilityState
+		injury.tick(availability, week)
+		suspension.tick_week(availability, week, played)
+		availability.write(entry)
+		remaining.append(availability.injury_weeks_remaining)
+		suspended.append(availability.suspended_in(competition_id))
+		injured_after = availability.is_injured()
+	return {"remaining": remaining, "suspended": suspended, "injured_after": injured_after}
+
+
+# {
+#   責務: [_probe_ok: 怪我と停止の推移が「残り3週→2→1→0で復帰、停止1試合は次の試合週で消化」になっているかを返します]
+#   処理: [1: 怪我の残りが 2・1・0 か確かめる; 2: 停止が最初の週に0になったか確かめる; 3: 3週目の終わりに怪我が無いか確かめる]
+#   引数: [detail: _probe_carry の結果]
+#   戻り値: [bool: 正しければ真]
+# }
+func _probe_ok(detail: Dictionary) -> bool:
+	if detail.is_empty():
+		return false
+	var remaining: Array = detail["remaining"] as Array
+	var suspended: Array = detail["suspended"] as Array
+	return remaining == [2, 1, 0] and (suspended[0] as int) == 0 and detail["injured_after"] == false
+
+
+# {
+#   責務: [_age_of: 選手のキャリアの年齢（週）を読みます]
+#   処理: [1: 選手の状態からキャリアを読む; 2: 年齢の週数を返す]
+#   引数: [state: キャンペーンの状態; player_id: 選手ID]
+#   戻り値: [int: 年齢（週）]
+# }
+func _age_of(state: CampaignState, player_id: String) -> int:
+	var entry: Dictionary = state.player_campaign_states[player_id] as Dictionary
+	var parsed: Dictionary = PlayerCareerState.from_dictionary(player_id, entry[PlayerCareerState.DICTIONARY_KEY])
+	return (parsed["career"] as PlayerCareerState).age_weeks
+
+
+# {
+#   責務: [_default_payload: 配布版の大会の設定を、変更して試せるように複製で読みます]
+#   処理: [1: 配布版のJSONを読む; 2: 辞書として複製して返す]
+#   引数: []
+#   戻り値: [Dictionary: 配布版の大会の設定（読めない時は空）]
+# }
+func _default_payload() -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(CampaignCompetitionRules.DEFAULT_PATH))
+	if not parsed is Dictionary:
+		return {}
+	return (parsed as Dictionary).duplicate(true)
+
+
+# {
+#   責務: [_check_cup_and_schedule_rules: カップの参加数と回戦数の組（全回戦）と日程の優先の設定を読込時に検査します]
+#   処理: [1: 配布版が通りカップ優先が既定であることを確かめる; 2: 参加数が回戦数に合わない・奇数で組めない・優先の値が真偽値でない設定を拒否することを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_cup_and_schedule_rules() -> void:
+	var valid: Dictionary = CampaignCompetitionRules.from_payload(_default_payload())
+	_expect(_ok(valid) and (valid["rules"] as CampaignCompetitionRules).cup_priority, "配布版の大会の設定は通り、カップ優先が既定になる")
+	var cases: Array = [
+		["参加数が回戦数に合わない（3）", "teams", 3],
+		["参加数が回戦数に合わない（6）", "teams", 6],
+		["全回戦で組めない（12・回戦2は途中で奇数）", "teams", 12],
+		["参加数が無い", "teams", null],
+		["回戦数を増やすと参加数が合わない", "rounds", 3],
+	]
+	for case_value: Variant in cases:
+		var case_list: Array = case_value as Array
+		var payload: Dictionary = _default_payload()
+		var cup: Dictionary = (payload["cups"] as Array)[0] as Dictionary
+		if case_list[2] == null:
+			cup.erase(case_list[1] as String)
+		else:
+			cup[case_list[1] as String] = case_list[2]
+		_expect(not _ok(CampaignCompetitionRules.from_payload(payload)), "拒否する: " + str(case_list[0]))
+	var bad_priority: Dictionary = _default_payload()
+	bad_priority["schedule"] = {"cup_priority": "yes"}
+	_expect(not _ok(CampaignCompetitionRules.from_payload(bad_priority)), "カップ優先の値が真偽値でなければ拒否する")
+
+
+# {
+#   責務: [_check_schedule_rules: 次の季の日程で、ずらしが起きる・最終週を越えるとエラーになる・カップ優先の切り替えが効くことを確かめます]
+#   処理: [1: カップ優先で日程を作り、配布版で試合がずれることを確かめる（カップ優先でない日程と比べる）; 2: 全てのリーグの試合が最終週までに収まることを確かめる; 3: 最終週が短い設定では理由付きで失敗することを確かめる; 4: カップ優先でない日程でもカップの試合が同じ週に二試合しないことを確かめる]
+#   引数: [env: 係数]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_schedule_rules(env: Dictionary) -> void:
+	var advance: SeasonAdvanceService = _advance_with(env, env["competition"] as CampaignCompetitionRules)
+	var begun: Dictionary = advance.begin_league(CAMPAIGN_SEED, 1, _club_choices())
+	if not (_ok(begun)):
+		_expect(false, "日程の試験の初期化: " + str(begun["error"]))
+		return
+	var league: LeagueSeasonState = begun["league"] as LeagueSeasonState
+	var ids: Array = league.league_memberships.keys()
+	ids.sort()
+	# 1部のリーグの全チーム（6つ）を参加チームにします。
+	var cup_teams: Array = []
+	for team_key: Variant in ids:
+		if str(league.league_memberships[team_key]) == "playable_league_1":
+			cup_teams.append(str(team_key))
+	_expect(cup_teams.size() == 6, "1部から参加チームを6つ選べる（%d件）" % cup_teams.size())
+	# 基準の日程（優先でない）から1部の試合がある週を一つ選び、カップの週をその週と次の週にします。
+	var base_payload: Dictionary = _default_payload()
+	base_payload["schedule"] = {"cup_priority": false}
+	var base_rules: Dictionary = CampaignCompetitionRules.from_payload(base_payload)
+	var base_sample: Dictionary = _advance_with(env, base_rules["rules"] as CampaignCompetitionRules).build_next_season_calendar(CAMPAIGN_SEED, 2, league.league_memberships, league.choices_by_id, {CUP_ID: cup_teams})
+	_expect(_ok(base_sample), "基準の日程が作れる: " + str(base_sample["error"]))
+	if not (_ok(base_sample)):
+		return
+	var league_week: int = -1
+	for base_value: Variant in base_sample["fixtures"] as Array:
+		var base_fixture: Dictionary = base_value as Dictionary
+		if str(base_fixture["fixture_type"]) == "REGULAR" and str(base_fixture["league"]) == "playable_league_1" and league_week < 0:
+			var candidate_week: int = CampaignCalendar.week_of_day(base_fixture["day"] as int)
+			if candidate_week >= 1 and candidate_week <= 39:
+				league_week = candidate_week
+	var cup_weeks: Array = [league_week, league_week + 1]
+	var payload_true: Dictionary = _default_payload()
+	((payload_true["cups"] as Array)[0] as Dictionary)["calendar_weeks"] = cup_weeks
+	var payload_false: Dictionary = payload_true.duplicate(true)
+	payload_true["schedule"] = {"cup_priority": true}
+	payload_false["schedule"] = {"cup_priority": false}
+	var rules_true: Dictionary = CampaignCompetitionRules.from_payload(payload_true)
+	var rules_false: Dictionary = CampaignCompetitionRules.from_payload(payload_false)
+	_expect(_ok(rules_true) and _ok(rules_false), "カップの週を替えた大会の設定が通る")
+	if not (_ok(rules_true) and _ok(rules_false)):
+		return
+	var priority: Dictionary = _advance_with(env, rules_true["rules"] as CampaignCompetitionRules).build_next_season_calendar(CAMPAIGN_SEED, 2, league.league_memberships, league.choices_by_id, {CUP_ID: cup_teams})
+	_expect(_ok(priority), "カップ優先の次の季の日程が作れる: " + str(priority["error"]))
+	if not (_ok(priority)):
+		return
+	var plain: Dictionary = _advance_with(env, rules_false["rules"] as CampaignCompetitionRules).build_next_season_calendar(CAMPAIGN_SEED, 2, league.league_memberships, league.choices_by_id, {CUP_ID: cup_teams})
+	_expect(_ok(plain), "カップ優先でない次の季の日程が作れる: " + str(plain["error"]))
+	if not (_ok(plain)):
+		return
+	var plain_days: Dictionary = {}
+	for fixture_value: Variant in plain["fixtures"] as Array:
+		var fixture: Dictionary = fixture_value as Dictionary
+		plain_days[str(fixture["id"])] = fixture["day"]
+	var shifted: int = 0
+	var last_days: Dictionary = {}
+	for definition_value: Variant in priority["definitions"] as Array:
+		last_days[str((definition_value as Dictionary)["リーグ名"])] = (definition_value as Dictionary)["最終節日"] as int
+	var inside: bool = true
+	for fixture_value: Variant in priority["fixtures"] as Array:
+		var fixture: Dictionary = fixture_value as Dictionary
+		if str(fixture["fixture_type"]) != "REGULAR":
+			continue
+		if plain_days.has(str(fixture["id"])) and plain_days[str(fixture["id"])] != fixture["day"]:
+			shifted += 1
+		if (fixture["day"] as int) > (last_days[str(fixture["league"])] as int):
+			inside = false
+	_expect(shifted > 0, "カップの週が入るため、リーグの試合が後の週へずれる（%d件）" % shifted)
+	_expect(inside, "ずらした試合も各リーグの最終週までに収まる")
+	var short_payload: Dictionary = _default_payload()
+	for league_value: Variant in short_payload["leagues"] as Array:
+		(league_value as Dictionary)["calendar_weeks"] = [0, 2]
+	var short_rules: Dictionary = CampaignCompetitionRules.from_payload(short_payload)
+	if _ok(short_rules):
+		var short_advance: SeasonAdvanceService = _advance_with(env, short_rules["rules"] as CampaignCompetitionRules)
+		var short_built: Dictionary = short_advance.build_next_season_calendar(CAMPAIGN_SEED, 2, league.league_memberships, league.choices_by_id, {CUP_ID: cup_teams})
+		_expect(not _ok(short_built) and str(short_built["error"]).contains("最終週までに収まりません"), "最終週に収まらない日程は理由付きで拒否する: " + str(short_built["error"]))
+	else:
+		_expect(false, "短い最終週の設定は読める: " + str(short_rules["error"]))
+
+
+# {
+#   責務: [_check_cup_fill: カップの参加枠の埋め方（前回優勝との重なりは繰り上げ、枠を超える時は拒否）を確かめます]
+#   処理: [1: 前回優勝の枠を足した式で、重なる時に順位の次のチームで埋まることを確かめる; 2: 枠が1つの時に超えると理由付きで拒否されることを確かめる]
+#   引数: [env: 係数]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_cup_fill(env: Dictionary) -> void:
+	var tiers: Dictionary = {"playable_league_1": 1, "playable_league_2": 2, "playable_league_3": 3}
+	var standings: Dictionary = {}
+	for league_id: String in ["playable_league_1", "playable_league_2", "playable_league_3"]:
+		var rows: Array = []
+		for index: int in range(1, 7):
+			rows.append({"team_id": "%s_%d" % [league_id, index], "name": "%s_%d" % [league_id, index]})
+		standings[league_id] = rows
+	var payload: Dictionary = _default_payload()
+	var cup: Dictionary = (payload["cups"] as Array)[0] as Dictionary
+	cup["qualification"] = {"any": [
+		{"league_rank_at_most": {"competition_id": "playable_league_1", "rank": 2}},
+		{"previous_cup_winner": {"competition_id": CUP_ID}},
+	]}
+	var loaded: Dictionary = CampaignCompetitionRules.from_payload(payload)
+	_expect(_ok(loaded), "前回優勝の枠を足した大会の設定が読める: " + str(loaded["error"]))
+	if not (_ok(loaded)):
+		return
+	var advance: SeasonAdvanceService = _advance_with(env, loaded["rules"] as CampaignCompetitionRules)
+	var history: Dictionary = {"tier_by_competition": tiers, "previous_winners": {CUP_ID: "playable_league_1_3"}}
+	var filled: Dictionary = advance._cup_teams(standings, history)
+	var teams: Array = (filled.get("teams", {}) as Dictionary).get(CUP_ID, []) as Array
+	_expect(_ok(filled) and teams.size() == 4 and teams.has("playable_league_1_3") and teams.has("playable_league_1_4"), "前回優勝が順位の枠と重なる時は次の順位で繰り上げて枠を埋める: " + str(filled.get("error", "")))
+	var tight: Dictionary = _default_payload()
+	var tight_cup: Dictionary = (tight["cups"] as Array)[0] as Dictionary
+	tight_cup["qualification"] = cup["qualification"]
+	tight_cup["rounds"] = 1
+	tight_cup["teams"] = 2
+	tight_cup["calendar_weeks"] = [12]
+	var tight_rules: Dictionary = CampaignCompetitionRules.from_payload(tight)
+	_expect(_ok(tight_rules), "枠が2の大会の設定が読める: " + str(tight_rules["error"]))
+	if _ok(tight_rules):
+		var tight_advance: SeasonAdvanceService = _advance_with(env, tight_rules["rules"] as CampaignCompetitionRules)
+		var over: Dictionary = tight_advance._cup_teams(standings, {"tier_by_competition": tiers, "previous_winners": {CUP_ID: "playable_league_2_1"}})
+		_expect(not _ok(over) and str(over["error"]).contains("参加枠を超えました"), "参加枠を超える時は理由付きで拒否する: " + str(over["error"]))
+
+
+# {
+#   責務: [_check_thresholds: 大会ごとの黄色カードの基準と支持率の倍率が、渡した時だけ規則の値より優先されることを確かめます]
+#   処理: [1: 基準1を渡すと1枚で出場停止になる; 2: 基準を渡さないと規則の値のまま1枚では停止しない; 3: 支持率の倍率2を渡すと変化量が2倍になる]
+#   引数: [env: 係数]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_thresholds(env: Dictionary) -> void:
+	var fatigue: FatigueRules = env["fatigue"] as FatigueRules
+	var suspension: SuspensionService = SuspensionService.new(fatigue)
+	var given: PlayerAvailabilityState = PlayerAvailabilityState.new()
+	suspension.apply_card(given, "cup_probe", "YELLOW", 0, 1)
+	_expect(given.suspended_in("cup_probe") > 0, "大会の黄色カードの基準を1と渡すと、1枚で出場停止になる")
+	var default_state: PlayerAvailabilityState = PlayerAvailabilityState.new()
+	suspension.apply_card(default_state, "cup_probe", "YELLOW", 0)
+	_expect(default_state.suspended_in("cup_probe") == 0, "基準を渡さない時は規則の値のままで、1枚では出場停止にならない")
+	var club_rules: ClubEconomyRules = env["club_rules"] as ClubEconomyRules
+	var base: float = SupporterService.delta(club_rules, "win", 1.0, 1.0, "normal")
+	var doubled: float = SupporterService.delta(club_rules, "win", 1.0, 1.0, "normal", 2.0)
+	_expect(base != 0.0 and is_equal_approx(doubled, base * 2.0), "支持率の倍率2を渡すと変化量が2倍になる")
+
+
+# {
+#   責務: [_advance_with: 指定の大会の設定で季の窓口を作ります（規則だけ変えた試験に使います）]
+#   処理: [1: 係数から移籍・経営・成長・出場停止の窓口を作る; 2: 指定の設定で季の窓口を作って返す]
+#   引数: [env: 係数; rules: 大会の設定]
+#   戻り値: [SeasonAdvanceService: 季の窓口]
+# }
+func _advance_with(env: Dictionary, rules: CampaignCompetitionRules) -> SeasonAdvanceService:
+	return _services(env, rules)["advance"] as SeasonAdvanceService
 
 
 # {
@@ -400,11 +788,11 @@ func _renew_all(transfer: TransferService, state: CampaignState) -> String:
 
 # {
 #   責務: [_season_check: 季を締めた後の整合（季と週・所属・記録の数・先発の人数・年俸の合計）を確かめます]
-#   処理: [1: 季と週を確かめる; 2: 大会ごとのチーム数が設定どおりか確かめる; 3: クラブの契約の人数が先発の最低人数以上か確かめる; 4: 契約の年俸が負にならないか確かめる; 5: 長期の記録の季の数を確かめる]
-#   引数: [state: キャンペーンの状態; league: リーグ状態; transfer: 移籍の窓口; rules: 大会の設定]
+#   処理: [1: 季と週を確かめる; 2: 大会ごとのチーム数が設定どおりか確かめる; 3: クラブの契約の人数が先発の最低人数以上か確かめる; 4: 契約の年俸が負にならないか、確定の年俸の合計が契約の合計と一致するか確かめる; 5: 長期の記録の季の数を確かめる]
+#   引数: [state: キャンペーンの状態; league: リーグ状態; transfer: 移籍の窓口; rules: 大会の設定; economy: 経営の窓口]
 #   戻り値: [String: 問題の説明（無ければ空文字）]
 # }
-func _season_check(state: CampaignState, league: LeagueSeasonState, transfer: TransferService, rules: CampaignCompetitionRules) -> String:
+func _season_check(state: CampaignState, league: LeagueSeasonState, transfer: TransferService, rules: CampaignCompetitionRules, economy: ClubEconomyService) -> String:
 	if state.week_index != 0 or league.year != state.season:
 		return "季の切り替えが揃っていません"
 	if not PromotionService.validate_memberships(rules, league.league_memberships).is_empty():
@@ -421,6 +809,9 @@ func _season_check(state: CampaignState, league: LeagueSeasonState, transfer: Tr
 				return "年俸が負になっています"
 	if roster < transfer.rules().min_starters:
 		return "クラブの人数が先発の最低人数を割りました: %d" % roster
+	var club: ClubState = economy.read_club(state)["club"] as ClubState
+	if club.committed_salary != salary_total:
+		return "確定の年俸の合計が契約の合計と一致しません: %d と %d" % [club.committed_salary, salary_total]
 	if state.progress.seasons_completed != state.season - 1:
 		return "長期の記録の季の数が合いません"
 	return ""
@@ -483,19 +874,38 @@ func _canonical(value: Variant) -> Variant:
 
 
 # {
-#   責務: [_services: 試験で使う窓口の一式（経営・特訓・成長・移籍・出場停止・季の進行）を係数から作ります]
-#   処理: [1: 経営・特訓・成長の窓口を作る; 2: 移籍と出場停止の窓口を作る; 3: 季の進行の窓口を作る]
-#   引数: [env: 試験の係数]
-#   戻り値: [Dictionary: economy・training・transfer・suspension・advance の窓口]
+#   責務: [_campaign_for: 本物の週の段階（移籍・出場可否・疲労・自律の成長）を差し込んだ進行の窓口を作ります]
+#   処理: [1: 移籍・疲労・成長の窓口を係数から作る; 2: 段階の名前と段階の組を並べる; 3: カレンダーと一緒に進行の窓口を返す]
+#   引数: [env: 係数の一式; league: 公式戦を読む今季の日程; transfer: 移籍の窓口]
+#   戻り値: [CampaignService: 段階を差し込んだ進行の窓口]
 # }
-func _services(env: Dictionary) -> Dictionary:
+func _campaign_for(env: Dictionary, league: LeagueSeasonState, transfer: TransferService) -> CampaignService:
+	var fatigue: FatigueRules = env["fatigue"] as FatigueRules
+	var growth: PlayerGrowthService = PlayerGrowthService.new(env["growth"] as GrowthCurveCatalog)
+	var phases: Dictionary = {
+		&"negotiation": TransferWeekPhase.new(transfer),
+		&"availability": AvailabilityWeekPhase.new(fatigue),
+		&"fatigue_recovery": FatigueWeekPhase.new(fatigue),
+		&"autonomous_training": PlayerGrowthWeekPhase.new(growth),
+	}
+	return CampaignService.new(CampaignCalendar.new(league), phases)
+
+
+# {
+#   責務: [_services: 試験で使う窓口の一式を係数から作ります（季の窓口には疲労の係数と成長の窓口も渡します）]
+#   処理: [1: 経営・課題・成長・移籍・出場停止の窓口を作る; 2: 大会の設定（省略時は配布版）で季の窓口を作る; 3: 名前を付けた辞書で返す]
+#   引数: [env: 係数の一式; rules: 大会の設定（省略時は env の大会の設定）]
+#   戻り値: [Dictionary: economy・training・transfer・suspension・advance]
+# }
+func _services(env: Dictionary, rules: CampaignCompetitionRules = null) -> Dictionary:
 	var economy: ClubEconomyService = ClubEconomyService.new(env["club_rules"] as ClubEconomyRules)
 	var training: TrainingService = TrainingService.new(CampaignService.new(null), env["recipes"] as TrainingRecipeCatalog)
 	var growth: PlayerGrowthService = PlayerGrowthService.new(env["growth"] as GrowthCurveCatalog)
 	var transfer: TransferService = TransferService.new(env["transfer_rules"] as TransferRules, economy, training, growth)
-	var suspension: SuspensionService = SuspensionService.new(env["fatigue"] as FatigueRules)
-	var rules: CampaignCompetitionRules = env["competition"] as CampaignCompetitionRules
-	var advance: SeasonAdvanceService = SeasonAdvanceService.new(rules, transfer, suspension)
+	var fatigue: FatigueRules = env["fatigue"] as FatigueRules
+	var suspension: SuspensionService = SuspensionService.new(fatigue)
+	var chosen: CampaignCompetitionRules = rules if rules != null else env["competition"] as CampaignCompetitionRules
+	var advance: SeasonAdvanceService = SeasonAdvanceService.new(chosen, transfer, suspension, fatigue, growth)
 	return {"economy": economy, "training": training, "transfer": transfer, "suspension": suspension, "advance": advance}
 
 

@@ -750,6 +750,13 @@ func _close_season_work(work: CampaignState, summary: Dictionary) -> Dictionary:
 		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
 		if contract.club_id == work.club_id and contract.status == PlayerContract.STATUS_ACTIVE and contract.end_season == work.season:
 			contract.status = PlayerContract.STATUS_EXPIRING
+	# 先発かGKが足りない時は、切れる選手の中から足りない分だけ1年の緊急更改で残します（予算を超えても残します）。
+	var emergency: Dictionary = _emergency_renewals(work, market, club)
+	if not (emergency["ok"] as bool):
+		return _fail(str(emergency["error"]))
+	var renewed: Array[String] = []
+	for player_id: Variant in emergency["renewed"] as Array:
+		renewed.append(str(player_id))
 	var expiring_salary: int = 0
 	var released: Array[String] = []
 	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
@@ -791,7 +798,82 @@ func _close_season_work(work: CampaignState, summary: Dictionary) -> Dictionary:
 		return _fail(str(closed["error"]))
 	market.contract_settled_season = work.season
 	_write_market(work, market)
-	return {"ok": true, "error": "", "released": released, "expired": expired, "expiring_salary": expiring_salary, "close": closed}
+	return {"ok": true, "error": "", "released": released, "expired": expired, "expiring_salary": expiring_salary, "emergency_renewals": renewed, "overrun": closed["next_budget_overrun"], "close": closed}
+
+
+# {
+#   責務: [_emergency_renewals: 季の締めで先発かGKが足りない時、切れる自クラブの選手を足りない分だけ1年の緊急更改で残します]
+#   処理: [1: 残る選手（切れない自クラブの選手）の先発候補数とGKの数を数える; 2: GKが足りなければ切れる選手のGKを年俸の安い順・ID順に残す; 3: 先発候補が足りなければ残りの切れる選手を同じ順で残す; 4: 残す選手は年俸を最小値にし、契約を次の季の1年契約にする（予算を見ない）; 5: それでも足りなければ理由付きで失敗する]
+#   引数: [work: 作業用の状態; market: 移籍市場の状態（書き換える）; club: 経営の状態（書き換える）]
+#   戻り値: [Dictionary: {ok: bool, error: String, renewed: Array（残した選手IDを選んだ順に並べたもの）}]
+#   副作用: [残す選手の契約と確定の年俸を書き換えます（呼び出し側が作業用の複製を渡します）]
+#   補足: [足りない役割の判定は _shape_error と同じ条件（先発の最小人数・GKの最小人数）です。年俸の超過は締めの結果の overrun に記録されます]
+# }
+func _emergency_renewals(work: CampaignState, market: TransferMarketState, club: ClubState) -> Dictionary:
+	var keep_count: int = 0
+	var keep_keepers: Array[String] = []
+	var expiring: Array[String] = []
+	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		if contract.club_id != work.club_id:
+			continue
+		if contract.status == PlayerContract.STATUS_EXPIRING:
+			expiring.append(player_id)
+		elif contract.status != PlayerContract.STATUS_FREE_AGENT:
+			keep_count += 1
+			if _is_keeper_id(market, player_id):
+				keep_keepers.append(player_id)
+	var need_keepers: int = maxi(0, _rules.min_goalkeepers - keep_keepers.size())
+	var need_starters: int = maxi(0, _rules.min_starters - keep_count)
+	# 年俸の安い順、同じ年俸はID順に並べます（同じ条件なら同じ結果になります）。
+	var ordered: Array[Dictionary] = []
+	for player_id: String in expiring:
+		ordered.append({"id": player_id, "salary": (market.contracts[player_id] as PlayerContract).salary})
+	ordered.sort_custom(_cheaper_first)
+	var chosen: Array[String] = []
+	# 足りないGKを先に残します。
+	for item: Dictionary in ordered:
+		if need_keepers <= 0:
+			break
+		var player_id: String = str(item["id"])
+		if _is_keeper_id(market, player_id):
+			chosen.append(player_id)
+			need_keepers -= 1
+			need_starters -= 1
+	# 残りの先発の不足を、まだ残っていない選手から同じ順で補います。
+	for item: Dictionary in ordered:
+		if need_starters <= 0:
+			break
+		var player_id: String = str(item["id"])
+		if not chosen.has(player_id):
+			chosen.append(player_id)
+			need_starters -= 1
+	if need_keepers > 0 or need_starters > 0:
+		return {"ok": false, "error": "切れる選手だけでは先発またはGKが足りません（GKの不足 %d人・先発の不足 %d人）" % [need_keepers, need_starters], "renewed": []}
+	for player_id: String in chosen:
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		var old_salary: int = contract.salary
+		var new_salary: int = _rules.salary_minimum
+		var changed: Error = _economy.change_committed_salary_forced(club, old_salary, new_salary)
+		if changed != OK:
+			return {"ok": false, "error": "緊急更改の年俸を確定できません: " + player_id, "renewed": []}
+		contract.salary = new_salary
+		contract.start_season = work.season + 1
+		contract.end_season = work.season + _rules.length_seasons
+		contract.status = PlayerContract.STATUS_ACTIVE
+	return {"ok": true, "error": "", "renewed": chosen}
+
+
+# {
+#   責務: [_cheaper_first: 二つの選手の候補のうち、年俸が安い方（同じならIDが小さい方）を先にします]
+#   処理: [1: 年俸を比べ、違えば安い方を先にする; 2: 同じならIDの昇順で先にする]
+#   引数: [left: 候補（id と salary）; right: 候補（id と salary）]
+#   戻り値: [bool: left を先にするなら真]
+# }
+static func _cheaper_first(left: Dictionary, right: Dictionary) -> bool:
+	if left["salary"] != right["salary"]:
+		return (left["salary"] as int) < (right["salary"] as int)
+	return str(left["id"]) < str(right["id"])
 
 
 # {

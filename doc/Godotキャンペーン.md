@@ -830,32 +830,71 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 ### 要約
 
-キャンペーンの大会を `godot/data/game/playable_competitions.json` に書き、読込時に検証します。季の終わりは `SeasonAdvanceService.advance_season` の一つの窓口で進めます。順位の確定、昇降格、入替戦、クラブと契約の締め、警告と今季の集計のリセット、次の季の日程、季と週の更新の順に行い、複製の上で全部成功した時だけ反映します。同じ季を二度締めても効きません（二度目は拒否し、何も変えません）。
+キャンペーンの大会を `godot/data/game/playable_competitions.json` に書き、読込時に検証します。季の終わりは `SeasonAdvanceService.advance_season` の一つの窓口で進めます。順位の確定、昇降格、クラブと契約の締め（足りない先発・GKは緊急更改）、警告と今季の集計のリセット、次の季の日程、季と週の更新の順に行い、複製の上で全部成功した時だけ反映します。同じ季は一度しか締められません（二度目は「締め済み」の理由で拒否し、何も変えません）。
 
 ### 流れ（advance_season の順番）
 
-1. 状態の確認: 状態とリーグが同じ季か、未締めか（`progress.seasons_completed == season - 1`）を確かめます。
+1. 状態の確認: `closing_season`（省略時は今の季）が今の季と一致するか、締め済みでないかを確かめます。`check_pair` が状態とリーグの季のずれを見ます（下の「保存の単位」）。
 2. 進めない条件（`_season_gate`）: 今季の公式戦（REGULAR）が全て消化済みであること、入替戦（PLAYOFF）が必要な組に作られていること、カップの各ラウンドが作られていて決勝が消化済みであることを確かめます。1つでも欠ければ理由を返し、何も変えません。
 3. 順位の確定: 各リーグの順位を既存の `LeagueStandingsRules` で求めます（同点の決まりは既存のまま）。
 4. 直接の昇降格: `PromotionService.resolve_season_membership` が、直接の昇格・降格の枠から所属を変えます。
 5. 入替戦の結果: `PromotionService.resolve_playoff_results` が入替戦の勝者で所属を入れ替えます。
-6. 次の季の日程: `build_next_season_calendar` が今のリーグと同じ日程の作り方（`LeagueScheduleRules.build_regular_fixtures`）で作ります。種はキャンペーンの種と次の季から決め、カップの1回戦も同時に作ります。
-7. クラブと契約の締め: `TransferService.begin_season_end` と `close_season` を呼びます。選手が足りないクラブは `close_season` がエラーを返し、全体が失敗します（補う規則は作りません）。
-8. 警告と集計のリセット: `SuspensionService.reset_for_season_end` で警告を累積し直し、選手の `season_record` を消します。年齢・成長・怪我の残り週数は季をまたいで続きます。
-9. 長期記録: `CampaignProgress.record_season` で今季の結果を記録します。
-10. 季と週: `season` を次の季へ、`week_index` を0へ進めます。次の季の最初の公式戦IDを `WeekState.official_fixture_id` に入れます。
-11. リーグ本体: 最後に `LeagueSeasonState` を次の季の状態へ書き換えます（`_apply_league`）。
+6. 次の季の日程: `build_next_season_calendar` が今のリーグと同じ日程の作り方（`LeagueScheduleRules.build_regular_fixtures`）で作ります。種はキャンペーンの種と次の季から決め、カップの1回戦も同時に作ります。カップの参加チームが枠より多い時は「参加枠を超えました」で拒否し、少ない時は順位の高い順（リーグの並び順、同じ順位はリーグ順）で繰り上げて埋めます。
+7. 残りの週の処理（締めが季の途中の時だけ）: 未消化の週を `_skip_remaining_weeks` が週ごとに進めます（下の「途中の締め」）。
+8. クラブと契約の締め: `TransferService.begin_season_end` と `close_season` を呼びます。切れる選手が足りない時は、先発・GKの不足分だけ緊急更改します（下の「緊急更改」）。
+9. 警告と集計のリセット: 怪我・最後の出場・停止の週番号を次の季の基準へ付け替え（下の「週番号の付け替え」）、`SuspensionService.reset_for_season_end` で警告を累積し直し、選手の `season_record` を消します。
+10. 長期記録: `CampaignProgress.record_season` で今季の結果を記録します。
+11. 季と週: `season` を次の季へ、`week_index` を0へ進めます。次の季の最初の公式戦IDを `WeekState.official_fixture_id` に入れます。
+12. リーグ本体: 最後に `LeagueSeasonState` を次の季の状態へ書き換えます（`_apply_league`）。
 
 `begin_league` は最初の季のリーグを作ります。初めの所属は `PromotionService.initial_memberships` が決めます（チームIDの順に並べた順で割り当て、順位がまだ無いため、擬似的な順位として扱います）。
+
+### 緊急更改（締めで先発・GKが足りない時）
+
+- 規則: 締めの時、切れる自クラブの選手のうち、足りない分だけを1季の更改として自動で延長します（GKの不足を先に、次に先発の不足を補います）。
+- 選ぶ順: 不足の区分（GK・先発）を先に満たし、その中では今の年俸の低い順、同額はIDの順です。
+- 年俸: データの最低年俸（`salary_minimum`）、期間は `length_seasons` の季です。予算の超過は許し、締めの結果の `overrun`（次の季の確定が年間予算を超えた額）に記録します。超過中は新しい契約と増額の更改を拒否します（`available_budget` が負のため）。
+- 結果: 締めの結果の `emergency_renewals` に緊急更改した選手IDを並べ、その選手は自由契約へ戻しません。
+- 切れる選手だけでは足りない時は、不足の人数（GKと先発）を書いて全体を失敗させます（何も変えません）。
+
+### 週番号の付け替え（季をまたぐ怪我・停止）
+
+- 保存する週番号は、怪我の復帰週（`injury_week`）、最後の出場週（`last_match_week`）、停止の週（`suspension` の大会ごとの週）の3か所です。他は数え上げ（`weeks_since_*`）または情報のみ（`earned_week`）です。
+- 季の締めで、3か所の週番号から `weeks_per_season() + 1`（53）を引きます（`PlayerAvailabilityState.shift_weeks`）。`NO_WEEK = -1` の印と衝突しないように52ではなく53にしています。
+- 付け替えの後、残りの週は次の季の週0から正しく減り、復帰します。
+- 古い保存も読めます（付け替え前の週番号は `MIN_RECORDED_WEEK` の下限の中で受け入れるため、負の値も読み込めます）。
+
+### 途中の締め
+
+- 締めは、今季の公式戦（REGULAR）を全て消化した後なら、最終週より前でも行えます。
+- 残りの週は `_skip_remaining_weeks` が週ごとに次を行います: 怪我の経過（`InjuryService.tick`）、疲労の回復（`apply_week_recovery`、出場なし）、年齢（`advance_age`）。
+- 年齢は、通常の週でも飛ばした週でも1週ごとに進むため、一季で52週進みます（季の途中で締めても総数は同じです）。
+- 飛ばした週では、自律の成長の計算と警告の消化は行いません。
+
+### 保存の単位（#171への約束）
+
+- 状態（`CampaignState`）とリーグ（`LeagueSeasonState`）は、必ず同じ保存単位（キャンペーンの保存を1回で全部書く）で保存します。別々に保存して片方だけ古い時は、`SeasonAdvanceService.check_pair(state, league)` が `{ok, error, older}` を返し、`older` が `"state"` か `"league"` かで古い側を示します。
+- 保存と読み直しのずれを #171 で扱います。この季の締めを続ける前に `check_pair` を通すことが前提です。
 
 ### データの書き方（playable_competitions.json）
 
 - `format_version`: 1（必須）。
 - `leagues`: 大会の配列。各項目は `id`（`^[a-z0-9_]{1,48}$`、重複不可）、`type: "league"`、`tier`（1から始まる連続した階層）、`teams`、`rounds`（`home_away`）、`promotion`（`direct`・`playoff`・`target_competition_id`）、`relegation`（同じ形式）、`calendar_weeks`（`[開始週, 終了週]`）、`yellow_card_threshold`、`supporter_multiplier`。
-- `cups`: カップの配列。各項目は `id`、`type: "knockout"`、`qualification`（参加資格の式）、`rounds`（2: 1回戦と決勝）、`calendar_weeks`、`tie_rule: "single_match"`。
+- `cups`: カップの配列。各項目は `id`、`type: "knockout"`、`qualification`（参加資格の式）、`teams`（参加チーム数）、`rounds`（2: 1回戦と決勝）、`calendar_weeks`、`tie_rule: "single_match"`。
+- `schedule`（任意）: `cup_priority`（真偽値、省略時は真）。真ならカップの週を参加チーム全員について先に確保し、リーグの試合を後の週へずらします。偽ならリーグを先に置き、カップを空いている週へ置きます。
 - 参加資格の式: `all`・`any`（配列）、`league_rank_at_most`（`{competition_id, rank}`）、`previous_cup_winner`（`{competition_id}`）、`tier_at_most`。存在しない大会やIDを参照すると読込時に拒否します。
 
-読込時の検証（`CampaignCompetitionRules.from_payload`）: 版の確認、IDの形式と重複、階層の連続、最上位の昇格が0、最下位の降格が0、昇格の枠と下位の降格の枠が一致、昇降格の相手が隣の階層、チーム数、カップの式。いずれかが外れると理由付きの失敗を返します。
+読込時の検証（`CampaignCompetitionRules.from_payload`）: 版の確認、IDの形式と重複、階層の連続、最上位の昇格が0、最下位の降格が0、昇格の枠と下位の降格の枠が一致、昇降格の相手が隣の階層、チーム数、カップの参加数と回戦数（全回戦について、各回戦の残り数が偶数で、最後に1になること。参加数は2以上64以下）、`schedule` の形。いずれかが外れると理由付きの失敗を返します。
+
+### 日程のずらし（リーグの最終週）
+
+- リーグの試合をずらす先は、その大会の `calendar_weeks` の最終週（最終節日）までです。収まらない時は「リーグの試合が大会の最終週までに収まりません」で拒否します。
+- カップ優先の時にカップの週へ重なった試合は、収まる範囲で後の週へずらします（試験では、カップの週を実際のリーグの試合の週に合わせ、ずれが起きることを確かめます）。
+
+### 大会ごとの係数
+
+- 黄色カードの上限（`yellow_card_threshold`）と支持率の倍率（`supporter_multiplier`）は、`CampaignMatchService` が公式戦の大会IDから設定を引き、`AvailabilityMatchService.apply_match`（`yellow_threshold`）と `ClubEconomyService.apply_official_result_to_campaign`（`supporter_multiplier`）へ渡します。
+- 省略時（値が -1 または 1.0）は今の既定の値を使うため、既存の呼び出しは変わりません。
 
 ### 同点の決まり
 
@@ -867,21 +906,24 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 ### 保存する項目
 
-キャンペーンの保存に `campaign_progress` を加えます（任意項目）。記録が空の時は書かないため、古い保存も読めます。読込は `CampaignProgress.from_dict` が厳格に検査し、数値は整数に直し、並び順で結果が変わらないようにします。
+キャンペーンの保存に `campaign_progress` を加えます（任意項目）。記録が空の時は書かないため、古い保存も読めます。読込は `CampaignProgress.from_dict` が厳格に検査し、数値は整数に直し、並び順で結果が変わらないようにします。読み直した数値が実数でも、結果は変わりません。
 
 ### Issueからの置き換え
 
 - Issueの「K1〜K9の設定と分けた、遊べる設定」: 既存のK1〜K9の定義は変えず、`playable_competitions.json` を別に置きました。
 - 既存の上位リーグの二組の入替戦（`LeaguePromotionRules.ensure_playoffs`）は、キャンペーンの大会では使いません（定義に上位リーグが無いため）。入替戦は `PromotionService.build_playoff` が作ります。
 - カップのラウンドは、1回戦は次の季の日程で作り、決勝は `prepare_playoffs` が勝者から作ります。
+- 締めの二度目は、Issueにない「締め済み」の理由を新しく定めました（同じ季は一度だけ締めるため）。
 
 ### 試験
 
-- `godot/tests/game/test_campaign_competitions.gd`（完了の印 `KADOCALCIO_CAMPAIGN_COMPETITION_TESTS:`）。設定の読込と拒否、直接の昇格・降格、入替戦の勝敗、上位・下位の例外、二重所属、参加資格（順位・前回優勝）、次の季の日程（1週1試合・カップの週の確保）、長期記録の保存と読み直し、5季以上の連続進行（人数・年俸の合計・クラブ数・試合数・`official_fixture_id`、同じ種で同じ結果、途中の保存と読み直しで同じ結果）を検査します。
+- `godot/tests/game/test_campaign_competitions.gd`（完了の印 `KADOCALCIO_CAMPAIGN_COMPETITION_TESTS:`）。設定の読込と拒否（カップの参加数と回戦数、全回戦の組、`schedule`）、直接の昇格・降格、入替戦の勝敗、上位・下位の例外、二重所属、参加資格、カップの参加枠の繰り上げ、次の季の日程（カップ優先とずらし、リーグの最終週の拒否）、黄色カードと支持率の大会ごとの係数、長期記録の保存と読み直し。
+- 5季以上の連続進行: 保存と読み直し、同じ種で同じ結果、予算0と更改なしの通し（緊急更改で続く）、途中の締め（残りの週の処理と年齢）、怪我と停止の付け替え（3週・1試合が季の終わりに残り、次の季で減って復帰する）、二度目の締めの拒否、人数・年俸の合計・クラブ数・試合数（季ごとの公式戦数）、昇格と降格、更改しないクラブ。
 - 登録: `scripts/tools/godot_runner.py` の `run_campaign_competition_checks`。
 
 ### 未解決
 
-- `yellow_card_threshold` と `supporter_multiplier` は検証するだけで、まだ試合の処理では使っていません。
+- 黄色カードと支持率の係数は、試験では直接の関数（`SuspensionService`・`SupporterService`）で確かめています。`CampaignMatchService` の経由（公式戦の記録からの反映）は、コード上の配線だけで、専用の試験はまだありません。
 - カップの優勝は決勝の結果だけから求めます。ラウンドごとの記録は `cup_rounds` で今季の分だけを残します。
 - 初めての季の所属は、チームIDの順の擬似的な順位で決めます（実際の強さでは決めません）。
+- 保存の単位の強制は #171 の担当です。ここでは `check_pair` で検出するまでです。
