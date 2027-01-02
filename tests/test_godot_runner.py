@@ -263,6 +263,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_team_cohesion_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_flow_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_competition_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_practice_match_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))
                 smoke = stack.enter_context(patch.object(runner, "run_smoke", return_value=0))
                 self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, False), test_status or negative_status)
@@ -572,6 +573,13 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/game/test_campaign_flow.gd", command)
         self.assertEqual(("KADOCALCIO_CAMPAIGN_FLOW_TESTS:",), markers)
+
+    def test_practice_match_checks_run_the_script_without_a_fixture(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_practice_match_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_practice_match.gd", command)
+        self.assertEqual(("KADOCALCIO_PRACTICE_MATCH_TESTS:",), markers)
 
     def test_training_service_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=0) as checked:

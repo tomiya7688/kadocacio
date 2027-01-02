@@ -29,7 +29,7 @@ func _init(catalog: TrainingTaskCatalog) -> void:
 
 # {
 #   責務: [build_rewards: 試合の結果とイベントから、自クラブの課題tokenを決定論的に作ります]
-#   処理: [1: match_idかown_team_idが空なら空を返す; 2: 自クラブの選手が関わったイベントだけを入力の順に抜き出す; 3: イベントから候補を集計し、一致したイベントが無ければ空を返す; 4: 相手の強さの比を0.75〜1.75に収める; 5: 基準の数に比と公式戦か練習試合かの係数を掛け、1〜6に収めてから一致したイベント数で上限を抑える; 6: 候補の重みに、レア度の段階だけ強さの比を掛ける（重みが0以下か有限でない候補は除き、残りが無ければ空を返す）; 7: 試合と週に対応する乱数の流れで、重みに応じて候補を選ぶ; 8: 選んだ候補からtokenを作る]
+#   処理: [1: match_idかown_team_idが空なら空を返す; 2: 自クラブの選手が関わったイベントだけを入力の順に抜き出す; 3: イベントから候補を集計し、一致したイベントが無ければ空を返す; 4: 相手の強さの比を0.75〜1.75に収める; 5: 基準の数に比と公式戦か練習試合かの係数と報酬の倍率（公式戦は1.0。#168）を掛け、1〜6に収めてから一致したイベント数で上限を抑える; 6: 候補の重みに、レア度の段階だけ強さの比を掛ける（重みが0以下か有限でない候補は除き、残りが無ければ空を返す）; 7: 試合と週に対応する乱数の流れで、重みに応じて候補を選ぶ; 8: 選んだ候補からtokenを作る]
 #   引数: [result: 試合の辞書（match_id・own_team_id）; events: 試合のイベントの辞書の配列（発生順。team_id・player_id・event_type・metadataを持つ）; context: 報酬の条件]
 #   戻り値: [Array[TrainingTaskToken]: 取得したtokenの一覧（取得が無ければ空）]
 #   補足: [相手だけのイベントや選手の無いイベントからは、自クラブのtokenを作りません。表示用の文章は読みません]
@@ -48,7 +48,7 @@ func build_rewards(result: Dictionary, events: Array[Dictionary], context: Rewar
 	var ratio: float = _strength_ratio(context)
 	var type_factor: float = 1.0 if context.is_official else PRACTICE_FACTOR
 	# 強い相手ほど、練習試合ほど取得数が変わります。一致したイベントより多くは取れません。
-	var count: int = clampi(roundi(float(BASE_COUNT) * ratio * type_factor), MIN_COUNT, MAX_COUNT)
+	var count: int = clampi(roundi(float(BASE_COUNT) * ratio * type_factor * context.reward_multiplier), MIN_COUNT, MAX_COUNT)
 	count = mini(count, matched)
 	var usable: Array[TrainingRewardCandidate] = []
 	var weights: Array[float] = []
