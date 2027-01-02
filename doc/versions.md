@@ -22,6 +22,132 @@ ver num.num.num
 
 ---
 
+ver 0.7.157
+
+自分のクラブを作って最下位の階層から始める仕組みと、作成画面を追加しました（メニューにはまだ載せていません）
+
+追加したファイル
+
+- godot/data/game/campaign_templates.json
+
+  新しいクラブの雛形（人数・年齢・能力・予算）
+
+- godot/data/game/name_pools_ja.json
+
+  架空の選手名・クラブ名・町名の候補
+
+- godot/scenes/app/new_campaign.tscn
+
+  新しいクラブの作成画面
+
+- godot/scripts/app/new_campaign/new_campaign_session.gd
+
+  作成画面の入力・確認・作成の進行
+
+- godot/scripts/app/new_campaign/new_campaign_view.gd
+
+  作成画面の表示と操作
+
+- godot/scripts/game/campaign/campaign_create_cli.gd
+
+  画面なしでクラブを作る入口
+
+- godot/scripts/game/campaign/campaign_create_request.gd
+
+  作成の入力と検査
+
+- godot/scripts/game/campaign/campaign_create_result.gd
+
+  作成の結果
+
+- godot/scripts/game/campaign/campaign_factory.gd
+
+  新しいキャンペーンを組み立てる窓口
+
+- godot/scripts/game/campaign/campaign_league_placement.gd
+
+  最下位の階層へ新しいクラブを入れる
+
+- godot/scripts/game/campaign/campaign_package_writer.gd
+
+  一時フォルダへ書いてから確定する保存
+
+- godot/scripts/game/campaign/campaign_team_builder.gd
+
+  生成した選手からチームデータを作る
+
+- godot/scripts/game/campaign/campaign_template_catalog.gd
+
+  雛形の読込と検証
+
+- godot/scripts/game/player/generated_roster.gd
+
+  生成した選手の一覧
+
+- godot/scripts/game/player/name_pool_catalog.gd
+
+  名前の候補の読込と検証
+
+- godot/scripts/game/player/player_generator.gd
+
+  種から選手を生成
+
+- godot/tests/game/test_campaign_factory.gd
+
+  クラブの作成と選手の生成の検査
+
+- godot/tests/new_campaign_screen_tests.gd
+
+  作成画面の検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  新しいクラブの作成と、更改の決まりを追加
+
+- doc/Godot配布.md
+
+  版を 0.7.157 へ更新
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+- godot/data/game/transfer_rules.json
+
+  更改の希望額の上限（10%）を追加
+
+- godot/export_presets.cfg
+
+  版を 0.7.157 へ更新
+
+- godot/scripts/game/campaign/campaign_save_store.gd
+
+  キャンペーンの一覧で一時フォルダを除く
+
+- godot/scripts/game/campaign/season_advance_service.gd
+
+  決めた所属でリーグを始める関数を追加
+
+- godot/scripts/game/transfer/transfer_rules.gd
+
+  更改の希望額の上限を追加
+
+- godot/scripts/game/transfer/transfer_service.gd
+
+  更改の希望額の上限と、先発11人までの緊急の更改
+
+- scripts/tools/godot_runner.py
+
+  新しい検査を登録
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+---
+
 ver 0.7.156
 
 昇降格・カップの参加資格と、次のシーズンへ進む処理を追加しました（画面はまだありません）
