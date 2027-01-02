@@ -37,7 +37,8 @@ static func encode(state: CampaignState) -> Dictionary:
 		"training_inventory": inventory,
 		"training_tokens": _encode_tokens(state.training_tokens),
 		"player_campaign_states": state.player_campaign_states.duplicate(true),
-		"club_state": state.club_state,
+		# club_stateも辞書と配列を深く複製し、返した辞書の書き換えが元の状態へ漏れないようにします。
+		"club_state": _copy_value(state.club_state),
 	}
 
 
@@ -115,8 +116,27 @@ static func decode(payload: Variant) -> Dictionary:
 	var states_copy: Dictionary = (data["player_campaign_states"] as Dictionary).duplicate(true)
 	for player_key: Variant in states_copy:
 		state.player_campaign_states[player_key as String] = states_copy[player_key]
-	state.club_state = data["club_state"]
+	# 読み込んだ辞書を参照したままにせず、深く複製して状態へ入れます。
+	state.club_state = _copy_value(data["club_state"])
 	return {"ok": true, "state": state, "error": ""}
+
+
+# {
+#   責務: [unsafe_reason: 保存しようとする状態のうち、JSONへ書くと値が変わるものを探し、最初に見つけた理由を返します]
+#   処理: [1: club_stateを値の型として調べる; 2: player_campaign_statesの各項目を、キーと値の順に調べる]
+#   引数: [state: 保存しようとするキャンペーン状態]
+#   戻り値: [String: 拒否する理由（問題が無ければ空文字）]
+#   補足: [NaN・無限大・文字列以外の辞書キー・StringName・JSONにない型（Vector2など）を拒否します]
+# }
+static func unsafe_reason(state: CampaignState) -> String:
+	var club_reason: String = _json_safe_reason(state.club_state, "club_state")
+	if not club_reason.is_empty():
+		return club_reason
+	for player_key: String in state.player_campaign_states.keys():
+		var player_reason: String = _json_safe_reason(state.player_campaign_states[player_key], "player_campaign_states[" + player_key + "]")
+		if not player_reason.is_empty():
+			return player_reason
+	return ""
 
 
 # {
@@ -135,6 +155,53 @@ static func is_valid_campaign_id(campaign_id: String) -> bool:
 			return false
 	# Windowsは予約名をフォルダ名に使えないため、大文字小文字を問わず拒否します。
 	return not RESERVED_NAMES.has(campaign_id.to_lower())
+
+
+# {
+#   責務: [_json_safe_reason: 任意の値がJSONへ書いて読み直しても同じ値になるかを、再帰的に調べます]
+#   処理: [1: null・真偽値・整数・文字列を通す; 2: 有限の実数を通し、NaNと無限大は拒否する; 3: StringNameとJSONにない型を拒否する; 4: 配列は要素ごと、辞書は文字列のキーと値ごとに調べる]
+#   引数: [value: 調べる値; path: 理由に示す場所の名前]
+#   戻り値: [String: 拒否する理由（問題が無ければ空文字）]
+# }
+static func _json_safe_reason(value: Variant, path: String) -> String:
+	if value == null or value is bool or value is int or value is String:
+		return ""
+	if value is float:
+		return "" if is_finite(value as float) else path + "がNaNまたは無限大のため保存できません"
+	# StringNameはJSONでは文字列になり、読み直すと値の型が変わるため拒否します。
+	if value is StringName:
+		return path + "はStringNameのため保存できません（文字列へ変わります）"
+	if value is Array:
+		var items: Array = value as Array
+		for index: int in items.size():
+			var item_reason: String = _json_safe_reason(items[index], "%s[%d]" % [path, index])
+			if not item_reason.is_empty():
+				return item_reason
+		return ""
+	if value is Dictionary:
+		var data: Dictionary = value as Dictionary
+		for key: Variant in data.keys():
+			if not key is String:
+				return path + "の辞書キーが文字列ではないため保存できません"
+			var entry_reason: String = _json_safe_reason(data[key], path + "." + (key as String))
+			if not entry_reason.is_empty():
+				return entry_reason
+		return ""
+	return path + "の型（" + type_string(typeof(value)) + "）はJSONに保存できません"
+
+
+# {
+#   責務: [_copy_value: 任意の値のうち辞書と配列を深く複製し、それ以外はそのまま返します]
+#   処理: [1: 辞書なら深い複製; 2: 配列なら深い複製; 3: それ以外は値のまま返す]
+#   引数: [value: 複製する値]
+#   戻り値: [Variant: 複製した値（スカラーはそのまま）]
+# }
+static func _copy_value(value: Variant) -> Variant:
+	if value is Dictionary:
+		return (value as Dictionary).duplicate(true)
+	if value is Array:
+		return (value as Array).duplicate(true)
+	return value
 
 
 # {

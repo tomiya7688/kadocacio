@@ -45,7 +45,7 @@ func campaign_path(campaign_id: String) -> String:
 
 # {
 #   責務: [save: キャンペーン状態を保存します。読み返せない状態は書きません]
-#   処理: [1: IDと保存先を確かめる; 2: 保存形式へ変えて、読み返して検証できるか確かめる; 3: リンクとフォルダを拒否し、フォルダを作る; 4: 原子的な書込みで置き換える]
+#   処理: [1: IDと保存先を確かめる; 2: JSONで値が変わらないか確かめる（NaN・無限大・文字列以外の辞書キー・StringName等）; 3: 保存形式へ変えて、読み返して検証できるか確かめる; 4: リンクとフォルダを拒否し、フォルダを作る; 5: 原子的な書込みで置き換える]
 #   引数: [state: 保存するキャンペーン状態]
 #   戻り値: [Dictionary: ok（書けたらtrue）・error（失敗の説明。成功は空）]
 #   副作用: [成功時にcampaign.jsonを置き換えます。失敗時は元のファイルに触れません]
@@ -55,6 +55,10 @@ func save(state: CampaignState) -> Dictionary:
 	var path: String = campaign_path(state.campaign_id)
 	if path.is_empty():
 		return {"ok": false, "error": "campaign_idが不正です"}
+	# JSONへ書くと値が変わる状態は、書く前に理由つきで拒否します（元のファイルは残します）。
+	var unsafe: String = CampaignSaveCodec.unsafe_reason(state)
+	if not unsafe.is_empty():
+		return {"ok": false, "error": "保存できない状態です: " + unsafe}
 	var payload: Dictionary = CampaignSaveCodec.encode(state)
 	# 書く前に読み返して検証し、検証できない状態で元のファイルを壊さないようにします。
 	var check: Dictionary = CampaignSaveCodec.decode(payload)

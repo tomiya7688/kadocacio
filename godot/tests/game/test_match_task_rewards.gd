@@ -1,5 +1,5 @@
 # {
-#   責務: [test_match_task_rewards: 試合の課題報酬（イベントからの候補、決定論、強敵補正の統計、自クラブ限定、練習試合の係数、在庫と由来の保存）を、headlessで9件の試験として検査します]
+#   責務: [test_match_task_rewards: 試合の課題報酬（イベントからの候補、決定論、強敵補正の統計、自クラブ限定、練習試合の係数、在庫と由来の保存、使えない重みの除外、レア度の検証）を、headlessで11件の試験として検査します]
 #   フィールド: [_assertions: 検査条件の数; _failures: 満たされなかった条件の数; _catalog: 配布版のデータから読んだ課題カタログ; _case_failures: 試験ごとの失敗数]
 #   補足: [GUIを使わずにSceneTreeのスクリプトとして実行します。乱数は試合IDごとのキャンペーンの流れを使うため、同じ入力なら同じ結果になります]
 # }
@@ -16,7 +16,7 @@ var _catalog: TrainingTaskCatalog = null
 
 
 # {
-#   責務: [_initialize: カタログを読み、9件の試験を順に実行して結果を出力します]
+#   責務: [_initialize: カタログを読み、11件の試験を順に実行して結果を出力します]
 #   処理: [1: 配布版の課題カタログを読む（失敗なら試験を止める）; 2: 試験を番号順に呼ぶ; 3: 完了の印と終了コードを出す]
 #   引数: []
 #   戻り値: [void: プロセスを終了します]
@@ -34,6 +34,8 @@ func _initialize() -> void:
 	_run_case(7, "相手だけのイベントから自クラブの課題を作らない", _test_07_opponent_events_never_make_own_tokens)
 	_run_case(8, "練習試合は係数で取得数が減り、公式順位や支持率は変わらない", _test_08_practice_factor_and_state_scope)
 	_run_case(9, "在庫は個数の集計と一致し、由来を含めて保存と読込で戻る", _test_09_inventory_and_save_round_trip)
+	_run_case(10, "重みが0以下か品質が有限でない候補は除き、残りが無ければ課題は0個", _test_10_unusable_weights_excluded)
+	_run_case(11, "レア度は1〜3の整数だけ受け付け（2.0は可、2.5と真偽値は拒否）", _test_11_rarity_accepts_only_whole_numbers)
 	print("KADOCALCIO_MATCH_TASK_REWARD_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -345,6 +347,49 @@ func _test_09_inventory_and_save_round_trip() -> void:
 	legacy.erase("training_tokens")
 	var legacy_decoded: Dictionary = CampaignSaveCodec.decode(JSON.parse_string(JSON.stringify(legacy)))
 	_expect((legacy_decoded["ok"] as bool) and (legacy_decoded["state"] as CampaignState).training_tokens.is_empty(), "課題の項目が無い保存は空として読む")
+
+
+# {
+#   責務: [_test_10_unusable_weights_excluded: 重みが0以下か品質が有限でない候補を抽選から除き、残りが無ければ課題は0個になることを確かめます]
+#   処理: [1: 品質がNaNのシュートだけの試合は0個にする; 2: 品質0のシュートだけの試合は0個にする; 3: NaNのシュートと正常な奪取の試合は、奪取の課題だけが出ることを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _test_10_unusable_weights_excluded() -> void:
+	var service: MatchTaskRewardService = MatchTaskRewardService.new(_catalog)
+	var nan_event: Dictionary = _event("shot", OWN_TEAM, "p1")
+	nan_event["metadata"] = {"quality": NAN}
+	var zero_event: Dictionary = _event("shot", OWN_TEAM, "p2")
+	zero_event["metadata"] = {"quality": 0.0}
+	var nan_tokens: Array[TrainingTaskToken] = service.build_rewards(_match("m_nan"), _events([nan_event]), _context(true, 50.0, 50.0))
+	_expect(nan_tokens.is_empty(), "品質が有限でない候補は除かれ、課題は0個")
+	var zero_tokens: Array[TrainingTaskToken] = service.build_rewards(_match("m_zero"), _events([zero_event]), _context(true, 50.0, 50.0))
+	_expect(zero_tokens.is_empty(), "重みが0以下の候補は除かれ、課題は0個")
+	var mixed: Array[Dictionary] = _events([nan_event, _event("tackle", OWN_TEAM, "p3")])
+	var mixed_tokens: Array[TrainingTaskToken] = service.build_rewards(_match("m_mixed"), mixed, _context(true, 50.0, 50.0))
+	_expect(not mixed_tokens.is_empty(), "除かれた候補の他に使える候補があれば課題が出る")
+	var only_tackling: bool = true
+	for token: TrainingTaskToken in mixed_tokens:
+		only_tackling = only_tackling and token.category == &"tackling"
+	_expect(only_tackling, "除かれたシュートの候補からは課題を作らない")
+
+
+# {
+#   責務: [_test_11_rarity_accepts_only_whole_numbers: カタログのレア度は1〜3の整数だけ受け付け、2.0は可・2.5と真偽値と文字列は拒否することを確かめます]
+#   処理: [1: 受け付ける値（1・3・2.0）で読めることを確かめる; 2: 拒否する値（2.5・true・0・4・文字列）で失敗することを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _test_11_rarity_accepts_only_whole_numbers() -> void:
+	var template: String = '{"tasks": [{"id": "t_rarity", "category": "passing", "event_types": ["pass"], "weight": 1.0, "rarity": %s}]}'
+	for accepted: String in ["1", "3", "2.0"]:
+		var result: Dictionary = TrainingTaskCatalog.parse(template % accepted)
+		_expect((result["ok"] as bool), "the rarity " + accepted + " is accepted: " + str(result["error"]))
+		if (result["ok"] as bool):
+			var entries: Array[TrainingTaskEntry] = (result["catalog"] as TrainingTaskCatalog).entries()
+			_expect(entries[0].rarity == int(accepted.to_float()), "the rarity " + accepted + " is read as an integer")
+	for refused: String in ["2.5", "true", "0", "4", "\"2\""]:
+		_expect(not (TrainingTaskCatalog.parse(template % refused)["ok"] as bool), "the rarity " + refused + " is refused")
 
 
 # {

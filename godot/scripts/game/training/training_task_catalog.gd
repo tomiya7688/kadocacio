@@ -111,12 +111,9 @@ static func _entry_from(item: Variant) -> Dictionary:
 	var weight_value: float = JsonValue.number(data.get("weight"), -1.0)
 	if not is_finite(weight_value) or weight_value <= 0.0:
 		return _failure("重みが正の有限数ではありません: " + id_text)
-	var rarity_value: Variant = data.get("rarity")
-	if not JsonValue.integer_valid(rarity_value):
-		return _failure("レア度が整数ではありません: " + id_text)
-	var rarity: int = JsonValue.integer(rarity_value)
-	if rarity < MIN_RARITY or rarity > MAX_RARITY:
-		return _failure("レア度が1〜3の範囲外です: " + id_text)
+	var rarity: int = _rarity_of(data.get("rarity"))
+	if rarity < 0:
+		return _failure("レア度が1〜3の整数ではありません: " + id_text)
 	var entry: TrainingTaskEntry = TrainingTaskEntry.new()
 	entry.id = StringName(id_text)
 	entry.category = StringName(category_text)
@@ -124,6 +121,26 @@ static func _entry_from(item: Variant) -> Dictionary:
 	entry.weight = weight_value
 	entry.rarity = rarity
 	return {"ok": true, "entry": entry, "error": ""}
+
+
+# {
+#   責務: [_rarity_of: JSONのレア度を、1〜3の整数の場合だけ整数として返します]
+#   処理: [1: 真偽値と文字列を拒否する; 2: 整数はそのまま範囲を確かめる; 3: 有限の実数は整数値（2.0など）の場合だけ整数にし、小数（2.5など）は拒否する; 4: 1〜3以外は拒否する]
+#   引数: [value: JSONのレア度の値]
+#   戻り値: [int: 1〜3の整数。受け付けない値は-1]
+#   補足: [JSONは整数と小数を区別しないため、2.0は2として受け付けます]
+# }
+static func _rarity_of(value: Variant) -> int:
+	var number: int = -1
+	if value is int:
+		number = value as int
+	elif value is float:
+		var real: float = value as float
+		if is_finite(real) and real == floorf(real) and absf(real) < 4.0:
+			number = int(real)
+	if number < MIN_RARITY or number > MAX_RARITY:
+		return -1
+	return number
 
 
 # {

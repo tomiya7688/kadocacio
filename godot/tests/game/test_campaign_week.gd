@@ -1,5 +1,5 @@
 # {
-#   責務: [test_campaign_week: キャンペーンの週進行（公式戦・特訓の記録、advance_weekの拒否と固定順、乱数の流れ、保存と読込、未来の版と不正なIDの拒否、headlessでの実行）を10件の試験で確かめます]
+#   責務: [test_campaign_week: キャンペーンの週進行（公式戦・特訓の記録、advance_weekの拒否と固定順、乱数の流れ、保存と読込、未来の版と不正なIDの拒否、保存できない値の拒否、encodeとdecodeの複製、headlessでの実行）を14件の試験で確かめます]
 #   フィールド: [_assertions: 検査条件の数; _failures: 満たされなかった条件の数; _case_failures: 試験ごとの失敗数]
 #   補足: [GUIを使わずにSceneTreeのスクリプトとして実行します。保存の試験は一時フォルダだけを使い、終わりに消します]
 # }
@@ -14,7 +14,7 @@ var _case_failures: int = 0
 
 
 # {
-#   責務: [_initialize: 12件の試験を順に実行し、結果を出力して終了コードを決めます]
+#   責務: [_initialize: 14件の試験を順に実行し、結果を出力して終了コードを決めます]
 #   処理: [1: 試験を番号順に呼ぶ; 2: 各試験の失敗数を出力する; 3: 完了の印と終了コードを出す]
 #   引数: []
 #   戻り値: [void: プロセスを終了します]
@@ -32,6 +32,8 @@ func _initialize() -> void:
 	_run_case(10, "GUIの無いheadlessで全試験が動く", _test_10_headless)
 	_run_case(11, "同じ週の複数の公式戦は日とIDの順に一つずつ返され、翌週へ繰り越して全部消化できる", _test_11_carry_over_fixtures)
 	_run_case(12, "新しいキャンペーンは第1週の公式戦を入れ、不正なIDと空のクラブを拒否する", _test_12_create_campaign)
+	_run_case(13, "JSONで値が変わる状態（NaN・無限大・辞書キー・StringName等）は理由つきで保存を拒否し、元のファイルを残す", _test_13_unsafe_values_refused)
+	_run_case(14, "encodeとdecodeの結果を書き換えても元の状態へ漏れない", _test_14_encode_decode_copy_values)
 	print("KADOCALCIO_CAMPAIGN_WEEK_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -394,6 +396,84 @@ func _test_09_reject_future_and_bad_id() -> void:
 	_expect(not (loaded["ok"] as bool), "loading a future version fails")
 	_expect(FileAccess.get_file_as_bytes(path) == bytes_before, "the failed load leaves the file unchanged")
 	_remove_tree(root)
+
+
+# {
+#   責務: [_bare_state: 保存と読込の試験用に、最小の値を入れたキャンペーンの状態を作ります]
+#   処理: [1: IDとクラブと競技の状態IDを入れる; 2: 週は既定のまま残す]
+#   引数: []
+#   戻り値: [CampaignState: 第1季第0週の状態]
+# }
+func _bare_state() -> CampaignState:
+	var state: CampaignState = CampaignState.new()
+	state.campaign_id = CAMPAIGN_ID
+	state.club_id = CLUB_ID
+	state.competition_state_id = "league_main"
+	return state
+
+
+# {
+#   責務: [_test_13_unsafe_values_refused: JSONで値が変わる状態（NaN・無限大・文字列以外の辞書キー・StringName・JSONに無い型）を、理由つきで保存拒否し、元のファイルを残すことを確かめます]
+#   処理: [1: 正常な状態を保存して元のファイルの中身を控える; 2: club_stateとplayer_campaign_statesへ不正な値を一つずつ入れて保存する; 3: 全て拒否され、理由が示され、ファイルの中身が変わらないことを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _test_13_unsafe_values_refused() -> void:
+	var root: String = _temp_root()
+	var store: CampaignSaveStore = CampaignSaveStore.new(root)
+	_expect((store.save(_bare_state())["ok"] as bool), "the normal state is saved first")
+	var path: String = store.campaign_path(CAMPAIGN_ID)
+	var bytes_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var bad_values: Array = [NAN, INF, -INF, &"name", Vector2(1.0, 2.0), {1: "int key"}, {"nested": NAN}, [INF]]
+	for bad: Variant in bad_values:
+		var club_state: CampaignState = _bare_state()
+		club_state.club_state = bad
+		var club_result: Dictionary = store.save(club_state)
+		_expect(not (club_result["ok"] as bool), "club_state with an unsafe value is refused: " + str(bad))
+		_expect(str(club_result["error"]).begins_with("保存できない状態です: club_state"), "the refusal names club_state: " + str(club_result["error"]))
+		var player_state: CampaignState = _bare_state()
+		player_state.player_campaign_states["p1"] = bad
+		var player_result: Dictionary = store.save(player_state)
+		_expect(not (player_result["ok"] as bool), "player_campaign_states with an unsafe value is refused: " + str(bad))
+	_expect(FileAccess.get_file_as_bytes(path) == bytes_before, "refused saves leave the saved file unchanged")
+	_remove_tree(root)
+
+
+# {
+#   責務: [_test_14_encode_decode_copy_values: encodeとdecodeの結果を書き換えても、元の状態や入力の値へ漏れないことを確かめます]
+#   処理: [1: club_stateと選手の状態と課題tokenを入れた状態を作る; 2: encodeの結果のclub_stateと選手の状態とtokenを書き換え、元の状態が変わらないか確かめる; 3: decodeの結果を得て入力の辞書を書き換え、復元した状態が変わらないか確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _test_14_encode_decode_copy_values() -> void:
+	var state: CampaignState = _bare_state()
+	state.club_state = {"budget": {"cash": 10}, "list": [1, {"x": 2}]}
+	state.player_campaign_states["p1"] = {"trained": {"count": 1}}
+	state.training_inventory[&"finishing_basic"] = 1
+	var token: TrainingTaskToken = TrainingTaskToken.new()
+	token.task_id = &"finishing_basic"
+	token.category = &"finishing"
+	token.source_player_id = "p1"
+	state.training_tokens.append(token)
+	var original_text: String = JSON.stringify(CampaignSaveCodec.encode(state))
+	var payload: Dictionary = CampaignSaveCodec.encode(state)
+	((payload["club_state"] as Dictionary)["budget"] as Dictionary)["cash"] = 999
+	((payload["club_state"] as Dictionary)["list"] as Array).append(3)
+	((payload["player_campaign_states"] as Dictionary)["p1"] as Dictionary)["trained"] = "broken"
+	(payload["training_tokens"] as Array)[0]["task_id"] = "broken"
+	_expect(JSON.stringify(CampaignSaveCodec.encode(state)) == original_text, "encodeの結果を書き換えても元の状態は変わらない")
+	var input: Dictionary = CampaignSaveCodec.encode(state)
+	var decoded: Dictionary = CampaignSaveCodec.decode(input)
+	_expect((decoded["ok"] as bool), "the encoded state is decoded: " + str(decoded["error"]))
+	if not (decoded["ok"] as bool):
+		return
+	var loaded: CampaignState = decoded["state"] as CampaignState
+	((input["club_state"] as Dictionary)["budget"] as Dictionary)["cash"] = 0
+	(input["club_state"] as Dictionary)["extra"] = true
+	var loaded_text: String = JSON.stringify(CampaignSaveCodec.encode(loaded))
+	_expect(loaded_text == original_text, "decodeの入力の辞書を書き換えても復元した状態は変わらない")
+	((loaded.club_state as Dictionary)["budget"] as Dictionary)["cash"] = -1
+	_expect(JSON.stringify(CampaignSaveCodec.encode(state)) == original_text, "復元した状態を書き換えても元の状態は変わらない")
 
 
 # {

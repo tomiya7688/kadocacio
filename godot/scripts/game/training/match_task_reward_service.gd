@@ -29,7 +29,7 @@ func _init(catalog: TrainingTaskCatalog) -> void:
 
 # {
 #   責務: [build_rewards: 試合の結果とイベントから、自クラブの課題tokenを決定論的に作ります]
-#   処理: [1: match_idかown_team_idが空なら空を返す; 2: 自クラブの選手が関わったイベントだけを入力の順に抜き出す; 3: イベントから候補を集計し、一致したイベントが無ければ空を返す; 4: 相手の強さの比を0.75〜1.75に収める; 5: 基準の数に比と公式戦か練習試合かの係数を掛け、1〜6に収めてから一致したイベント数で上限を抑える; 6: 候補の重みに、レア度の段階だけ強さの比を掛ける; 7: 試合と週に対応する乱数の流れで、重みに応じて候補を選ぶ; 8: 選んだ候補からtokenを作る]
+#   処理: [1: match_idかown_team_idが空なら空を返す; 2: 自クラブの選手が関わったイベントだけを入力の順に抜き出す; 3: イベントから候補を集計し、一致したイベントが無ければ空を返す; 4: 相手の強さの比を0.75〜1.75に収める; 5: 基準の数に比と公式戦か練習試合かの係数を掛け、1〜6に収めてから一致したイベント数で上限を抑える; 6: 候補の重みに、レア度の段階だけ強さの比を掛ける（重みが0以下か有限でない候補は除き、残りが無ければ空を返す）; 7: 試合と週に対応する乱数の流れで、重みに応じて候補を選ぶ; 8: 選んだ候補からtokenを作る]
 #   引数: [result: 試合の辞書（match_id・own_team_id）; events: 試合のイベントの辞書の配列（発生順。team_id・player_id・event_type・metadataを持つ）; context: 報酬の条件]
 #   戻り値: [Array[TrainingTaskToken]: 取得したtokenの一覧（取得が無ければ空）]
 #   補足: [相手だけのイベントや選手の無いイベントからは、自クラブのtokenを作りません。表示用の文章は読みません]
@@ -50,17 +50,25 @@ func build_rewards(result: Dictionary, events: Array[Dictionary], context: Rewar
 	# 強い相手ほど、練習試合ほど取得数が変わります。一致したイベントより多くは取れません。
 	var count: int = clampi(roundi(float(BASE_COUNT) * ratio * type_factor), MIN_COUNT, MAX_COUNT)
 	count = mini(count, matched)
+	var usable: Array[TrainingRewardCandidate] = []
 	var weights: Array[float] = []
 	var total: float = 0.0
 	for candidate: TrainingRewardCandidate in candidates:
 		# レア度が上がるほど、強さの比の効きが強くなります（レア度1は比の影響を受けません）。
 		var weight: float = candidate.weight * pow(ratio, float(candidate.entry.rarity - 1))
+		# 重みが0以下、または品質が有限でないため重みが有限でない候補は、抽選から除きます。
+		if not is_finite(weight) or weight <= 0.0:
+			continue
+		usable.append(candidate)
 		weights.append(weight)
 		total += weight
+	# 使える候補が無い、または合計が有限でなければ、課題は0個です。
+	if usable.is_empty() or not is_finite(total):
+		return tokens
 	var rng: RandomNumberGenerator = CampaignRandomStream.create(context.campaign_seed, context.season, context.week_index, StringName(SUBSYSTEM_PREFIX + match_id))
 	for draw_number: int in range(count):
 		var index: int = _pick_index(weights, total, rng.randf() * total)
-		tokens.append(_token_for(candidates[index], match_id, context.week_index))
+		tokens.append(_token_for(usable[index], match_id, context.week_index))
 	return tokens
 
 
