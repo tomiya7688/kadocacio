@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 1週間をキャンペーンの唯一の進行単位にし、公式戦・特訓・休養・交渉・出場停止・自主練の更新順を1か所（`CampaignService.advance_week`）に固定します。
-- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。
+- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。特訓（#160）は、課題1〜3個の予告・確定・試合の能力への反映まで実装済みです（画面は #171）。
 - 最終確認日: 2027-01-02
 - 親ページ: [設計書の目次](../docs/README.md)
 - 関連: 対象Issue [#158](https://github.com/tomiya7688/kadocacio/issues/158)、依存 [#121](https://github.com/tomiya7688/kadocacio/issues/121)・[#136](https://github.com/tomiya7688/kadocacio/issues/136)（リーグ日程とセーブ）、後続 [#159](https://github.com/tomiya7688/kadocacio/issues/159)〜[#166](https://github.com/tomiya7688/kadocacio/issues/166)
@@ -226,6 +226,92 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 - 試験: `godot/tests/match_action_tests.gd`（1試合の記録・同じ種での一致・得点数と記録の一致・記録の有無で結果が変わらない）と `godot/tests/game/test_campaign_match.gd`（上の順番・二重反映の拒否・保存後の拒否・失敗時の不変）。
 - 実行: `python3 -m scripts.tools.godot_runner test --one run_match_action_checks --timeout 900`、`--one run_campaign_match_checks`。
+
+## 特訓（#160）
+
+### 要約
+
+- 目的: キャンペーンの課題（在庫）から1〜3個を選び、1選手へ週1回だけ特訓を適用します。組み合わせのレシピは、個数の汎用と特別な組み合わせを同じ窓口で処理します。
+- 実装: `godot/scripts/game/training/`（`TrainingService`・`TrainingRecipeCatalog`・`TrainingRecipe`・`TrainingPreview`・`TrainingCommitResult`・`TrainingHooks`）。レシピのデータは `godot/data/game/training_recipes.json`（配布版に入る）です。
+- 試験: `godot/tests/game/test_training_service.gd`（実行: `python3 -m scripts.tools.godot_runner test --one run_training_service_checks --timeout 900`）。
+
+### レシピの書き方
+
+レシピは `training_recipes.json` の `recipes` に並べます。汎用の1・2・3個は `generic` に必ず3件書きます（特別なレシピに一致しない時に使われます）。
+
+```json
+{
+  "id": "quick_finish",
+  "requires": ["finishing_basic", "passing_clean"],
+  "consume": true,
+  "stat_deltas": {"ShotAccuracy": 35, "DashSpeed": 10},
+  "fatigue_delta": 6,
+  "skill_chance": [{"skill": "ダイレクトボレー", "chance": 0.10}],
+  "type_shift": {"アタッカー": 0.05}
+}
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `id` | レシピのID（`generic_` の接頭辞は使えません）。 |
+| `requires` | 必要な課題IDの多重集合（1〜3個）。並びは問いません。同じIDを2つ書けば2個必要です。`training_tasks.json` の存在するIDだけを使えます。 |
+| `consume` | 省略時は真。偽なら課題を在庫に残します。 |
+| `stat_deltas` | 能力キー（`data/team_contract.json` の `stat_keys` の正準名）から整数の上がり幅。負の値も書けます。 |
+| `fatigue_delta` | 疲労の加算（-100〜100の整数）。今は値を記録するだけです（#162）。 |
+| `skill_chance` | 技（`skills` の正準名）と確率（0〜1）の配列。技の抽選に使います。 |
+| `type_shift` | 型（`player_types` の正準名）から確率（0〜1）の辞書。型の抽選に使います。 |
+
+- 読み込みは起動時に行い、存在しない能力キー・技・型・課題、範囲外の数値、汎用の欠落、同じ課題の組み合わせの重複は拒否します。
+- 配布版には特別なレシピを14件入れています（汎用1〜3個とは別）。上がり幅は35と10を基本にしています。
+- 数値は仮の値で、#161（伸びしろ）と #162（疲労・怪我）で調整します。
+
+### 処理の順番
+
+1. 前提の検証（`TrainingService.preview` と `commit` で同じ）: 選手の状態の存在と形式、課題が1〜3個、全ての課題が存在し在庫が必要な個数以上、今週まだ特訓していない。
+2. 予告（`preview`）: 状態の照合用ハッシュを作り、レシピを選び（並びに依らない多重集合の一致。無ければ汎用）、上がり幅に倍率（#161の窓口。既定は1）を掛けて、0〜5500に収めた後の値を計算します。状態は変えません。
+3. 確定（`commit`）: 予告の検証、予告のハッシュと現在の状態の一致（古い予告は拒否）、予告を作り直して内容の一致を確かめてから、作業用の複製で次を行います。
+   1. 課題の消費（`consume` が真の時。由来のtokenと在庫を個数どおりに外す）
+   2. 能力の値を予告の後の値へ写す
+   3. 技と型の抽選（`CampaignRandomStream`。同じ状態なら同じ結果。当たりでも外れでも毎回一回ずつ抽選する）
+   4. 疲労の記録（`TrainingHooks.apply_fatigue`。失敗を返すと全体を取り消す）
+   5. 今週の特訓済みの記録（`CampaignService.mark_player_trained`）
+4. 全部成功した時だけ、元の状態へ `assign_from` で写します。途中で失敗すれば元の状態は一切変わりません。
+
+### 試合への反映
+
+- 特訓の結果は `CampaignState.player_campaign_states` に保存し、元のチームデータ（`TeamDefinition.to_choice` の形）は書き換えません。
+- 試合の入力を作る時は `TrainingService.build_match_team(state, team_choice)` を使います。元のチームデータを深く複製し、状態がある選手の能力・型・技を正準名の生の値へ書き込んだ複製を返します。この複製を `TeamState` へ渡すと、試合核の選手の正規化した能力が変わります（`test_training_service.gd` で確かめています）。
+- 選手の状態は `TrainingService.register_team(state, team_choice)` で初期値を作ります（登録済みの選手は変えません）。画面の接続（#171）で、キャンペーンの開始時か最初の特訓の前に呼びます。
+
+### 保存する項目
+
+`player_campaign_states[選手ID]` に次の項目を持ちます（`CampaignSaveCodec` は中身を検証しません。形式は `TrainingService` が検証します）。
+
+| キー | 内容 |
+| --- | --- |
+| `stats` | 能力キーから整数の値（0〜5500）。登録時の元の値から始まり、特訓で変わります。 |
+| `player_type` | 型の正準名（特訓の型の抽選で変わります）。 |
+| `skills` | 技の正準名の配列（特訓の技の抽選で増えます。重複はしません）。 |
+| `fatigue` | 疲労の値（今は記録のみ。#162）。 |
+
+- 今週の特訓済みは `week.trained_player_ids` に入ります（既存の項目）。課題の在庫は `training_inventory` と `training_tokens` に入ります（既存の項目）。
+
+### 数値の照合
+
+- JSONで保存して読み直すと整数が実数になります。照合のハッシュ（`TrainingService.state_fingerprint`）は、整数と同じ値の実数を同じ文字列にする `canonical_text` で作るため、保存の前後で変わりません。
+
+### 差し込み口（#161・#162）
+
+- `TrainingHooks.growth_multiplier(player_id, stat_key)`: 既定は1.0。#161の伸びしろの倍率はここで差し替えます。
+- `TrainingHooks.apply_fatigue(player_state, delta)`: 既定は疲労の値へ加算して OK を返します。#162はここで疲労の計算に置き換え、失敗を返せます。
+- 差し込み口は `TrainingService` の `_init` で渡します（省略時は既定）。
+
+### 未解決
+
+- Issueの例のうち `movement_basic`（課題にない）・`direct_shot`（技にない）・`attacking`（型にない）は、既存の定義へ置き換えて使っています（`passing_clean`・`ダイレクトボレー`・`アタッカー`）。
+- 汎用1〜3個の上がり幅は仮の値で、能力の種類は課題に依りません。
+- 疲労の値は記録のみです（#162）。伸びしろの倍率は1のままです（#161）。
+- 画面からの特訓の操作と、選手の状態の登録の呼び出し場所は #171 で接続します。
 
 ## 未解決
 
