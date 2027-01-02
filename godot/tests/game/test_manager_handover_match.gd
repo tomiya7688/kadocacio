@@ -11,6 +11,7 @@ const TAIL_STEPS: int = 400
 
 var _assertions: int = 0
 var _failures: int = 0
+var _completed: bool = false
 
 
 # {
@@ -44,6 +45,7 @@ func _run() -> void:
 	_check_halftime(run)
 	_check_second_half(run)
 	_check_replay(run)
+	_completed = true
 	_finish()
 
 
@@ -59,6 +61,8 @@ func _check_halftime(run: CampaignMatchRun) -> void:
 	while not run.is_held() and run.error.is_empty() and not run.is_finished() and steps < MAX_STEPS:
 		steps += run.advance_steps(100)
 	_expect(run.is_held() and run.phase() == MatchViewPolicy.HALF_TIME, "ハーフタイムで止まる（%d刻み後）" % steps)
+	# 画面なしの道では、止まったまま刻みが進まない時に理由を読めること（進んだ刻みは0）を確かめます。
+	_expect(run.advance_steps(10) == 0 and run.stall_reason().contains("ハーフタイム"), "止まった時は刻みが進まず、理由が読める")
 	var home: TeamState = run.kernel()._state.home
 	var tactic: Dictionary = run.submit({"kind": "TACTIC", "team": "HOME", "payload": {"command": "SET_TACTICS", "fields": {"defensive_line": 1}}})
 	_expect(tactic["ok"] as bool and _applied_ok(tactic), "ハーフタイムの戦術を予約し、その場で試合核へ適用する")
@@ -66,6 +70,7 @@ func _check_halftime(run: CampaignMatchRun) -> void:
 	_expect(first_sub["ok"] as bool and _applied_ok(first_sub), "ハーフタイムの一人目の交代を適用する")
 	var second_sub: Dictionary = run.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {"out_player_id": _on_pitch_id(home, 2), "in_player_id": _bench_id(home, 1)}})
 	_expect(second_sub["ok"] as bool and _applied_ok(second_sub), "ハーフタイムの二人目の交代を適用する")
+	_expect((second_sub["id"] as int) > (first_sub["id"] as int) and (first_sub["id"] as int) > (tactic["id"] as int), "予約の番号は受付の順に増える")
 	_expect(home.substitutions_used == 2, "ハーフタイムの二人の交代で回数が2になる（AIは交代しない）")
 	_expect(not (run.submit({"kind": "LINEUP", "team": "HOME", "payload": {"formation_id": "4-4-2"}})["ok"] as bool), "ハーフタイムのメンバーの変更は窓が許さず拒否する")
 	run.set_wait_at_next_stoppage(true)
@@ -130,6 +135,9 @@ func _check_stoppage(run: CampaignMatchRun, home: TeamState) -> void:
 #   戻り値: [void]
 # }
 func _check_replay(run: CampaignMatchRun) -> void:
+	# 指紋は参照の番号だけを消し、選手や出来事の番号（#12 の形）は残すことを先に確かめます。
+	var reference: RefCounted = RefCounted.new()
+	_expect(_fingerprint({"reference": reference, "player": "#12"}).contains("<#>") and _fingerprint({"player": "#12"}).contains("#12"), "指紋は参照の番号だけを消し、選手の番号は残す")
 	var recorded: Dictionary = run.kernel().recorded_input()
 	var kinds: Dictionary = {}
 	for operation: Variant in recorded["operations"] as Array:
@@ -152,15 +160,15 @@ func _check_replay(run: CampaignMatchRun) -> void:
 
 # {
 #   責務: [_fingerprint: 観測の辞書を比べる指紋の文字列を返します（参照の番号だけを除き、中身の表記は変えません）]
-#   処理: [1: 観測の辞書を文字列にする; 2: 参照オブジェクトの番号（#数字>）を空の印に置き換える]
+#   処理: [1: 観測の辞書を文字列にする; 2: 参照オブジェクトの番号（<クラス名#数字>）だけを <#> の印に置き換える]
 #   引数: [observed: MatchKernel.observe の戻り値]
 #   戻り値: [String: 比べる指紋]
-#   補足: [throw_in などの参照オブジェクトは実行ごとに番号が変わるため、番号は状態として比べません]
+#   補足: [throw_in などの参照オブジェクトは実行ごとに番号が変わるため、番号は状態として比べません。<クラス名#番号> の形だけを消し、選手や出来事の番号（#12 などの文字）は残します]
 # }
 func _fingerprint(observed: Dictionary) -> String:
 	var regex: RegEx = RegEx.new()
-	regex.compile("#-?[0-9]+>")
-	return regex.sub(str(observed), "#>", true)
+	regex.compile("<[A-Za-z_][A-Za-z0-9_]*#-?[0-9]+>")
+	return regex.sub(str(observed), "<#>", true)
 
 
 # {
@@ -262,5 +270,8 @@ func _expect(condition: Variant, message: String) -> void:
 #   戻り値: [void: プロセスを終了します]
 # }
 func _finish() -> void:
+	# 最後まで走らなかった時と、検査が一つも無い時は失敗にします（途中で抜けて 0 で終わらないため）。
+	if not _completed or _assertions == 0:
+		_failures += 1
 	print("KADOCALCIO_MANAGER_HANDOVER_MATCH_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)

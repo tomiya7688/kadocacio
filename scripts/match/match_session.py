@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from scripts.core.match_operation import MatchOperation
+from scripts.core.match_protocol import REFERENCE_OPERATION_KINDS
 from scripts.core.simulation_runtime import advance_match_fixed
 from scripts.match.match_engine import Match
 from scripts.match.match_observation import MatchObservation
@@ -43,9 +44,9 @@ class MatchSession:
             self._match.start_new()
             self._started = True
             return
-        if operation.kind in ("TACTICS", "SUBSTITUTE"):
-            # 監督の戦術と交代はGodot側の試合だけが扱います。参照実装は受け付けないので、黙って無視しません。
-            raise ValueError(operation.kind + " is not modelled by the reference session")
+        if operation.kind not in REFERENCE_OPERATION_KINDS:
+            # 契約にあるが参照実装が対応しない操作（監督の戦術・交代）は、黙って無視せず理由を付けて拒否します。
+            raise ValueError("%s は契約の操作ですが、参照実装は未対応です（監督の戦術・交代は Godot 側の試合核だけが扱います）" % operation.kind)
         if not self._started:
             raise ValueError("START is required before operations")
         if operation.kind == "SET_SPEED":

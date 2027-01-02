@@ -1,5 +1,5 @@
 # {
-#   責務: [test_manager_handover: 監督の交代（SUBSTITUTE）の決まり・予約の引き渡しの結果・AIの交代の切り替え・出場の記録を、短い試合の核で検査します]
+#   責務: [test_manager_handover: 監督の交代（SUBSTITUTE）の決まり・予約の番号と回数・予約の引き渡しの結果・AIの交代の切り替え・得点後の窓・再開の投げ手の引き継ぎ・出場と疲労の記録を、短い試合の核で検査します]
 #   フィールド: [_assertions: 検査条件の数; _failures: 満たされなかった条件の数]
 #   補足: [試合は刻みを進めず、開始の直後（キックオフの前の窓）だけを使います。窓の中の交代・ハーフタイムの一連の流れは test_manager_handover_match.gd が検査します]
 # }
@@ -31,6 +31,16 @@ func _run() -> void:
 	_check_substitution_rules()
 	_check_handover_mapping()
 	_check_ai_toggle_and_priority()
+	_check_restart_taker_follows_substitution()
+	_check_goal_window_priority()
+	_check_keeper_opponent_and_injury()
+	_check_minutes_and_fatigue()
+	_check_reservation_numbers_and_limits()
+	_check_tactic_version_in_reservation()
+	_check_unapplied_reservations_close_at_end()
+	# 検査が一つも走らなかった時は成功にしません（空の試験が通らないため）。
+	if _assertions == 0:
+		_failures += 1
 	print("KADOCALCIO_MANAGER_HANDOVER_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -316,3 +326,231 @@ func _review_with_tired_player(kernel: MatchKernel) -> bool:
 	# 見直しの時刻は試合の前の窓へ戻します（交代の窓は試合の時刻で決まるため）。
 	state.clock.game_time = 0.0
 	return written
+
+
+# {
+#   責務: [_sub_command: 監督の交代の命令（ホームの予約の形）を作ります]
+#   引数: [out_id: 退く選手のID; in_id: 入る選手のID]
+#   戻り値: [Dictionary: ManagerCommandGate に渡す交代の命令]
+# }
+func _sub_command(out_id: String, in_id: String) -> Dictionary:
+	return {"kind": "SUBSTITUTION", "team": "HOME", "payload": {"out_player_id": out_id, "in_player_id": in_id}}
+
+
+# {
+#   責務: [_open_stoppage: 得点後の案内を出して、中断の窓を開きます（検査の時刻で交代を受け付けさせるため）]
+#   処理: [1: 案内の文字を得点後の形にする; 2: 案内の残り時間を正にする]
+#   引数: [state: 試合状態]
+#   戻り値: [void]
+#   副作用: [試合状態の案内を変えます]
+# }
+func _open_stoppage(state: MatchState) -> void:
+	state.clock.banner = "GOAL  HOME"
+	state.clock.banner_timer = 2.0
+
+
+# {
+#   責務: [_keeper_seat: チームのゴールキーパーの席の番号を返します（無ければ -1）]
+#   引数: [team: チーム]
+#   戻り値: [int: GKの席の番号]
+# }
+func _keeper_seat(team: TeamState) -> int:
+	for seat: int in team.players.size():
+		if PassDecisionSystem.is_keeper(team.players[seat]):
+			return seat
+	return -1
+
+
+# {
+#   責務: [_check_restart_taker_follows_substitution: 中断の途中で投げ手・キッカーが退く時、入る選手へ引き継がれることを検査します]
+#   処理: [1: 開始して中断の状態（再開のキッカー）を作る; 2: キッカーを交代し、キッカーが入る選手へ替わることを確かめる; 3: 投げ手（スロー）の場合も同様に確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試合核の状態（時刻・再開・スロー）を検査用に変えます]
+# }
+func _check_restart_taker_follows_substitution() -> void:
+	var kernel: MatchKernel = _kernel(true)
+	_expect(_start(kernel), "再開の引き継ぎの検査の試合を開始できる")
+	var state: MatchState = kernel._state
+	var home: TeamState = state.home
+	state.clock.game_time = 600.0
+	var kicker: PlayerState = home.players[1]
+	state.restart = {"type": "GOAL_KICK", "team": home, "spot": null, "taker": kicker, "elapsed": 0.0, "approach": null, "stoppage_timer": 0.0}
+	var result: Dictionary = kernel.apply_substitution(_sub(_on_pitch_id(home, 1), _bench_id(home, 0)))
+	_expect(result["accepted"] as bool, "キッカーの交代を受理する: %s" % str(result["reason"]))
+	_expect(state.restart["taker"] == home.players[1] and state.restart["taker"] != kicker, "再開のキッカーが入る選手へ引き継がれる")
+	state.restart.clear()
+	var thrower: PlayerState = home.players[2]
+	state.throw_in = {"team": home, "thrower": thrower, "spot": null, "approach": null, "elapsed": 0.0, "stoppage_timer": 0.0}
+	var throw_result: Dictionary = kernel.apply_substitution(_sub(_on_pitch_id(home, 2), _bench_id(home, 0)))
+	_expect(throw_result["accepted"] as bool, "投げ手の交代を受理する: %s" % str(throw_result["reason"]))
+	_expect(state.throw_in["thrower"] == home.players[2] and state.throw_in["thrower"] != thrower, "スローの投げ手が入る選手へ引き継がれる")
+
+
+# {
+#   責務: [_check_goal_window_priority: 得点の時に監督の予約がある側ではAIの交代の待ちを残し、得点後の案内の間に監督の交代を入れて待ちを外すことを検査します]
+#   処理: [1: 予約の印を付けてAIの待ちを書く; 2: 得点の時の待ちの適用を呼び、AIの待ちが残ることを確かめる; 3: 印を外すと待ちが実行されることを確かめる; 4: 得点後の案内の間に監督の交代が受理され、待ちが外れることを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試合核の状態（時刻・案内・待ち・交代）を検査用に変えます]
+# }
+func _check_goal_window_priority() -> void:
+	var kernel: MatchKernel = _kernel(true)
+	_expect(_start(kernel), "得点後の検査の試合を開始できる")
+	var state: MatchState = kernel._state
+	var home: TeamState = state.home
+	state.clock.game_time = 600.0
+	home.pending_substitution = [home.players[3], home.bench[0]]
+	home.set_meta(SubstitutionGate.RESERVED_KEY, true)
+	SubstitutionSystem.apply_pending_manager_changes(state, "得点", kernel.rng)
+	_expect(home.pending_substitution != null and home.substitutions_used == 0, "監督の予約があるチームでは得点の時にAIの交代を実行しない")
+	home.remove_meta(SubstitutionGate.RESERVED_KEY)
+	SubstitutionSystem.apply_pending_manager_changes(state, "得点", kernel.rng)
+	_expect(home.pending_substitution == null and home.substitutions_used == 1, "予約が無ければ得点の時のAIの交代は従来どおり実行する")
+	home.pending_substitution = [home.players[3], home.bench[0]]
+	home.set_meta(SubstitutionGate.RESERVED_KEY, true)
+	state.clock.banner = "GOAL  HOME"
+	state.clock.banner_timer = 2.0
+	_expect(SubstitutionGate.window_of(state, true) == "STOPPAGE", "得点後の案内の間は交代の中断の窓になる")
+	var manager: Dictionary = kernel.apply_substitution(_sub(_on_pitch_id(home, 3), _bench_id(home, 0)))
+	_expect(manager["accepted"] as bool, "得点後の案内の間に監督の交代を受理する: %s" % str(manager["reason"]))
+	_expect(home.pending_substitution == null, "監督の交代が入ったら、AIの待ちは外れる（二重に替えない）")
+
+
+# {
+#   責務: [_check_keeper_opponent_and_injury: ゴールキーパーの交代、相手チームの選手ID、怪我・出場停止の控えの拒否を検査します]
+#   処理: [1: 怪我・出場停止の控えを入れると拒否され理由が出ることを確かめる; 2: 相手チームの選手を退かせると拒否されることを確かめる; 3: ゴールキーパーを控えと替えると、その席もゴールキーパーのままになることを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試合核の選手・控え・交代の回数を検査用に変えます]
+# }
+func _check_keeper_opponent_and_injury() -> void:
+	var kernel: MatchKernel = _kernel(true)
+	_expect(_start(kernel), "GK・相手・怪我の検査の試合を開始できる")
+	var state: MatchState = kernel._state
+	var home: TeamState = state.home
+	state.clock.game_time = 600.0
+	_open_stoppage(state)
+	home.bench[0]["unavailable_reason"] = "怪我（3週間）"
+	var injured: Dictionary = kernel.apply_substitution(_sub(_on_pitch_id(home, 2), _bench_id(home, 0)))
+	_expect(not (injured["accepted"] as bool) and str(injured["reason"]).contains("怪我・出場停止"), "怪我の控えは入れず、理由を返す")
+	var away_id: String = str(state.away.players[0].get_meta(JudgementTable.PLAYER_META_KEY, ""))
+	var opponent: Dictionary = kernel.apply_substitution(_sub(away_id, _bench_id(home, 1)))
+	_expect(not (opponent["accepted"] as bool) and str(opponent["reason"]).contains("退く選手が場に居ません"), "相手チームの選手は退かせず、理由を返す")
+	var keeper: int = _keeper_seat(home)
+	_expect(keeper >= 0, "ホームにゴールキーパーが居る")
+	if keeper < 0:
+		return
+	var keeper_out: PlayerState = home.players[keeper]
+	var keeper_result: Dictionary = kernel.apply_substitution(_sub(_on_pitch_id(home, keeper), _bench_id(home, 1)))
+	_expect(keeper_result["accepted"] as bool, "ゴールキーパーの交代を受理する: %s" % str(keeper_result["reason"]))
+	_expect(PassDecisionSystem.is_keeper(home.players[keeper]) and home.players[keeper] != keeper_out, "交代で入った選手はゴールキーパーの席を引き継ぐ")
+
+
+# {
+#   責務: [_check_minutes_and_fatigue: 交代の後の出場の区間と疲労が、退く選手と入る選手の記録どおりかを検査します]
+#   処理: [1: 時刻を進めて疲れた選手を交代する; 2: 退く選手の出場の区間が交代の時刻で終わり、入る選手が同じ時刻に始まることを確かめる; 3: 入る選手が疲れていないことを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試合核の時刻と選手の体力を検査用に変えます]
+# }
+func _check_minutes_and_fatigue() -> void:
+	var kernel: MatchKernel = _kernel(true)
+	_expect(_start(kernel), "出場と疲労の検査の試合を開始できる")
+	var state: MatchState = kernel._state
+	var home: TeamState = state.home
+	state.clock.game_time = 1200.0
+	_open_stoppage(state)
+	var tired: PlayerState = home.players[1]
+	tired.stamina = 0.4
+	var result: Dictionary = kernel.apply_substitution(_sub(_on_pitch_id(home, 1), _bench_id(home, 0)))
+	_expect(result["accepted"] as bool, "疲れた選手の交代を受理する: %s" % str(result["reason"]))
+	var log: MatchActionLog = MatchActionRecorder.log_of(state)
+	var out_span: Dictionary = MatchActionRecorder.appearance_of(state, log, tired)
+	var in_span: Dictionary = MatchActionRecorder.appearance_of(state, log, home.players[1])
+	_expect(is_equal_approx(out_span["exit"] as float, 1200.0) and is_equal_approx(in_span["entry"] as float, 1200.0), "退く選手の出場の終わりと入る選手の出場の始まりが交代の時刻（1200秒）")
+	_expect(is_equal_approx((out_span["exit"] as float) - (out_span["entry"] as float), 1200.0), "退く選手の出場は開始から交代までの分数になる")
+	_expect(home.players[1].stamina > tired.stamina, "入る選手は疲れていない（退く選手より体力が多い）")
+
+
+# {
+#   責務: [_check_reservation_numbers_and_limits: 未適用の予約を含めて、同じ退く選手・同じ入る選手・回数の上限を拒否し、予約に番号を付けることを検査します]
+#   処理: [1: 予約の番号を確かめる; 2: 同じ退く選手・同じ入る選手を拒否する; 3: 相手チームの退く選手を拒否する; 4: 回数の残りを予約も含めて数え、上限で拒否する; 5: 試合の開始で予約が受理され、試合前の交代はメンバー変更として表示されることを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [検査用の試合の入力と受付口を作ります（試合は開始の直後まで）]
+# }
+func _check_reservation_numbers_and_limits() -> void:
+	var run: CampaignMatchRun = CampaignMatchRun.create(_payload(true), "reserve_rules", SEED_TEXT, "home", false)
+	_expect(run.error.is_empty(), "予約の検査の試合を作れる: " + run.error)
+	if not run.error.is_empty():
+		return
+	var home: TeamState = run.kernel()._state.home
+	var first: Dictionary = run.submit(_sub_command(_on_pitch_id(home, 1), _bench_id(home, 0)))
+	_expect(first["ok"] as bool and (first["id"] as int) == 1, "予約は番号1を付けて受け付ける")
+	var same_out: Dictionary = run.submit(_sub_command(_on_pitch_id(home, 1), _bench_id(home, 1)))
+	_expect(not (same_out["ok"] as bool) and str(same_out["error"]).contains("二度交代"), "同じ退く選手の二重の予約は拒否する")
+	var same_in: Dictionary = run.submit(_sub_command(_on_pitch_id(home, 2), _bench_id(home, 0)))
+	_expect(not (same_in["ok"] as bool) and str(same_in["error"]).contains("二度入れません"), "同じ入る選手の二重の予約は拒否する")
+	var opponent_id: String = str(run.kernel()._state.away.players[0].get_meta(JudgementTable.PLAYER_META_KEY, ""))
+	var opponent: Dictionary = run.submit(_sub_command(opponent_id, _bench_id(home, 1)))
+	_expect(not (opponent["ok"] as bool) and str(opponent["error"]).contains("場に居ません"), "相手チームの選手の予約は拒否する")
+	var second: Dictionary = run.submit(_sub_command(_on_pitch_id(home, 2), _bench_id(home, 1)))
+	_expect(second["ok"] as bool and (second["id"] as int) == 2, "二件目の予約は番号2を付けて受け付ける")
+	home.substitutions_used = 1
+	var over: Dictionary = run.submit(_sub_command(_on_pitch_id(home, 3), _bench_id(home, 2)))
+	_expect(not (over["ok"] as bool) and str(over["error"]).contains("予約を含む"), "交代済みと予約を合わせて上限を超える予約は拒否する")
+	_expect(run.start(), "予約の検査の試合を開始できる: " + run.error)
+	var results: Array[Dictionary] = run.handover_results()
+	_expect(results.size() == 2 and (results[0]["accepted"] as bool) and (results[1]["accepted"] as bool), "開始の後に受理された予約が二件とも試合核へ入る")
+	_expect(results.size() == 2 and (results[0]["id"] as int) == 1 and (results[1]["id"] as int) == 2, "引き渡しの結果は番号で読める")
+	_expect(results.size() == 2 and str(results[0]["label"]) == "メンバー変更", "試合前の交代はメンバー変更として表示される")
+
+
+# {
+#   責務: [_check_tactic_version_in_reservation: 予約した時の戦術の版を予約が持ち、古い版の予約が後の変更を黙って消さないことを検査します]
+#   処理: [1: 同じ版で二件の戦術の予約を受け付ける; 2: 開始の時に一件目が受理され、二件目が版の不一致で理由付きで拒否されることを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [検査用の試合の入力と受付口を作ります]
+# }
+func _check_tactic_version_in_reservation() -> void:
+	var run: CampaignMatchRun = CampaignMatchRun.create(_payload(true), "tactic_version", SEED_TEXT, "home", false)
+	_expect(run.error.is_empty(), "戦術の版の検査の試合を作れる: " + run.error)
+	if not run.error.is_empty():
+		return
+	var first: Dictionary = run.submit({"kind": "TACTIC", "team": "HOME", "payload": {"command": "SET_TACTICS", "fields": {"attack_mentality": 1}}})
+	var second: Dictionary = run.submit({"kind": "TACTIC", "team": "HOME", "payload": {"command": "SET_TACTICS", "fields": {"defensive_line": 1}}})
+	_expect(first["ok"] as bool and second["ok"] as bool, "同じ版の戦術の予約を二件受け付ける")
+	_expect(run.start(), "戦術の版の検査の試合を開始できる: " + run.error)
+	var results: Array[Dictionary] = run.handover_results()
+	_expect(results.size() == 2 and (results[0]["accepted"] as bool), "一件目の戦術は受理される")
+	_expect(results.size() == 2 and not (results[1]["accepted"] as bool) and str(results[1]["reason"]).contains("古い更新"), "二件目は版が古いので黙って消さず、理由付きで拒否される")
+	_expect(results.size() == 2 and (results[1]["id"] as int) == 2, "拒否された予約も番号で読める")
+
+
+# {
+#   責務: [_check_unapplied_reservations_close_at_end: 中断が来ないまま終わる予約を、理由付きの拒否の結果で閉じることを検査します]
+#   処理: [1: 試合を進めてプレー中の局面にする; 2: プレー中の交代を予約して、窓の外で未適用の一覧に残ることを確かめる; 3: 閉じると理由付きの拒否で返り、二度目は空であることを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [検査用の試合の時刻と予約の一覧を変えます]
+# }
+func _check_unapplied_reservations_close_at_end() -> void:
+	var run: CampaignMatchRun = CampaignMatchRun.create(_payload(true), "unapplied", SEED_TEXT, "home", false)
+	_expect(run.error.is_empty() and run.start(), "未適用の検査の試合を開始できる: " + run.error)
+	if not run.error.is_empty():
+		return
+	var steps: int = 0
+	while run.phase() != MatchViewPolicy.PLAYING and run.error.is_empty() and steps < 3000:
+		steps += run.advance_steps(10)
+	_expect(run.phase() == MatchViewPolicy.PLAYING, "プレー中の局面まで進める")
+	var home: TeamState = run.kernel()._state.home
+	var queued: Dictionary = run.submit(_sub_command(_on_pitch_id(home, 1), _bench_id(home, 0)))
+	_expect(queued["ok"] as bool and (queued["applied"] as Array).is_empty(), "プレー中の交代は予約として残り、すぐには入らない")
+	_expect(home.has_meta(SubstitutionGate.RESERVED_KEY), "予約のある側には予約の印が付く")
+	var closed: Array[Dictionary] = run.close_unapplied_reservations()
+	_expect(closed.size() == 1 and not (closed[0]["accepted"] as bool) and str(closed[0]["reason"]).contains("中断"), "中断が来ないまま終わった予約は理由付きで閉じる")
+	_expect(closed.size() == 1 and (closed[0]["id"] as int) == (queued["id"] as int), "閉じた予約は番号で読める")
+	_expect(run.close_unapplied_reservations().is_empty(), "閉じた予約は二度返さない")
+	_expect(not home.has_meta(SubstitutionGate.RESERVED_KEY) and home.substitutions_used == 0, "閉じた予約は試合を変えず、予約の印も外れる")

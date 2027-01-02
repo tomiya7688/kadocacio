@@ -92,9 +92,36 @@ static func _side_of(command: Dictionary) -> String:
 
 # {
 #   責務: [_outcome: 試合核の結果を、予約の結果の共通の形にします]
-#   処理: [1: 種類・チーム・受理の真偽・理由を入れる]
+#   処理: [1: 予約の番号（命令の id）・種類・チーム・受理の真偽・理由を入れる; 2: 表示の名前（交代・戦術・陣形）を入れる]
 #   引数: [kind: 命令の種類; command: 予約の命令; result: 試合核の結果（accepted・reason を含む）]
-#   戻り値: [Dictionary: kind・team・accepted・reason]
+#   戻り値: [Dictionary: id・kind・label・team・accepted・reason]
 # }
 static func _outcome(kind: String, command: Dictionary, result: Dictionary) -> Dictionary:
-	return {"kind": kind, "team": str(command.get("team", "")), "accepted": result.get("accepted", false) as bool, "reason": str(result.get("reason", ""))}
+	return {"id": (command.get("id", 0) as int), "kind": kind, "label": _label_of(kind), "team": str(command.get("team", "")), "accepted": result.get("accepted", false) as bool, "reason": str(result.get("reason", ""))}
+
+
+# {
+#   責務: [rejected: 試合核へ渡さずに予約を拒否した結果を作ります（試合が中断なく終わった予約など）]
+#   処理: [1: 命令の種類・番号・チームを入れる; 2: 受理されなかった結果として理由を入れる]
+#   引数: [command: 予約の命令; reason: 拒否の理由]
+#   戻り値: [Dictionary: id・kind・label・team・accepted（false）・reason]
+# }
+static func rejected(command: Dictionary, reason: String) -> Dictionary:
+	return _outcome(str(command.get("kind", "")), command, {"accepted": false, "reason": reason})
+
+
+# {
+#   責務: [_label_of: 命令の種類の画面の名前を返します]
+#   処理: [1: 交代は「交代」、戦術は「戦術」、陣形は「陣形」、それ以外は空]
+#   引数: [kind: 命令の種類]
+#   戻り値: [String: 表示の名前]
+# }
+static func _label_of(kind: String) -> String:
+	match kind:
+		KIND_SUBSTITUTION:
+			return "交代"
+		KIND_TACTIC:
+			return "戦術"
+		KIND_LINEUP:
+			return "陣形"
+	return ""

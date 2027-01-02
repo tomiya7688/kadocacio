@@ -1,13 +1,15 @@
 # {
 #   責務: [SubstitutionGate: 監督の交代（退く選手と入る選手のID）を、試合が止まっている窓で受け付け、既存の交代の処理（SubstitutionSystem）へ渡して受理か拒否の理由を返します]
-#   フィールド: [AI_OFF_KEY: 監督の試合でAIの交代を動かさないチームのメタ情報の名前（true の時 AI は交代を書きません）; MAX_SUBSTITUTIONS: 1チームの交代の上限; SIDES: 受け付けるチームの側]
-#   補足: [窓は試合前（キックオフの前の案内の間）・ハーフタイムの案内の間・再開待ち（中断）の三つです。試合中・終了後・開始前は拒否します。回数・控え・退場・一度退いた選手の決まりは check で確かめ、GKは既存の処理どおり退く選手の席の役割を控えが引き継ぎます。拒否した時は何も変えません]
+#   フィールド: [AI_OFF_KEY: 監督の試合でAIの交代を動かさないチームのメタ情報の名前（true の時 AI は交代を書きません）; RESERVED_KEY: 監督の交代の予約が今あるチームのメタ情報の名前（true の時 AI の交代の待ちを残します）; UNAVAILABLE_KEY: 控えの記録で怪我・出場停止の理由を入れる項目の名前（空でなければ入れません）; MAX_SUBSTITUTIONS: 1チームの交代の上限; SIDES: 受け付けるチームの側]
+#   補足: [窓は試合前（キックオフの前の案内の間）・ハーフタイムの案内の間・中断（再開待ち）・得点後の案内の間の四つです。試合中・終了後・開始前は拒否します。回数・控え・退場・一度退いた選手の決まりは check で確かめ、GKは既存の処理どおり退く選手の席の役割を控えが引き継ぎます。拒否した時は何も変えません]
 # }
 class_name SubstitutionGate
 extends RefCounted
 
 const SIDES: Array[String] = ["home", "away"]
 const AI_OFF_KEY: String = "ai_substitution_off"
+const RESERVED_KEY: String = "manager_substitution_reserved"
+const UNAVAILABLE_KEY: String = "unavailable_reason"
 const MAX_SUBSTITUTIONS: int = 3
 
 
@@ -38,7 +40,7 @@ static func apply(state: MatchState, started: bool, request: Dictionary, rng: Ob
 
 # {
 #   責務: [check: 交代の指定が既存の決まりに合うかを、窓に関係なく確かめます（予約の検証と実行の前の検査で使います）]
-#   処理: [1: 側とIDの形を確かめる; 2: チームの回数が上限未満か確かめる; 3: 退く選手が場に居て退場していないか確かめる（一度退いた選手は理由を分ける）; 4: 入る選手が控えに居るか確かめる（一度退いた選手は理由を分ける）]
+#   処理: [1: 側とIDの形を確かめる; 2: チームの回数が上限未満か確かめる; 3: 退く選手が場に居て退場していないか確かめる（一度退いた選手は理由を分ける）; 4: 入る選手が控えに居るか確かめる（一度退いた選手は理由を分ける）; 5: 入る選手が怪我・出場停止でないか確かめる]
 #   引数: [state: 試合状態; request: {team_side・out_player_id・in_player_id}]
 #   戻り値: [Dictionary: ok（通ったか）・reason（理由。通った時は空）・team・outgoing（退く選手）・reserve（入る選手の控えの記録）]
 #   副作用: [無し（試合の状態を変えません）]
@@ -66,12 +68,15 @@ static func check(state: MatchState, request: Dictionary) -> Dictionary:
 		if _player_with_id(team.substituted_out, in_id) != null:
 			return _check_reject("一度退いた選手は戻れません: " + in_id)
 		return _check_reject("入る選手が控えに居ません: " + in_id)
+	var unavailable: String = str(reserve.get(UNAVAILABLE_KEY, ""))
+	if not unavailable.is_empty():
+		return _check_reject("怪我・出場停止の選手は入れません: %s（%s）" % [in_id, unavailable])
 	return {"ok": true, "reason": "", "team": team, "outgoing": outgoing, "reserve": reserve}
 
 
 # {
 #   責務: [window_of: 今の試合で交代を受け付ける窓の名前を返します（止まっている時だけ窓が開きます）]
-#   処理: [1: 開始前は空; 2: 終了後は空; 3: キックオフ前の案内の間（時計が0で前半前）は PRE_MATCH; 4: ハーフタイムの案内の間は HALF_TIME; 5: 再開待ち（中断）は STOPPAGE; 6: それ以外は空]
+#   処理: [1: 開始前は空; 2: 終了後は空; 3: キックオフ前の案内の間（時計が0で前半前）は PRE_MATCH; 4: ハーフタイムの案内の間は HALF_TIME; 5: 再開待ち（中断）と得点後の案内の間は STOPPAGE; 6: それ以外は空]
 #   引数: [state: 試合状態; started: 試合が開始済みか]
 #   戻り値: [String: PRE_MATCH・HALF_TIME・STOPPAGE のいずれか。窓が閉じている時は空文字]
 # }
@@ -84,9 +89,21 @@ static func window_of(state: MatchState, started: bool) -> String:
 		return "PRE_MATCH"
 	if state.clock.halftime_done and state.clock.banner == "HALF TIME" and state.clock.banner_timer > 0.0:
 		return "HALF_TIME"
-	if BoundaryRestartSystem.is_waiting(state):
+	if BoundaryRestartSystem.is_waiting(state) or is_goal_banner(state):
 		return "STOPPAGE"
 	return ""
+
+
+# {
+#   責務: [is_goal_banner: 得点後の案内（GOAL）が出ていて、その残り時間があるかを返します（得点後の再開の待ちとして扱うため）]
+#   処理: [1: 試合状態が無ければ偽; 2: 案内の文字が GOAL で始まり残り時間が正なら真]
+#   引数: [state: 試合状態]
+#   戻り値: [bool: 得点後の案内の間なら真]
+# }
+static func is_goal_banner(state: MatchState) -> bool:
+	if state == null:
+		return false
+	return state.clock.banner.begins_with("GOAL") and state.clock.banner_timer > 0.0
 
 
 # {

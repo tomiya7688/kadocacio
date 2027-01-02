@@ -24,7 +24,7 @@ static func _tactic_label(tactic: String) -> String:
 
 # {
 #   責務: [execute_substitution: 控えの一人を、場の選手と入れ替えます]
-#   処理: [1: 交代3回以上・場に居ない・退場済み・控えに居ないなら拒否; 2: 控えの記録を複製して退場する選手の配置と盤面位置を引き継ぎ; 3: 新しい選手を乱数付きで作り同じ番号の席へ入れる; 4: 位置・目標・指示目標を写す; 5: 控えから外し退場済み一覧・回数を更新; 6: ゾーン順位を再割当; 7: 全選手のalertnessから退く選手の項目を取り出し、相手側の選手だけ入る選手へ移す; 8: ボールの保持・最終接触・狙い先を付け替え; 9: 移動の共有キャッシュ（陣形・サポート・プレス順）を空にする; 10: 記録を追加]
+#   処理: [1: 交代3回以上・場に居ない・退場済み・控えに居ないなら拒否; 2: 控えの記録を複製して退場する選手の配置と盤面位置を引き継ぎ; 3: 新しい選手を乱数付きで作り同じ番号の席へ入れる; 4: 位置・目標・指示目標を写す; 5: 控えから外し退場済み一覧・回数を更新; 6: ゾーン順位を再割当; 7: 全選手のalertnessから退く選手の項目を取り出し、相手側の選手だけ入る選手へ移す; 8: ボールの保持・最終接触・狙い先を付け替え; 8b: 再開の投げ手・キッカー（state.restart["taker"]・state.throw_in["thrower"]）が退く選手なら入る選手へ引き継ぐ; 9: 移動の共有キャッシュ（陣形・サポート・プレス順）を空にする; 10: 記録を追加]
 #   引数: [state: 試合状態; team: 交代するチーム; outgoing: 下がる選手; reserve: 控えの記録; rng: 試合乱数]
 #   戻り値: [bool: 交代したらtrue]
 #   副作用: [team.players・bench・substituted_out・substitutions_usedと全選手のalertness、ボール・移動の共有キャッシュ・イベント記録を更新し、新しい選手の初期化で乱数を消費します。選手の識別名は席ごとの名前なので同じです]
@@ -83,6 +83,11 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 		state.ball.last_touch = incoming
 	if state.ball.intended == outgoing:
 		state.ball.intended = incoming
+	# 再開の途中の交代では、投げ手・キッカーが退く選手のまま残らないよう入る選手へ引き継ぎます（再開が無い時は何もしません）。
+	if state.restart.get("taker") == outgoing:
+		state.restart["taker"] = incoming
+	if state.throw_in.get("thrower") == outgoing:
+		state.throw_in["thrower"] = incoming
 	# Pythonと同じく、陣形・サポート・プレス順の共有キャッシュを空にします（#130）。
 	MovementSystem.clear_shared_caches(state)
 	# 交代が成立した再開待ちの間だけ、監督は交代と同時に変えてよい戦術の項目を変えられます。
@@ -93,7 +98,7 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 
 # {
 #   責務: [apply_pending_manager_changes: 両チームの戦術変更と交代の待ちを順に反映します]
-#   処理: [1: 各チームで戦術待ちがあれば適用（最終変更時刻・回数・基本戦術なら個人戦術・戦術係数の保持値を更新し、全選手のai_rethink_timerを0.0へ戻して記録）; 2: 続けて交代待ちがあれば待ちを空にして交代を実行]
+#   処理: [1: 各チームで戦術待ちがあれば適用（最終変更時刻・回数・基本戦術なら個人戦術・戦術係数の保持値を更新し、全選手のai_rethink_timerを0.0へ戻して記録）; 2: 続けて交代待ちがあれば（監督の予約が無いチームだけ）待ちを空にして交代を実行]
 #   引数: [state: 試合状態; trigger: 記録に添える契機の名前; rng: 試合乱数]
 #   戻り値: [void]
 #   副作用: [チームの戦術・待ち・履歴、選手の個人戦術と戦術係数の保持値、名簿、イベント記録を更新します]
@@ -115,7 +120,8 @@ static func apply_pending_manager_changes(state: MatchState, trigger: String, rn
 				player.reset_tactical_cache()
 				player.ai_rethink_timer = 0.0
 			state.events.append("%s戦術 %s→%s（%s）" % [team.choice["short"], _tactic_label(old_tactic), _tactic_label(team.tactic), trigger], state.clock)
-		if team.pending_substitution != null:
+		# 監督の交代の予約があるチームは、AIの交代の待ちを残します（予約は次の窓で先に入り、入った時にAIの待ちは外れます）。
+		if team.pending_substitution != null and not team.has_meta(SubstitutionGate.RESERVED_KEY):
 			var pending: Array = team.pending_substitution as Array
 			team.pending_substitution = null
 			execute_substitution(state, team, pending[0] as PlayerState, pending[1] as Dictionary, rng)
