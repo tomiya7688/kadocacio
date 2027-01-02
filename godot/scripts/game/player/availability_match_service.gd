@@ -35,7 +35,9 @@ func _init(rules: FatigueRules) -> void:
 #   戻り値: [Error: 全て成功ならOK。選手の状態が壊れていれば ERR_INVALID_DATA]
 #   副作用: [work の選手の辞書（availability・fatigue・career）を書き換えます。失敗時は呼び出し側が複製を捨てます]
 # }
-func apply_match(work: CampaignState, competition_id: String, events: Array[Dictionary], yellow_threshold: int = -1) -> Error:
+func apply_match(work: CampaignState, competition_id: String, events: Array[Dictionary], yellow_threshold: int = -1, load_multiplier: float = 1.0) -> Error:
+	if not is_finite(load_multiplier) or load_multiplier < 0.0:
+		return ERR_INVALID_PARAMETER
 	var stamina: Dictionary = {}
 	var cards: Array[Dictionary] = []
 	for event: Dictionary in events:
@@ -62,7 +64,7 @@ func apply_match(work: CampaignState, competition_id: String, events: Array[Dict
 		ids.append(str(key))
 	ids.sort()
 	for player_id: String in ids:
-		var error_value: Error = _apply_appearance(work, player_id, stamina[player_id] as Dictionary)
+		var error_value: Error = _apply_appearance(work, player_id, stamina[player_id] as Dictionary, load_multiplier)
 		if error_value != OK:
 			return error_value
 	return OK
@@ -91,7 +93,7 @@ func _apply_card(work: CampaignState, competition_id: String, card_record: Dicti
 #   引数: [work: 作業用の状態; player_id: 選手ID; metadata: 体力の記録の metadata（distance・stamina_ratio を持つ）]
 #   戻り値: [Error: 成功はOK、壊れた選手の状態は ERR_INVALID_DATA]
 # }
-func _apply_appearance(work: CampaignState, player_id: String, metadata: Dictionary) -> Error:
+func _apply_appearance(work: CampaignState, player_id: String, metadata: Dictionary, load_multiplier: float = 1.0) -> Error:
 	var entry: Dictionary = work.player_campaign_states[player_id] as Dictionary
 	var parsed: Dictionary = PlayerAvailabilityState.read(entry)
 	if not (parsed["ok"] as bool):
@@ -105,11 +107,13 @@ func _apply_appearance(work: CampaignState, player_id: String, metadata: Diction
 	var appeared: bool = (has_minutes and minutes > 0.0) or (not has_minutes and distance > 0.0)
 	if appeared:
 		var ratio: float = JsonValue.number(metadata.get("stamina_ratio", 1.0), 1.0)
-		_fatigue.apply_match_load(availability, distance, ratio, minutes)
+		_fatigue.apply_match_load(availability, distance, ratio, minutes, load_multiplier)
 		availability.last_match_week = work.week_index
 		var load_ratio: float = clampf(distance / _rules.number("full_match_distance"), 0.0, _rules.number("max_distance_ratio"))
 		if has_minutes:
 			load_ratio = clampf(minutes / _rules.number("full_match_minutes"), 0.0, _rules.number("max_distance_ratio"))
+		# 怪我の負荷にも、疲労と同じ倍率を一回だけ掛けます。
+		load_ratio = clampf(load_ratio * maxf(0.0, load_multiplier), 0.0, _rules.number("max_distance_ratio"))
 		_injury.roll(work, player_id, availability, "match", _rules.number("match_base_probability"), load_ratio, AvailabilityService.resistance_of(entry))
 		var career_error: Error = _reset_career(entry, player_id)
 		if career_error != OK:

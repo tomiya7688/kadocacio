@@ -12,6 +12,8 @@ var opponent_strength: float = 1.0
 var campaign_seed: int = 0
 var season: int = 1
 var week_index: int = 0
+# 課題の取得数に掛ける倍率（既定1.0。練習試合の報酬の倍率を入れます）
+var reward_multiplier: float = 1.0
 
 
 # {

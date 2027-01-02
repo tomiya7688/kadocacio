@@ -22,6 +22,134 @@ ver num.num.num
 
 ---
 
+ver 0.7.158
+
+公式戦の無い週に相手を選べる練習試合を追加し、疲労が上限に張り付かないよう回復の決まりを直しました（画面にはまだつないでいません）
+
+追加したファイル
+
+- godot/data/game/practice_match_rules.json
+
+  練習試合の候補・報酬・疲労の係数
+
+- godot/scripts/game/campaign/campaign_standard_phases.gd
+
+  週を進める時の標準の段階の組
+
+- godot/scripts/game/practice/practice_match_history.gd
+
+  最近の練習相手の記録と、同じ相手の繰り返しの逓減
+
+- godot/scripts/game/practice/practice_match_offer.gd
+
+  練習試合の候補1件
+
+- godot/scripts/game/practice/practice_match_pool.gd
+
+  その週の候補の一覧
+
+- godot/scripts/game/practice/practice_match_rules.gd
+
+  練習試合の係数の読み込みと検査
+
+- godot/scripts/game/practice/practice_match_service.gd
+
+  候補の作成・試合の依頼・結果の反映の窓口
+
+- godot/scripts/game/practice/practice_team_strength.gd
+
+  先発の能力と疲労からのチームの強さ
+
+- godot/tests/game/test_fatigue_balance.gd
+
+  疲労が張り付かず落ち着くことの検査
+
+- godot/tests/game/test_practice_balance.gd
+
+  12週の進め方ごとの報酬と疲労の比較
+
+- godot/tests/game/test_practice_match.gd
+
+  練習試合の検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  練習試合、疲労の係数と実測の説明
+
+- doc/Godot配布.md
+
+  版番号
+
+- doc/versions.md
+
+  この版の変更履歴
+
+- doc/クラス一覧.md
+
+  新しいクラスの追加
+
+- godot/data/game/fatigue_rules.json
+
+  試合の疲労・週の回復（比例項を追加）・怪我の確率の係数
+
+- godot/export_presets.cfg
+
+  版番号
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  練習試合の記録の保存と読み直し
+
+- godot/scripts/game/campaign/campaign_service.gd
+
+  練習試合の完了の印を付ける処理
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  練習試合の記録の保存
+
+- godot/scripts/game/campaign/week_state.gd
+
+  今週の練習試合の完了の印
+
+- godot/scripts/game/player/availability_match_service.gd
+
+  練習試合の疲労の倍率の受け取り
+
+- godot/scripts/game/player/fatigue_rules.gd
+
+  比例の回復の係数の読み込み
+
+- godot/scripts/game/player/fatigue_service.gd
+
+  週の回復を「一定＋今の疲労に比例」へ変更
+
+- godot/scripts/game/training/match_task_reward_service.gd
+
+  練習試合の報酬の倍率の受け取り
+
+- godot/scripts/game/training/reward_context.gd
+
+  報酬の倍率の項目
+
+- godot/tests/game/test_match_task_rewards.gd
+
+  報酬の倍率の検査
+
+- godot/tests/game/test_player_availability.gd
+
+  新しい回復の式に合わせた期待値
+
+- scripts/tools/godot_runner.py
+
+  新しい検査の登録
+
+- tests/test_godot_runner.py
+
+  登録の検査
+
 ver 0.7.157
 
 自分のクラブを作って最下位の階層から始める仕組みと、作成画面を追加しました（メニューにはまだ載せていません）

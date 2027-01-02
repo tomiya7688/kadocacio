@@ -1,12 +1,14 @@
 # {
 #   責務: [WeekState: キャンペーンの1週の進行状態（公式戦・練習試合・完了の有無・特訓と休養の選手・通知）を保持します。更新はCampaignServiceを通します]
-#   フィールド: [official_fixture_id: この週の公式戦ID（無ければ空）; practice_fixture_id: この週の練習試合ID（無ければ空）; match_completed: この週の試合が完了したか; trained_player_ids: 今週特訓した選手IDの一覧; rested_player_ids: 今週休養した選手IDの一覧; pending_notifications: 利用者へ示す未読の通知の辞書の配列]
+#   フィールド: [official_fixture_id: この週の公式戦ID（無ければ空）; practice_fixture_id: この週の練習試合ID（無ければ空）; practice_offer: 今週選んだ練習試合の候補の辞書（無ければ空。#168）; match_completed: この週の試合が完了したか; trained_player_ids: 今週特訓した選手IDの一覧; rested_player_ids: 今週休養した選手IDの一覧; pending_notifications: 利用者へ示す未読の通知の辞書の配列]
 # }
 class_name WeekState
 extends RefCounted
 
 var official_fixture_id: String = ""
 var practice_fixture_id: String = ""
+# 今週選んだ練習試合の候補（辞書。無ければ空）。練習試合の反映で使います。
+var practice_offer: Dictionary = {}
 var match_completed: bool = false
 # 今週、自クラブの公式戦を消化した大会IDの一覧（週の終わりの出場停止の消化に使う）
 var played_competition_ids: Array[String] = []
@@ -25,6 +27,7 @@ func copy() -> WeekState:
 	var result: WeekState = WeekState.new()
 	result.official_fixture_id = official_fixture_id
 	result.practice_fixture_id = practice_fixture_id
+	result.practice_offer = practice_offer.duplicate(true)
 	result.match_completed = match_completed
 	# 配列は型付きのまま一件ずつ写し、元の配列と参照を共有しないようにします。
 	for competition_id: String in played_competition_ids:

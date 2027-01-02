@@ -343,9 +343,9 @@ func _check_week_flow(rules: FatigueRules) -> void:
 	campaign.advance_week(reversed)
 	_expect(original_saved == TrainingService.canonical_text(CampaignSaveCodec.encode(reversed)), "選手の入れる順を変えても結果が同じ")
 	var recovered: float = _availability_of(original, "p_a").fatigue
-	_expect(is_equal_approx(recovered, maxf(0.0, 33.333 - rules.number("weekly_recovery"))), "1週の回復は1回だけ効く: %.3f" % recovered)
+	_expect(absf(recovered - maxf(0.0, 33.333 - rules.number("weekly_recovery") - rules.number("weekly_recovery_ratio") * 33.333)) < 0.01, "1週の回復は1回だけ効く: %.3f" % recovered)
 	var rested_value: float = _availability_of(original, "p_b").fatigue
-	_expect(is_equal_approx(rested_value, maxf(0.0, 20.0 - rules.number("weekly_recovery") - rules.number("rest_bonus"))), "休養の選手は上乗せの回復を得る: %.3f" % rested_value)
+	_expect(absf(rested_value - maxf(0.0, 20.0 - rules.number("weekly_recovery") - rules.number("weekly_recovery_ratio") * 20.0 - rules.number("rest_bonus"))) < 0.01, "休養の選手は上乗せの回復を得る: %.3f" % rested_value)
 	var second: CampaignAdvanceResult = campaign.advance_week(original)
 	_expect(second.ok and _availability_of(original, "p_a").fatigue >= 0.0, "2週目も進み疲労は0未満にならない")
 
@@ -388,7 +388,7 @@ func _check_old_save(rules: FatigueRules) -> void:
 	_expect(result.ok, "古い保存の状態で週を進められる")
 	var entry: Dictionary = state.player_campaign_states["p_old"] as Dictionary
 	_expect(entry.has(PlayerAvailabilityState.DICTIONARY_KEY), "週の進行の後に availability が書き込まれる")
-	_expect(is_equal_approx(JsonValue.number(entry["fatigue"], -1.0), 0.0), "7の疲労は1週の回復で0になる")
+	_expect(absf(JsonValue.number(entry["fatigue"], -1.0) - maxf(0.0, 7.0 - rules.number("weekly_recovery") - rules.number("weekly_recovery_ratio") * 7.0)) < 0.01, "7の疲労は1週の回復の式どおりに下がる")
 
 
 # {
