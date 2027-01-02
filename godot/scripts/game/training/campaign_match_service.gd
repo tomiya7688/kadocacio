@@ -1,7 +1,7 @@
 # {
 #   責務: [CampaignMatchService: リーグで消化済みの公式戦の結果と試合の記録を、キャンペーンの試合の完了・課題の報酬・受け取り済みの印へ一度だけ反映する窓口です]
 #   フィールド: [_campaign: 試合の完了を記録する週の進行サービス; _rewards: 課題の報酬を作って在庫へ加えるサービス]
-#   補足: [順番は固定です: リーグで消化（played）→ この窓口で記録 → CampaignService.advance_week。リーグで未消化の試合は記録しません。状態は作業用の複製で変えて、全て成功した時だけ戻します]
+#   補足: [順番は固定です: リーグで消化（played）→ この窓口で記録（試合の完了→課題の報酬→クラブの経営→選手の稼働→連携→今季の出場時間・得点→今週の大会の消化→受け取り済みの印）→ CampaignService.advance_week。リーグで未消化の試合は記録しません。状態は作業用の複製で変えて、全て成功した時だけ戻します。結果にIDが揃っている時だけ、リーグの試合との一致を確かめます]
 # }
 class_name CampaignMatchService
 extends RefCounted
@@ -31,11 +31,11 @@ func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availabil
 
 # {
 #   責務: [record_official_match: 消化済みの公式戦の結果と試合の記録から課題の報酬を作り、キャンペーンへ同じ試合で一度だけ反映します]
-#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 稼働の反映（疲労・怪我・出場停止）を行う（窓口がある時）; 7: 連携の反映（クラブの連携と選手の戦術の慣れ、出場の区間から）を行う（窓口がある時）; 8: 今週消化した大会と受け取り済みの試合IDを入れる; 9: 全て成功した時だけ元の状態へ写す]
+#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 3.5: 結果に試合IDと両チームのIDがあれば、リーグの試合と一致するか確かめる（一致しなければ何も変えない）; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 稼働の反映（疲労・怪我・出場停止）を行う（窓口がある時）; 7: 連携の反映（クラブの連携と選手の戦術の慣れ、出場の区間から）を行う（窓口がある時）; 8: 今週消化した大会と受け取り済みの試合IDを入れる; 9: 全て成功した時だけ元の状態へ写す]
 #   引数: [state: キャンペーンの状態; league: リーグ状態（消化の有無を読む）; fixture_id: 公式戦のID; result: 試合の結果の辞書（match_actionsを持つこと）; own_strength: 自クラブの強さ; opponent_strength: 相手の強さ]
 #   戻り値: [Dictionary: ok（成功の真偽）・error（失敗の理由。成功時は空）・token_count（取得した課題の数）]
 #   副作用: [成功した時だけ state の試合の完了・課題の在庫と由来・受け取り済みの試合IDを変えます。失敗した時は何も変えません]
-#   エラー: [リーグで未消化の試合; 受け取り済みの試合; 試合の記録が無い結果; 今週の公式戦ではない試合（CampaignService.mark_match_completedの拒否）]
+#   エラー: [リーグで未消化の試合; 受け取り済みの試合; 試合の記録が無い結果; 結果の試合IDか両チームIDがリーグの試合と違う結果; 今週の公式戦ではない試合（CampaignService.mark_match_completedの拒否）]
 # }
 func record_official_match(state: CampaignState, league: LeagueSeasonState, fixture_id: String, result: Dictionary, own_strength: float, opponent_strength: float) -> Dictionary:
 	if fixture_id.is_empty() or league == null:
@@ -47,6 +47,11 @@ func record_official_match(state: CampaignState, league: LeagueSeasonState, fixt
 		return _failure("同じ試合の報酬は受け取り済みです: " + fixture_id)
 	if not result.get(MATCH_ACTIONS_KEY) is Array:
 		return _failure("試合の記録（match_actions）が無い結果では報酬を作れません: " + fixture_id)
+	# 結果に試合IDと両チームのIDがあれば、リーグの試合と一致するか確かめます（別の試合の結果は記録しません）。無い結果は従来どおり通します。
+	if result.has("fixture_id") and result.has("home_id") and result.has("away_id"):
+		var result_matches: bool = str(result["fixture_id"]) == fixture_id and str(result["home_id"]) == str(fixture.get("home_id", "")) and str(result["away_id"]) == str(fixture.get("away_id", ""))
+		if not result_matches:
+			return _failure("結果の試合がリーグの試合と一致しません: " + fixture_id)
 	# 途中で失敗しても元の状態を変えないよう、作業用の複製で全ての処理を行います。
 	var work: CampaignState = state.copy()
 	var completed: Error = _campaign.mark_match_completed(work, fixture_id)

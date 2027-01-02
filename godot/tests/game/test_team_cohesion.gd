@@ -47,6 +47,7 @@ func _run() -> void:
 		_service = CohesionService.new(_rules)
 		_check_factor_curve()
 		_check_judgement_apply()
+		_check_substitution_judgement_ids()
 		_check_pass_receiver_choice()
 		_check_bench_and_tables()
 		_check_review_fixes()
@@ -98,6 +99,58 @@ func _check_judgement_apply() -> void:
 	_expect(JudgementMultipliers.apply(0.37, 1.0) == 0.37 and JudgementMultipliers.apply(-0.81, 1.0) == -0.81, "係数1.0は評価を変えない")
 	_expect(is_equal_approx(JudgementMultipliers.apply(2.0, 1.1), 2.2), "正の評価は係数を掛ける")
 	_expect(JudgementMultipliers.apply(-2.0, 1.1) > -2.0 and is_equal_approx(JudgementMultipliers.apply(-2.0, 1.1), -2.0 / 1.1), "負の評価は係数で割り、係数が大きいほど良くなる")
+
+
+# {
+#   責務: [_check_substitution_judgement_ids: 同じ試合で控えの三人を前から順に入れても、それぞれ自分の選手IDを判断の表の鍵として持つことを確かめます]
+#   処理: [1: 先発11人と控え3人の入力を作り、判断の係数を付ける; 2: 控えの先頭を三回入れ替える; 3: 入った選手の選手IDが控えの並びの順（sub_a・sub_b・sub_c）と一致することを見る]
+#   引数: []
+#   戻り値: [void: 検査の結果を数えます]
+# }
+func _check_substitution_judgement_ids() -> void:
+	var starters: Array = []
+	var starter_ids: Array = []
+	for index: int in 11:
+		starters.append(_sub_record(index + 1, 11 if index == 0 else 5))
+		starter_ids.append("start_%02d" % index)
+	var bench: Array = []
+	var bench_ids: Array = ["sub_a", "sub_b", "sub_c"]
+	for index: int in bench_ids.size():
+		bench.append(_sub_record(12 + index, 0))
+	var choice: Dictionary = {"short": "SUB", "tactic": "BALANCE", "tactical_discipline": 0.5, "starters": starters, "bench": bench,
+		"player_ids": {"starters": starter_ids, "bench": bench_ids}, "judgement_multipliers": {"support_move": {starter_ids[0]: 1.0}}}
+	var away: Dictionary = choice.duplicate(true)
+	away.erase("player_ids")
+	away.erase("judgement_multipliers")
+	var state: MatchState = MatchState.new()
+	state.home = TeamState.new(choice, "HOME", 1, ObservedMatchRandom.new("7001"))
+	state.away = TeamState.new(away, "AWAY", -1, ObservedMatchRandom.new("7002"))
+	var rng: ObservedMatchRandom = ObservedMatchRandom.new("7003")
+	for index: int in bench_ids.size():
+		var outgoing: PlayerState = state.home.players[index + 1] as PlayerState
+		var seat: int = state.home.players.find(outgoing)
+		var done: bool = SubstitutionSystem.execute_substitution(state, state.home, outgoing, state.home.bench[0] as Dictionary, rng)
+		_expect(done, "控えの%d人目を入れられる" % (index + 1))
+		var incoming: PlayerState = state.home.players[seat] as PlayerState
+		var bound: String = str(incoming.get_meta(JudgementTable.PLAYER_META_KEY, ""))
+		var expected: String = str(bench_ids[index])
+		_expect(bound == expected, "交代%d人目の選手は自分の選手IDを持つ（期待 %s、実際 %s）" % [index + 1, expected, bound])
+
+
+# {
+#   責務: [_sub_record: 交代の検査用に一人分の選手レコードを作ります]
+#   処理: [1: 背番号と配置Yから名前と配置を入れる; 2: 配置Yが0なら控えとして扱う]
+#   引数: [number: 背番号; position_y: 配置Y]
+#   戻り値: [Dictionary: TeamPayloadDecoder.decode_recordの入力]
+# }
+func _sub_record(number: int, position_y: int) -> Dictionary:
+	var raw: Dictionary = {"Name": "SUB-%02d" % number, "JerseyNumber": number, "PositionX": (number % 7) * 3 + 1, "PositionY": position_y}
+	var slot: Array = ["SUB", 0.0, 0.0]
+	if position_y == 11:
+		slot = ["GK", 0.055, 0.5]
+	elif position_y > 0:
+		slot = ["DF", 0.5, 0.5]
+	return {"name": "SUB-%02d" % number, "number": number, "slot": slot, "raw": raw}
 
 
 # {

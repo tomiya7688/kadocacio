@@ -70,6 +70,7 @@ func _run() -> void:
 	_check_saved_links_are_checked()
 	_check_resolution_order()
 	_check_season_record_and_performance()
+	_check_season_record_team_and_minutes()
 	_check_over_budget_start()
 	_check_starting_payroll_fits()
 	_check_pool_and_saves()
@@ -580,10 +581,10 @@ func _check_season_record_and_performance() -> void:
 	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 20)
 	var own_id: String = _own_starter_ids(state)[0]
 	var events: Array[Dictionary] = [
-		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0, "minutes": 90.0}},
-		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0, "minutes": 45.0}},
-		{"event_type": "goal", "player_id": own_id, "metadata": {}},
-		{"event_type": "goal", "player_id": own_id, "metadata": {}},
+		{"event_type": "stamina", "player_id": own_id, "team_id": CLUB_ID, "metadata": {"distance": 1.0, "minutes": 90.0}},
+		{"event_type": "stamina", "player_id": own_id, "team_id": CLUB_ID, "metadata": {"distance": 1.0, "minutes": 45.0}},
+		{"event_type": "goal", "player_id": own_id, "team_id": CLUB_ID, "metadata": {}},
+		{"event_type": "goal", "player_id": own_id, "team_id": CLUB_ID, "metadata": {}},
 		{"event_type": "stamina", "player_id": "not-ours", "metadata": {"distance": 1.0}},
 	]
 	_expect(PlayerSeasonRecord.apply_match(state, events) == OK, "試合の出来事を今季の記録へ積める")
@@ -605,6 +606,31 @@ func _check_season_record_and_performance() -> void:
 	var expected: float = TransferPricing.performance_multiplier(_rules, record)
 	_expect(_near(TransferRules._to_float((_market(state).records[own_id] as Dictionary)["performance"]), expected), "季の終わりに倍率が今季の記録から更新される")
 	_expect(_suggested(state, own_id) < before, "倍率が1.0より低い選手は提示年俸が下がる")
+
+
+# {
+#   責務: [_check_season_record_team_and_minutes: 季の記録が自クラブの出来事だけを数え、0分を出場にせず、分数を丸めずに積むことを確かめます]
+#   処理: [1: 相手チームの同じ選手IDの出来事と0分の出場は数えない; 2: 分数を2試合に分けて積み、丸めずに合計する]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_season_record_team_and_minutes() -> void:
+	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 21)
+	var own_id: String = _own_starter_ids(state)[0]
+	var opponent_events: Array[Dictionary] = [
+		{"event_type": "stamina", "player_id": own_id, "team_id": CLUB_ID, "metadata": {"distance": 1.0, "minutes": 0.0}},
+		{"event_type": "goal", "player_id": own_id, "team_id": RIVAL_ID, "metadata": {}},
+		{"event_type": "stamina", "player_id": own_id, "team_id": RIVAL_ID, "metadata": {"distance": 1.0, "minutes": 90.0}},
+	]
+	_expect(PlayerSeasonRecord.apply_match(state, opponent_events) == OK, "相手と0分の出来事を記録へ積める")
+	var entry: Dictionary = state.player_campaign_states[own_id] as Dictionary
+	var record: Dictionary = PlayerSeasonRecord.of(entry, 1)
+	_expect(record.is_empty() or ((record["appearances"] as int) == 0 and (record["goals"] as int) == 0 and not (record["has_minutes"] as bool)), "相手チームの同じ選手IDと0分の出場は数えない")
+	var first: Array[Dictionary] = [{"event_type": "stamina", "player_id": own_id, "team_id": CLUB_ID, "metadata": {"distance": 1.0, "minutes": 44.4}}]
+	var second: Array[Dictionary] = [{"event_type": "stamina", "player_id": own_id, "team_id": CLUB_ID, "metadata": {"distance": 1.0, "minutes": 0.3}}]
+	_expect(PlayerSeasonRecord.apply_match(state, first) == OK and PlayerSeasonRecord.apply_match(state, second) == OK, "2試合の分数を積める")
+	var total: Dictionary = PlayerSeasonRecord.of(state.player_campaign_states[own_id] as Dictionary, 1)
+	_expect(_near(total["minutes"] as float, 44.7) and (total["appearances"] as int) == 2, "分数は丸めずに実数で積む（1試合ごとの丸めなら44になる）")
 
 
 # {

@@ -6,6 +6,8 @@ extends RefCounted
 #   責務: [BASE_TACTICS: 戦術ごとの陣形・守備・判断の係数表を保持します]
 #   補足: [Pythonのscripts/core/settings.pyのTACTICSのうち、基本の五戦術と同じ数値です。NO_INSTRUCTIONとRANDOMの表はtactical_settingsから参照されない（基本戦術以外は選手個人の戦術かBALANCEを使う）ため移していません。labelは日本語の表示名です]
 # }
+# 控えの記録に付ける判断の選手IDの名前（交代で入る選手の係数を引く鍵）。
+const BENCH_ID_KEY: String = "judgement_player_id"
 const BASE_TACTIC_KEYS: Array[String] = ["ULTRA_ATTACK", "ATTACK", "BALANCE", "DEFEND", "ULTRA_DEFEND"]
 const BASE_TACTICS: Dictionary = {
 	"ULTRA_ATTACK": {"label": "超攻撃的", "speed": 1.08, "press": 1.38, "width": 1.10, "retreat": 0.70, "push": 1.00, "press_trigger": 1.00,
@@ -68,16 +70,15 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 
 
 # {
-#   責務: [bind_judgement_id: 交代で入る選手に、控えの選手IDを判断の表の鍵として付けます]
-#   処理: [1: 判断の表が無いチームなら何もしない; 2: 控えの並びの番号の選手IDを選手に付ける]
-#   引数: [team: 交代するチーム; player: 入る選手; bench_index: 控えの並びの番号]
+#   責務: [bind_judgement_id: 交代で入る選手に、控えの記録に付いた選手IDを判断の表の鍵として付けます]
+#   処理: [1: 控えの記録に判断の選手IDが無ければ何もしない（判断の表が無いチーム）; 2: 記録の選手IDを選手に付ける。並びの番号は使わない（交代で控えが詰まっても他の選手の係数を引かない）]
+#   引数: [player: 入る選手; reserve: 入る控えの記録（reset_roster で選手IDを付けたもの）]
 #   戻り値: [void: 返り値はありません]
 #   副作用: [選手のメタ情報を書き換えます（試合の保存項目は変わりません）]
 # }
-static func bind_judgement_id(team: TeamState, player: PlayerState, bench_index: int) -> void:
-	var bench_ids: Array = team._player_id_list("bench")
-	if bench_index < bench_ids.size():
-		JudgementTable.bind_player(player, str(bench_ids[bench_index]))
+static func bind_judgement_id(player: PlayerState, reserve: Dictionary) -> void:
+	if reserve.has(BENCH_ID_KEY):
+		JudgementTable.bind_player(player, str(reserve[BENCH_ID_KEY]))
 
 
 # {
@@ -97,6 +98,10 @@ func _player_id_list(group: String) -> Array:
 func reset_roster(rng: ObservedMatchRandom) -> void:
 	players.clear()
 	bench = (choice.get("bench", []) as Array).duplicate(true)
+	# 控えの記録に判断の選手IDを付けます（並びの番号ではなく記録自体が持つので、交代で控えが減っても取り違えません）。
+	var bench_ids: Array = _player_id_list("bench")
+	for index: int in mini(bench_ids.size(), bench.size()):
+		(bench[index] as Dictionary)[BENCH_ID_KEY] = str(bench_ids[index])
 	for index: int in definitions.size():
 		var player: PlayerState = PlayerState.new(definitions[index], side, index, direction, rng, tactic)
 		# 生成直後に、所属チームの会場役割を選手の身体状態へ写します（Pythonのplayer.venue_role = team.venue_roleと同じ）。

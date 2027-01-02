@@ -714,7 +714,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - `contracts`: 選手ID → `PlayerContract`（`player_id`、`club_id`、`salary`、`start_season`、`end_season`、`status`）。
 - `records`: 選手ID → 選手の記録（能力・伸びしろ・倍率・先発の印）。契約と記録は一対一で、読込時に確かめます。
 - `pending_offers`、`settled_offers`。
-- 選手の状態（`player_campaign_states`）の中に `season_record`（`{season, appearances, goals, minutes}`。`minutes` は体力の出来事の分数があった時だけ持ちます）を持ちます（`PlayerSeasonRecord`）。公式戦の記録の反映で1試合1回だけ増えます（`CampaignMatchService.record_official_match` の差し込み）。
+- 選手の状態（`player_campaign_states`）の中に `season_record`（`{season, appearances, goals, minutes}`。`minutes` は体力の出来事の分数があった時だけ持ち、実数で積みます）を持ちます（`PlayerSeasonRecord`）。公式戦の記録の反映で1試合1回だけ増えます（`CampaignMatchService.record_official_match` の差し込み）。
 
 古い保存（キーが無い）はそのまま読めます。版が合わない市場や、契約と記録が対応しない保存は読込を拒否します。保存の前後で内容は同じです（JSONの読込で実数になる数値は値として同じです）。
 
@@ -724,7 +724,11 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 契約が成立したら `_on_contract_signed` が `PlayerTacticalFamiliarity.register(…, true)`（新加入）を呼びます。自由契約の獲得と、既契約の受諾の両方で呼ばれます。
 - 退団（解雇・締めで切れて自由契約へ戻す時）は `_forget_cohesion` で、選手の慣れの項目を外し、その選手を含むクラブの連携の組の値（`pair_values`）も外します。戻ってきた選手は新加入として数え直します。組の値は残りの選手の組だけが残ります。
 - 選手IDは、キャンペーンの一意のID（`クラブID/元のID`、区切りは `/`）で統一します。連携の組・`judgement_input`・試合の記録・疲労・成長・特訓・移籍が同じIDを使います。試合へ渡すチームデータは `TransferPlayerIds.scope_choice` で付け直してから作ります。
-- 公式戦の反映の順番（`CampaignMatchService.record_official_match`、作業用の複製の中）: 報酬 → 稼働（疲労・怪我・出場停止、`availability`）→ 支持率と収入（`club`）→ 連携と戦術の慣れ（`cohesion`）→ 今季の出場時間・出場数・得点（`PlayerSeasonRecord`）→ 完了の印。どれか一つでも失敗すると、複製を捨てて元の状態のままにします。
+- 公式戦の反映の順番（`CampaignMatchService.record_official_match`、作業用の複製の中）: 試合の完了の記録 → 報酬（課題の在庫） → 支持率と収入（`club`） → 稼働（疲労・怪我・出場停止、`availability`） → 連携と戦術の慣れ（`cohesion`） → 今季の出場時間・出場数・得点（`PlayerSeasonRecord`） → 今週の大会の消化 → 受け取り済みの印。どれか一つでも失敗すると、複製を捨てて元の状態のままにします。
+- 記録の前の確認: 結果に `fixture_id`・`home_id`・`away_id` が揃っている時だけ、リーグの試合（ID・両チーム）と一致するかを確かめます。違えば何も変えずに失敗します。揃っていない結果は従来どおり通します。
+- 自クラブの出来事だけを使います（稼働・出場時間・得点・連携）。相手チームが同じ選手IDを持っていても数えません（`team_id` が自クラブのIDと一致する出来事だけ）。
+- 出場時間は丸めずに実数で積みます。分数が0の体力の出来事は出場に数えません（疲労・直近の出場・出場数のどれも増やさない）。
+- 刻み上限で終わった試合（`finish_reason` が `step_limit`）の分数は、試合の時計（`game_time`）で止めた時点までの経過です。時計は `match_seconds` で止まり、ロスタイムは無いため、時計の分数を超えません（試験: `test_campaign_flow.gd` の `_check_cut_match_clock`）。
 - 通しの試験（`godot/tests/game/test_campaign_flow.gd`、`KADOCALCIO_CAMPAIGN_FLOW_TESTS:`、`run_campaign_flow_checks`）は、新しいキャンペーン → 実際のチーム2つの登録 → 記録つきの公式戦 → 特訓 → 自由契約の獲得と保留のオファー → 週の進行 → 保存と読み直し → 次の試合のチームデータ（能力・疲労・連携の係数・獲得した選手）を通し、同じ種で2回行って同じ結果になることを確かめます。
 
 ### 試験
@@ -790,7 +794,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 係数の幅の外・未知の名前・数でない値・形の違い・選手IDの数の不一致は、試合の開始時に拒否します（試合の入力の検査）。
 - 表は試合の開始時に一度だけ作り、選手の辞書（メタ情報）に選手IDを付けます。試合中は表を引くだけで、入力は読み直しません。
 - 試合側の掛け方: `PassDecisionSystem`（候補ごとの受け手の評価）・`OffBallSystem`（動く選手の評価）・`DefensiveActionSystem`（カバーの評価）で、係数が 1 でない時だけ掛けます。能力値は変わりません。
-- 交代で入った選手は、控えの並びの番号の選手IDを付けます（`TeamState.bind_judgement_id`）。
+- 交代で入った選手は、控えの記録に付けた選手ID（`reset_roster` が `judgement_player_id` として控えの記録ごとに付けたもの）を引き継ぎます（`TeamState.bind_judgement_id`）。控えの並びの番号では引かないため、交代で控えが詰まっても他の選手の係数を引きません。
 - 出場の区間: `MatchActionRecorder` が先発（入った時刻 0）・交代（`record_substitution`）・退場（赤）を記録し、`stamina` の metadata に `entry`・`exit`・`minutes`・`role`・`zone`・`tactic` を入れます。出来事の上限を超えても、出場の記録・得点・カードは残します（`MatchActionLog.KEPT_KINDS`）。
 - 出場の分数は疲労にも使います。`last_match_minutes` を選手の稼働の状態へ保存します。分数の項目がある記録は分数だけで判断し（0分なら出場していない）、項目が無い古い記録だけ走行距離で代用します。
 

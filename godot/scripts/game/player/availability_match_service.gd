@@ -30,7 +30,7 @@ func _init(rules: FatigueRules) -> void:
 
 # {
 #   責務: [apply_match: 一試合の出来事を、作業用の状態の選手へ反映します]
-#   処理: [1: 出来事を登録選手だけに絞って、カードの一覧と選手ごとの体力の記録を集める; 2: カードを発生順に出場停止へ反映する; 3: 体力の記録がある選手を選手IDの昇順に、出場の反映（疲労・直近の出場・怪我の判定・活動の空白）を行う]
+#   処理: [1: 出来事を登録選手かつ自クラブの出来事だけに絞って、カードの一覧と選手ごとの体力の記録を集める; 2: カードを発生順に出場停止へ反映する; 3: 体力の記録がある選手を選手IDの昇順に、出場の反映（疲労・直近の出場・怪我の判定・活動の空白）を行う]
 #   引数: [work: 作業用の複製のキャンペーンの状態（書き換える）; competition_id: 大会ID（カードの規則と出場停止に使う）; events: 試合の記録の出来事（match_actions の辞書）]
 #   戻り値: [Error: 全て成功ならOK。選手の状態が壊れていれば ERR_INVALID_DATA]
 #   副作用: [work の選手の辞書（availability・fatigue・career）を書き換えます。失敗時は呼び出し側が複製を捨てます]
@@ -41,6 +41,9 @@ func apply_match(work: CampaignState, competition_id: String, events: Array[Dict
 	for event: Dictionary in events:
 		var player_id: String = str(event.get("player_id", ""))
 		if player_id.is_empty() or not work.player_campaign_states.has(player_id):
+			continue
+		# 自クラブの出来事だけを使います（相手チームが同じ選手IDを持っていても数えない）。
+		if str(event.get("team_id", "")) != work.club_id:
 			continue
 		var metadata: Variant = event.get("metadata", {})
 		if not metadata is Dictionary:

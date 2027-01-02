@@ -45,9 +45,35 @@ func _run() -> void:
 		var first_run: String = _flow(teams, env)
 		var second_run: String = _flow(teams, env)
 		_expect(first_run != "", "流れを最後まで行える")
+		_check_cut_match_clock(teams)
 		_expect(first_run == second_run, "同じ種なら保存と次の試合のチームデータが同じになる")
 	print("KADOCALCIO_CAMPAIGN_FLOW_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
+
+
+# {
+#   責務: [_check_cut_match_clock: 刻み上限で終わった試合の出場時間が試合の時計と合い、時計を超えないことを確かめます]
+#   処理: [1: 刻み上限の試合を一試合行い、終了していないことを見る; 2: 自チームの体力の出来事の分数が時計の分数を超えないことを見る; 3: 最も長く出た選手の分数が時計の分数と一致することを見る]
+#   引数: [teams: 配布版のチームの一覧]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_cut_match_clock(teams: Array) -> void:
+	var home: Dictionary = teams[0] as Dictionary
+	var away: Dictionary = teams[1] as Dictionary
+	var home_id: String = str(home.get("id", ""))
+	var fixture: Dictionary = {"id": "fx_cut", "year": 1, "day": 1, "home_id": home_id, "away_id": str(away.get("id", "")), "played": false}
+	var result: Dictionary = LeagueMatchSimulator.play_match(fixture, home, away, 3000, 1.0, Callable(), true)
+	_expect(not (result["fulltime"] as bool), "刻み上限の試合は終了していない")
+	var game_minutes: float = (result["game_time"] as float) / 60.0
+	var longest: float = 0.0
+	for event: Variant in result.get("match_actions", []) as Array:
+		var item: Dictionary = event as Dictionary
+		if str(item.get("event_type", "")) != "stamina" or str(item.get("team_id", "")) != home_id:
+			continue
+		var minutes: float = ((item.get("metadata") as Dictionary).get("minutes", 0.0)) as float
+		_expect(minutes <= game_minutes + 0.000001, "出場時間は試合の時計を超えない: %f > %f" % [minutes, game_minutes])
+		longest = maxf(longest, minutes)
+	_expect(absf(longest - game_minutes) < 0.01, "時計で最後まで出た選手の出場時間は試合の時計と一致する: %f と %f" % [longest, game_minutes])
 
 
 # {
