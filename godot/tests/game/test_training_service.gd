@@ -53,6 +53,8 @@ func _run() -> void:
 		_check_flow(teams[0] as Dictionary)
 		_check_custom_rules(teams[0] as Dictionary)
 		_check_review_fixes(teams[0] as Dictionary)
+		_check_match_team_shape(teams[0] as Dictionary)
+		_check_type_commit_path(teams[0] as Dictionary)
 	print("KADOCALCIO_TRAINING_SERVICE_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -280,6 +282,77 @@ func _check_review_fixes(choice: Dictionary) -> void:
 	var over: String = CUSTOM_TEXT.replace("{\"ストライカー\":0.5}", "{\"ストライカー\":0.6,\"アタッカー\":0.6}")
 	var over_result: Dictionary = TrainingRecipeCatalog.parse(over, tasks)
 	_expect(not (over_result["ok"] as bool) and str(over_result["error"]).contains("合計"), "型の確率の合計が1を超えるレシピを拒否する")
+
+
+# {
+#   責務: [_match_raw: チームデータの中の選手IDの記録から、正準名の生の値を読みます（試験用）]
+#   処理: [1: 先発と控えの記録を順に見る; 2: 選手IDが一致する記録の正準名の値を返す]
+#   引数: [team: チームデータ; pid: 選手ID; key: 正準名の能力キー]
+#   戻り値: [Variant: 生の値（見つからなければ null）]
+# }
+func _match_raw(team: Dictionary, pid: String, key: String) -> Variant:
+	for list_key: String in ["starters", "bench"]:
+		for record: Variant in team.get(list_key, []) as Array:
+			var raw: Dictionary = (record as Dictionary).get("raw", {}) as Dictionary
+			var canonical: Dictionary = TeamPayloadDecoder.canonical_keys(raw, true)
+			if str(canonical.get("ID", "")) == pid:
+				return canonical.get(key)
+	return null
+
+
+# {
+#   責務: [_check_match_team_shape: 状態の形が不正な選手は試合へ0を渡さず元のチームデータの値で渡すことを確かめます]
+#   処理: [1: 能力の一つを文字列にした選手の状態を作る; 2: 試合用のチームを作り、その選手の値が元のチームデータと同じか確かめる]
+#   引数: [choice: 配布版のチームの選択データ]
+#   戻り値: [void: 条件を _expect で記録します]
+# }
+func _check_match_team_shape(choice: Dictionary) -> void:
+	var campaign: CampaignService = _campaign()
+	var service: TrainingService = TrainingService.new(campaign, _recipes(_tasks()))
+	var state: CampaignState = _state(campaign, choice, service)
+	var pid: String = _player_ids(choice)[0]
+	((state.player_campaign_states[pid] as Dictionary)["stats"] as Dictionary)["Mental"] = "abc"
+	var original: Variant = _match_raw(choice, pid, "Mental")
+	var built: Dictionary = service.build_match_team(state, choice)
+	var same_value: bool = str(_match_raw(built, pid, "Mental")) == str(original)
+	_expect(original != null and same_value, "能力が数でない選手は元のチームデータの値で試合へ渡す（0を渡さない）")
+
+
+# {
+#   責務: [_check_type_commit_path: 確定の経路でも型の抽選が乱数1回の累積で決まることを確かめます]
+#   処理: [1: 型の抽選が二つあるレシピを作る; 2: 種を変えて30回確定し、各回の型が「乱数を1回引いて累積で選んだ型」と一致するか確かめる]
+#   引数: [choice: 配布版のチームの選択データ]
+#   戻り値: [void: 条件を _expect で記録します]
+# }
+func _check_type_commit_path(choice: Dictionary) -> void:
+	var tasks: TrainingTaskCatalog = _tasks()
+	var shift_text: String = CUSTOM_TEXT.replace("\"recipes\":[", "\"recipes\":[{\"id\":\"shift\",\"requires\":[\"tackling_dispossess\",\"aerial_header\",\"defending_interception\"],\"stat_deltas\":{\"Mental\":1},\"type_shift\":{\"アタッカー\":0.3,\"ストライカー\":0.3}},")
+	var loaded: Dictionary = TrainingRecipeCatalog.parse(shift_text, tasks)
+	_expect(loaded["ok"] as bool, "型の抽選の試験用レシピが検証を通る: " + str(loaded["error"]))
+	if not (loaded["ok"] as bool):
+		return
+	var shifts: Dictionary = {"アタッカー": 0.3, "ストライカー": 0.3}
+	var campaign: CampaignService = _campaign()
+	var service: TrainingService = TrainingService.new(campaign, loaded["catalog"] as TrainingRecipeCatalog)
+	var pid: String = _player_ids(choice)[0]
+	var matched: int = 0
+	for index: int in 30:
+		var state: CampaignState = _state(campaign, choice, service)
+		state.seed = CAMPAIGN_SEED + index
+		(state.player_campaign_states[pid] as Dictionary)["player_type"] = "未定"
+		_grant(state, "tackling_dispossess", 1)
+		_grant(state, "aerial_header", 1)
+		_grant(state, "defending_interception", 1)
+		var preview: TrainingPreview = service.preview(state, pid, _ids(["tackling_dispossess", "aerial_header", "defending_interception"]))
+		var rng: RandomNumberGenerator = CampaignRandomStream.create(state.seed, state.season, state.week_index, StringName(TrainingService.ROLL_PREFIX + preview.deterministic_roll_key))
+		var expected: String = TrainingService.pick_type_shift(shifts, rng.randf())
+		if expected.is_empty():
+			expected = "未定"
+		var committed: TrainingCommitResult = service.commit(state, preview)
+		var actual: String = str((state.player_campaign_states[pid] as Dictionary)["player_type"])
+		if committed.ok and actual == expected:
+			matched += 1
+	_expect(matched == 30, "確定の型は乱数1回の累積で決まる（一致 %d/30）" % matched)
 
 
 # {

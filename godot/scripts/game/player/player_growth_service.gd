@@ -92,10 +92,10 @@ func register_team(state: CampaignState, team_choice: Dictionary) -> Error:
 
 # {
 #   責務: [ensure_careers: キャリアの無い古い保存の選手へ、種と選手IDから同じ値のキャリア（既定の年齢）を補います]
-#   処理: [1: 選手の鍵を昇順に並べる; 2: 既存のキャリアを読めるか確かめ、データに無い曲線は既定の曲線へ書き戻す（読めなければ書く前に拒否）; 3: キャリアの無い選手へ既定の年齢で create_career の結果を入れる]
+#   処理: [1: 選手の鍵を昇順に並べる; 2: 全員を検査し、書く内容を集める（既存のキャリアが読めない、選手の辞書が無い時は何も書かずに拒否。データに無い曲線は既定の曲線へ読み替える）; 3: 集めた内容を最後にまとめて書く]
 #   引数: [state: キャンペーンの状態]
-#   戻り値: [Error: 成功はOK。選手の辞書が無い・キャリアが不正は ERR_INVALID_DATA]
-#   副作用: [成功時だけ、キャリアの無い選手の辞書へ career の項目を加えます]
+#   戻り値: [Error: 成功はOK。選手の辞書が無い・キャリアが不正は ERR_INVALID_DATA（1人分も書き換えません）]
+#   副作用: [成功時だけ、キャリアの無い選手へ career の項目を加え、曲線の名前を読み替えます]
 #   補足: [何度呼んでも結果は同じです（既にあるキャリアは、曲線の読み替えを除いて変えません）]
 # }
 func ensure_careers(state: CampaignState) -> Error:
@@ -103,14 +103,16 @@ func ensure_careers(state: CampaignState) -> Error:
 	for key: Variant in state.player_campaign_states.keys():
 		keys.append(str(key))
 	keys.sort()
-	var missing: Array[String] = []
+	# 書く内容を先に集めます（検査の途中で失敗しても、どの選手も書き換えないため）。
+	var writes: Dictionary = {}
 	for player_id: String in keys:
 		var entry: Variant = state.player_campaign_states[player_id]
 		if not entry is Dictionary:
 			return ERR_INVALID_DATA
 		var data: Dictionary = entry as Dictionary
 		if not data.has(PlayerCareerState.DICTIONARY_KEY):
-			missing.append(player_id)
+			var created: PlayerCareerState = create_career(state.seed, player_id, _catalog.default_age_years())
+			writes[player_id] = created.to_dictionary()
 			continue
 		var parsed: Dictionary = PlayerCareerState.from_dictionary(player_id, data[PlayerCareerState.DICTIONARY_KEY])
 		if not (parsed["ok"] as bool):
@@ -118,10 +120,12 @@ func ensure_careers(state: CampaignState) -> Error:
 		# データに無い曲線の名前は既定の曲線へ読み替え、保存の辞書へ書き戻します（毎週の成長が止まらないようにするため）。
 		var parsed_career: PlayerCareerState = parsed["career"] as PlayerCareerState
 		if _catalog.curve(String(parsed_career.curve_id)) == null:
-			(data[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"] = _catalog.default_curve_id()
-	for player_id: String in missing:
-		var career: PlayerCareerState = create_career(state.seed, player_id, _catalog.default_age_years())
-		(state.player_campaign_states[player_id] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] = career.to_dictionary()
+			var replaced: Dictionary = (data[PlayerCareerState.DICTIONARY_KEY] as Dictionary).duplicate(true)
+			replaced["curve_id"] = _catalog.default_curve_id()
+			writes[player_id] = replaced
+	# 全員の検査が済んだ後に、集めた内容をまとめて書きます。
+	for player_id: String in writes:
+		(state.player_campaign_states[player_id] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] = writes[player_id]
 	return OK
 
 

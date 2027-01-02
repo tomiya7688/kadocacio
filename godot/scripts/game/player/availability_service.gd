@@ -53,11 +53,11 @@ func training_block_reason(state: CampaignState, player_id: String) -> String:
 
 
 # {
-#   責務: [build_match_team: 疲労の下げ幅を反映した能力の複製を作り、TrainingService.build_match_team で試合用のチームデータにします]
-#   処理: [1: 状態を複製する（元の状態は変えない）; 2: 各選手の能力を疲労の下げ幅で複製の中だけ下げる; 3: 複製の状態で TrainingService.build_match_team を呼ぶ]
-#   引数: [state: キャンペーンの状態; team_choice: 元のチームデータ（書き換えない）; training: 特訓の窓口（試合用の複製を作る）]
+#   責務: [build_match_team: 疲労で下げた能力を試合用の複製へ反映し、特訓の反映（TrainingService.build_match_team）に渡します]
+#   処理: [1: 状態の複製を作る; 2: 選手ごとに、能力が数で揃っている選手だけ疲労の下げ幅を複製の能力へ掛ける; 3: 複製の状態で特訓の反映を行う]
+#   引数: [state: キャンペーンの状態（書き換えない）; team_choice: 元のチームデータ（書き換えない）; training: 特訓の窓口]
 #   戻り値: [Dictionary: 試合へ渡すチームデータの複製]
-#   補足: [疲労が開始の値以下の選手は能力を変えません。保存する能力の値は変わりません]
+#   補足: [能力が数でない選手は下げずに、特訓の反映の側で元の値のまま渡されます（0を渡さないため）]
 # }
 func build_match_team(state: CampaignState, team_choice: Dictionary, training: TrainingService) -> Dictionary:
 	if state == null:
@@ -68,9 +68,27 @@ func build_match_team(state: CampaignState, team_choice: Dictionary, training: T
 		var parsed: Dictionary = PlayerAvailabilityState.read(entry)
 		if not (parsed["ok"] as bool) or not entry.get("stats") is Dictionary:
 			continue
+		if not _stats_are_numbers(entry["stats"] as Dictionary):
+			continue
 		var availability: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
 		entry["stats"] = _fatigue.penalized_stats(entry["stats"] as Dictionary, availability.fatigue)
 	return training.build_match_team(work, team_choice)
+
+
+# {
+#   責務: [_stats_are_numbers: 能力の辞書の全ての値が整数か有限の実数かを確かめます]
+#   処理: [1: 各値を確かめる; 2: 数でない値が一つでもあれば偽を返す]
+#   引数: [stats: 能力の辞書]
+#   戻り値: [bool: 全て数なら真]
+# }
+static func _stats_are_numbers(stats: Dictionary) -> bool:
+	for key: Variant in stats:
+		var value: Variant = stats[key]
+		if not (value is int or value is float):
+			return false
+		if value is float and not is_finite(JsonValue.number(value, NAN)):
+			return false
+	return true
 
 
 # {
