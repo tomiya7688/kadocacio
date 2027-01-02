@@ -38,7 +38,7 @@ func _expect(ok: bool, label: String) -> void:
 
 # {
 #   責務: [_run: 各検査を順に実行し、件数と終了コードを出します]
-#   処理: [1: 審判を検査する; 2: 審判の歩きを検査する; 3: 胸の模様の画素を検査する; 4: 模様の共有と単色を検査する; 5: レア観客の画像を検査する; 6: スタンドの部品数を検査する; 7: 描画が試合の状態を変えないことを検査する; 8: 件数を出して終了する]
+#   処理: [1: 審判を検査する; 2: 審判の歩きを検査する; 3: 胸の模様の画素を検査する; 4: 模様の共有と単色を検査する; 5: レア観客の画像を検査する; 6: スタンドの部品数を検査する; 7: 描画が試合の状態を変えないことを検査する; 8: 頭の部品を1つにまとめたことを検査する; 9: 件数を出して終了する]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -51,6 +51,7 @@ func _run() -> void:
 	_test_limb_patterns()
 	_test_limb_uv_and_winding()
 	_test_referee_matches_player_body()
+	_test_head_batch()
 	_test_rare_pictures()
 	_test_front_seats_of_pictures()
 	_test_stand_batch()
@@ -461,6 +462,38 @@ func _test_referee_matches_player_body() -> void:
 	_expect(absf(referee.arms[0].transform.basis.x.length() - player.arms[0].transform.basis.x.length()) < 0.0001, "the referee arms are as thick as the player's")
 	referee.free()
 	player.free()
+
+
+# {
+#   責務: [_test_head_batch: 選手と審判の頭が1つのメッシュの部品になり、面の数と共有を確かめます]
+#   処理: [1: 審判と2人の選手を作って setup する; 2: 頭の子が MeshInstance3D 1つだけか見る; 3: 選手の頭は4箱（頂点48×3）、審判は2箱（頂点24×3）か見る; 4: 2人の選手の頭が同じ mesh リソースを共有するか見る; 5: 作った部品を解放する]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_head_batch() -> void:
+	var referee: MatchRefereeNode = MatchRefereeNode.new()
+	get_root().add_child(referee)
+	referee.setup()
+	var first: MatchPlayerNode = MatchPlayerNode.new()
+	var second: MatchPlayerNode = MatchPlayerNode.new()
+	get_root().add_child(first)
+	get_root().add_child(second)
+	first.setup(Color8(200, 20, 30), Color8(10, 20, 200), Color.WHITE)
+	second.setup(Color8(20, 200, 30), Color8(10, 20, 200), Color.WHITE)
+	_expect(first.head.get_child_count() == 1 and first.head.get_child(0) is MeshInstance3D, "the player head is one mesh part")
+	_expect(referee.head.get_child_count() == 1 and referee.head.get_child(0) is MeshInstance3D, "the referee head is one mesh part")
+	var player_mesh: MeshInstance3D = first.head.get_child(0) as MeshInstance3D
+	var referee_mesh: MeshInstance3D = referee.head.get_child(0) as MeshInstance3D
+	var second_mesh: MeshInstance3D = second.head.get_child(0) as MeshInstance3D
+	# 三角形数は頂点数を3で割ったもの。箱1つは12三角形（36頂点）です。
+	var player_vertices: int = (player_mesh.mesh as ArrayMesh).surface_get_array_len(0)
+	var referee_vertices: int = (referee_mesh.mesh as ArrayMesh).surface_get_array_len(0)
+	_expect(player_vertices == 4 * 12 * 3, "the player head is four boxes, 48 triangles")
+	_expect(referee_vertices == 2 * 12 * 3, "the referee head is two boxes, 24 triangles")
+	_expect(player_mesh.mesh == second_mesh.mesh, "two players with the same colours share one head mesh")
+	referee.free()
+	first.free()
+	second.free()
 
 
 # {

@@ -71,8 +71,7 @@ func setup() -> void:
 		arms.append(_part(shirt))
 	head = Node3D.new()
 	add_child(head)
-	MatchMeshes.box(head, Vector3.ONE * HEAD_SIZE, Vector3.ZERO, MatchMeshes.material(SKIN))
-	MatchMeshes.box(head, Vector3(HEAD_SIZE + 0.4, 2.4, HEAD_SIZE + 0.4), Vector3(0, 4.0, 0), MatchMeshes.material(HAIR))
+	head.add_child(MatchHeadMesh.build(SKIN, HAIR, Color.BLACK, false))
 	_card_surface = MatchMeshes.material(CARD_YELLOW, true)
 	_card_surface.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_card_surface.billboard_keep_scale = true

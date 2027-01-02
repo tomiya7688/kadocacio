@@ -22,6 +22,31 @@ ver num.num.num
 
 ---
 
+ver 0.7.150
+
+選手と審判の頭（肌・髪・目の箱）を1つのメッシュにまとめ、試合画面の描画呼出しを減らしました（22人と審判の画面で472回から348回。頭の分は164回から42回）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_head_mesh.gd
+
+  選手と審判の頭の箱を頂点色つきの1メッシュにまとめ、同じ色の組み合わせでは面と材質を共有します
+
+- godot/scripts/app/match_view/match_head_mesh.gd.uid
+
+  上のスクリプトの識別子
+
+変更したファイル
+
+- godot/scripts/app/match_view/match_player_node.gd
+- godot/scripts/app/match_view/match_referee_node.gd
+- godot/tests/match_visual_tests.gd
+- doc/Godot試合表示.md
+- doc/クラス一覧.md
+- doc/versions.md
+
+---
+
 ver 0.7.149
 
 裏試合・AI評価・チームチューナーを別プロセスで計算し、AI評価・再現確認・リーグ長時間評価のCLIをGodotで使えるようにしました。通常の入口（run_game.bat）をGodot版へ切り替え、アイコンを付けました
