@@ -3,6 +3,7 @@
   "fatigue": {
     "match_base_gain": 30,
     "full_match_distance": 37000,
+    "full_match_minutes": 90,
     "max_distance_ratio": 1.5,
     "intensity_weight": 0.3,
     "weekly_recovery": 12,

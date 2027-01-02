@@ -108,6 +108,10 @@ static func _validate_team(payload: Variant) -> String:
 			return "missing identity"
 	if not team.get("starters") is Array or (team["starters"] as Array).is_empty():
 		return "missing starters"
+	# 判断の係数は任意の項目です。幅の外や未知の名前があれば拒否します。
+	var judgement: Dictionary = JudgementMultipliers.read(team)
+	if not (judgement["ok"] as bool):
+		return str(judgement["error"])
 	for key: String in ["primary", "secondary"]:
 		if key == "secondary" and not team.has(key):
 			continue

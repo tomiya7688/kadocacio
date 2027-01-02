@@ -7,7 +7,7 @@ extends RefCounted
 
 const CURRENT_VERSION: int = 1
 const REQUIRED_KEYS: Array[String] = ["format_version", "campaign_id", "seed", "season", "week_index", "club_id", "competition_state_id", "week", "training_inventory", "player_campaign_states", "club_state"]
-const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids"]
+const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids", "transfer_market"]
 const WEEK_KEYS: Array[String] = ["official_fixture_id", "practice_fixture_id", "match_completed", "trained_player_ids", "rested_player_ids", "pending_notifications"]
 const RESERVED_NAMES: Array[String] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"]
 const MAX_CAMPAIGN_ID_LENGTH: int = 64
@@ -24,7 +24,7 @@ static func encode(state: CampaignState) -> Dictionary:
 	var inventory: Dictionary = {}
 	for item_name: StringName in state.training_inventory:
 		inventory[String(item_name)] = state.training_inventory[item_name]
-	return {
+	var saved: Dictionary = {
 		"format_version": state.format_version,
 		"campaign_id": state.campaign_id,
 		# 64ビットの値はJSONの数値だと丸められるため、文字列で書きます。
@@ -42,6 +42,10 @@ static func encode(state: CampaignState) -> Dictionary:
 		# club_stateも辞書と配列を深く複製し、返した辞書の書き換えが元の状態へ漏れないようにします。
 		"club_state": _copy_value(state.club_state),
 	}
+	# 移籍市場は無い時（空の時）は項目を書かず、古い保存と同じ形のままにします。
+	if not state.transfer_market.is_empty():
+		saved["transfer_market"] = state.transfer_market.duplicate(true)
+	return saved
 
 
 # {
@@ -131,6 +135,13 @@ static func decode(payload: Variant) -> Dictionary:
 		state.player_campaign_states[player_key as String] = states_copy[player_key]
 	# 読み込んだ辞書を参照したままにせず、深く複製して状態へ入れます。
 	state.club_state = _copy_value(data["club_state"])
+	# 移籍市場は古い保存には無いので、無い時と空の時は既定の市場（空の辞書）として読みます。
+	if data.has("transfer_market") and not (data["transfer_market"] is Dictionary and (data["transfer_market"] as Dictionary).is_empty()):
+		var market_result: Dictionary = TransferMarketState.from_section(data["transfer_market"])
+		if not (market_result["ok"] as bool):
+			return _failure("transfer_marketが不正です: " + str(market_result["error"]))
+		# 読んだ値の型をそろえた保存の形を入れ、読み直しで結果が変わらないようにします。
+		state.transfer_market = (market_result["market"] as TransferMarketState).to_section()
 	return {"ok": true, "state": state, "error": ""}
 
 
@@ -145,6 +156,9 @@ static func unsafe_reason(state: CampaignState) -> String:
 	var club_reason: String = _json_safe_reason(state.club_state, "club_state")
 	if not club_reason.is_empty():
 		return club_reason
+	var market_reason: String = _json_safe_reason(state.transfer_market, "transfer_market")
+	if not market_reason.is_empty():
+		return market_reason
 	for player_key: String in state.player_campaign_states.keys():
 		var player_reason: String = _json_safe_reason(state.player_campaign_states[player_key], "player_campaign_states[" + player_key + "]")
 		if not player_reason.is_empty():

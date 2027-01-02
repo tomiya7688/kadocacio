@@ -61,6 +61,7 @@ static func from_payload(payload: Variant) -> Dictionary:
 	var reads: Array = [
 		[fatigue, "match_base_gain", 0.0, 100.0],
 		[fatigue, "full_match_distance", 1.0, 1.0e9],
+		[fatigue, "full_match_minutes", 1.0, 1000.0],
 		[fatigue, "max_distance_ratio", 0.0, 10.0],
 		[fatigue, "intensity_weight", 0.0, 10.0],
 		[fatigue, "weekly_recovery", 0.0, 100.0],

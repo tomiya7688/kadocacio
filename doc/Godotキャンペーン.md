@@ -527,6 +527,292 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 既存の検査（`run_player_growth_checks`・`run_training_service_checks`・`run_campaign_week_checks`・`run_campaign_match_checks`・`run_match_action_checks`）も通ることを確かめます。
 
 
+## 経営（支持率・クラブ規模・年間予算・年俸）（#165）
+
+### 要約
+
+- 目的: 公式戦の結果が支持率に返り、支持率と季の成績がクラブ規模と翌季の予算へ返る、軽量な経営の循環を保存します。年俸とオファーの確保は予算を超えて契約できないように制限します。
+- 実装: `godot/scripts/game/club/`（`ClubEconomyRules`・`ClubState`・`SupporterService`・`ClubEconomyService`）。係数は `godot/data/game/club_economy_rules.json`。
+- 接続: 公式戦の反映は `CampaignMatchService`（第4引数の `club`）から呼ばれます。季の締めは `ClubEconomyService.close_season_in_campaign` で行えますが、季を進める処理（#167）はまだ無いため、呼び出し元は未接続です。
+- 試験: `godot/tests/game/test_club_economy.gd`（実行: `python3 -m scripts.tools.godot_runner test --one run_club_economy_checks --timeout 900`）。
+- 経営の状態の正本は `CampaignState.club_state` の `club_economy` の項目だけです。GUIは残額を独自に計算しません（`available_budget()` を使います）。
+
+### 式
+
+- 支持率の変化（公式戦の1試合）: 勝ち `delta_win`（1.0）、分け `delta_draw`（0.1）、負け `delta_loss`（−0.8）を基本とします。
+- 強さの比: `r = clamp((相手の強さ − 自分の強さ) ÷ 自分の強さ, −0.5, 0.5)`。自分の強さが0以下なら `r = 0`（同格）。
+- 勝ち: `変化 = delta_win + win_bonus_max × max(r, 0) ÷ 0.5`（格上に勝つほど最大+0.8の加算。格下に勝っても加算しない）。
+- 負け: `変化 = delta_loss − loss_penalty_max × max(−r, 0) ÷ 0.5`（格下に負けるほど最大−0.8の減点。格上に負けた時は同格と同じ）。
+- 分け: `変化 = delta_draw`（強さの比は使いません）。
+- 重要度: 変化に `event_multipliers[event_kind]` を掛けます（既定の `normal` は1.0）。練習試合は変化0で、収入も記録もありません。
+- 支持率: `clamp(現在 + 変化, 0, 100)` を小数6桁に丸めます（保存と読み直しで値がずれないようにするため）。
+- 試合の収入（今季に加算）: `round(income_base_by_scale[規模] × lerp(0.8, 1.2, 試合の前の支持率 ÷ 100))`。整数。
+- 年間予算（季の締めの後に求め直す）: `round(budget_base_by_scale[規模] × lerp(0.85, 1.15, 支持率 ÷ 100))`。整数。
+- 規模（季の締めのみ。1季に最大 `max_step_per_season`（1）だけ動き、範囲は1〜5）: 目標を達成（最終順位 ≤ 目標順位）かつ支持率 ≥ `up_rating`（75）なら+1。目標未達かつ支持率 ≤ `down_rating`（20）なら−1。それ以外は変えません。
+- 契約と確保: 使える予算 `available_budget = annual_budget − committed_salary − cash_reserved_for_offers`。契約と確保は使える予算以下の時だけ受け付けます（負の予算になる操作は拒否）。確保はオファーIDごとに持ち、取り消すと予算が戻ります。
+- 季の締め（一度だけ）: 規模と予算を更新し、今季の収入を締めます。年俸（`committed_salary`）の合計を、その季の支払い（`season_expense`）として1回だけ数えます。収支は `収入 − 年俸`。締めた後、今季の収入と支出を0に戻し、反映済みの試合IDを空にします。
+
+### 係数の書き方（club_economy_rules.json）
+
+| 項目 | 意味 | 検証 |
+| --- | --- | --- |
+| `format_version` | 版（現行 1） | 1と一致 |
+| `supporter.initial_rating`・`min_rating`・`max_rating` | 支持率の初期値と範囲 | 最小 < 最大、初期値は範囲内 |
+| `supporter.base_delta.win`・`draw`・`loss` | 勝ち・分け・負けの基本の変化 | 勝ちは正、負けは負 |
+| `supporter.opponent_ratio_limit` | 強さの比の範囲（±） | 正 |
+| `supporter.win_bonus_max`・`loss_penalty_max` | 格上に勝つ・格下に負ける時の最大加算 | 0以上 |
+| `supporter.event_multipliers` | 重要度ごとの倍率。`normal` が必須 | 全て正 |
+| `scale.min`・`max`・`initial` | クラブ規模の範囲と初期値（整数） | 1以上、初期値は範囲内 |
+| `scale.up_rating`・`down_rating` | 規模を上げる・下げる支持率の境目 | 下の境目 < 上の境目 |
+| `scale.max_step_per_season` | 1季に動く規模の上限 | 1以上、範囲の幅以下 |
+| `budget.base_by_scale` | 規模ごとの基本予算（`"1"`〜`"5"` の鍵） | 範囲の全規模があり、0以上の整数 |
+| `budget.multiplier_min`・`multiplier_max` | 支持率による予算の倍率の範囲 | 0より大きく、下限 ≤ 上限 |
+| `income.per_official_match_by_scale` | 規模ごとの公式戦1試合の収入（整数） | 範囲の全規模があり、0以上の整数 |
+| `income.multiplier_min`・`multiplier_max` | 支持率による収入の倍率の範囲 | 0より大きく、下限 ≤ 上限 |
+| `target_finish_rank` | 目標順位の既定値 | 1以上の整数 |
+
+値が不正な時は読込を失敗にし、経営の処理を始めません。お金は全て整数で扱います（予算・収入・契約・確保・収支）。
+
+### 保存する項目
+
+`club_state` の `club_economy` の辞書に次を保存します（他の項目は触りません）。
+
+| 項目 | 型 | 既定値（項目が無い古い保存） |
+| --- | --- | --- |
+| `format_version` | 整数（1） | 1 |
+| `club_id` | 文字列（キャンペーンのクラブと一致） | キャンペーンのクラブID |
+| `supporter_rating` | 実数（0〜100） | `initial_rating` |
+| `club_scale` | 整数（1〜5） | `scale.initial` |
+| `annual_budget` | 整数 | 規模と支持率から求めた予算 |
+| `committed_salary` | 整数 | 0 |
+| `cash_reserved_for_offers` | 整数（`offer_reserves` の合計と一致が必要） | 0 |
+| `offer_reserves` | オファーIDから正の整数への辞書 | 空 |
+| `season_income`・`season_expense` | 整数 | 0 |
+| `target_finish_rank` | 整数（1以上） | `default_target_finish_rank` |
+| `applied_match_ids` | 文字列の一覧（今季に反映した公式戦のID。重複は不可） | 空 |
+| `last_closed_season` | 整数（締めた最後の季。0は未締め） | 0 |
+
+数値は、読み直しで実数になっても整数の項目は整数として読みます（`12.0` は `12`）。小数の部分がある整数の項目は拒否します。
+
+### 二重に効かない仕組み
+
+- 公式戦の反映: 同じ試合は、キャンペーンの受け取り済みの試合ID（`rewarded_match_ids`）で記録が拒否されるため、反映も一度だけになります。クラブ側も `applied_match_ids` で同じ季内の二重を拒否します（季の締めで空に戻ります）。
+- 季の締め: `last_closed_season` より新しい季だけ締められます。同じ季の二度目は拒否し、年俸は一度だけ数えられます。締めは状態の季（`CampaignState.season`）と一致する時だけ行えます（`close_season_in_campaign`）。
+- 失敗: 反映・締め・契約・確保は、検証が全て済んでから書き換えます。失敗した時は `club_state` を変えません。
+
+### 数シーズンの例
+
+前提: 1季30試合、全て同格（自分の強さ100、相手100）。季の初めに予算の8割を契約（`annual_budget × 0.8` の整数）。最終順位は、勝ち続けるは1位、負け続けるは10位、五分は5位（目標順位8）。収入・年俸・収支は季の締めの値です。
+
+| 場合 | 季 | 支持率 | 規模 | 予算 | 収入 | 年俸 | 収支 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 勝ち続ける | 1 | 80.0 | 3→4 | 3815 | 2539 | 1920 | 619 |
+| 勝ち続ける | 2 | 100.0 | 4→5 | 5750 | 3868 | 3052 | 816 |
+| 勝ち続ける | 3〜5 | 100.0 | 5 | 5750 | 5760 | 4600 | 1160 |
+| 負け続ける | 1 | 26.0 | 3 | 2227 | 2288 | 1920 | 368 |
+| 負け続ける | 2 | 2.0 | 3→2 | 1370 | 2058 | 1781 | 277 |
+| 負け続ける | 3 | 0.0 | 2→1 | 850 | 1200 | 1096 | 104 |
+| 負け続ける | 4〜5 | 0.0 | 1 | 850 | 720 | 680 | 40 |
+| 五分（勝ちと負けを交互） | 1〜5 | 53.0・56.0・59.0・62.0・65.0 | 3 | 2422〜2508 | 2419〜2533 | 1920〜1988 | 499〜545 |
+
+読み取り:
+
+- お金: 収支は 40〜1160 の範囲に収まり、予算は 850〜5750 の表の範囲に留まります。残高は繰り越さないため、収支が累積して膨らむことはありません。
+- 支持率: 範囲（0〜100）の中に収まります。ただし、勝ち続ける・負け続けるクラブは季2〜3で上限・下限に届き、その後は動きません（固着）。仕様の基本の変化（勝ち+1.0、負け−0.8、強さの加算を含む）では、同格の相手に対して勝率が約44%（0.8 ÷ 1.8）を超えると上がり、下回ると下がります。五分（勝率50%）は1季に+3で緩やかに上がり続けます。
+- 規模: 1季に最大1だけ動きます。上限・下限で止まります。
+
+### Issueからの置き換え
+
+- 引数の型: `MatchResult` と `StrengthContext` は既存の定義に合わせ、試合は `LeagueSeasonState` の公式戦の辞書（`id`・`home_id`・`away_id`・`home_score`・`away_score`・`played`）、強さと公式戦の区別は `RewardContext` を使います。
+- `apply_official_result` の戻り値: `SupporterChange` は作らず、辞書（`ok`・`error`・`official`・`supporter_before`・`supporter_after`・`delta`・`income`）で返します（既存の `record_official_match` と同じ形）。
+- `close_season` の引数: `SeasonSummary` は作らず、辞書（`season`・`final_rank`）を受けます。戻り値は `ClubSeasonResult` の代わりの辞書です。
+- 「ClubState正本化」: `ClubState` は `club_state` の中の項目を読み書きする型で、別の保存ファイルは作りません。
+- 年俸の支払い: Issueは時期を指定していないため、季の締めに1回だけ数えます。試合ごとの支払いは行いません。
+- 現金の残高: Issueのモデルに残高が無いため、作りません。収支は季の締めで表示するだけです。
+- `release_offer_reserve(...)` の引数: `(club, offer_id)` です。
+- 目標順位の設定: 設定する処理は無く、`default_target_finish_rank` と保存の値で決めます（#166・#167で設定します）。
+
+### 試験
+
+| 試験 | 内容 |
+| --- | --- |
+| 1 | 係数の検証（版・規模の予算の欠落・倍率0・normalの欠落・境目の順）。 |
+| 2 | 同格の勝ち分け負け（+1.0・+0.1・−0.8）。格上に勝つ変化が同格の勝ちより大きい（1.8）。格下に負ける変化が同格の負けより小さい（−1.6）。格上に負けた時は同格と同じ。重要度の倍率（1.5）。 |
+| 3 | 練習試合は変化0で、収入も記録も増えない。支持率は範囲（0〜100）で止まる。 |
+| 4 | 予算の式の正解（2400・2580・850・5750・1456・3500）。収入の正解（80・192）。 |
+| 5 | 規模は1季に最大1だけ上下し、上限・下限で止まる。条件が揃わない時は変えない。 |
+| 6 | 予算を超える契約は拒否され、状態が変わらない。予算ちょうどは受け付ける。オファーの確保で使える予算が減り、取り消しで戻る。同じIDと超過の確保は拒否する。 |
+| 7 | 同じ試合の二度目の反映は拒否され、状態が変わらない。季の締めは二度目が拒否され、年俸は一度だけ数えられる。過去の季の締めと季0を拒否する。 |
+| 8 | キャンペーンの公式戦の記録に経営の反映を含め、支持率が1回だけ変わる。二度目の記録は拒否され、状態が変わらない（`CampaignMatchService` の第4引数）。 |
+| 9 | 保存して読み直した経営の項目が元と同じ。読み直した状態で次の反映を行った結果が元と同じ。読み直した状態でも同じ試合は拒否される。 |
+| 10 | 項目の無い古い保存（`club_state` が null）は既定値で読む。他の項目がある保存では他の項目を残す。一部の項目だけの保存は無い項目を既定値にする（予算は読んだ支持率から求める）。整数が実数で来ても整数として読む。範囲外・確保の合計の不一致・同じ試合IDの重複・クラブIDの不一致は拒否する。 |
+| 11 | 勝ち続ける・負け続ける・五分の数シーズン（上の例）。支持率・規模・予算・収支が範囲に収まる。 |
+
+- 既存の検査（`run_campaign_week_checks`・`run_campaign_match_checks`）も通ることを確かめます。
+
+### 未解決
+
+- 季を進める処理（#167）はまだ無いため、`close_season_in_campaign` は呼ばれません。呼び出しの接続は残ります。
+- 公式戦の反映の入口（`CampaignMatchService` の第4引数）を、連携（#163）の組立てで渡す必要があります。未指定の時は反映しません。
+- 勝ち続ける・負け続けるクラブが上限・下限に固着する性質は、Issueの式どおりです。回帰や上限の設計は、仕様の見直しとして決めてください。
+- 一度予算が下がって契約が超過した時は、新しい契約だけ拒否されます。超過した契約の解除は #166・#167 で扱います。
+- 試合の収入の係数（`income`）と目標順位の既定値（8）は、Issueに無かったため仮の値です。
+- 試合の重要度（`event_kind`）は、公式戦の辞書の `event_kind` の値を読みます（無ければ `normal`）。大会の設定からの入力は #163 以降です。
+
+## 移籍市場・オファー・25人枠・契約（#166）
+
+### 要約
+
+キャンペーンの中に移籍市場を持ちます。候補（自由契約と他クラブの選手）を週ごとに決まった乱数で作り、オファーは返答の週に相手の返答を決めます。受諾した時だけ、選手を複製の上で移し、予算の予約を確定へ移します。契約は1年（既定）で、季の終わりは `TransferService.close_season` の一つの窓口だけで処理します。係数は `godot/data/game/transfer_rules.json` に置き、読込時に検証します。
+
+### 流れ
+
+1. 季の初めに、自クラブのチームを `TransferService.register_team_contracts` で登録します。選手のIDは `クラブID/元のID` に付け直した複製で扱います（元のチームデータは書き換えません）。年俸は能力・伸びしろ・実績の倍率から `TransferPricing.suggested_salary` で求めます。
+2. 週の交渉の段階（`TransferWeekPhase`）で、返答の週になったオファーを解決し、次の週の候補を作ります（`resolve_week` と `refresh_pool`）。
+3. オファーは `submit_offer` で出します。自由契約は同じ週に決まります（提示が基準年俸の `free_agent_min_ratio` 倍以上で受諾）。他クラブの選手は予算を予約し、返答の週を決めます。
+4. 返答は、その週の最初の状態で全オファーの受諾率と乱数を求めてから、受諾率の高い順（同点はオファーIDの順）に成立させます。25人枠を超える成立は拒否します。オファーIDの並びは結果に影響しません。
+5. 季の終わりは `close_season(state, {season, final_rank})` を一度呼びます。切れる契約（今季末の有効な契約）は、更改されていなければ自由契約へ戻し、保留のオファーは期限切れにして予約を解放し、切れた年俸の合計を契約の一覧から求めて経営の締め（`ClubEconomyService.close_season_in_campaign`）に渡します。先発が最低人数を割る締めは拒否します。締めた季は二度と締めず、締めの後の更改・解雇も拒否するため、年俸を二重に引きません。
+
+取引は全て `_transact` で複製の上で行い、成功し、移籍市場の保存の形が整合している時だけ反映します。
+
+### 式
+
+- 基準年俸: `max(minimum, roundi(roundi(base + overall × overall_weight + potential × potential_weight) × 倍率))`（整数）。倍率は記録が無い選手が1.0、記録がある選手は `performance_min`〜`performance_max` の範囲。
+- 実績の倍率: 今季の記録（出場時間の分数と得点）から、`score = minutes_weight × min(1, 分数 / full_minutes) + goal_weight × min(1, 得点 / full_goals)` を求め、`lerp(performance_min, performance_max, score)` にする。分数は体力の出来事（`stamina`）の `minutes` の合計です。分数の無い古い記録は、出場1回を90分として代用します（`TransferPricing.LEGACY_MINUTES_PER_APPEARANCE`）。季の終わり（`begin_season_end` と締め）で市場の記録へ反映します。
+- 受諾の確率: `base + salary_ratio × salary_ratio_weight + club_scale × club_scale_weight + opportunity × opportunity_weight` を `min`〜`max` に収める。
+- 乱数は `CampaignRandomStream` だけを使います（`transfer/pool/free`、`transfer/pool/contracted`、`transfer/offer/<オファーID>`）。候補は ID の並びを整列してから選ぶので、辞書の並びでは結果が変わりません。オファーIDは `offer-<選手ID>-w<週>` で、同じ週の二度目は拒否されるので乱数を引き直せません。
+
+### 選手IDと先発の扱い
+
+- 選手IDは `クラブID/元のID`（区切りは `/`。`:` は #163 の組のキーが使うため使いません）。`TransferPlayerIds.scope_choice` と `scope_record` で付けます。既に付いていれば付け直さないので、何度通しても同じです。元のIDは raw の `元のID` に残します。
+- 先発の印は市場の記録にあり、獲得した選手は自クラブでは控えになります（印は偽）。試合用のチームは `build_club_team_choice` が作り、先発の印の選手を先発（元のチームの順）、残りを控えにします。先発が `min_starters` に足りない時は控えから補います（GKが先発に居なければ控えのGKを先に、残りは IDの順）。解雇と締めも同じ補いを使うので、数え方は試合用のチームと一致します。
+
+### 予算の扱い
+
+- 開始時の登録は予算を超えても行います（超えたクラブは新しい契約だけ拒否されます）。
+- 更改は、年俸を上げる時だけ予算に収まる必要があります。年俸を下げる更改は予算の超過中でも許され、予算内へ戻せます（`ClubEconomyService.change_committed_salary`）。
+- 開始時の年俸の確認（`_check_starting_payroll_fits`）: 配布版の全40チームを、三つの種（`CAMPAIGN_SEED+30`〜`+32`）で登録したときの年俸合計の最大は 1879・2050・1989 で、規模3の予算 2400 に収まります。`potential_weight` は 120 だと最大 2800 で超えたため、60 にしました。伸びしろ 0.5・倍率 1.0 で数えた最大は 1900 です。
+
+### データの書き方（transfer_rules.json）
+
+- `format_version`: 1。
+- `roster`: `max_players`（25）、`min_starters`（7）、`max_starters`（11）、`min_goalkeepers`（1）、`goalkeeper_position_y`（11）。
+- `salary`: `base`、`overall_weight`、`potential_weight`（60）、`performance_min`（0.85）、`performance_max`（1.2）、`minimum`（1以上）、`overall_max`（能力の上限、1以上）。
+- `performance`: `full_minutes`（900。満点の出場時間の分数、1以上の整数）、`full_goals`（10。1以上の整数）、`minutes_weight`（0.6）、`goal_weight`（0.4）（重みは0〜1で、合計が1）。
+- `pool`: `free_agent_max`、`contracted_max`（候補の上限、1以上）。
+- `window`: `deadline_week`（移籍期限の週）。
+- `negotiation`: `resolve_min_weeks`、`resolve_max_weeks`（返答までの週、1以上かつ最小以下でない）、`free_agent_min_ratio`（0より大きい）、`acceptance`（`base`、`salary_ratio_weight`、`club_scale_weight`、`opportunity_weight`、`min`、`max`。確率は0〜1）。
+- `contract`: `length_seasons`（1のみ）。
+
+読込（`TransferRules.from_payload`）で範囲を確かめ、外れた値は `ok: false` と `error` を返します。
+
+### 保存する項目
+
+`CampaignState.transfer_market`（省略可能。空の時は保存に書きません）。中身は `TransferMarketState.to_section` の形です。
+
+- `window_open`、`deadline_week`、`pool_week`、`free_agent_ids`、`visible_player_ids`、`contract_settled_season`。
+- `contracts`: 選手ID → `PlayerContract`（`player_id`、`club_id`、`salary`、`start_season`、`end_season`、`status`）。
+- `records`: 選手ID → 選手の記録（能力・伸びしろ・倍率・先発の印）。契約と記録は一対一で、読込時に確かめます。
+- `pending_offers`、`settled_offers`。
+- 選手の状態（`player_campaign_states`）の中に `season_record`（`{season, appearances, goals, minutes}`。`minutes` は体力の出来事の分数があった時だけ持ち、実数で積みます）を持ちます（`PlayerSeasonRecord`）。公式戦の記録の反映で1試合1回だけ増えます（`CampaignMatchService.record_official_match` の差し込み）。
+
+古い保存（キーが無い）はそのまま読めます。版が合わない市場や、契約と記録が対応しない保存は読込を拒否します。保存の前後で内容は同じです（JSONの読込で実数になる数値は値として同じです）。
+
+### 契約成立と連携（#163）の接続
+
+- 開始時点に在籍する選手は、`TransferService.register_team_contracts` の中で `PlayerTacticalFamiliarity.register(…, false)`（既存）として慣れを登録します。登録済みの慣れは変えません。
+- 契約が成立したら `_on_contract_signed` が `PlayerTacticalFamiliarity.register(…, true)`（新加入）を呼びます。自由契約の獲得と、既契約の受諾の両方で呼ばれます。
+- 退団（解雇・締めで切れて自由契約へ戻す時）は `_forget_cohesion` で、選手の慣れの項目を外し、その選手を含むクラブの連携の組の値（`pair_values`）も外します。戻ってきた選手は新加入として数え直します。組の値は残りの選手の組だけが残ります。
+- 選手IDは、キャンペーンの一意のID（`クラブID/元のID`、区切りは `/`）で統一します。連携の組・`judgement_input`・試合の記録・疲労・成長・特訓・移籍が同じIDを使います。試合へ渡すチームデータは `TransferPlayerIds.scope_choice` で付け直してから作ります。
+- 公式戦の反映の順番（`CampaignMatchService.record_official_match`、作業用の複製の中）: 試合の完了の記録 → 報酬（課題の在庫） → 支持率と収入（`club`） → 稼働（疲労・怪我・出場停止、`availability`） → 連携と戦術の慣れ（`cohesion`） → 今季の出場時間・出場数・得点（`PlayerSeasonRecord`） → 今週の大会の消化 → 受け取り済みの印。どれか一つでも失敗すると、複製を捨てて元の状態のままにします。
+- 記録の前の確認: 結果に `fixture_id`・`home_id`・`away_id` が揃っている時だけ、リーグの試合（ID・両チーム）と一致するかを確かめます。違えば何も変えずに失敗します。揃っていない結果は従来どおり通します。
+- 自クラブの出来事だけを使います（稼働・出場時間・得点・連携）。相手チームが同じ選手IDを持っていても数えません（`team_id` が自クラブのIDと一致する出来事だけ）。
+- 出場時間は丸めずに実数で積みます。分数が0の体力の出来事は出場に数えません（疲労・直近の出場・出場数のどれも増やさない）。
+- 刻み上限で終わった試合（`finish_reason` が `step_limit`）の分数は、試合の時計（`game_time`）で止めた時点までの経過です。時計は `match_seconds` で止まり、ロスタイムは無いため、時計の分数を超えません（試験: `test_campaign_flow.gd` の `_check_cut_match_clock`）。
+- 通しの試験（`godot/tests/game/test_campaign_flow.gd`、`KADOCALCIO_CAMPAIGN_FLOW_TESTS:`、`run_campaign_flow_checks`）は、新しいキャンペーン → 実際のチーム2つの登録 → 記録つきの公式戦 → 特訓 → 自由契約の獲得と保留のオファー → 週の進行 → 保存と読み直し → 次の試合のチームデータ（能力・疲労・連携の係数・獲得した選手）を通し、同じ種で2回行って同じ結果になることを確かめます。
+
+### 試験
+
+`godot/tests/game/test_transfer_market.gd`（`KADOCALCIO_TRANSFER_MARKET_TESTS:`）。`run_transfer_market_checks` から実行します。人数（24→25で受諾・25で拒否）、予算不足の拒否、自由契約の経路、返答の週と結果の順、期限と取り消し、全経路の後の予約と確定の一致、更改・解雇・控えからの補い、締めの窓口（未処理の拒否・切れた年俸の求め方・締めの後の二重の引き落としの防止）、予約から確定への一操作、選手IDの付け直し（同じ元のIDの別クラブ登録）、保存の整合（契約と記録の欠落の拒否）、季の集計と実績の倍率、開始時の予算の超過、開始時の年俸の確認、候補と保存（古い保存の読込を含む）、同じ種で同じ結果、試合用のチームと選手の状態の反映です。
+
+### 未解決
+
+- 季を進める処理（#167）はまだ無いため、`TransferService.close_season` は呼ばれません。#167 はこの窓口だけを呼べば、切れる契約・オファー・経営の締めが一度に行われます。
+- 配布の試合の組（リーグの `choices_by_id`）は、まだ元のIDのままです。キャンペーンの試合で選手IDを統一するには、呼び出し側（リーグ側）がクラブのチームを `TransferPlayerIds.scope_choice` で付け直してから使う必要があります。通しの試験は付け直したチームで行っています。
+- 係数（満点の分数 900・得点 10、分数の重み 0.6、倍率 0.85〜1.20、`potential_weight` 60）は仮の値です。
+- 保存の中の `club_state` の数値は、JSONの読込で実数になります（#165 の既存の仕様）。試験は値の比較で確かめます。
+- ラインナップの画面（#171）は作っていません。
+
+## 連携・戦術理解・プレイパターン成長（#163）
+
+### 要約
+
+公式戦の出場を記録し、クラブの連携（チーム全体と選手の組）と選手の戦術の慣れ（役割・ゾーン・戦術）を育てます。育った値は試合の判断（パスの受け手・サポートの動き・守備のカバー）へ係数として掛けられます。能力値は書き換えません。係数は試合を始める時の任意の入力で、入力が無い試合は今までと1ビットも変わりません。判断の係数は、パスは出し手と受け手の組ごと、サポートとカバーは選手ごとに決まります。
+
+### 式
+
+- 係数の変換: `factor(v, s) = clamp(1 + s × (clamp(v, 0, 100) − 50) / 50, 1 − s, 1 + s)`。`v = 50` は必ず 1.0。
+- 判断の材料の重みつき平均 `v` に上の変換を掛けます。幅 `s` は判断ごとに決まります（下表）。
+
+| 判断 | 幅 | 材料と重み | 係数を作る単位 |
+| --- | --- | --- | --- |
+| パスの受け手（`pass_receive`） | ±8% | 出し手と受け手の組 0.5・受け手の役割 0.25・戦術 0.25 | 出し手 → 受け手の組ごと |
+| サポートの動き（`support_move`） | ±10% | 先発との組の平均 0.5・役割 0.25・ゾーン 0.25 | 選手ごと |
+| 守備のカバー（`defensive_cover`） | ±10% | 先発との組の平均 0.5・役割 0.25・ゾーン 0.25 | 選手ごと |
+
+- 「先発との組の平均」は、その選手と先発（試合の開始時の先発11人）の他の選手との組の値の平均です。途中出場の選手も、先発との組の平均で係数を持ちます。
+- 連携の上がり（1試合）: 直近の先発の並びと共通する先発の割合を `continuity` とすると、チームの値 += `team_gain_per_match × continuity`。同じ先発の並びが続くと `continuity_bonus` を加えます。初回は直近の並びが無いので上がりは 0 です。
+- 組の上がり: 同時に出た分数 `overlap`（分）で、組の値 += `pair_gain_per_match × overlap / full_match_minutes`。
+- 役割・ゾーンの慣れ: 出た分数で `familiarity_gain_per_match × 分数 / full_match_minutes` を増やします（上限 100）。
+- 週の低下（`cohesion_decay` 段階、1週1回）: 出場の週を1進めます。全選手の在籍週と未出場週を 1 増やします。両方が `idle_weeks` 以上出ていない組は、値 × (1 − `weekly_rate`)。クラブの未試合週が `idle_weeks` 以上の時、チームの値も同じ率で下がります。
+
+### データの書き方（cohesion_rules.json）
+
+- `format_version`: 1 固定。
+- `initial`: 既存の選手の初期値（`team_value`・`pair_value`・`role_value`・`zone_value`・`tactic_value`）と、新加入の初期値（`new_member_pair_value`・`new_member_role_value`・`new_member_zone_value`）。既存の選手は組 10・役割 20・ゾーン 20、新加入は組 0・役割 10・ゾーン 10 です。
+- `limits`: 値の下限・上限（0〜100）。
+- `match`: `full_match_minutes`（90）・`pair_gain_per_match`・`team_gain_per_match`・`continuity_bonus`・`familiarity_gain_per_match`。
+- `decay`: `idle_weeks`（4）・`weekly_rate`（0.005）。
+- `judgement`: 上の表の判断ごとに `strength`（幅と同じ値を書く）と `weights`（材料の重み。名前は pair・role・tactic・zone）。`strength` が許容幅（`JudgementMultipliers.LIMITS`）を超えると、読込の時点で拒否します。幅はコードの定数だけが持ちます。
+- 係数の読込は `CohesionRules`（`load_from_path`・`from_payload`）で行い、版・範囲・成分名・幅を検査します。
+
+### 保存する項目
+
+- `club_state` の `team_cohesion`: `team_id`・`team_value`・`pair_values`・`tactic_values`・`last_lineup_signature`・`weeks_since_match`。組のキーは、小さい方の選手IDの長さ・`:`・二人の選手IDを続けた形です（IDに `:` が入っても読み分けられます。`TeamCohesionState.pair_ids` で二人に戻せます）。
+- 選手の辞書の `tactical_familiarity`: `established`（既存の選手か）・`role_values`・`zone_values`・`weeks_at_club`・`weeks_since_played`。
+- 記録の無い古い保存の選手は、開始時点から在籍していた既存の選手として読みます（役割 20）。開始後に入った選手は `PlayerTacticalFamiliarity.register(entry, id, true)` で新加入として登録します（#166 の契約成立の時に呼ぶ）。既に記録がある選手は変えません。
+- 週の数値は保存時に実数（`float`）へそろえるため、保存の前後で同じ内容になります。
+
+### 試合への渡し方
+
+- 入力: チーム選択の辞書の `judgement_multipliers`。項目が無いチームは係数 1 です。両チームに別々に渡せます（裏試合の計算用プロセスも同じ項目を受けます）。
+- 入力の形（どれも任意。空の辞書は係数なしと同じ結果）:
+  - `pass_receive`: 出し手の選手ID → {受け手の選手ID: 係数}。
+  - `support_move`: 選手ID → 係数。
+  - `defensive_cover`: 選手ID → 係数。
+  - `player_ids`: `{"starters": [...], "bench": [...]}`。先発と控えの記録と同じ順の選手IDです（係数の入力がある時に必須）。選手IDは記録の `raw` の `ID`（無ければ `選手ID`、さらに無ければ背番号）と同じものにします。
+- 係数の幅の外・未知の名前・数でない値・形の違い・選手IDの数の不一致は、試合の開始時に拒否します（試合の入力の検査）。
+- 表は試合の開始時に一度だけ作り、選手の辞書（メタ情報）に選手IDを付けます。試合中は表を引くだけで、入力は読み直しません。
+- 試合側の掛け方: `PassDecisionSystem`（候補ごとの受け手の評価）・`OffBallSystem`（動く選手の評価）・`DefensiveActionSystem`（カバーの評価）で、係数が 1 でない時だけ掛けます。能力値は変わりません。
+- 交代で入った選手は、控えの記録に付けた選手ID（`reset_roster` が `judgement_player_id` として控えの記録ごとに付けたもの）を引き継ぎます（`TeamState.bind_judgement_id`）。控えの並びの番号では引かないため、交代で控えが詰まっても他の選手の係数を引きません。
+- 出場の区間: `MatchActionRecorder` が先発（入った時刻 0）・交代（`record_substitution`）・退場（赤）を記録し、`stamina` の metadata に `entry`・`exit`・`minutes`・`role`・`zone`・`tactic` を入れます。出来事の上限を超えても、出場の記録・得点・カードは残します（`MatchActionLog.KEPT_KINDS`）。
+- 出場の分数は疲労にも使います。`last_match_minutes` を選手の稼働の状態へ保存します。分数の項目がある記録は分数だけで判断し（0分なら出場していない）、項目が無い古い記録だけ走行距離で代用します。
+
+### Issueからの置き換え
+
+- 状態の置き場所: Issueの独立した状態の型ではなく、`club_state` と `player_campaign_states` の辞書（`TeamCohesionState`・`PlayerTacticalFamiliarity` が読み書きする形）にしました。
+- 役割の名前: 既存の `GK`・`DF`・`MF`・`FW` をそのまま使います。
+- ゾーンの名前: 既存の `zone_near`・`zone_far` を使います。DF・GKは `zone_near`、MF・FWは `zone_far` としました（試合側に細かいゾーン定義が無いため）。
+- 戦術の名前: チームデータの `tactic`（無ければ `BALANCE`）をそのまま使います。
+- 判断の係数: 先発の組の平均を一つにまとめるのではなく、パスは組ごと、サポートとカバーは選手ごとに作ります。ただし、係数の表は入力（`judgement_multipliers`）として外から渡し、作るのは `CohesionService.judgement_input` です。選手別の能力の係数は #164 の対象です。
+- 分数: 出場の分数は試合の記録（区間）から取ります。`last_match_distance` は分数が取れた時に置き換えます。
+
+### 試験
+
+`godot/tests/game/test_team_cohesion.gd`（`run_team_cohesion_checks`）で、係数の変換、判断の掛け方、入力の検査（幅・未知の名前・形・選手IDの数）、出場の記録の増減と上限、並びの順による変化の無さ、週の低下（1週1回・4週以上）、保存の往復、古い保存の既定値と新加入の登録、失敗時の状態の不変、試合の区間からの分数、分数による疲労（0分は距離で代用しない）、係数データの幅の検査、出来事の上限（出場・得点・カードは残る）、`:` を含むIDの組と係数、途中出場の選手の表、入力なしの試合と空の係数の試合の同一性、係数を渡した試合の再現、同じ局面の受け手の選ばれ方（係数なし・一人目を高くした表・二人目を高くした表で、同じ種で6000刻みの局面を3通りの係数の配置で進め、受け手の選ばれ方を数える）を確かめます。
+
+性能と結果の同一性: `tests/match_kernel_bench.gd` の `--mode hash --pair 1 2 --matches 2 --hash-steps 3000` で、入力なしの124値が変更前と一致します。`--mode time`（交互に3回、最小値）で、入力なしの速さは変更前（8b83774）からの増減を測りました（下の数値）。入力ありの速さは `--judgement` を付けて測りました。
+
 ## 未解決
 
 - 位置取り（`positioning`）は出来事が無いため、候補を作っていません。

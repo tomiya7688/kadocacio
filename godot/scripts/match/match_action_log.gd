@@ -7,6 +7,8 @@ class_name MatchActionLog
 extends RefCounted
 
 const MAX_EVENTS: int = 3000
+# 上限を超えても必ず残す出来事（出場の記録・得点・カード）。件数は少なく、連携と疲労の反映に必要です。
+const KEPT_KINDS: Array[StringName] = [&"stamina", &"goal", &"card"]
 
 var _events: Array[MatchActionEvent] = []
 var dropped: int = 0
@@ -16,6 +18,9 @@ var distance_tracks: Array = []
 var distance_index: Dictionary = {}
 # 届くのを待っているパス（蹴った選手・チーム・outcome・時刻）。無ければ空の辞書です。
 var pending_pass: Dictionary = {}
+# 出場の区間（選手の実体から、入った時刻と出た時刻（秒））。交代で入った選手は入った時刻を、退場・交代で出た選手は出た時刻を持ちます。無ければ先発は0から、試合の終わりまでです。
+var entry_time: Dictionary = {}
+var exit_time: Dictionary = {}
 
 
 # {
@@ -26,7 +31,7 @@ var pending_pass: Dictionary = {}
 #   副作用: [保持する一覧か捨てた件数を変えます]
 # }
 func append(event: MatchActionEvent) -> bool:
-	if _events.size() >= MAX_EVENTS:
+	if _events.size() >= MAX_EVENTS and not KEPT_KINDS.has(event.event_type):
 		dropped += 1
 		return false
 	_events.append(event)
