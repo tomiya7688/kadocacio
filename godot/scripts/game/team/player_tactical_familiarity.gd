@@ -30,6 +30,19 @@ static func default_record(id: String, is_established: bool) -> PlayerTacticalFa
 
 
 # {
+#   責務: [register: 選手の在籍の区分つきで慣れの記録を登録します（開始時点の在籍は既存、開始後に入った選手は新加入）。既に記録がある時は変えません]
+#   処理: [1: 記録が既にあれば何もしない; 2: 開始後に入った選手なら新加入、そうでなければ既存として記録を作る]
+#   引数: [entry: 選手の辞書（player_campaign_states の一件）; player_id: 選手ID; joined_after_start: 開始後に入った選手か（契約成立の新加入は真）]
+#   戻り値: [void: 返り値はありません]
+#   副作用: [記録が無い時だけ entry へ記録を一件加えます]
+# }
+static func register(entry: Dictionary, player_id: String, joined_after_start: bool) -> void:
+	if entry.has(KEY):
+		return
+	default_record(player_id, not joined_after_start).write(entry)
+
+
+# {
 #   責務: [read: 選手の辞書から慣れを読みます（項目が無ければ新加入の初期値）]
 #   処理: [1: 辞書でなければ新加入の初期値; 2: KEYの項目が無ければ新加入の初期値; 3: 型と範囲を確かめて作る]
 #   引数: [entry: 選手の辞書（無ければnull）; id: 選手ID]
@@ -37,15 +50,16 @@ static func default_record(id: String, is_established: bool) -> PlayerTacticalFa
 #   エラー: [KEYの項目が辞書でない・週の数が負・値が範囲外の時は失敗]
 # }
 static func read(entry: Variant, id: String) -> Dictionary:
+	# 記録の無い古い保存の選手は、開始時点から在籍していた既存の選手として読みます（新加入は register で記録されます）。
 	if not entry is Dictionary or not (entry as Dictionary).has(KEY):
-		return {"ok": true, "record": default_record(id, false), "error": ""}
+		return {"ok": true, "record": default_record(id, true), "error": ""}
 	var data: Variant = (entry as Dictionary)[KEY]
 	if not data is Dictionary:
 		return {"ok": false, "record": null, "error": "tactical_familiarityが辞書ではありません: " + id}
 	var source: Dictionary = data as Dictionary
 	# 既存かの印は真偽値だけを受け付け、それ以外は新加入として読みます。
-	var flag: Variant = source.get("established", false)
-	var record: PlayerTacticalFamiliarity = default_record(id, flag is bool and (flag as bool))
+	var flag: Variant = source.get("established", true)
+	var record: PlayerTacticalFamiliarity = default_record(id, not (flag is bool) or (flag as bool))
 	var weeks_club: Variant = _whole_or_null(source.get("weeks_at_club", 0))
 	var weeks_played: Variant = _whole_or_null(source.get("weeks_since_played", 0))
 	if weeks_club == null or weeks_played == null or (weeks_club as int) < 0 or (weeks_played as int) < 0:

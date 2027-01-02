@@ -15,6 +15,7 @@ const FULL_SECONDS: float = 5400.0
 const DIGEST_STEPS: int = 1500
 const DIGEST_EVERY: int = 50
 const DT: float = 0.05
+const DECISION_STEPS: int = 6000
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -46,6 +47,9 @@ func _run() -> void:
 		_service = CohesionService.new(_rules)
 		_check_factor_curve()
 		_check_judgement_apply()
+		_check_pass_receiver_choice()
+		_check_bench_and_tables()
+		_check_review_fixes()
 		_check_input_validation()
 		_check_record_growth()
 		_check_new_member_pair()
@@ -94,24 +98,37 @@ func _check_judgement_apply() -> void:
 	_expect(JudgementMultipliers.apply(0.37, 1.0) == 0.37 and JudgementMultipliers.apply(-0.81, 1.0) == -0.81, "係数1.0は評価を変えない")
 	_expect(is_equal_approx(JudgementMultipliers.apply(2.0, 1.1), 2.2), "正の評価は係数を掛ける")
 	_expect(JudgementMultipliers.apply(-2.0, 1.1) > -2.0 and is_equal_approx(JudgementMultipliers.apply(-2.0, 1.1), -2.0 / 1.1), "負の評価は係数で割り、係数が大きいほど良くなる")
-	_expect(JudgementMultipliers.factor_of({}, "pass_receive") == 1.0, "入力に項目が無ければ係数は1.0")
 
 
 # {
-#   責務: [_check_input_validation: 試合の入力の係数の読込（幅・未知の名前・数でない値・辞書でない）を確かめます]
-#   処理: [1: 正しい値は成功する; 2: 幅の外・未知の名前・NaN・辞書でないものは失敗する; 3: 無い名前は1.0で埋める]
+#   責務: [_check_input_validation: 試合の入力の係数の読込（幅・未知の名前・数でない値・形・選手IDの並び）を確かめます]
+#   処理: [1: 正しい入力は表になる; 2: 幅の外・未知の名前・NaN・形の違いは失敗する; 3: 選手IDの並びが無い・数が合わない入力は失敗する]
 #   引数: []
 #   戻り値: [void: 検査の結果を数えます]
 # }
 func _check_input_validation() -> void:
-	_expect((JudgementMultipliers.read({"judgement_multipliers": {"pass_receive": 1.08, "support_move": 0.9}})["ok"] as bool), "幅の中の係数は読める")
-	_expect(not (JudgementMultipliers.read({"judgement_multipliers": {"pass_receive": 1.09}})["ok"] as bool), "パスの係数は±8%の外を拒否する")
-	_expect(not (JudgementMultipliers.read({"judgement_multipliers": {"support_move": 0.89}})["ok"] as bool), "サポートの係数は±10%の外を拒否する")
-	_expect(not (JudgementMultipliers.read({"judgement_multipliers": {"unknown": 1.0}})["ok"] as bool), "未知の名前を拒否する")
-	_expect(not (JudgementMultipliers.read({"judgement_multipliers": {"defensive_cover": "1.0"}})["ok"] as bool), "数でない値を拒否する")
-	_expect(not (JudgementMultipliers.read({"judgement_multipliers": 1.0})["ok"] as bool), "辞書でない項目を拒否する")
-	var partial: Dictionary = JudgementMultipliers.read({"judgement_multipliers": {"defensive_cover": 1.05}})["values"] as Dictionary
-	_expect((partial["pass_receive"] as float) == 1.0 and (partial["defensive_cover"] as float) == 1.05, "無い名前は1.0で埋める")
+	var ids: Array = _squad_ids(CLUB_ID)
+	var read_good: Dictionary = JudgementMultipliers.read(_choice_with({"pass_receive": {ids[0]: {ids[1]: 1.08}}, "support_move": {ids[0]: 0.9}, "defensive_cover": {ids[2]: 1.05}}))
+	_expect(read_good["ok"] as bool and read_good["table"] != null, "幅の中の係数は読める")
+	if read_good["table"] != null:
+		var table: JudgementTable = read_good["table"] as JudgementTable
+		_expect(is_equal_approx(((table.pass_pairs[ids[0]] as Dictionary)[ids[1]]) as float, 1.08), "パスの組の係数を表へ入れる")
+	_expect(not _ok({"pass_receive": {ids[0]: {ids[1]: 1.09}}}), "パスは±8%の外を拒否する")
+	_expect(not _ok({"support_move": {ids[0]: 0.89}}), "サポートは±10%の外を拒否する")
+	_expect(not _ok({"defensive_cover": {ids[0]: 1.11}}), "カバーは±10%の外を拒否する")
+	_expect(not _ok({"unknown": {ids[0]: 1.0}}), "未知の名前を拒否する")
+	_expect(not _ok({"support_move": {ids[0]: "1.0"}}), "数でない値を拒否する")
+	_expect(not _ok({"support_move": 1.0}), "名前の中身が辞書でないものを拒否する")
+	_expect(not _ok({"pass_receive": {ids[0]: 1.0}}), "パスの値は受け手の辞書でなければ拒否する")
+	_expect(not _ok({"pass_receive": {ids[0]: {ids[1]: NAN}}}), "NaNを拒否する")
+	var no_ids: Dictionary = _choice_with({"support_move": {ids[0]: 1.0}})
+	no_ids.erase("player_ids")
+	_expect(not (JudgementMultipliers.read(no_ids)["ok"] as bool), "係数があるのに選手IDの並びが無ければ拒否する")
+	var short_bench: Dictionary = _choice_with({"support_move": {ids[0]: 1.0}})
+	(short_bench["player_ids"] as Dictionary)["bench"] = ["bench_a"]
+	_expect(not (JudgementMultipliers.read(short_bench)["ok"] as bool), "控えの選手IDの数が合わなければ拒否する")
+	var none: Dictionary = JudgementMultipliers.read({"starters": [], "bench": []})
+	_expect(none["ok"] as bool and none["table"] == null, "項目が無ければ表は作らず成功する")
 
 
 # {
@@ -350,8 +367,8 @@ func _check_fatigue_minutes() -> void:
 
 
 # {
-#   責務: [_check_match_input_changes: 試合の入力に係数を渡さない時と1.0の時は同じ結果で、係数を渡すと結果が変わることを、同じ種で確かめます]
-#   処理: [1: 配布版のチームの先頭二つを取る; 2: 係数なし・係数1.0・係数を渡した（幅の上限）の三つの試合を同じ刻み数で進める; 3: 係数なしと1.0は同じ、係数ありは違う]
+#   責務: [_check_match_input_changes: 試合の入力に係数を渡さない時と空の係数の時は同じ結果で、係数を渡すと結果が変わることを、同じ種で確かめます]
+#   処理: [1: 配布版のチームの先頭二つを、選手IDつきにする; 2: 係数なしと空の係数の試合は同じ; 3: 係数を渡した試合は違い、同じ入力は同じ結果になる; 4: 幅の外は試合の開始で拒否する]
 #   引数: []
 #   戻り値: [void: 検査の結果を数えます]
 # }
@@ -360,24 +377,23 @@ func _check_match_input_changes() -> void:
 	_expect(teams.size() >= 2, "試合の検査に使うチームが2つ以上ある")
 	if teams.size() < 2:
 		return
-	var home: Dictionary = (teams[0] as Dictionary).duplicate(true)
+	var home: Dictionary = _with_ids(teams[0] as Dictionary)
 	var away: Dictionary = (teams[1] as Dictionary).duplicate(true)
+	var ids: Array = home["player_ids"]["starters"] as Array
 	var plain: String = _digest(home, away)
-	var neutral_home: Dictionary = home.duplicate(true)
-	neutral_home["judgement_multipliers"] = {"pass_receive": 1.0, "support_move": 1.0, "defensive_cover": 1.0}
-	var neutral_away: Dictionary = away.duplicate(true)
-	neutral_away["judgement_multipliers"] = {"pass_receive": 1.0, "support_move": 1.0, "defensive_cover": 1.0}
-	_expect(_digest(neutral_home, neutral_away) == plain, "係数が1.0の入力は係数なしと同じ結果")
+	var empty_home: Dictionary = home.duplicate(true)
+	empty_home["judgement_multipliers"] = {}
+	_expect(_digest(empty_home, away) == plain, "係数の項目が空の入力は係数なしと同じ結果")
 	var boosted_home: Dictionary = home.duplicate(true)
-	boosted_home["judgement_multipliers"] = {"pass_receive": 1.08, "support_move": 1.1, "defensive_cover": 1.1}
+	boosted_home["judgement_multipliers"] = _uniform(ids, 1.08, 1.1, 1.1)
 	var damped_home: Dictionary = home.duplicate(true)
-	damped_home["judgement_multipliers"] = {"pass_receive": 0.92, "support_move": 0.9, "defensive_cover": 0.9}
+	damped_home["judgement_multipliers"] = _uniform(ids, 0.92, 0.9, 0.9)
 	var boosted: String = _digest(boosted_home, away)
 	var damped: String = _digest(damped_home, away)
 	_expect(boosted != plain and damped != plain and boosted != damped, "係数を渡すと判断が変わる（同じ種で再現する）")
 	_expect(_digest(boosted_home, away) == boosted, "同じ入力なら同じ結果になる（再現する）")
 	var bad: Dictionary = home.duplicate(true)
-	bad["judgement_multipliers"] = {"pass_receive": 1.5}
+	bad["judgement_multipliers"] = {"support_move": {ids[0]: 1.5}}
 	var payload: Dictionary = AiEvaluatorJob._payload(bad, away, "20260101")
 	_expect(not MatchKernel.from_input(payload).error.is_empty(), "幅の外の係数は試合の入力で拒否する")
 
@@ -432,17 +448,17 @@ func _digest(home: Dictionary, away: Dictionary) -> String:
 
 
 # {
-#   責務: [_judgement_of: 保存された状態から、判断の係数と連携の値をまとめて返します（比較用）]
-#   処理: [1: クラブの連携を読む; 2: 先発の係数を求める; 3: 連携の値と係数を辞書にする]
+#   責務: [_judgement_of: 保存された状態から、判断の係数の表と連携の値をまとめて返します（比較用）]
+#   処理: [1: クラブの連携を読む; 2: 在籍の選手の慣れを読む; 3: 判断の表を作り、連携の値と一緒に辞書にする]
 #   引数: [state: キャンペーンの状態]
-#   戻り値: [Dictionary: team_value・judgement]
+#   戻り値: [Dictionary: team_value・judgement（判断の表）]
 # }
 func _judgement_of(state: CampaignState) -> Dictionary:
 	var club: TeamCohesionState = TeamCohesionState.read(state.club_state, CLUB_ID, _rules)["state"] as TeamCohesionState
 	var fams: Dictionary = {}
 	for player_id: String in state.player_campaign_states.keys():
 		fams[player_id] = PlayerTacticalFamiliarity.read(state.player_campaign_states[player_id], player_id)["record"]
-	return {"team_value": club.team_value, "judgement": _service.judgement_multipliers(club, fams, _starters(CLUB_ID), TACTIC)}
+	return {"team_value": club.team_value, "judgement": _service.judgement_input(club, fams, _roster(CLUB_ID), _squad_ids(CLUB_ID), TACTIC)}
 
 
 # {
@@ -576,3 +592,274 @@ func _expect(condition: bool, message: String) -> void:
 		_failures += 1
 		push_error("FAILED: " + message)
 		print("FAILED: " + message)
+
+
+# {
+#   責務: [_check_pass_receiver_choice: 同じ局面で、連携の高い受け手が選ばれやすく、組を入れ替えると選ばれ方も入れ替わることを、同じ種の試合の多数の局面で数えます]
+#   処理: [1: 係数なしの試合で、ボールを持つ味方の局面の受け手の回数を数え、よく選ばれる二人を選ぶ; 2: 同じ種で、係数なし・一人目を高くする表・二人目を高くする表の三つで同じ局面の受け手を数える; 3: 回数を比べる]
+#   引数: []
+#   戻り値: [void: 検査の結果を数えます]
+# }
+func _check_pass_receiver_choice() -> void:
+	var teams: Array = AiEvaluatorTeams.team_choices()
+	if teams.size() < 2:
+		return
+	var home: Dictionary = _with_ids(teams[0] as Dictionary)
+	var away: Dictionary = (teams[1] as Dictionary).duplicate(true)
+	var ids: Array = home["player_ids"]["starters"] as Array
+	var base: Dictionary = _sample_positions(home, away, ids, [])
+	_expect((base["samples"] as int) > 0, "ボールを持つ味方の局面が十分にある")
+	var plain_tally: Dictionary = (base["tally"] as Dictionary)["plain"] as Dictionary
+	var ranked: Array = ids.duplicate()
+	ranked.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var count_a: int = (plain_tally.get(str(a), 0) as int)
+		var count_b: int = (plain_tally.get(str(b), 0) as int)
+		return count_a > count_b if count_a != count_b else str(a) < str(b))
+	var first: String = str(ranked[0])
+	var second: String = str(ranked[1])
+	var run: Dictionary = _sample_positions(home, away, ids, [first, second])
+	var tally: Dictionary = run["tally"] as Dictionary
+	var plain: Dictionary = tally["plain"] as Dictionary
+	var under_first: Dictionary = tally[first] as Dictionary
+	var under_second: Dictionary = tally[second] as Dictionary
+	_expect(((under_first.get(first, 0)) as int) > ((plain.get(first, 0)) as int), "係数を付けた受け手は、付けない時より選ばれる")
+	_expect(((under_first.get(first, 0)) as int) > ((under_first.get(second, 0)) as int), "同じ局面で連携の高い受け手が選ばれやすい")
+	_expect(((under_second.get(second, 0)) as int) > ((under_first.get(second, 0)) as int), "組を入れ替えると、入れ替えた受け手が選ばれやすくなる")
+	_expect(((under_first.get(first, 0)) as int) > ((under_second.get(first, 0)) as int), "組を入れ替えると、もとの受け手は選ばれにくくなる")
+
+
+# {
+#   責務: [_sample_positions: 同じ種の試合を進め、ボールを持つ味方の局面ごとに、係数なしと指定の選手を高くした表の三つ（等）で選ばれる受け手を数えます]
+#   処理: [1: 係数なしの試合を始める; 2: 刻みごとに、ボールの持ち主が味方の時だけ、係数なし（plain）と指定の表ごとに受け手を選ばせて数える（表はチームのメタ情報に付け替える）; 3: 局面数と受け手の回数を返す]
+#   引数: [home: 選手IDつきのチームの入力（係数は入れない）; away: 相手の入力; ids: 先発の選手ID; favourites: 連携を高くする選手IDの一覧（表は一人ずつ作る）]
+#   戻り値: [Dictionary: samples（局面数）・tally（構成名から受け手の選手IDごとの回数。構成名は plain と各選手ID）]
+# }
+func _sample_positions(home: Dictionary, away: Dictionary, ids: Array, favourites: Array) -> Dictionary:
+	var tally: Dictionary = {"plain": {}}
+	var tables: Dictionary = {}
+	for favourite: Variant in favourites:
+		tables[str(favourite)] = _table_of(home, ids, str(favourite))
+		tally[str(favourite)] = {}
+	var kernel: MatchKernel = MatchKernel.from_input(AiEvaluatorJob._payload(home, away, "20260101"))
+	if not kernel.error.is_empty() or not kernel.apply({"kind": "START"}) or not MatchTickSchedule.register(kernel):
+		return {"samples": 0, "tally": tally}
+	var state: MatchState = kernel._state
+	var home_team: TeamState = state.home
+	var samples: int = 0
+	for step: int in DECISION_STEPS:
+		if not kernel.apply({"kind": "STEP", "dt": DT}):
+			break
+		var owner: PlayerState = state.ball.owner
+		if owner == null or not owner.identity.begins_with("HOME:"):
+			continue
+		samples += 1
+		var configs: Array = ["plain"] + favourites.map(func(item: Variant) -> String: return str(item))
+		for config: String in configs:
+			home_team.remove_meta(JudgementTable.META_KEY)
+			if config != "plain":
+				home_team.set_meta(JudgementTable.META_KEY, tables[config])
+			var chosen: Dictionary = PassDecisionSystem.choose_pass_target(state, owner, home_team.tactical_settings(owner)["pass_forward"] as float, kernel.rng)
+			var target: PlayerState = chosen["target"] as PlayerState
+			if target == null:
+				continue
+			var receiver: String = target.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+			var counts: Dictionary = tally[config] as Dictionary
+			counts[receiver] = ((counts.get(receiver, 0)) as int) + 1
+	home_team.remove_meta(JudgementTable.META_KEY)
+	return {"samples": samples, "tally": tally}
+
+
+# {
+#   責務: [_table_of: 一人の受け手の連携を高くした時の判断の表を、チームの入力の検査を通して作ります]
+#   処理: [1: 先発の入力の複製に判断の係数を入れる; 2: 検査して表を取り出す]
+#   引数: [home: 選手IDつきのチームの入力; ids: 先発の選手ID; favoured: 連携を高くする選手ID]
+#   戻り値: [JudgementTable: 表（検査に失敗すれば null）]
+# }
+func _table_of(home: Dictionary, ids: Array, favoured: String) -> JudgementTable:
+	var choice: Dictionary = home.duplicate(true)
+	choice["judgement_multipliers"] = _builder_input(ids, favoured)
+	return JudgementMultipliers.read(choice)["table"] as JudgementTable
+
+
+# {
+#   責務: [_check_bench_and_tables: 途中出場の選手にも係数の表が付き、表の入力の形（組・選手）を確かめます]
+#   処理: [1: 控えの選手の表の鍵が、パスの組・サポート・カバーに入っていることを見る; 2: 係数の表が控えの選手に1.0以外を持つことを見る]
+#   引数: []
+#   戻り値: [void: 検査の結果を数えます]
+# }
+func _check_bench_and_tables() -> void:
+	var roster: Array = _roster(CLUB_ID)
+	var starters: Array = _squad_ids(CLUB_ID)
+	var bench_row: Dictionary = {"player_id": "club_a_bench0", "role": "FW", "zone": "zone_far"}
+	roster.append(bench_row)
+	var club: TeamCohesionState = TeamCohesionState.default_state(CLUB_ID, _rules)
+	var table: Dictionary = _service.judgement_input(club, _established_fams(starters), roster, starters, TACTIC)
+	var pass_row: Dictionary = table["pass_receive"] as Dictionary
+	_expect(pass_row.has(starters[0]) and (pass_row[starters[0]] as Dictionary).has("club_a_bench0"), "途中出場の選手はパスの受け手の表に入る")
+	_expect((table["support_move"] as Dictionary).has("club_a_bench0") and (table["defensive_cover"] as Dictionary).has("club_a_bench0"), "途中出場の選手はサポートとカバーの表に入る")
+	_expect(not is_equal_approx((table["support_move"] as Dictionary)["club_a_bench0"] as float, 1.0), "途中出場の選手の係数は1.0以外になる（既定の慣れで効く）")
+
+
+# {
+#   責務: [_check_review_fixes: レビューで指摘された項目（既存の選手の扱い・係数データの幅・記録の上限・区切りを含むID・分数が0の記録）を確かめます]
+#   処理: [1: 記録の無い古い保存は既存、開始後の登録は新加入; 2: 係数データの強さが幅を超えると読込で拒否する; 3: 上限を超えても出場・得点・カードは残る; 4: 「:」を含むIDでも組と係数を読み分ける; 5: 分数が0の出場は記録が古い形の時だけ距離で代用する]
+#   引数: []
+#   戻り値: [void: 検査の結果を数えます]
+# }
+func _check_review_fixes() -> void:
+	var old_entry: Dictionary = {}
+	_expect((PlayerTacticalFamiliarity.read(old_entry, "old_p")["record"] as PlayerTacticalFamiliarity).role_value("GK", _rules) == _rules.number("role_value"), "記録の無い古い保存の選手は既存（役割の値は初期値）")
+	var joined: Dictionary = {}
+	PlayerTacticalFamiliarity.register(joined, "new_p", true)
+	_expect((PlayerTacticalFamiliarity.read(joined, "new_p")["record"] as PlayerTacticalFamiliarity).role_value("GK", _rules) == _rules.number("new_member_role_value"), "開始後に入った選手は新加入（役割の値は新加入の初期値）")
+	var existing: Dictionary = {}
+	PlayerTacticalFamiliarity.register(existing, "start_p", false)
+	PlayerTacticalFamiliarity.register(existing, "start_p", true)
+	_expect(((existing["tactical_familiarity"] as Dictionary)["established"] as bool), "登録は既に記録がある選手を変えない")
+	var payload: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CohesionRules.DEFAULT_PATH)) as Dictionary
+	(payload["judgement"] as Dictionary)["pass_receive"] = {"strength": 0.2, "weights": {"pair": 0.5, "role": 0.25, "tactic": 0.25}}
+	_expect(not (CohesionRules.from_payload(payload)["ok"] as bool), "係数データの強さが許容幅を超えれば読込で拒否する")
+	var log: MatchActionLog = MatchActionLog.new()
+	for index: int in MatchActionLog.MAX_EVENTS:
+		log.append(MatchActionEvent.new(&"shot", 0.0, CLUB_ID, "p", "", {}))
+	_expect(not log.append(MatchActionEvent.new(&"shot", 0.0, CLUB_ID, "p", "", {})), "上限を超えた通常の出来事は捨てる")
+	_expect(log.append(MatchActionEvent.new(&"stamina", 0.0, CLUB_ID, "p", "", {"minutes": 90.0})), "上限を超えても出場の記録は残す")
+	_expect(log.append(MatchActionEvent.new(&"goal", 0.0, CLUB_ID, "p", "", {})) and log.append(MatchActionEvent.new(&"card", 0.0, CLUB_ID, "p", "", {})), "上限を超えても得点とカードは残す")
+	var colon_a: String = "p:1"
+	var colon_b: String = "q:2"
+	var key: String = TeamCohesionState.pair_key(colon_b, colon_a)
+	_expect(TeamCohesionState.pair_key(colon_a, colon_b) == key and Array(TeamCohesionState.pair_ids(key)) == [colon_a, colon_b], "区切りの文字を含むIDでも組のキーを読み分ける")
+	var colon_choice: Dictionary = _choice_with({"pass_receive": {colon_a: {colon_b: 1.05}}})
+	colon_choice["player_ids"] = {"starters": [colon_a] + _squad_ids(CLUB_ID).slice(1), "bench": ["bench_a", "bench_b"]}
+	var colon_read: Dictionary = JudgementMultipliers.read(colon_choice)
+	_expect(colon_read["ok"] as bool and is_equal_approx(((colon_read["table"] as JudgementTable).pass_pairs[colon_a] as Dictionary)[colon_b] as float, 1.05), "区切りの文字を含むIDのパスの係数を読み分ける")
+	var loaded: Dictionary = FatigueRules.load_from_path(FatigueRules.DEFAULT_PATH)
+	if loaded["ok"] as bool:
+		var campaign: CampaignState = CampaignService.new(null).create_campaign(CAMPAIGN_ID, CAMPAIGN_SEED, 1, CLUB_ID, "league_main")["state"] as CampaignState
+		campaign.player_campaign_states["zero"] = {}
+		campaign.player_campaign_states["old"] = {}
+		var availability: AvailabilityMatchService = AvailabilityMatchService.new(loaded["rules"] as FatigueRules)
+		var zero_events: Array[Dictionary] = [{"event_type": "stamina", "team_id": CLUB_ID, "player_id": "zero", "metadata": {"distance": 30000.0, "stamina_ratio": 1.0, "minutes": 0.0}}]
+		var old_events: Array[Dictionary] = [{"event_type": "stamina", "team_id": CLUB_ID, "player_id": "old", "metadata": {"distance": 30000.0, "stamina_ratio": 1.0}}]
+		_expect(availability.apply_match(campaign, "league_main", zero_events) == OK and availability.apply_match(campaign, "league_main", old_events) == OK, "分数が0の記録も古い形の記録も反映できる")
+		var zero_state: PlayerAvailabilityState = PlayerAvailabilityState.read(campaign.player_campaign_states["zero"])["state"] as PlayerAvailabilityState
+		var old_state: PlayerAvailabilityState = PlayerAvailabilityState.read(campaign.player_campaign_states["old"])["state"] as PlayerAvailabilityState
+		_expect(zero_state.fatigue == 0.0, "分数が0の出場は距離で代用しない（疲れない）")
+		_expect(old_state.fatigue > 0.0, "分数の項目が無い古い記録だけ距離で代用する")
+
+
+# {
+#   責務: [_ok: 判断の入力（係数の項目だけ）が正しく読めるかを返します（検査の短縮用）]
+#   処理: [1: 共通の選手IDの並びを持つ入力を作る; 2: 読込の成否を返す]
+#   引数: [judgement: judgement_multipliers の値]
+#   戻り値: [bool: 読めれば真]
+# }
+func _ok(judgement: Dictionary) -> bool:
+	return JudgementMultipliers.read(_choice_with(judgement))["ok"] as bool
+
+
+# {
+#   責務: [_choice_with: 係数の入力つきのチームの入力を作ります（検査用の選手IDの並びを持つ）]
+#   処理: [1: 先発11人と控え2人の記録を作る; 2: 選手IDの並びと係数の項目を入れる]
+#   引数: [judgement: judgement_multipliers の値]
+#   戻り値: [Dictionary: チームの入力]
+# }
+func _choice_with(judgement: Dictionary) -> Dictionary:
+	var starters: Array = []
+	for index: int in SQUAD_ROLES.size():
+		starters.append({})
+	return {"starters": starters, "bench": [{}, {}], "player_ids": {"starters": _squad_ids(CLUB_ID), "bench": ["bench_a", "bench_b"]},
+		"judgement_multipliers": judgement}
+
+
+# {
+#   責務: [_with_ids: 配布版のチームに、選手IDの並び（記録の ID 項目）を付けます]
+#   処理: [1: 先発の記録から ID（無ければ背番号）を取る; 2: 控えも同じく取り、player_ids に入れる]
+#   引数: [team: 配布版のチームの入力]
+#   戻り値: [Dictionary: 選手IDつきのチームの入力（複製）]
+# }
+func _with_ids(team: Dictionary) -> Dictionary:
+	var copy: Dictionary = team.duplicate(true)
+	var starter_ids: Array = []
+	for record: Variant in copy["starters"] as Array:
+		starter_ids.append(_record_id(record as Dictionary))
+	var bench_ids: Array = []
+	for record: Variant in copy.get("bench", []) as Array:
+		bench_ids.append(_record_id(record as Dictionary))
+	copy["player_ids"] = {"starters": starter_ids, "bench": bench_ids}
+	return copy
+
+
+# {
+#   責務: [_record_id: 選手の記録から試合の選手IDを取ります（試合の記録と同じ規則: ID・選手ID・背番号の順）]
+#   処理: [1: raw の ID と 選手ID を順に見て、空でない最初の値を使う; 2: 無ければ背番号]
+#   引数: [record: 選手の記録]
+#   戻り値: [String: 選手ID]
+# }
+func _record_id(record: Dictionary) -> String:
+	var raw: Dictionary = record.get("raw", {}) as Dictionary
+	for key: String in ["ID", "選手ID"]:
+		var value: Variant = raw.get(key, null)
+		if value != null and str(value) != "":
+			return str(value)
+	return str(record.get("number", 0))
+
+
+# {
+#   責務: [_uniform: 全てのパス・サポート・カバーに同じ係数を入れた入力を作ります]
+#   処理: [1: 先発の全員から全員へのパスの係数を入れる; 2: サポートとカバーを選手ごとに入れる]
+#   引数: [ids: 先発の選手ID; pass_factor: パスの係数; support: サポートの係数; cover: カバーの係数]
+#   戻り値: [Dictionary: judgement_multipliers の値]
+# }
+func _uniform(ids: Array, pass_factor: float, support: float, cover: float) -> Dictionary:
+	var pass_table: Dictionary = {}
+	var support_table: Dictionary = {}
+	var cover_table: Dictionary = {}
+	for passer: Variant in ids:
+		var row: Dictionary = {}
+		for receiver: Variant in ids:
+			if receiver != passer:
+				row[str(receiver)] = pass_factor
+		pass_table[str(passer)] = row
+		support_table[str(passer)] = support
+		cover_table[str(passer)] = cover
+	return {"pass_receive": pass_table, "support_move": support_table, "defensive_cover": cover_table}
+
+
+# {
+#   責務: [_builder_input: 一人の受け手だけ連携を高くした時の判断の表を、連携のサービスで作ります]
+#   処理: [1: 既定の連携のクラブを作る; 2: 受け手以外との組の値を90にする; 3: 連携のサービスで判断の表を作る]
+#   引数: [ids: 先発の選手ID; favoured: 連携を高くする選手ID]
+#   戻り値: [Dictionary: judgement_multipliers の値]
+# }
+func _builder_input(ids: Array, favoured: String) -> Dictionary:
+	var club: TeamCohesionState = TeamCohesionState.default_state(CLUB_ID, _rules)
+	for player_id: Variant in ids:
+		if str(player_id) != favoured:
+			club.pair_values[TeamCohesionState.pair_key(str(player_id), favoured)] = 90.0
+	return _service.judgement_input(club, _established_fams(ids), _roster_of(ids), ids, TACTIC)
+
+
+
+
+# {
+#   責務: [_roster: クラブの先発の役割つき在籍の一覧を作ります]
+#   処理: [1: 番号ごとに役割とゾーンを付ける]
+#   引数: [club: クラブID]
+#   戻り値: [Array: player_id・role・zoneの辞書の一覧]
+# }
+func _roster(club: String) -> Array:
+	return _roster_of(_squad_ids(club))
+
+
+# {
+#   責務: [_roster_of: 選手IDの並びから役割つき在籍の一覧を作ります]
+#   処理: [1: 番号ごとに役割（SQUAD_ROLES）とゾーンを付ける]
+#   引数: [ids: 選手IDの並び]
+#   戻り値: [Array: player_id・role・zoneの辞書の一覧]
+# }
+func _roster_of(ids: Array) -> Array:
+	var rows: Array = []
+	for index: int in ids.size():
+		rows.append({"player_id": str(ids[index]), "role": SQUAD_ROLES[index % SQUAD_ROLES.size()], "zone": "zone_near"})
+	return rows

@@ -161,7 +161,7 @@ func weekly_decay(club: TeamCohesionState, fams: Dictionary) -> void:
 	var keys: Array = club.pair_values.keys()
 	keys.sort()
 	for key: Variant in keys:
-		var ids: PackedStringArray = (key as String).split(TeamCohesionState.PAIR_SEPARATOR)
+		var ids: PackedStringArray = TeamCohesionState.pair_ids(key as String)
 		if ids.size() != 2:
 			continue
 		var first: PlayerTacticalFamiliarity = _peek(fams, ids[0])
@@ -174,74 +174,70 @@ func weekly_decay(club: TeamCohesionState, fams: Dictionary) -> void:
 
 
 # {
-#   責務: [judgement_multipliers: 先発と戦術から、試合へ渡す三つの判断の係数（パスの受け手・サポートの動き・守備のカバー）を作ります]
-#   処理: [1: 先発の組の平均・役割の平均・戦術の値・チームの値を作る; 2: 判断ごとに重みつきの平均を作る; 3: 強さと平均から係数（factor）を作る]
-#   引数: [club: チーム連携の状態; fams: 選手IDから慣れの記録; starters: 先発の一覧（player_id と role を持つ辞書）; tactic_id: 使う戦術ID]
-#   戻り値: [Dictionary: pass_receive・support_move・defensive_cover（各係数。強さと値が無ければ1.0）]
-#   補足: [ペアは先発の全ての組の平均に畳みます（選手別の係数は後続の対象）。係数は試合の入力（teams の judgement_multipliers）へそのまま渡します]
+#   責務: [judgement_input: 在籍の選手と先発から、試合へ渡す判断の係数の表（パスの組・サポートの選手・カバーの選手）を作ります]
+#   処理: [1: 在籍の選手をIDの昇順に並べる; 2: パスは出し手と受け手の全ての組について、組の連携・受け手の役割・戦術から係数を作る; 3: サポートとカバーは選手ごとに、先発との組の平均・役割・ゾーンから係数を作る]
+#   引数: [club: チーム連携の状態; fams: 選手IDから慣れの記録; roster: 在籍の選手の一覧（player_id・role・zone を持つ辞書。途中出場の選手も含む）; starter_ids: 先発の選手IDの一覧（出場中の味方の代用）; tactic_id: 使う戦術ID]
+#   戻り値: [Dictionary: pass_receive（出し手の選手ID → {受け手の選手ID: 係数}）・support_move（選手IDから係数）・defensive_cover（選手IDから係数）]
+#   補足: [読むだけで状態は変えません。係数は1.0になる選手も含めて全て入れます。パスは出し手→受け手→係数の入れ子で入れます。在籍の渡す順によらず同じ結果になります]
 # }
-func judgement_multipliers(club: TeamCohesionState, fams: Dictionary, starters: Array, tactic_id: String) -> Dictionary:
-	var components: Dictionary = _components(club, fams, starters, tactic_id)
-	var result: Dictionary = {}
-	for judgement: String in CohesionRules.JUDGEMENT_KEYS:
-		result[judgement] = _judgement_factor(components, judgement)
-	return result
+func judgement_input(club: TeamCohesionState, fams: Dictionary, roster: Array, starter_ids: Array, tactic_id: String) -> Dictionary:
+	var rows: Array = _sorted_by_id(roster)
+	var starters: Array[String] = []
+	for item: Variant in starter_ids:
+		starters.append(str(item))
+	starters.sort()
+	var tactic: float = tactic_value(club, tactic_id)
+	var pass_table: Dictionary = {}
+	var support: Dictionary = {}
+	var cover: Dictionary = {}
+	for passer_row: Variant in rows:
+		var passer: String = str((passer_row as Dictionary)["player_id"])
+		for receiver_row: Variant in rows:
+			var receiver: String = str((receiver_row as Dictionary)["player_id"])
+			if receiver == passer:
+				continue
+			var receiver_record: PlayerTacticalFamiliarity = _peek(fams, receiver)
+			var components: Dictionary = {"pair": pair_value(club, fams, passer, receiver),
+				"role": receiver_record.role_value(str((receiver_row as Dictionary)["role"]), _rules), "tactic": tactic}
+			if not pass_table.has(passer):
+				pass_table[passer] = {}
+			(pass_table[passer] as Dictionary)[receiver] = _judgement_factor(components, "pass_receive")
+	for row_item: Variant in rows:
+		var row: Dictionary = row_item as Dictionary
+		var player_id: String = str(row["player_id"])
+		var record: PlayerTacticalFamiliarity = _peek(fams, player_id)
+		var others: Array[String] = []
+		for starter: String in starters:
+			if starter != player_id:
+				others.append(starter)
+		var components: Dictionary = {"pair": _average_pair(club, fams, player_id, others),
+			"role": record.role_value(str(row["role"]), _rules), "zone": record.zone_value(str(row["zone"]), _rules)}
+		support[player_id] = _judgement_factor(components, "support_move")
+		cover[player_id] = _judgement_factor(components, "defensive_cover")
+	return {"pass_receive": pass_table, "support_move": support, "defensive_cover": cover}
 
 
 # {
-#   責務: [snapshot: 確認用の要約（チームの値・判断の係数・先発の組ごとの値と係数）を作ります]
-#   処理: [1: 判断の係数を求める; 2: 先発の組を順に選んで値と係数を並べる; 3: チームの値と一緒に返す]
-#   引数: [club: チーム連携の状態; fams: 選手IDから慣れの記録; starters: 先発の一覧（player_id と role を持つ辞書）; tactic_id: 使う戦術ID]
-#   戻り値: [Dictionary: team_value・judgement・pair_effects（組の辞書の一覧。キーは pair・value・factor）]
-#   補足: [読むだけで状態は変えません。pair_effects は組のキーの昇順です]
+#   責務: [_average_pair: 一人と他の選手たちとの組の値の平均を作ります]
+#   処理: [1: 他の選手ごとに組の値を足す（自分自身は除く）; 2: 人数で割る（0人なら初期値）]
+#   引数: [club: チーム連携の状態; fams: 選手IDから慣れの記録; player_id: 対象の選手ID; others: 相手にする選手IDの一覧]
+#   戻り値: [float: 組の値の平均（0〜100）]
 # }
-func snapshot(club: TeamCohesionState, fams: Dictionary, starters: Array, tactic_id: String) -> Dictionary:
-	var effects: Array[Dictionary] = []
-	var ids: Array[String] = []
-	for item: Variant in starters:
-		ids.append(str((item as Dictionary).get("player_id", "")))
-	var strength: float = _rules.strength("pass_receive")
-	var pairs: Array[String] = []
-	for index: int in ids.size():
-		for other: int in range(index + 1, ids.size()):
-			pairs.append(TeamCohesionState.pair_key(ids[index], ids[other]))
-	pairs.sort()
-	for key: String in pairs:
-		var parts: PackedStringArray = key.split(TeamCohesionState.PAIR_SEPARATOR)
-		var value: float = pair_value(club, fams, parts[0], parts[1])
-		effects.append({"pair": key, "value": value, "factor": factor(value, strength)})
-	return {"team_value": club.team_value, "judgement": judgement_multipliers(club, fams, starters, tactic_id), "pair_effects": effects}
-
-
-# {
-#   責務: [_components: 先発と戦術から、判断の材料（組・役割・戦術・チーム）の平均を作ります]
-#   処理: [1: 先発の組の値の平均を作る（二人未満なら初期値）; 2: 先発の役割の値の平均を作る; 3: 戦術とチームの値を読む]
-#   引数: [club・fams・starters・tactic_id: 同じ引数]
-#   戻り値: [Dictionary: pair・role・tactic・team（各0〜100）]
-# }
-func _components(club: TeamCohesionState, fams: Dictionary, starters: Array, tactic_id: String) -> Dictionary:
-	var ids: Array[String] = []
-	var role_total: float = 0.0
-	for item: Variant in starters:
-		var row: Dictionary = item as Dictionary
-		var player_id: String = str(row.get("player_id", ""))
-		ids.append(player_id)
-		role_total += _peek(fams, player_id).role_value(str(row.get("role", ROLE_KEY_FALLBACK)), _rules)
-	var role_average: float = role_total / float(maxi(1, starters.size()))
-	var pair_total: float = 0.0
-	var pair_count: int = 0
-	for index: int in ids.size():
-		for other: int in range(index + 1, ids.size()):
-			pair_total += pair_value(club, fams, ids[index], ids[other])
-			pair_count += 1
-	var pair_average: float = pair_total / float(pair_count) if pair_count > 0 else _rules.number("pair_value")
-	return {"pair": pair_average, "role": role_average, "tactic": tactic_value(club, tactic_id), "team": club.team_value}
+func _average_pair(club: TeamCohesionState, fams: Dictionary, player_id: String, others: Array[String]) -> float:
+	var total: float = 0.0
+	var count: int = 0
+	for other: String in others:
+		if other == player_id:
+			continue
+		total += pair_value(club, fams, player_id, other)
+		count += 1
+	return total / float(count) if count > 0 else _rules.number("pair_value")
 
 
 # {
 #   責務: [_judgement_factor: 判断の材料の重みつきの平均から、その判断の係数を作ります]
 #   処理: [1: 判断の重みを読む; 2: 成分の値を重みで平均する; 3: 強さから係数を作る]
-#   引数: [components: 材料の値; judgement: 判断の名前]
+#   引数: [components: 材料の値（重みに使う名前を全て持つこと）; judgement: 判断の名前]
 #   戻り値: [float: 係数]
 # }
 func _judgement_factor(components: Dictionary, judgement: String) -> float:

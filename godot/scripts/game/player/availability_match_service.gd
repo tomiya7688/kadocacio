@@ -96,13 +96,16 @@ func _apply_appearance(work: CampaignState, player_id: String, metadata: Diction
 	var availability: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
 	var distance: float = JsonValue.number(metadata.get("distance", 0.0), 0.0)
 	# 出場の分数が記録にあれば分数で出場量を測り、無ければ従来どおり走行距離で測ります（負は無し）。
-	var minutes: float = JsonValue.number(metadata.get("minutes", -1.0), -1.0)
-	if distance > 0.0 or minutes > 0.0:
+	# 分数の項目がある記録は分数だけで判断します（0分なら出場していない）。項目が無い古い形の記録だけ、走行距離で代用します。
+	var has_minutes: bool = metadata.has("minutes") and (metadata["minutes"] is int or metadata["minutes"] is float)
+	var minutes: float = JsonValue.number(metadata.get("minutes", -1.0), -1.0) if has_minutes else -1.0
+	var appeared: bool = (has_minutes and minutes > 0.0) or (not has_minutes and distance > 0.0)
+	if appeared:
 		var ratio: float = JsonValue.number(metadata.get("stamina_ratio", 1.0), 1.0)
 		_fatigue.apply_match_load(availability, distance, ratio, minutes)
 		availability.last_match_week = work.week_index
 		var load_ratio: float = clampf(distance / _rules.number("full_match_distance"), 0.0, _rules.number("max_distance_ratio"))
-		if minutes >= 0.0:
+		if has_minutes:
 			load_ratio = clampf(minutes / _rules.number("full_match_minutes"), 0.0, _rules.number("max_distance_ratio"))
 		_injury.roll(work, player_id, availability, "match", _rules.number("match_base_probability"), load_ratio, AvailabilityService.resistance_of(entry))
 		var career_error: Error = _reset_career(entry, player_id)

@@ -48,6 +48,7 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	(record["raw"] as Dictionary)["PositionY"] = outgoing.definition.position_y
 	var definition: PlayerDefinition = TeamPayloadDecoder.decode_record(record, team.tactical_discipline)
 	var incoming: PlayerState = PlayerState.new(definition, team.side, seat, team.direction, rng, team.tactic)
+	TeamState.bind_judgement_id(team, incoming, bench_index)
 	# 入る選手の会場役割は退場者ではなくチームの値を写します（Pythonのincoming.venue_role = team.venue_roleと同じ）。
 	incoming.body.venue_role = team.venue_role
 	incoming.position.set_values(outgoing.position.x, outgoing.position.y)

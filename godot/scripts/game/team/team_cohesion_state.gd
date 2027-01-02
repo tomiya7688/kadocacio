@@ -20,13 +20,32 @@ var weeks_since_match: int = 0
 
 # {
 #   責務: [pair_key: 二人の選手IDから、順序によらない組のキーを作ります]
-#   処理: [1: 二つのIDを文字列の昇順に並べる; 2: 「小さい方:大きい方」の形で返す]
+#   処理: [1: 二つのIDを文字列の昇順に並べる; 2: 「小さい方の長さ:小さい方の文字列大きい方の文字列」の形で返す（長さを先頭に置くため、IDに区切りの文字が入っても読み分けられる）]
 #   引数: [a: 選手ID; b: 選手ID]
 #   戻り値: [String: 組のキー（同じ二人なら常に同じ文字列）]
-#   補足: [同じIDの組は空の組として扱うため、呼び出し側で確かめます]
+#   補足: [同じIDの組は空の組として扱うため、呼び出し側で確かめます。pair_ids で二人に戻せます]
 # }
 static func pair_key(a: String, b: String) -> String:
-	return (a if a <= b else b) + PAIR_SEPARATOR + (b if a <= b else a)
+	var first: String = a if a <= b else b
+	var second: String = b if a <= b else a
+	return str(first.length()) + PAIR_SEPARATOR + first + second
+
+
+# {
+#   責務: [pair_ids: 組のキーから二人の選手IDを取り出します]
+#   処理: [1: 先頭の区切りまでを長さとして読む; 2: 長さの分を一人目、残りを二人目にする; 3: 形が合わなければ空を返す]
+#   引数: [key: 組のキー（pair_key の戻り値）]
+#   戻り値: [PackedStringArray: 二人の選手ID（不正なら空）]
+# }
+static func pair_ids(key: String) -> PackedStringArray:
+	var colon: int = key.find(PAIR_SEPARATOR)
+	if colon <= 0 or not key.substr(0, colon).is_valid_int():
+		return PackedStringArray()
+	var length: int = key.substr(0, colon).to_int()
+	var rest: String = key.substr(colon + 1)
+	if length <= 0 or length >= rest.length():
+		return PackedStringArray()
+	return PackedStringArray([rest.substr(0, length), rest.substr(length)])
 
 
 # {
@@ -156,7 +175,7 @@ static func _value_map(value: Variant, is_pair: bool) -> Variant:
 	for key: Variant in (value as Dictionary).keys():
 		if not key is String:
 			return null
-		if is_pair and not (key as String).contains(PAIR_SEPARATOR):
+		if is_pair and pair_ids(key as String).size() != 2:
 			return null
 		var number: Variant = _number_or_null((value as Dictionary)[key], 0.0, 100.0)
 		if number == null:

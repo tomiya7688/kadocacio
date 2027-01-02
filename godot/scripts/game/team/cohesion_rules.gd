@@ -9,7 +9,7 @@ extends RefCounted
 const FORMAT_VERSION: int = 1
 const DEFAULT_PATH: String = "res://data/game/cohesion_rules.json"
 const JUDGEMENT_KEYS: Array[String] = ["pass_receive", "support_move", "defensive_cover"]
-const WEIGHT_KEYS: Array[String] = ["pair", "team", "role", "tactic"]
+const WEIGHT_KEYS: Array[String] = ["pair", "role", "tactic", "zone"]
 
 var _values: Dictionary = {}
 var _weights: Dictionary = {}
@@ -78,6 +78,9 @@ static func from_payload(payload: Variant) -> Dictionary:
 		var strength: Variant = _number_in(entry, "strength", 0.0, 0.5)
 		if strength == null:
 			return _failure("判断の強さが不正です: " + key)
+		# 許容幅は試合側の JudgementMultipliers.LIMITS だけが持ちます。データの強さがそれを超えれば読込で拒否します。
+		if (strength as float) > (JudgementMultipliers.LIMITS[key] as float) + JudgementMultipliers.LIMIT_TOLERANCE:
+			return _failure("判断の強さが許容幅を超えています: " + key)
 		var weights_value: Variant = entry.get("weights")
 		if not (weights_value is Dictionary):
 			return _failure("判断の重みがオブジェクトではありません: " + key)
