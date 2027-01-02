@@ -22,6 +22,32 @@ ver num.num.num
 
 ---
 
+ver 0.7.151
+
+選手と審判の頭（肌・髪・目の箱）を1つのメッシュにまとめ、試合画面の描画呼出しを減らしました（22人と審判の画面で472回から348回。頭の分は164回から42回）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_head_mesh.gd
+
+  選手と審判の頭の箱を頂点色つきの1メッシュにまとめ、同じ色の組み合わせでは面と材質を共有します
+
+- godot/scripts/app/match_view/match_head_mesh.gd.uid
+
+  上のスクリプトの識別子
+
+変更したファイル
+
+- godot/scripts/app/match_view/match_player_node.gd
+- godot/scripts/app/match_view/match_referee_node.gd
+- godot/tests/match_visual_tests.gd
+- doc/Godot試合表示.md
+- doc/クラス一覧.md
+- doc/versions.md
+- godot/export_presets.cfg
+
+---
+
 ver 0.7.150
 
 初回に2つ同時に起動しても準備が壊れないようにし、負荷試験で描画とスクリプトの時間を分けて測れるようにしました
