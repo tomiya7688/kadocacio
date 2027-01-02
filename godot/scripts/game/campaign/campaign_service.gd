@@ -1,12 +1,12 @@
 # {
 #   責務: [CampaignService: キャンペーンの週進行を行うapplication serviceです。試合・特訓の記録と、advance_weekの固定順の更新を、この一か所で行います]
-#   フィールド: [PHASE_ORDER: advance_weekの固定順（2〜6の差し込み口の名前）; _calendar: 公式戦を読むカレンダー; _phases: 差し込み口の名前からCampaignWeekPhaseへの辞書（未指定は既定の何もしない部品）]
+#   フィールド: [PHASE_ORDER: advance_weekの固定順（2〜7の差し込み口の名前）; _calendar: 公式戦を読むカレンダー; _phases: 差し込み口の名前からCampaignWeekPhaseへの辞書（未指定は既定の何もしない部品）]
 #   補足: [状態を変える操作はこのサービスを通します。GUIは状態を直接書き換えません]
 # }
 class_name CampaignService
 extends RefCounted
 
-const PHASE_ORDER: Array[StringName] = [&"negotiation", &"availability", &"fatigue_recovery", &"autonomous_training", &"contract_season"]
+const PHASE_ORDER: Array[StringName] = [&"negotiation", &"availability", &"fatigue_recovery", &"autonomous_training", &"cohesion_decay", &"contract_season"]
 
 var _calendar: CampaignCalendar = null
 var _phases: Dictionary = {}

@@ -22,6 +22,232 @@ ver num.num.num
 
 ---
 
+ver 0.7.155
+
+選手どうしの連携、クラブの経営、移籍と契約の仕組みを追加しました（画面はまだありません）
+
+追加したファイル
+
+- godot/data/game/club_economy_rules.json
+
+  支持率・規模・予算の係数
+
+- godot/data/game/cohesion_rules.json
+
+  連携と慣れの係数
+
+- godot/data/game/transfer_rules.json
+
+  年俸・オファー・人数枠の係数
+
+- godot/scripts/game/club/club_economy_rules.gd
+
+  経営の係数の読込と検証
+
+- godot/scripts/game/club/club_economy_service.gd
+
+  収入・年俸の予約と確定・シーズンの締め
+
+- godot/scripts/game/club/club_state.gd
+
+  クラブの支持率・規模・予算の状態
+
+- godot/scripts/game/club/supporter_service.gd
+
+  試合の結果による支持率の変化
+
+- godot/scripts/game/player/player_season_record.gd
+
+  選手の今季の出場時間と得点
+
+- godot/scripts/game/team/cohesion_match_service.gd
+
+  消化した試合から連携を育てる
+
+- godot/scripts/game/team/cohesion_rules.gd
+
+  連携の係数の読込と検証
+
+- godot/scripts/game/team/cohesion_service.gd
+
+  連携の計算と、試合へ渡す判断の係数の作成
+
+- godot/scripts/game/team/cohesion_week_phase.gd
+
+  週の進行で、出場の無い連携を下げる
+
+- godot/scripts/game/team/player_tactical_familiarity.gd
+
+  選手の役割とゾーンの慣れ
+
+- godot/scripts/game/team/team_cohesion_state.gd
+
+  チームと選手の組の連携の状態
+
+- godot/scripts/game/transfer/player_contract.gd
+
+  選手の契約1件
+
+- godot/scripts/game/transfer/transfer_market_state.gd
+
+  移籍市場と契約の状態
+
+- godot/scripts/game/transfer/transfer_offer.gd
+
+  オファー1件
+
+- godot/scripts/game/transfer/transfer_player_ids.gd
+
+  キャンペーンの中で重ならない選手IDを付ける
+
+- godot/scripts/game/transfer/transfer_pricing.gd
+
+  年俸と移籍の金額の計算
+
+- godot/scripts/game/transfer/transfer_rules.gd
+
+  移籍の係数の読込と検証
+
+- godot/scripts/game/transfer/transfer_service.gd
+
+  オファー・契約・更改・解雇・シーズンの締めの窓口
+
+- godot/scripts/game/transfer/transfer_week_phase.gd
+
+  週の進行でオファーの返答を決める
+
+- godot/scripts/match/judgement_multipliers.gd
+
+  試合へ渡す判断の係数の検査と計算
+
+- godot/scripts/match/judgement_table.gd
+
+  試合中に引く判断の係数の表
+
+- godot/tests/game/test_campaign_flow.gd
+
+  試合から次の試合の準備までの通しの検査
+
+- godot/tests/game/test_club_economy.gd
+
+  クラブ経営の検査
+
+- godot/tests/game/test_team_cohesion.gd
+
+  連携の検査
+
+- godot/tests/game/test_transfer_market.gd
+
+  移籍と契約の検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  連携・経営・移籍の節と、試合の反映の順番を追加
+
+- doc/Godot配布.md
+
+  版を 0.7.155 へ更新
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+- godot/data/game/fatigue_rules.json
+
+  出場時間（分）を使う係数へ変更
+
+- godot/export_presets.cfg
+
+  版を 0.7.155 へ更新
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  移籍市場の状態を保存・復元
+
+- godot/scripts/game/campaign/campaign_service.gd
+
+  週の進行に連携の低下を追加
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  移籍市場の状態を保持
+
+- godot/scripts/game/player/availability_match_service.gd
+
+  自クラブの出来事だけを使い、出場時間で疲労を計算
+
+- godot/scripts/game/player/fatigue_rules.gd
+
+  出場時間の係数の検証
+
+- godot/scripts/game/player/fatigue_service.gd
+
+  疲労を出場時間で計算
+
+- godot/scripts/game/player/player_availability_state.gd
+
+  直近の試合の出場時間を保持
+
+- godot/scripts/game/training/campaign_match_service.gd
+
+  支持率・連携・今季の記録の反映と、試合の照合を追加
+
+- godot/scripts/match/defensive_action_system.gd
+
+  守備のカバーの判断へ係数を反映
+
+- godot/scripts/match/match_action_log.gd
+
+  件数の上限を超えても出場時間・得点・カードを残す
+
+- godot/scripts/match/match_action_recorder.gd
+
+  選手ごとの出場時間を記録
+
+- godot/scripts/match/match_input_record.gd
+
+  判断の係数の入力を検査
+
+- godot/scripts/match/off_ball_system.gd
+
+  サポートの判断へ係数を反映
+
+- godot/scripts/match/pass_decision_system.gd
+
+  パスの受け手の判断へ係数を反映
+
+- godot/scripts/match/substitution_system.gd
+
+  交代で入る選手に自分の係数を付ける
+
+- godot/scripts/match/team_state.gd
+
+  判断の係数の表を試合の開始時に作る
+
+- godot/tests/game/test_campaign_week.gd
+
+  週の段階の追加に合わせた
+
+- godot/tests/game/test_player_availability.gd
+
+  出場時間と相手の記録の検査を追加
+
+- godot/tests/match_kernel_bench.gd
+
+  判断の係数ありの計測を追加
+
+- scripts/tools/godot_runner.py
+
+  新しい検査4つを登録
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+---
+
 ver 0.7.154
 
 選手の伸びしろ・成長・衰えと、疲労・怪我・出場停止の仕組みを追加しました（画面はまだありません）。予備の計算経路がまれに異常終了する不具合も直しました

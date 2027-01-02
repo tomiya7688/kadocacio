@@ -6,6 +6,8 @@ extends RefCounted
 #   責務: [BASE_TACTICS: 戦術ごとの陣形・守備・判断の係数表を保持します]
 #   補足: [Pythonのscripts/core/settings.pyのTACTICSのうち、基本の五戦術と同じ数値です。NO_INSTRUCTIONとRANDOMの表はtactical_settingsから参照されない（基本戦術以外は選手個人の戦術かBALANCEを使う）ため移していません。labelは日本語の表示名です]
 # }
+# 控えの記録に付ける判断の選手IDの名前（交代で入る選手の係数を引く鍵）。
+const BENCH_ID_KEY: String = "judgement_player_id"
 const BASE_TACTIC_KEYS: Array[String] = ["ULTRA_ATTACK", "ATTACK", "BALANCE", "DEFEND", "ULTRA_DEFEND"]
 const BASE_TACTICS: Dictionary = {
 	"ULTRA_ATTACK": {"label": "超攻撃的", "speed": 1.08, "press": 1.38, "width": 1.10, "retreat": 0.70, "push": 1.00, "press_trigger": 1.00,
@@ -60,16 +62,53 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 	tactical_discipline = maxf(0.0, minf(1.0, choice.get("tactical_discipline", 0.5) as float))
 	for record: Dictionary in choice["starters"] as Array:
 		definitions.append(TeamPayloadDecoder.decode_record(record, choice.get("tactical_discipline", 0.5) as float))
+	# 判断の係数の入力は試合の開始時に一度だけ検査し、表をメタ情報に付けます（入力が無ければ何も付けません）。
+	var judgement: Dictionary = JudgementMultipliers.read(choice)
+	if (judgement["ok"] as bool) and judgement["table"] != null:
+		set_meta(JudgementTable.META_KEY, judgement["table"])
 	reset_roster(rng)
+
+
+# {
+#   責務: [bind_judgement_id: 交代で入る選手に、控えの記録に付いた選手IDを判断の表の鍵として付けます]
+#   処理: [1: 控えの記録に判断の選手IDが無ければ何もしない（判断の表が無いチーム）; 2: 記録の選手IDを選手に付ける。並びの番号は使わない（交代で控えが詰まっても他の選手の係数を引かない）]
+#   引数: [player: 入る選手; reserve: 入る控えの記録（reset_roster で選手IDを付けたもの）]
+#   戻り値: [void: 返り値はありません]
+#   副作用: [選手のメタ情報を書き換えます（試合の保存項目は変わりません）]
+# }
+static func bind_judgement_id(player: PlayerState, reserve: Dictionary) -> void:
+	if reserve.has(BENCH_ID_KEY):
+		JudgementTable.bind_player(player, str(reserve[BENCH_ID_KEY]))
+
+
+# {
+#   責務: [_player_id_list: 入力の選手IDの並び（starters か bench）を返します（無ければ空）]
+#   処理: [1: player_ids が辞書で、指定の項目が配列なら返す; 2: 無ければ空の配列を返す]
+#   引数: [group: "starters" か "bench"]
+#   戻り値: [Array: 選手IDの並び]
+# }
+func _player_id_list(group: String) -> Array:
+	var ids: Variant = choice.get("player_ids")
+	if not ids is Dictionary:
+		return []
+	var list: Variant = (ids as Dictionary).get(group)
+	return list as Array if list is Array else []
 
 
 func reset_roster(rng: ObservedMatchRandom) -> void:
 	players.clear()
 	bench = (choice.get("bench", []) as Array).duplicate(true)
+	# 控えの記録に判断の選手IDを付けます（並びの番号ではなく記録自体が持つので、交代で控えが減っても取り違えません）。
+	var bench_ids: Array = _player_id_list("bench")
+	for index: int in mini(bench_ids.size(), bench.size()):
+		(bench[index] as Dictionary)[BENCH_ID_KEY] = str(bench_ids[index])
 	for index: int in definitions.size():
 		var player: PlayerState = PlayerState.new(definitions[index], side, index, direction, rng, tactic)
 		# 生成直後に、所属チームの会場役割を選手の身体状態へ写します（Pythonのplayer.venue_role = team.venue_roleと同じ）。
 		player.body.venue_role = venue_role
+		var starter_ids: Array = _player_id_list("starters")
+		if index < starter_ids.size():
+			JudgementTable.bind_player(player, str(starter_ids[index]))
 		players.append(player)
 	assign_zone_ranks()
 

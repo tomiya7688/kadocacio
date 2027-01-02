@@ -422,6 +422,32 @@ func _check_match_record(rules: FatigueRules) -> void:
 	_expect(playing.fatigue > 0.0 and playing.last_match_week == 0, "出場した選手は疲労が増え直近の出場が今週になる")
 	_expect(playing.yellow_in(LEAGUE_ID) == 1, "黄色カードを大会ごとに数える")
 	_expect(_availability_of(state, "p_bench").fatigue == 0.0 and _availability_of(state, "p_bench").last_match_week == -1, "出場していない選手と相手の選手は変わらない")
+	# 相手チームが同じ選手IDを持つ出来事は、疲労・カード・直近の出場のどれにも数えません（自クラブの出来事だけを使う）。
+	var opponent_only: CampaignState = _bare_state(CAMPAIGN_SEED, ["p_play", "p_bench"])
+	opponent_only.week.official_fixture_id = "fx_avail"
+	var rival_events: Array = [
+		{"event_type": "stamina", "player_id": "p_bench", "team_id": "rival", "metadata": {"distance": FULL_DISTANCE, "stamina_ratio": 0.5, "minutes": 90.0, "quality": 1.0}},
+		{"event_type": "card", "player_id": "p_bench", "team_id": "rival", "metadata": {"card": "YELLOW"}},
+	]
+	var opponent_matches: CampaignMatchService = CampaignMatchService.new(_campaign(rules), MatchTaskRewardService.new(tasks), AvailabilityMatchService.new(rules))
+	_expect((opponent_matches.record_official_match(opponent_only, league, "fx_avail", {"match_actions": rival_events}, 50.0, 50.0))["ok"] as bool, "相手の出来事だけの試合も記録できる")
+	var opponent_bench: PlayerAvailabilityState = _availability_of(opponent_only, "p_bench")
+	_expect(opponent_bench.fatigue == 0.0 and opponent_bench.last_match_week == -1 and opponent_bench.yellow_in(LEAGUE_ID) == 0, "相手チームの同じ選手IDは疲労・カード・直近の出場に数えない")
+	# 分数が0の体力の出来事は出場に数えません（疲労も直近の出場も変えない）。
+	var zero_minutes: CampaignState = _bare_state(CAMPAIGN_SEED, ["p_bench"])
+	zero_minutes.week.official_fixture_id = "fx_avail"
+	var zero_events: Array = [{"event_type": "stamina", "player_id": "p_bench", "team_id": "club_a", "metadata": {"distance": FULL_DISTANCE, "stamina_ratio": 1.0, "minutes": 0.0, "quality": 1.0}}]
+	_expect((opponent_matches.record_official_match(zero_minutes, league, "fx_avail", {"match_actions": zero_events}, 50.0, 50.0))["ok"] as bool, "分数0の記録も反映できる")
+	_expect(_availability_of(zero_minutes, "p_bench").last_match_week == -1 and _availability_of(zero_minutes, "p_bench").fatigue == 0.0, "分数0の体力の出来事は出場に数えない")
+	# 結果に試合IDと両チームのIDがあれば、リーグの試合と一致する時だけ記録します（違えば何も変えない）。
+	var mismatched: CampaignState = _bare_state(CAMPAIGN_SEED, ["p_play", "p_bench"])
+	mismatched.week.official_fixture_id = "fx_avail"
+	var before_mismatch: String = TrainingService.canonical_text(CampaignSaveCodec.encode(mismatched))
+	var wrong_result: Dictionary = {"match_actions": events, "fixture_id": "fx_avail", "home_id": "club_a", "away_id": "other"}
+	_expect(not (matches.record_official_match(mismatched, league, "fx_avail", wrong_result, 50.0, 50.0)["ok"] as bool), "結果の相手チームIDが試合と違えば記録しない")
+	_expect(TrainingService.canonical_text(CampaignSaveCodec.encode(mismatched)) == before_mismatch, "試合の不一致では状態を変えない")
+	var matching_result: Dictionary = {"match_actions": events, "fixture_id": "fx_avail", "home_id": "club_a", "away_id": "rival"}
+	_expect((matches.record_official_match(mismatched, league, "fx_avail", matching_result, 50.0, 50.0))["ok"] as bool, "試合IDと両チームIDが一致する結果は記録できる")
 	var career_after: PlayerCareerState = PlayerCareerState.from_dictionary("p_play", (state.player_campaign_states["p_play"] as Dictionary)["career"])["career"] as PlayerCareerState
 	_expect(career_after.weeks_since_last_match == 0, "出場した選手の活動の空白が0になる（#161へ接続）")
 	var after_first: String = _availability_text(state)
