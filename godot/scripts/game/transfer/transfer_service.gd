@@ -836,6 +836,8 @@ func _emergency_renewals(work: CampaignState, market: TransferMarketState) -> Di
 				bench.append(player_id)
 	var promoted: Array[String] = []
 	var renewed: Array[String] = []
+	var demoted: Array[String] = []
+	var original: Array[String] = lineup.duplicate()
 	# 費用のかからない残りの控えから先に先発へ補います（GKが居なければ控えのGKを先に）。
 	for player_id: String in _lineup_order(market, bench, _keeper_count_ids(market, lineup) < _rules.min_goalkeepers):
 		if lineup.size() >= target:
@@ -855,10 +857,35 @@ func _emergency_renewals(work: CampaignState, market: TransferMarketState) -> Di
 			break
 		renewed.append(player_id)
 		lineup.append(player_id)
+	# 先発が11人で埋まっていてGKが足りない時は、控えか切れる選手のGKを先発へ入れ、元の先発のフィールド選手のうち総合力が最も低い1人を控えへ回します。
+	var keeper_id: String = ""
+	if _keeper_count_ids(market, lineup) < _rules.min_goalkeepers:
+		for player_id: String in bench:
+			if not promoted.has(player_id) and _is_keeper_id(market, player_id):
+				keeper_id = player_id
+				break
+	if keeper_id.is_empty() and _keeper_count_ids(market, lineup) < _rules.min_goalkeepers:
+		for player_id: String in expiring_order:
+			if not renewed.has(player_id) and _is_keeper_id(market, player_id):
+				keeper_id = player_id
+				break
+	if not keeper_id.is_empty():
+		if lineup.size() >= target:
+			var field_out: String = _weakest_field_starter(market, original, lineup)
+			if not field_out.is_empty():
+				lineup.erase(field_out)
+				demoted.append(field_out)
+		lineup.append(keeper_id)
+		if bench.has(keeper_id):
+			promoted.append(keeper_id)
+		else:
+			renewed.append(keeper_id)
 	var shortfall: int = maxi(0, target - lineup.size())
 	var keepers: int = _keeper_count_ids(market, lineup)
 	if lineup.size() < _rules.min_starters or keepers < _rules.min_goalkeepers:
 		return {"ok": false, "error": "切れる選手を残しても先発またはGKが足りません（先発 %d人・GK %d人）" % [lineup.size(), keepers], "renewed": [], "promoted": [], "shortfall": shortfall}
+	for player_id: String in demoted:
+		(market.records[player_id] as Dictionary)["starter"] = false
 	for player_id: String in promoted:
 		(market.records[player_id] as Dictionary)["starter"] = true
 	for player_id: String in renewed:
@@ -868,6 +895,26 @@ func _emergency_renewals(work: CampaignState, market: TransferMarketState) -> Di
 		contract.status = PlayerContract.STATUS_ACTIVE
 		(market.records[player_id] as Dictionary)["starter"] = true
 	return {"ok": true, "error": "", "renewed": renewed, "promoted": promoted, "shortfall": shortfall}
+
+
+# {
+#   責務: [_weakest_field_starter: 先発の候補のうち、まだ先発に残っているフィールド選手で総合力が最も低い選手のIDを返します（GKは除く）]
+#   処理: [1: 候補を順に見て、先発に残っていてGKでない選手を選ぶ; 2: 総合力が低い方を残す（同じならIDが先の方）]
+#   引数: [market: 移籍市場の状態; starters: 候補のID（元の先発）; lineup: 今の先発の並び]
+#   戻り値: [String: 見つかったID（無ければ空）]
+#   補足: [市場は書き換えません。呼び出し側が先発から外して控えへ回します]
+# }
+func _weakest_field_starter(market: TransferMarketState, starters: Array[String], lineup: Array[String]) -> String:
+	var weakest: String = ""
+	var weakest_overall: float = 0.0
+	for player_id: String in starters:
+		if not lineup.has(player_id) or _is_keeper_id(market, player_id):
+			continue
+		var overall: float = JsonValue.number((market.records[player_id] as Dictionary)["overall"], 0.0)
+		if weakest.is_empty() or overall < weakest_overall:
+			weakest = player_id
+			weakest_overall = overall
+	return weakest
 
 
 # {
@@ -1323,19 +1370,6 @@ func _apply_promotions(market: TransferMarketState, promoted: Array[String]) -> 
 	for player_id: String in promoted:
 		(market.records[player_id] as Dictionary)["starter"] = true
 
-
-# {
-#   責務: [squad_problem: 今の季の自クラブの選手が、25人枠・先発の人数・GKの人数の条件を満たすかを返します（締めの後に次の季の試合ができるかを確かめるため）]
-#   処理: [1: 市場を読む; 2: 補う選手を無しにして _check_roster_shape で条件を確かめる]
-#   引数: [state: キャンペーンの状態（読むだけ）]
-#   戻り値: [String: 空なら条件を満たす。違えば理由（市場が読めない時は読めない理由）]
-# }
-func squad_problem(state: CampaignState) -> String:
-	var loaded: Dictionary = read_market(state)
-	if not (loaded["ok"] as bool):
-		return str(loaded["error"])
-	var none: Array[String] = []
-	return _check_roster_shape(loaded["market"] as TransferMarketState, state.club_id, none)
 
 
 # {

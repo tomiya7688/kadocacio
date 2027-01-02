@@ -27,8 +27,8 @@ var deadline_week: int = 30
 var resolve_min_weeks: int = 1
 var resolve_max_weeks: int = 3
 var free_agent_min_ratio: float = 1.0
-# 更改の希望額の上限（今の年俸に対する上げ幅の比。0.25 なら 1.25 倍まで）
-var renewal_raise_limit: float = 0.25
+# 更改の希望額の上限（今の年俸に対する上げ幅の比。0.10 なら 1.10 倍まで。暫定値で #172 で調整）
+var renewal_raise_limit: float = 0.10
 var acceptance_base: float = 0.35
 var acceptance_salary_ratio_weight: float = 0.3
 var acceptance_club_scale_weight: float = 0.1

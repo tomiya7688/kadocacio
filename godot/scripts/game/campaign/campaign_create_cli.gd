@@ -43,7 +43,14 @@ static func run(args: PackedStringArray) -> Dictionary:
 	request.home_town = str(values["--town"])
 	request.primary_color = Color.html(str(values["--primary"]))
 	request.secondary_color = Color.html(str(values["--secondary"]))
-	request.campaign_template_id = StringName(str(values.get("--template", DEFAULT_TEMPLATE)))
+	var template_id: String = str(values.get("--template", DEFAULT_TEMPLATE))
+	var env: Dictionary = CampaignFactory.load_env()
+	if not (env["ok"] as bool):
+		return {"exit": 1, "text": _json({"ok": false, "error": str(env.get("error", ""))})}
+	# 知らない雛形は引数の誤りとして終了コード2を返します（作成の前に確かめます）。
+	if (env["templates"] as CampaignTemplateCatalog).template(template_id).is_empty():
+		return {"exit": 2, "text": _json({"ok": false, "error": "知らない開始の雛形です: " + template_id})}
+	request.campaign_template_id = StringName(template_id)
 	request.seed = int(str(values["--seed"]))
 	var saves_dir: String = str(values.get("--saves-dir", CampaignSaveStore.default_saves_dir()))
 	var result: CampaignCreateResult = CampaignFactory.new(saves_dir).create(request)
@@ -79,6 +86,8 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 			return {"ok": false, "values": {}, "error": key + " は #RRGGBB の形で指定します"}
 	if not str(values["--seed"]).is_valid_int():
 		return {"ok": false, "values": {}, "error": "--seed は整数で指定します"}
+	if values.has("--saves-dir") and str(values["--saves-dir"]).strip_edges().is_empty():
+		return {"ok": false, "values": {}, "error": "--saves-dir は空にできません"}
 	return {"ok": true, "values": values, "error": ""}
 
 
