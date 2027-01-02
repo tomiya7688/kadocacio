@@ -246,6 +246,7 @@ func show_route(route: String) -> void:
 		(page as GodotMatchTestView).catalog = catalog
 	elif page is GodotMatchView:
 		(page as GodotMatchView).session = _pending_session
+		(page as GodotMatchView).render_quality = preferences.render_quality
 		_pending_session = null
 	elif page is GodotLeagueEditorView:
 		var league_editor: GodotLeagueEditorView = page as GodotLeagueEditorView
@@ -540,7 +541,7 @@ func _stop_auto_from_settings() -> void:
 
 # {
 #   責務: [close_settings: 設定を保存して設定画面を閉じ、進行画面の裏の計算へCPU上限と計算モードを渡します]
-#   処理: [1: CPU欄の値を反映する; 2: 設定を保存し、失敗なら理由を出して閉じない; 3: 進行画面なら計算の設定を渡す; 4: 設定画面を隠して今の画面へ戻す]
+#   処理: [1: CPU欄の値を反映する; 2: 設定を保存し、失敗なら理由を出して閉じない; 3: 進行画面なら計算の設定を渡し、観戦画面なら描画品質を反映する; 4: 設定画面を隠して今の画面へ戻す]
 #   引数: []
 #   戻り値: [void]
 #   副作用: [設定ファイルを書き、設定画面の表示とフォーカスを変えます]
@@ -555,6 +556,9 @@ func close_settings() -> void:
 	if page is GodotLeagueProgressView:
 		# 計算中は変えられないため、次の試合日の計算の最初に反映されるよう希望として渡します。
 		(page as GodotLeagueProgressView).session.configure_simulation(preferences.cpu_limit, preferences.simulation_mode)
+	if page is GodotMatchView:
+		# 観戦中に変えた描画品質は、設定を閉じて観戦へ戻った時に反映します。
+		(page as GodotMatchView).apply_render_quality(preferences.render_quality)
 	settings.hide()
 	_content.show()
 	var focused: Control = _previous_focus.get_ref() as Control if _previous_focus != null else null

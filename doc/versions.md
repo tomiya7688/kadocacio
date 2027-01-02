@@ -22,6 +22,236 @@ ver num.num.num
 
 ---
 
+ver 0.7.151
+
+描画品質の設定と、週単位のキャンペーン進行・試合の出来事から育成の課題を作る仕組み（土台）を追加しました
+
+追加したファイル
+
+- doc/Godotキャンペーン.md
+
+  キャンペーンの週の進行と、課題の生成の設計書
+
+- godot/data/game/training_tasks.json
+
+  試合の出来事と課題の対応表
+
+- godot/scripts/app/match_view/match_render_quality.gd
+
+  描画品質（高・標準・軽量）の保存値を判定し、観戦画面の太陽光の影とアンチエイリアスへ適用します
+
+- godot/scripts/app/match_view/match_render_quality.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_advance_result.gd
+
+  週を進めた結果（成否・理由・前後の週・次の公式戦・保存できる複製）を呼び出し元へ返す結果の型です
+
+- godot/scripts/game/campaign/campaign_advance_result.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_calendar.gd
+
+  既存のリーグ状態の日程から、キャンペーンの週に対応する公式戦を読み取る小さなカレンダーです。日程は作らず、読むだけです
+
+- godot/scripts/game/campaign/campaign_calendar.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_random_stream.gd
+
+  キャンペーンの週ごとの乱数の流れを、seed・季・週・サブシステムIDから一か所で決めます
+
+- godot/scripts/game/campaign/campaign_random_stream.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  キャンペーン状態と保存用の辞書を相互に変換し、形式版・必須キー・値の型を検証します。ファイルには触れません
+
+- godot/scripts/game/campaign/campaign_save_codec.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_save_store.gd
+
+  キャンペーンの保存フォルダの中の campaign.json を、既存のリーグのファイル処理（厳密なJSON読込・原子的な書込み）で読み書きします
+
+- godot/scripts/game/campaign/campaign_save_store.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_service.gd
+
+  キャンペーンの週進行を行うapplication serviceです。試合・特訓の記録と、advance_weekの固定順の更新を、この一か所で行います
+
+- godot/scripts/game/campaign/campaign_service.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  キャンペーン1件の進行状態（形式版・ID・乱数の種・年と週・クラブ・現在の週・在庫・選手の状態・クラブの状態）を保持します。更新はCampaignServiceを通します
+
+- godot/scripts/game/campaign/campaign_state.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/campaign_week_phase.gd
+
+  advance_weekの固定順の一つの差し込み口を表します。既定では何もしません。後続Issueは派生クラスでapplyを置き換えます
+
+- godot/scripts/game/campaign/campaign_week_phase.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/campaign/week_state.gd
+
+  キャンペーンの1週の進行状態（公式戦・練習試合・完了の有無・特訓と休養の選手・通知）を保持します。更新はCampaignServiceを通します
+
+- godot/scripts/game/campaign/week_state.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/match_task_reward_service.gd
+
+  試合の自クラブのイベントから、決定論的に育成用の課題tokenを作り、キャンペーンの在庫へ加えます
+
+- godot/scripts/game/training/match_task_reward_service.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/reward_context.gd
+
+  課題の報酬を決める時の条件（公式戦か練習試合か、両チームの強さ、乱数の基になる値、季と週）を保持します
+
+- godot/scripts/game/training/reward_context.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/training_reward_candidate.gd
+
+  報酬の候補1件（課題の種類・集計した重み・一致したイベント数・由来のイベント）を保持します
+
+- godot/scripts/game/training/training_reward_candidate.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/training_reward_candidates.gd
+
+  自クラブの試合イベントから、課題の報酬の候補を集計します。表示用の文章は見ず、イベントの種類と選手だけを使います
+
+- godot/scripts/game/training/training_reward_candidates.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/training_task_catalog.gd
+
+  課題カタログ（イベントの種類からの課題の候補）をデータから読み、検証して提供します
+
+- godot/scripts/game/training/training_task_catalog.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/training_task_entry.gd
+
+  課題カタログの1件（どのイベントの種類から、どのカテゴリの、どのレア度の課題を作るか）を保持します
+
+- godot/scripts/game/training/training_task_entry.gd.uid
+
+  Godotのファイル識別子
+
+- godot/scripts/game/training/training_task_token.gd
+
+  試合で得た育成用の課題1件と、その由来（どの選手・どのイベント・どの試合・何週目か）を保持します
+
+- godot/scripts/game/training/training_task_token.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/game/test_campaign_week.gd
+
+  キャンペーンの週進行（公式戦・特訓の記録、advance_weekの拒否と固定順、乱数の流れ、保存と読込、未来の版と不正なIDの拒否、headlessでの実行）を10件の試験で確かめます
+
+- godot/tests/game/test_campaign_week.gd.uid
+
+  Godotのファイル識別子
+
+- godot/tests/game/test_match_task_rewards.gd
+
+  試合の課題報酬（イベントからの候補、決定論、強敵補正の統計、自クラブ限定、練習試合の係数、在庫と由来の保存）を、headlessで9件の試験として検査します
+
+- godot/tests/game/test_match_task_rewards.gd.uid
+
+  Godotのファイル識別子
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  描画品質の節を足しました
+
+- doc/Godot配布.md
+
+  描画品質の保存と版番号を追記しました
+
+- doc/クラス一覧.md
+
+  新しいクラスを足しました
+
+- docs/README.md
+
+  目次へキャンペーンを足しました
+
+- godot/export_presets.cfg
+
+  版番号を更新しました
+
+- godot/scripts/app/bootstrap.gd
+
+  描画品質を観戦画面へ渡します
+
+- godot/scripts/app/match_view/match_lighting.gd
+
+  影の有無を選べるようにしました
+
+- godot/scripts/app/match_view/match_stage.gd
+
+  太陽光の参照を保ち、後から影を切り替えられるようにしました
+
+- godot/scripts/app/match_view/match_view.gd
+
+  描画品質を適用します
+
+- godot/scripts/app/settings_overlay.gd
+
+  描画品質の選択欄を足しました
+
+- godot/scripts/core/ui_preferences.gd
+
+  描画品質を保存・読込します
+
+- godot/tests/match_view_tests.gd
+
+  描画品質の検査を足しました
+
+- godot/tests/run_tests.gd
+
+  設定の検査を足しました
+
+- scripts/tools/godot_runner.py
+
+  キャンペーンと課題の検査を登録しました
+
+- tests/test_godot_runner.py
+
+  新しい検査の登録を確かめます
+
+---
+
 ver 0.7.150
 
 初回に2つ同時に起動しても準備が壊れないようにし、負荷試験で描画とスクリプトの時間を分けて測れるようにしました

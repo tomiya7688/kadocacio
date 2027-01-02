@@ -251,6 +251,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_league_progress_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_editor_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_auto_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_campaign_week_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_task_reward_checks", return_value=0))
                 negative = stack.enter_context(patch.object(runner, "check_error_detection", return_value=negative_status))
                 smoke = stack.enter_context(patch.object(runner, "run_smoke", return_value=0))
                 self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, False), test_status or negative_status)
@@ -488,6 +490,20 @@ class GodotRunnerTests(unittest.TestCase):
         with patch.object(runner, "run_checked", side_effect=[4]) as checked:
             self.assertEqual(runner.run_league_editor_screen_checks(Path("engine"), Path("project"), 5), 4)
         self.assertEqual(checked.call_count, 1)
+
+    def test_campaign_week_checks_run_the_script_without_a_fixture(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_campaign_week_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_campaign_week.gd", command)
+        self.assertEqual(("KADOCALCIO_CAMPAIGN_WEEK_TESTS:",), markers)
+
+    def test_match_task_reward_checks_run_the_script_without_a_fixture(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_task_reward_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_match_task_rewards.gd", command)
+        self.assertEqual(("KADOCALCIO_MATCH_TASK_REWARD_TESTS:",), markers)
 
     def test_tick_schedule_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=3) as checked:
