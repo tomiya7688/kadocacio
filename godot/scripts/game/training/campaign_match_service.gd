@@ -12,21 +12,23 @@ var _campaign: CampaignService = null
 var _rewards: MatchTaskRewardService = null
 var _availability: AvailabilityMatchService = null
 var _club: ClubEconomyService = null
+var _competitions: CampaignCompetitionRules = null
 var _cohesion: CohesionMatchService = null
 
 
 # {
 #   責務: [_init: 週の進行サービス・課題報酬サービス・稼働の反映（省略可）を受け取って保持します]
-#   処理: [1: サービスを保持する]
-#   引数: [campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）; availability: 試合の記録から選手の疲労・怪我・出場停止を反映するサービス（省略時は反映しない）; club: 公式戦の結果で支持率と収入を反映する経営サービス（省略時は反映しない）; cohesion: 試合の記録からクラブの連携と選手の戦術の慣れを反映するサービス（省略時は反映しない）]
+#   処理: [1: サービスを保持する; 2: 大会の設定（省略時は既定の大会の設定）を保持し、大会ごとの黄色カード数と支持率の倍率を公式戦の反映に渡す]
+#   引数: [competitions: 大会の設定（大会IDごとの黄色カード数・支持率の倍率を読む。省略時は反映の既定値を使う）; campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）; availability: 試合の記録から選手の疲労・怪我・出場停止を反映するサービス（省略時は反映しない）; club: 公式戦の結果で支持率と収入を反映する経営サービス（省略時は反映しない）; cohesion: 試合の記録からクラブの連携と選手の戦術の慣れを反映するサービス（省略時は反映しない）]
 #   戻り値: [void: 窓口を作ります]
 # }
-func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availability: AvailabilityMatchService = null, club: ClubEconomyService = null, cohesion: CohesionMatchService = null) -> void:
+func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availability: AvailabilityMatchService = null, club: ClubEconomyService = null, cohesion: CohesionMatchService = null, competitions: CampaignCompetitionRules = null) -> void:
 	_campaign = campaign
 	_rewards = rewards
 	_availability = availability
 	_club = club
 	_cohesion = cohesion
+	_competitions = competitions
 
 
 # {
@@ -61,16 +63,25 @@ func record_official_match(state: CampaignState, league: LeagueSeasonState, fixt
 	var tokens: Array[TrainingTaskToken] = _rewards.build_rewards({"match_id": fixture_id, "own_team_id": work.club_id}, _events_from(result), context)
 	_rewards.apply_rewards(work, tokens)
 	# クラブの支持率と今季の収入も同じ作業用の複製で反映し、失敗した時は何も残しません（同じ試合は受け取り済みの印で一度だけ）。
+	# 大会の規則（黄色カードの基準と支持率の倍率）は大会のIDから引きます。規則が無い時は既定の値（-1・1.0）を使います。
+	var competition: String = str(fixture.get("league", ""))
+	if competition.is_empty():
+		competition = str(fixture.get("cup", ""))
+	if competition.is_empty():
+		competition = state.competition_state_id
+	var yellow_threshold: int = -1
+	var supporter_multiplier: float = 1.0
+	if _competitions != null and not _competitions.definition(competition).is_empty():
+		var definition: Dictionary = _competitions.definition(competition)
+		yellow_threshold = definition["yellow_card_threshold"] as int
+		supporter_multiplier = definition["supporter_multiplier"] as float
 	if _club != null:
-		var club_change: Dictionary = _club.apply_official_result_to_campaign(work, fixture, context, str(fixture.get("event_kind", "normal")))
+		var club_change: Dictionary = _club.apply_official_result_to_campaign(work, fixture, context, str(fixture.get("event_kind", "normal")), supporter_multiplier)
 		if not (club_change["ok"] as bool):
 			return _failure("クラブの経営を記録できません: " + str(club_change["error"]))
 	# 稼働の反映も同じ作業用の複製で行い、失敗した時は課題も試合の完了も残しません。
-	var competition: String = str(fixture.get("league", ""))
-	if competition.is_empty():
-		competition = state.competition_state_id
 	if _availability != null:
-		var applied: Error = _availability.apply_match(work, competition, _events_from(result))
+		var applied: Error = _availability.apply_match(work, competition, _events_from(result), yellow_threshold)
 		if applied != OK:
 			return _failure("選手の試合後の状態を記録できません: " + error_string(applied))
 	# 連携と戦術の慣れも同じ複製で反映します（出場の記録が無ければ何もしません）。

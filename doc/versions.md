@@ -22,6 +22,246 @@ ver num.num.num
 
 ---
 
+ver 0.7.157
+
+自分のクラブを作って最下位の階層から始める仕組みと、作成画面を追加しました（メニューにはまだ載せていません）
+
+追加したファイル
+
+- godot/data/game/campaign_templates.json
+
+  新しいクラブの雛形（人数・年齢・能力・予算）
+
+- godot/data/game/name_pools_ja.json
+
+  架空の選手名・クラブ名・町名の候補
+
+- godot/scenes/app/new_campaign.tscn
+
+  新しいクラブの作成画面
+
+- godot/scripts/app/new_campaign/new_campaign_session.gd
+
+  作成画面の入力・確認・作成の進行
+
+- godot/scripts/app/new_campaign/new_campaign_view.gd
+
+  作成画面の表示と操作
+
+- godot/scripts/game/campaign/campaign_create_cli.gd
+
+  画面なしでクラブを作る入口
+
+- godot/scripts/game/campaign/campaign_create_request.gd
+
+  作成の入力と検査
+
+- godot/scripts/game/campaign/campaign_create_result.gd
+
+  作成の結果
+
+- godot/scripts/game/campaign/campaign_factory.gd
+
+  新しいキャンペーンを組み立てる窓口
+
+- godot/scripts/game/campaign/campaign_league_placement.gd
+
+  最下位の階層へ新しいクラブを入れる
+
+- godot/scripts/game/campaign/campaign_package_writer.gd
+
+  一時フォルダへ書いてから確定する保存
+
+- godot/scripts/game/campaign/campaign_team_builder.gd
+
+  生成した選手からチームデータを作る
+
+- godot/scripts/game/campaign/campaign_template_catalog.gd
+
+  雛形の読込と検証
+
+- godot/scripts/game/player/generated_roster.gd
+
+  生成した選手の一覧
+
+- godot/scripts/game/player/name_pool_catalog.gd
+
+  名前の候補の読込と検証
+
+- godot/scripts/game/player/player_generator.gd
+
+  種から選手を生成
+
+- godot/tests/game/test_campaign_factory.gd
+
+  クラブの作成と選手の生成の検査
+
+- godot/tests/game/test_campaign_renewal.gd
+
+  新しいクラブの3季の更改の比較・予算0の増額の拒否・次の季の短い試合の検査（作成の検査から分けた。1ファイル60秒以内）
+
+- godot/tests/new_campaign_screen_tests.gd
+
+  作成画面の検査
+
+変更したファイル
+
+- .github/workflows/godot-bootstrap.yml
+
+  Godotの検査をOSごとに2台へ分けて同時に流す
+
+- doc/開発者ツール対応表.md
+
+  検査を分けて流す --shard の説明を追加
+
+- doc/Godotキャンペーン.md
+
+  新しいクラブの作成と、更改の決まりを追加
+
+- doc/Godot配布.md
+
+  版を 0.7.157 へ更新
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+- godot/data/game/transfer_rules.json
+
+  更改の希望額の上限（10%）を追加
+
+- godot/export_presets.cfg
+
+  版を 0.7.157 へ更新
+
+- godot/scripts/game/campaign/campaign_save_store.gd
+
+  キャンペーンの一覧で一時フォルダを除く
+
+- godot/scripts/game/campaign/season_advance_service.gd
+
+  決めた所属でリーグを始める関数を追加
+
+- godot/scripts/game/transfer/transfer_rules.gd
+
+  更改の希望額の上限を追加
+
+- godot/scripts/game/transfer/transfer_service.gd
+
+  更改の希望額の上限と、先発11人までの緊急の更改
+
+- scripts/tools/godot_runner.py
+
+  新しい検査を登録し、検査を分けて流す --shard を追加
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+---
+
+ver 0.7.156
+
+昇降格・カップの参加資格と、次のシーズンへ進む処理を追加しました（画面はまだありません）
+
+追加したファイル
+
+- godot/data/game/playable_competitions.json
+
+  リーグの階層・昇降格・カップの設定
+
+- godot/scripts/game/campaign/campaign_progress.gd
+
+  シーズンごとの成績と昇降格の履歴
+
+- godot/scripts/game/campaign/season_advance_service.gd
+
+  シーズンを締めて次の季へ進む窓口
+
+- godot/scripts/game/competition/campaign_competition_rules.gd
+
+  大会の設定の読込と検証
+
+- godot/scripts/game/competition/promotion_service.gd
+
+  昇降格と入替戦
+
+- godot/scripts/game/competition/qualification_service.gd
+
+  カップの参加資格
+
+- godot/tests/game/test_campaign_competitions.gd
+
+  大会とシーズンの進行の検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  大会とシーズンの進行の節を追加
+
+- doc/Godot配布.md
+
+  版を 0.7.156 へ更新
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+- godot/export_presets.cfg
+
+  版を 0.7.156 へ更新
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  成績の履歴を保存・復元
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  成績の履歴を保持
+
+- godot/scripts/game/club/club_economy_service.gd
+
+  予算の超過の記録と、超過中の契約の拒否
+
+- godot/scripts/game/club/supporter_service.gd
+
+  大会ごとの支持率の倍率
+
+- godot/scripts/game/competition/suspension_service.gd
+
+  大会ごとの警告の上限
+
+- godot/scripts/game/player/availability_match_service.gd
+
+  大会ごとの警告の上限を渡す
+
+- godot/scripts/game/player/player_availability_state.gd
+
+  季の締めで、記録した週を付け替える
+
+- godot/scripts/game/training/campaign_match_service.gd
+
+  大会ごとの設定を試合の反映へ渡す
+
+- godot/scripts/game/transfer/transfer_service.gd
+
+  人数が足りない時の緊急の更改
+
+- godot/tests/game/test_transfer_market.gd
+
+  緊急の更改の検査を追加
+
+- scripts/tools/godot_runner.py
+
+  新しい検査を登録
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+---
+
 ver 0.7.155
 
 選手どうしの連携、クラブの経営、移籍と契約の仕組みを追加しました（画面はまだありません）

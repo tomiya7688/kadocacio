@@ -11,6 +11,8 @@ const MIRROR_KEY: String = "fatigue"
 const FATIGUE_MAX: float = 100.0
 const QUANTUM: float = 1000.0
 const NO_WEEK: int = -1
+# 季の締めで戻した記録週の下限（読み直しで受け付ける最小の値）。
+const MIN_RECORDED_WEEK: int = -1000000
 const KEYS: Array[String] = ["fatigue", "injury_id", "injury_weeks_remaining", "injury_week", "yellow_cards_by_competition", "suspended_matches_by_competition", "suspension_weeks_by_competition", "last_match_week", "last_match_distance", "last_match_minutes"]
 
 var fatigue: float = 0.0
@@ -74,7 +76,7 @@ static func from_dictionary(data: Dictionary, fallback: float) -> Dictionary:
 		return _failure("availability.injury_weeks_remainingが不正です")
 	state.injury_weeks_remaining = weeks as int
 	var injured: Variant = _whole_or_null(data.get("injury_week", NO_WEEK))
-	if injured == null or (injured as int) < NO_WEEK:
+	if injured == null or (injured as int) < MIN_RECORDED_WEEK:
 		return _failure("availability.injury_weekが不正です")
 	state.injury_week = injured as int
 	var yellow: Variant = _count_map(data.get("yellow_cards_by_competition", {}))
@@ -90,7 +92,7 @@ static func from_dictionary(data: Dictionary, fallback: float) -> Dictionary:
 		return _failure("availability.suspension_weeks_by_competitionが不正です")
 	state.suspension_weeks_by_competition = suspension_weeks as Dictionary
 	var last_week: Variant = _whole_or_null(data.get("last_match_week", NO_WEEK))
-	if last_week == null or (last_week as int) < NO_WEEK:
+	if last_week == null or (last_week as int) < MIN_RECORDED_WEEK:
 		return _failure("availability.last_match_weekが不正です")
 	state.last_match_week = last_week as int
 	var distance: Variant = _finite_or_null(data.get("last_match_distance", 0.0))
@@ -174,6 +176,22 @@ func suspended_in(competition_id: String) -> int:
 #   引数: [competition_id: 大会ID]
 #   戻り値: [int: 黄色カードの数]
 # }
+# {
+#   責務: [shift_weeks: 記録した週（怪我の週・直近の出場・出場停止の週）を、季の締めに合わせて一律に戻します]
+#   処理: [1: 怪我の週が無し（NO_WEEK）でなければ戻す; 2: 直近の出場の週が無しでなければ戻す; 3: 出場停止の週を全て戻す]
+#   引数: [delta: 戻す週数（正の値で過去へ戻す）]
+#   戻り値: [void: 稼働の状態の記録週を書き換えます]
+#   補足: [無しの印 NO_WEEK（-1）と値が重ならないよう、呼び出し側は季の週数より大きい値（53）を渡します]
+# }
+func shift_weeks(delta: int) -> void:
+	if injury_week != NO_WEEK:
+		injury_week -= delta
+	if last_match_week != NO_WEEK:
+		last_match_week -= delta
+	for key: Variant in suspension_weeks_by_competition.keys():
+		suspension_weeks_by_competition[key] = (suspension_weeks_by_competition[key] as int) - delta
+
+
 # {
 #   責務: [suspension_week_in: 大会の出場停止が付いた週を返します（付いていなければ NO_WEEK）]
 #   処理: [1: 大会IDの週を辞書から読む; 2: 無ければ NO_WEEK を返す]
@@ -262,7 +280,7 @@ static func _week_map(value: Variant) -> Variant:
 		if not key is String:
 			return null
 		var week: Variant = _whole_or_null((value as Dictionary)[key])
-		if week == null or (week as int) < NO_WEEK:
+		if week == null or (week as int) < MIN_RECORDED_WEEK:
 			return null
 		result[key as String] = week as int
 	return result

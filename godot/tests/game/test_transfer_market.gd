@@ -327,17 +327,25 @@ func _check_renew_release_and_season_end() -> void:
 
 # {
 #   責務: [_check_season_close_matches_contracts: 締めの窓口が切れる契約を契約の一覧から求め、確定から外し、次の季の確定を契約の合計と一致させることを確かめます]
-#   処理: [1: 全員が未処理の締めは、先発が足りないため拒否され何も変わらないことを確かめる; 2: 三人だけ更改せずに締め、切れた年俸が契約の一覧の合計と一致することを確かめる; 3: 締めの後の確定が契約の合計と一致することを確かめる]
+#   処理: [1: 全員が未処理の締めは緊急更改で先発を揃えて締まり、緊急更改の記録と自由契約へ戻さないことを確かめる; 2: 三人だけ更改せずに締め、切れた年俸が契約の一覧の合計と一致することを確かめる; 3: 締めの後の確定が契約の合計と一致することを確かめる]
 #   引数: []
 #   戻り値: [void: 条件を_expectで記録します]
 # }
 func _check_season_close_matches_contracts() -> void:
+	# 全員が未処理の締めは、足りない分だけ緊急更改され（締めの結果に記録される）、残りは自由契約へ戻らず締められます。
+	var emergency_state: CampaignState = _fresh_state(CAMPAIGN_SEED + 13)
+	_service.begin_season_end(emergency_state)
+	var emergency: Dictionary = _service.close_season(emergency_state, {"season": 1, "final_rank": 1})
+	_expect(emergency["ok"] as bool, "全員が未処理でも緊急更改で先発を揃えて締められる: " + str(emergency["error"]))
+	if not (emergency["ok"] as bool):
+		return
+	_expect((emergency["emergency_renewals"] as Array).size() > 0, "緊急更改した選手を締めの結果に記録する")
+	for player_id_value: Variant in emergency["emergency_renewals"] as Array:
+		_expect(not (emergency["released"] as Array).has(str(player_id_value)), "緊急更改した選手は自由契約へ戻さない: " + str(player_id_value))
+	_expect(_invariant_error(emergency_state).is_empty(), "緊急更改の後の予約と確定の一致: " + _invariant_error(emergency_state))
+	# 三人だけ更改せずに締める試験は、新しい状態で行います（同じ季は一度しか締められないため）。
 	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 13)
 	_service.begin_season_end(state)
-	var before: int = _committed(state)
-	var refused: Dictionary = _service.close_season(state, {"season": 1, "final_rank": 1})
-	_expect(not (refused["ok"] as bool), "全員が未処理の締めは先発が足りないため拒否する")
-	_expect(_committed(state) == before, "拒否された締めは確定を変えない")
 	var leaving: Array[String] = []
 	for player_id: String in _bench_ids_on(state):
 		if leaving.size() < 3 and not _is_keeper(state, player_id):
