@@ -105,6 +105,12 @@ func apply(payload: Variant) -> bool:
 	if not _started:
 		error = "START required"
 		return false
+	# 監督の交代は試合が止まっている窓だけ受け付け、受理された時だけ記録します（検査は apply_substitution と同じ道です）。
+	if operation.kind == "SUBSTITUTE":
+		var substituted: Dictionary = apply_substitution(operation.to_payload()["request"] as Dictionary)
+		if not (substituted["accepted"] as bool):
+			error = str(substituted["reason"])
+		return substituted["accepted"] as bool
 	if operation.kind == "SET_SPEED":
 		_state.speed_multiplier = operation.to_payload()["value"] as int
 	elif operation.kind == "PAUSE" or operation.kind == "RESUME":
@@ -300,6 +306,35 @@ func is_paused() -> bool:
 
 func speed() -> int:
 	return _state.speed_multiplier if _state != null else 1
+
+
+# {
+#   責務: [apply_substitution: 監督の交代の一件を、試合が止まっている窓で受け付け（SubstitutionGate）、受理された時だけ記録します]
+#   処理: [1: 試合状態が無ければ拒否する; 2: 開始の有無と要求を交代の受付へ渡す; 3: 受理された時だけ記録の列へ足す; 4: 受付の結果を返す]
+#   引数: [request: {team_side（home・away）・out_player_id（退く選手の判断ID）・in_player_id（入る選手の判断ID）}]
+#   戻り値: [Dictionary: accepted・changed・reason（拒否の理由）・window（判定した窓）・team_side・out_player_id・in_player_id]
+#   副作用: [受理された時だけ、選手・控え・交代の回数・出場の記録を変え、記録の列へ足します。拒否の時は何も変えません]
+# }
+func apply_substitution(request: Dictionary) -> Dictionary:
+	if _state == null:
+		return {"accepted": false, "changed": false, "reason": "試合状態がありません", "window": "", "team_side": "", "out_player_id": "", "in_player_id": ""}
+	var result: Dictionary = SubstitutionGate.apply(_state, _started, request, rng)
+	if result["accepted"] as bool and _recording:
+		_recorded.append({"kind": "SUBSTITUTE", "request": request.duplicate(true)})
+	return result
+
+
+# {
+#   責務: [tactics_revision: チームの戦術の今の版を返します（監督の予約を渡す時の既定の版に使います）]
+#   処理: [1: 試合状態が無い・側が不正なら0; 2: チームのメタ情報の版を返す]
+#   引数: [team_side: home か away]
+#   戻り値: [int: 今の版（無ければ0）]
+# }
+func tactics_revision(team_side: String) -> int:
+	if _state == null or not ["home", "away"].has(team_side):
+		return 0
+	var team: TeamState = _state.home if team_side == "home" else _state.away
+	return team.get_meta(MatchTacticsTable.REVISION_KEY, 0) as int
 
 
 # {

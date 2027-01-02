@@ -46,7 +46,7 @@ func to_payload() -> Dictionary:
 
 # {
 #   責務: [_validate: 再現入力と操作列を両実装で共通の制約へ制限する]
-#   処理: [1: 形式・seed・予算・会場・判断頻度を検査; 2: チームを検査; 3: START順序とSTEP予算を検査]
+#   処理: [1: 形式・seed・予算・会場・判断頻度・AIの交代の設定を検査; 2: チームを検査; 3: START順序とSTEP予算を検査]
 #   引数: [payload: 外部入力候補]
 #   戻り値: [String: 最初の診断。正常なら空文字]
 # }
@@ -70,6 +70,13 @@ static func _validate(payload: Variant) -> String:
 		return "invalid step budget"
 	if settings.get("fixed_physics_dt") != MatchProtocol.values()["max_dt"] or not ["HOME", "AWAY", "NEUTRAL"].has(settings.get("venue_mode")):
 		return "incompatible fixed step/venue"
+	# 任意の設定: AIの交代を動かさないチーム（home・awayの配列）。無い時は両チームとも AI が交代します。
+	if settings.has("ai_substitution_off"):
+		if not settings["ai_substitution_off"] is Array:
+			return "ai_substitution_off must be an array"
+		for side_value: Variant in settings["ai_substitution_off"] as Array:
+			if not ["home", "away"].has(side_value):
+				return "ai_substitution_off must contain home or away"
 	if settings.has("hold_half_time") and not settings["hold_half_time"] is bool:
 		return "hold_half_time must be a boolean"
 	var multiplier: Variant = settings.get("ai_rethink_multiplier")

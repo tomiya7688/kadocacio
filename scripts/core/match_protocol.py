@@ -9,7 +9,12 @@ INPUT_FORMAT = "kadocalcio.match-contract-input"
 TRACE_FORMAT = "kadocalcio.match-contract-trace"
 REPORT_FORMAT = "kadocalcio.match-contract-diff"
 VERSION = 1
-OPERATION_KINDS = ("START", "STEP", "SET_SPEED", "PAUSE", "RESUME", "TACTICS")
+# 契約（godot/data/match_contract.json）に載る操作の一覧です（Godot の試合核が受け付ける全部）。
+OPERATION_KINDS = ("START", "STEP", "SET_SPEED", "PAUSE", "RESUME", "TACTICS", "SUBSTITUTE")
+# Python の参照実装が実行できる操作の一覧です（契約の操作のうち、参照実装が再現するもの）。
+REFERENCE_OPERATION_KINDS = ("START", "STEP", "SET_SPEED", "PAUSE", "RESUME")
+# 契約にはあるが参照実装が対応しない操作です（監督の戦術・交代は Godot 側の試合核だけが扱います）。
+REFERENCE_UNSUPPORTED_KINDS = tuple(kind for kind in OPERATION_KINDS if kind not in REFERENCE_OPERATION_KINDS)
 EXACT_NUMBERS = ("step", "operation_index", "sequence", "number", "direction",
                  "score", "shots", "home_score", "away_score", "home_shots", "away_shots",
                  "speed_multiplier", "foul_count", "card_count")

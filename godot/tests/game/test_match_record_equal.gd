@@ -28,7 +28,7 @@ func _initialize() -> void:
 	_expect(MatchTickSchedule.register(plain), "記録なしの刻みが登録できる")
 	var run: CampaignMatchRun = CampaignMatchRun.create(payload, "equal", SEED_TEXT)
 	_expect(run.error.is_empty() and run.start(), "記録ありの試合が開始できる: " + run.error)
-	run.set_auto_continue(true)
+	run.set_continue_windows_automatically(true)
 	var plain_marks: Array = []
 	var record_marks: Array = []
 	var step_dt: float = MatchProtocol.values()["max_dt"] as float

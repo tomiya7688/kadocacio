@@ -9,7 +9,8 @@
     "SET_SPEED",
     "PAUSE",
     "RESUME",
-    "TACTICS"
+    "TACTICS",
+    "SUBSTITUTE"
   ],
   "max_dt": 0.05,
   "speeds": [

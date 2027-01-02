@@ -260,6 +260,8 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_campaign_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_replay_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_replay_full_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_manager_handover_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_manager_handover_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_record_equal_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_training_service_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_player_growth_checks", return_value=0))
