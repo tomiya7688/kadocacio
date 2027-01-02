@@ -26,15 +26,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # 全検査を台（shard）に分けて同時に流します。台1だけが smoke・ui-test・Python の単体テストを行います。
         include:
           - os: windows-latest
             archive: Godot_v4.7.2-stable_win64.exe.zip
             binary: Godot_v4.7.2-stable_win64_console.exe
             sha256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+            shard: "1/2"
+          - os: windows-latest
+            archive: Godot_v4.7.2-stable_win64.exe.zip
+            binary: Godot_v4.7.2-stable_win64_console.exe
+            sha256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+            shard: "2/2"
           - os: ubuntu-latest
             archive: Godot_v4.7.2-stable_linux.x86_64.zip
             binary: Godot_v4.7.2-stable_linux.x86_64
             sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+            shard: "1/2"
+          - os: ubuntu-latest
+            archive: Godot_v4.7.2-stable_linux.x86_64.zip
+            binary: Godot_v4.7.2-stable_linux.x86_64
+            sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+            shard: "2/2"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -62,18 +75,19 @@ jobs:
           if ($IsLinux) { chmod +x $binaryPath }
           "GODOT_BIN=$binaryPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Real-engine typed checks, assertions and headless lifecycle
-        run: python -m scripts.tools.godot_runner test --timeout 250 --jobs 4
+        run: python -m scripts.tools.godot_runner test --timeout 250 --jobs 4 --shard ${{ matrix.shard }}
       - name: Windowed lifecycle (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.shard == '1/2'
         run: python -m scripts.tools.godot_runner smoke --skip-script-check
       - name: Windowed lifecycle (Linux virtual display)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == '1/2'
         run: xvfb-run -a python -m scripts.tools.godot_runner smoke --skip-script-check
       - name: Native UI input and display assertions (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.shard == '1/2'
         run: python -m scripts.tools.godot_runner ui-test --skip-script-check
       - name: Native UI input and display assertions (Linux virtual display)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == '1/2'
         run: xvfb-run -a python -m scripts.tools.godot_runner ui-test --skip-script-check
       - name: Developer runner and reference contract unit tests
+        if: matrix.shard == '1/2'
         run: python -m unittest tests.test_godot_runner tests.test_godot_team_data tests.test_godot_ui_contract tests.test_godot_match_contract tests.test_godot_match_kernel tests.test_godot_ball_physics -v

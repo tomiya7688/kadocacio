@@ -139,13 +139,13 @@ def run_checked(command: Sequence[str], timeout: float, markers: Sequence[str] =
 
 # {
 #   責務: [check_scripts: 全ての .gd の構文を実Godotで検査します（--import は単独で先に行います）]
-#   処理: [1: --import を単独で実行する; 2: .godot 以外の .gd を並び順に --check-only で検査する; 3: jobs が2以上なら同時に動かし、結果は並び順で最初の失敗を返す]
-#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一回のGodot実行の上限秒; jobs: 同時に動かす数（1は逐次で最初の失敗で止まる）]
+#   処理: [1: --import を単独で実行する; 2: syntax が偽なら ここで終える; 3: .godot 以外の .gd を並び順に --check-only で検査する; 4: jobs が2以上なら同時に動かし、結果は並び順で最初の失敗を返す]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一回のGodot実行の上限秒; jobs: 同時に動かす数（1は逐次で最初の失敗で止まる）; syntax: 構文検査を行うか（既定は真。台2以降は import だけ行い、構文検査は台1に任せる）]
 #   戻り値: [int: 全て成功なら0、最初の失敗の終了コード]
 # }
-def check_scripts(engine: Path, project: Path, timeout: float, jobs: int = 1) -> int:
+def check_scripts(engine: Path, project: Path, timeout: float, jobs: int = 1, syntax: bool = True) -> int:
     status = run_checked(engine_command(engine, project, "--headless", "--import"), timeout)
-    if status:
+    if status or not syntax:
         return status
     commands = [
         engine_command(engine, project, "--headless", "--check-only", "--script", str(script))
@@ -1468,6 +1468,37 @@ SERIAL_CHECK_NAMES = frozenset({
 })
 
 
+# 重い検査の目安の秒数です（ubuntu の実測。--shard で台に分けるときの重さに使います）。表に無い検査は DEFAULT_CHECK_SECONDS とします。
+CHECK_SECONDS = {
+    "run_campaign_factory_checks": 60,
+    "run_league_parallel_checks": 147,
+    "run_match_action_checks": 134,
+    "run_league_evaluator_checks": 119,
+    "run_owner_decision_checks": 97,
+    "run_team_cohesion_checks": 88,
+    "run_league_worker_process_checks": 86,
+    "run_campaign_flow_checks": 82,
+    "run_match_operation_checks": 82,
+    "run_team_tuner_checks": 74,
+    "run_full_run_checks": 54,
+    "run_tackle_checks": 50,
+    "run_league_auto_checks": 49,
+    "run_team_checks": 49,
+    "run_league_progress_checks": 49,
+    "run_ball_contact_checks": 48,
+    "run_campaign_match_checks": 47,
+    "run_loose_ball_checks": 42,
+    "run_skill_checks": 39,
+    "run_team_tuner_screen_checks": 38,
+    "run_movement_checks": 36,
+    "run_league_match_simulator_checks": 30,
+    "run_match_view_checks": 28,
+    "run_match_repro_checks": 28,
+}
+# 表に無い検査の目安の秒数です。
+DEFAULT_CHECK_SECONDS = 10
+
+
 @dataclass(frozen=True)
 class CheckRun:
     """一つの検査の結果です。"""
@@ -1862,29 +1893,65 @@ def check_order() -> tuple[Callable[..., int], ...]:
 
 
 # {
+#   責務: [shard_assignments: 検査ごとに入る台の番号（0始まり）を決定論的に決めます]
+#   処理: [1: 重い順（同じ重さは依存順）に並べる; 2: 合計の秒数が最も小さい台（同じなら番号の小さい台）へ入れる; 3: 依存順の位置ごとの台の番号を返す]
+#   引数: [checks: 依存順の検査関数の組; count: 台の数（1以上）]
+#   戻り値: [list[int]: checks と同じ並びの台の番号（0始まり）]
+# }
+def shard_assignments(checks: Sequence[Callable[..., int]], count: int) -> list[int]:
+    weights = [CHECK_SECONDS.get(check.__name__, DEFAULT_CHECK_SECONDS) for check in checks]
+    loads = [0] * count
+    assignments = [0] * len(checks)
+    for position in sorted(range(len(checks)), key=lambda item: (-weights[item], item)):
+        target = min(range(count), key=lambda shard: (loads[shard], shard))
+        loads[target] += weights[position]
+        assignments[position] = target
+    return assignments
+
+
+# {
+#   責務: [shard_checks: 指定の台に入る検査だけを、依存順のまま返します]
+#   処理: [1: shard_assignments で台を決める; 2: 指定の台（1始まり）に入った検査を元の順で集める]
+#   引数: [checks: 依存順の検査関数の組; index: 台の番号（1から count まで）; count: 台の数]
+#   戻り値: [tuple: 指定の台の検査関数の組（依存順）]
+# }
+def shard_checks(checks: Sequence[Callable[..., int]], index: int, count: int) -> tuple[Callable[..., int], ...]:
+    assignments = shard_assignments(checks, count)
+    return tuple(check for check, shard in zip(checks, assignments) if shard == index - 1)
+
+
+# {
 #   責務: [execute: 指定モードの検査を依存順に実行して失敗時に後続を止める]
-#   処理: [1: run以外で構文を検査（smoke・ui-testは skip_scripts の時に省く）; 2: モード固有または全検査を順に実行; 3: 最初の失敗コードを返す]
-#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定; jobs: 同時に動かす検査の数（1は従来どおり直列）; skip_scripts: smoke・ui-testで構文検査を省くか（同じコミットのtest成功後にだけ使う）]
+#   処理: [1: run以外で構文を検査（smoke・ui-testは skip_scripts の時に省く）; 2: モード固有または全検査を順に実行（shard 指定時は台の検査だけ）; 3: 台1だけが smoke・ui-test・UI検査を行う; 4: 最初の失敗コードを返す]
+#   引数: [mode: 実行モード; engine: 固定版実行ファイル; project: プロジェクト; timeout: 一検査の上限秒; headless: 非表示指定; jobs: 同時に動かす検査の数（1は従来どおり直列）; skip_scripts: smoke・ui-testで構文検査を省くか（同じコミットのtest成功後にだけ使う）; shard: (i, n) の台の指定（None は全検査を一つの台で行う従来の動き）]
 #   戻り値: [int: 実行した検査の終了コード]
 # }
-def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool, jobs: int = 1, skip_scripts: bool = False) -> int:
+def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bool, jobs: int = 1, skip_scripts: bool = False, shard: tuple[int, int] | None = None) -> int:
     if mode == "run":
         options = ["--headless"] if headless else []
         return subprocess.call(engine_command(engine, project, *options))
+    # 台の指定が無い時と台1だけが、UI検査・smoke（全体の補助）を行います。
+    owns_shared = shard is None or shard[0] == 1
     status = 0
     if not (skip_scripts and mode in ("smoke", "ui-test")):
-        # 既定（jobs 1）の呼び出しは従来どおり、引数を増やしません。
-        status = check_scripts(engine, project, timeout, jobs=jobs) if jobs > 1 else check_scripts(engine, project, timeout)
+        # 既定（jobs 1・台の指定なし）の呼び出しは従来どおり、引数を増やしません。
+        script_options = {} if owns_shared else {"syntax": False}
+        if jobs > 1:
+            script_options["jobs"] = jobs
+        status = check_scripts(engine, project, timeout, **script_options)
     if status or mode == "check":
         return status
     if mode == "ui-test":
         return run_ui_checks(engine, project, timeout, headless)
     if mode == "smoke":
         return run_smoke(engine, project, timeout, headless)
-    status = run_ui_checks(engine, project, timeout, True)
-    if status:
-        return status
+    if owns_shared:
+        status = run_ui_checks(engine, project, timeout, True)
+        if status:
+            return status
     checks = check_order()
+    if shard is not None:
+        checks = shard_checks(checks, *shard)
     if jobs > 1:
         status = run_checks_parallel(checks, engine, project, timeout, jobs)
         if status:
@@ -1896,7 +1963,9 @@ def execute(mode: str, engine: Path, project: Path, timeout: float, headless: bo
             if status:
                 return status
     status = check_error_detection(engine, project, timeout)
-    return status or run_smoke(engine, project, timeout, True)
+    if status or not owns_shared:
+        return status
+    return run_smoke(engine, project, timeout, True)
 
 
 def positive_timeout(value: str) -> float:
@@ -1911,6 +1980,23 @@ def positive_jobs(value: str) -> int:
     if jobs < 1:
         raise argparse.ArgumentTypeError("jobs must be at least 1")
     return jobs
+
+
+# {
+#   責務: [parse_shard: 台の指定 "i/n"（例 1/2）を読み、1 <= i <= n を確かめます]
+#   処理: [1: 数字の形 i/n か調べる; 2: n が1以上で i が 1 から n の間か調べる; 3: (i, n) を返す]
+#   引数: [value: コマンドラインの値]
+#   戻り値: [tuple[int, int]: 台の番号 i と台の数 n]
+#   エラー: [argparse.ArgumentTypeError: 形か範囲が不正な時]
+# }
+def parse_shard(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"([0-9]+)/([0-9]+)", value)
+    if match is None:
+        raise argparse.ArgumentTypeError(f"shard must look like i/n, for example 1/2: {value}")
+    index, count = int(match.group(1)), int(match.group(2))
+    if count < 1 or not 1 <= index <= count:
+        raise argparse.ArgumentTypeError(f"shard must satisfy 1 <= i <= n: {value}")
+    return index, count
 
 
 # {
@@ -1931,11 +2017,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--skip-script-check", action="store_true",
         help="smoke/ui-test 用。同じコミットで test が成功した直後にだけ使う",
     )
+    parser.add_argument("--shard", type=parse_shard, default=None, help="test: run shard i of n (e.g. 1/2); each check runs in exactly one shard")
     parser.add_argument("--one", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     # 構文検査を省けるのは smoke と ui-test だけです（check と test で省くと検査の意味が無くなります）。
     if args.skip_script_check and args.mode in ("check", "test"):
         parser.error("--skip-script-check is only for smoke and ui-test")
+    # 台の指定は test の全検査を分ける時だけ使えます（--one の子プロセスや他のモードでは意味がありません）。
+    if args.shard is not None and args.one:
+        parser.error("--shard cannot be used with --one")
+    if args.shard is not None and args.mode != "test":
+        parser.error("--shard is only for test")
     try:
         engine = resolve_engine(args.engine)
         if args.one:
@@ -1944,6 +2036,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Godot: {validate_engine(engine, GODOT_PROJECT)} ({engine})", flush=True)
         # 既定（--jobs 1）の呼び出しは従来どおり、引数を増やしません。
         options = {} if args.jobs == 1 else {"jobs": args.jobs}
+        if args.shard is not None:
+            options["shard"] = args.shard
         if args.skip_script_check:
             options["skip_scripts"] = True
         return execute(args.mode, engine, GODOT_PROJECT, args.timeout, args.headless, **options)
