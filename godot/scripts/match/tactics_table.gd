@@ -23,6 +23,8 @@ const INPUT_KEYS: Array[String] = ["formation_id", "attack_mentality", "defensiv
 	"key_opponent_player_id", "marking_mode", "role_overrides", "revision"]
 
 var shot_factor: float = 1.0
+# 前へのパスの効用に足す量（攻撃の姿勢 × forward_pass_per_level。0なら変えません）。
+var forward_pass_bonus: float = 0.0
 var risk_factor: float = 1.0
 var press_bonus: float = 0.0
 var drain_factor: float = 1.0
@@ -31,6 +33,8 @@ var line_shift: float = 0.0
 var width_factor: float = 1.0
 var key_opponent_id: String = ""
 var key_mark_bonus: float = 0.0
+# 重点の相手に寄る味方の人数（近い順に、この人数までが寄ります）。
+var key_marker_count: int = 2
 var role_shifts: Dictionary = {}
 
 
@@ -144,6 +148,7 @@ static func build(payload: Dictionary, starter_roles: Dictionary) -> Dictionary:
 	var pressing: int = int(payload.get("pressing", 0) as float)
 	var tempo: int = int(payload.get("tempo", 0) as float)
 	table.shot_factor = 1.0 + mentality * (rules["mentality"]["shot_per_level"] as float)
+	table.forward_pass_bonus = mentality * (rules["mentality"]["forward_pass_per_level"] as float)
 	table.risk_factor = 1.0 - mentality * (rules["mentality"]["risk_per_level"] as float)
 	table.press_bonus = pressing * (rules["pressing"]["press_utility_per_level"] as float)
 	table.drain_factor = 1.0 + pressing * (rules["pressing"]["drain_per_level"] as float)
@@ -155,6 +160,7 @@ static func build(payload: Dictionary, starter_roles: Dictionary) -> Dictionary:
 	table.key_opponent_id = key_id
 	var marking_rules: Dictionary = rules["marking"]["key_utility"] as Dictionary
 	table.key_mark_bonus = (marking_rules.get(mode, 0.0) as float) if not key_id.is_empty() else 0.0
+	table.key_marker_count = int(rules["marking"]["max_markers"] as float)
 	var role_rules: Dictionary = rules["role"]["progress_per_role"] as Dictionary
 	var overrides: Dictionary = payload.get("role_overrides", {}) as Dictionary
 	for player_id: Variant in overrides.keys():
@@ -175,7 +181,7 @@ static func build(payload: Dictionary, starter_roles: Dictionary) -> Dictionary:
 # }
 func is_neutral() -> bool:
 	return shot_factor == 1.0 and risk_factor == 1.0 and press_bonus == 0.0 and drain_factor == 1.0 \
-		and rethink_factor == 1.0 and line_shift == 0.0 and width_factor == 1.0 and key_mark_bonus == 0.0 and role_shifts.is_empty()
+		and forward_pass_bonus == 0.0 and rethink_factor == 1.0 and line_shift == 0.0 and width_factor == 1.0 and key_mark_bonus == 0.0 and role_shifts.is_empty()
 
 
 # {

@@ -51,13 +51,14 @@ static func apply(state: MatchState, started: bool, request: Dictionary) -> Dict
 		return _reject(str(normalized["error"]), current_revision, phase)
 	var payload: Dictionary = normalized["payload"] as Dictionary
 	# 陣形が変わる時だけ、先発の配置を計画します（書き換えは受理が決まってから）。役割は配置後の値で確かめます。
-	var old_payload: Dictionary = team.get_meta(MatchTacticsTable.PAYLOAD_KEY, {}) as Dictionary
+	# 表がまだ無い最初の変更は、標準の戦術（全部0）を基準にします。標準と同じ変更は「変更なし」です。
+	var old_payload: Dictionary = team.get_meta(MatchTacticsTable.PAYLOAD_KEY, MatchTacticsTable.normalize({})["payload"]) as Dictionary
 	var formation_changed: bool = str(payload.get("formation_id", "")) != str(old_payload.get("formation_id", ""))
-	var planned: Dictionary = TacticsFormation.plan(TacticsFormation.cells_of(team.definitions), str(payload.get("formation_id", "")) if formation_changed else "")
+	var planned: Dictionary = TacticsFormation.plan(team.formation_cells(), str(payload.get("formation_id", "")) if formation_changed else "")
 	if not (planned["ok"] as bool):
 		return _reject(str(planned["error"]), current_revision, phase)
-	var starter_roles: Dictionary = team.starter_roles_for_cells(planned["cells"] as Array)
-	var roster_error: String = MatchTacticsTable.check_roster(payload, team.roster_ids(), opponent.roster_ids(), starter_roles)
+	var starter_roles: Dictionary = team.seat_roles_for_cells(planned["cells"] as Array)
+	var roster_error: String = MatchTacticsTable.check_roster(payload, team.live_roster_ids(), opponent.live_roster_ids(), starter_roles)
 	if not roster_error.is_empty():
 		return _reject(roster_error, current_revision, phase)
 	var built: Dictionary = MatchTacticsTable.build(payload, starter_roles)
@@ -69,8 +70,7 @@ static func apply(state: MatchState, started: bool, request: Dictionary) -> Dict
 	MatchTacticsTable.attach(team, built["table"] as MatchTacticsTable, payload, current_revision + 1)
 	# 陣形が変わった時だけ、先発の定義の配置を書き換え、ゾーンの順番を作り直します（試合の選手は定義を参照します）。
 	if formation_changed:
-		TacticsFormation.apply_plan(team.definitions, planned["cells"] as Array)
-		team.assign_zone_ranks()
+		team.apply_formation_cells(planned["cells"] as Array)
 	if state.shape_position_cache != null:
 		(state.shape_position_cache as Dictionary).clear()
 	var event_id: int = 0
@@ -93,9 +93,22 @@ static func phase_of(state: MatchState, started: bool, team: TeamState) -> Strin
 		return "MATCH_ENDED"
 	if state.clock.halftime_done and state.clock.banner == "HALF TIME" and state.clock.banner_timer > 0.0:
 		return "HALF_TIME"
-	if BoundaryRestartSystem.is_waiting(state) and team.get_meta(MatchTacticsTable.SUBSTITUTION_KEY, false) as bool:
+	if BoundaryRestartSystem.is_waiting(state) and team.get_meta(MatchTacticsTable.SUBSTITUTION_KEY, false) as bool and _stoppage_allows_substitution(state):
 		return "STOPPAGE_SUBSTITUTION"
 	return "PLAYING"
+
+
+# {
+#   責務: [_stoppage_allows_substitution: 今の再開待ちが、交代の停止の窓を開く種類かを返します]
+#   処理: [1: スローインの投げ手が居れば真; 2: ゴールキック・コーナーキックの再開なら真; 3: それ以外（フリーキック・PK・その他）は偽]
+#   引数: [state: 試合状態]
+#   戻り値: [bool: 窓を開いてよい停止ならtrue]
+#   補足: [ボールが場外へ出た停止だけを対象にします（ファウルによる停止では開きません）。得点後は再開待ちにならないので開きません]
+# }
+static func _stoppage_allows_substitution(state: MatchState) -> bool:
+	if not state.throw_in.is_empty():
+		return true
+	return str(state.restart.get("type", "")) in ["GOAL_KICK", "CORNER_KICK"]
 
 
 # {

@@ -47,6 +47,11 @@ func _run() -> void:
 	_check_service_split()
 	_check_command_adapter()
 	_check_standard_is_no_table()
+	_check_substitution_formation()
+	_check_key_markers()
+	_check_recorded_replay()
+	_check_hold_half_time()
+	_check_pre_match_checks()
 	print("KADOCALCIO_MATCH_TACTICS_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -104,9 +109,23 @@ func _bench_id(record: Dictionary) -> String:
 #   引数: [home_tactics: ホームの戦術（空なら無し）; away_tactics: アウェイの戦術]
 #   戻り値: [MatchKernel: 核（失敗時は error に理由）]
 # }
-func _kernel(home_tactics: Dictionary, away_tactics: Dictionary = {}) -> MatchKernel:
-	var payload: Dictionary = AiEvaluatorJob._payload(_team(1, home_tactics), _team(2, away_tactics), SEED_TEXT)
+func _kernel(home_tactics: Dictionary, away_tactics: Dictionary = {}, seed_text: String = SEED_TEXT) -> MatchKernel:
+	var payload: Dictionary = AiEvaluatorJob._payload(_team(1, home_tactics), _team(2, away_tactics), seed_text)
 	return MatchKernel.from_input(payload)
+
+
+# {
+#   責務: [_kernel_with_bench: 控えのあるホームの試合の核を作ります（控えは、もう一方のチームの先発三人です）]
+#   処理: [1: ホームの入力を複製し控えを付ける; 2: 試合入力から核を作る]
+#   引数: [home_tactics: ホームの戦術; seed_text: 試合の種]
+#   戻り値: [MatchKernel: 核（失敗時は error に理由）]
+# }
+func _kernel_with_bench(home_tactics: Dictionary, seed_text: String = SEED_TEXT) -> MatchKernel:
+	var home_team: Dictionary = _team(1, home_tactics)
+	var bench_records: Array = (_team(2, {})["starters"] as Array).slice(0, 3)
+	home_team["bench"] = bench_records
+	(home_team["player_ids"] as Dictionary)["bench"] = bench_records.map(func(record: Variant) -> String: return _bench_id(record as Dictionary))
+	return MatchKernel.from_input(AiEvaluatorJob._payload(home_team, _team(2, {}), seed_text))
 
 
 # {
@@ -208,8 +227,13 @@ func _check_window_and_revision() -> void:
 	# 交代の停止の間の窓を、再開待ちの状態と交代の記録で作って確かめます。
 	state.clock.banner = ""
 	state.clock.banner_timer = 0.0
-	state.restart = {"type": "THROW_IN"}
+	# ファウル（フリーキック）による停止では、交代があっても窓は開きません。
+	state.restart = {"type": "FREE_KICK"}
 	state.home.set_meta(MatchTacticsTable.SUBSTITUTION_KEY, true)
+	var foul_stop: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"pressing": 1}))
+	_expect(not (foul_stop["accepted"] as bool) and foul_stop["effective_phase"] == "PLAYING", "フリーキックの停止では交代があっても拒否する")
+	# 場外（コーナーキック）の停止で交代が成立した時だけ窓が開き、強度（プレス）を受理します。
+	state.restart = {"type": "CORNER_KICK"}
 	var sub_ok: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"pressing": 1}))
 	_expect(sub_ok["accepted"] as bool and sub_ok["effective_phase"] == "STOPPAGE_SUBSTITUTION", "交代の停止の間は強度（プレス）を受理する")
 	var sub_bad: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 3, {"width": 1}))
@@ -595,3 +619,206 @@ func _check_standard_is_no_table() -> void:
 # }
 func _payload_of(tactics: Dictionary) -> Dictionary:
 	return MatchTacticsTable.normalize(tactics)["payload"] as Dictionary
+
+
+# {
+#   責務: [_check_substitution_formation: 交代のあと（退場も含む）に陣形を変えても、今ピッチにいる選手の配置・役割・記録のIDが正しいことを検査します]
+#   処理: [1: ハーフタイムの窓で2人交代し、1人を退場にする; 2: 陣形を5-4-1へ変える; 3: 全席の配置・役割・IDを確かめる; 4: 退いた選手のIDへの役割の指定が拒否されることを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_substitution_formation() -> void:
+	var kernel: MatchKernel = _kernel_with_bench({})
+	_expect(kernel.error.is_empty(), "控えのあるチームの試合の入力を作れる（%s）" % kernel.error)
+	_start(kernel)
+	var state: MatchState = kernel._state
+	var home: TeamState = state.home
+	var outgoing_ids: Array = []
+	var seats: Array = [1, 2]
+	for seat: int in seats:
+		var outgoing: PlayerState = home.players[seat]
+		outgoing_ids.append(outgoing.get_meta(JudgementTable.PLAYER_META_KEY, "") as String)
+		SubstitutionSystem.execute_substitution(state, home, outgoing, home.bench[0] as Dictionary, kernel.rng)
+	home.players[5].sent_off = true
+	state.clock.halftime_done = true
+	state.clock.banner = "HALF TIME"
+	state.clock.banner_timer = 1.0
+	var changed: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"formation_id": "5-4-1"}))
+	state.clock.banner_timer = 0.0
+	_expect(changed["accepted"] as bool, "交代と退場のあとでも、ハーフタイムに陣形を5-4-1へ変えられる（%s）" % str(changed["reason"]))
+	var cells: Array = home.seat_cell_list()
+	_expect(cells.size() == 11, "席の配置は11席ある")
+	var defenders: int = 0
+	var all_match: bool = true
+	var roles_match: bool = true
+	for seat: int in home.players.size():
+		var player: PlayerState = home.players[seat]
+		var cell: Vector2i = cells[seat] as Vector2i
+		all_match = all_match and player.definition.position_x == cell.x and player.definition.position_y == cell.y
+		roles_match = roles_match and (player.definition.slot[0] as String) == TeamPayloadDecoder.role(cell.y)
+		defenders += 1 if cell.y >= 8 and cell.y <= 10 else 0
+	_expect(all_match, "全席の配置は、席の配置（入った選手も退いた選手の席の配置）と一致する")
+	_expect(roles_match, "全席の役割は、配置のYから決まる役割と一致する")
+	_expect(defenders == 5, "5-4-1の守備は5人（実際 %d）" % defenders)
+	var on_pitch: Array = home.on_pitch_ids()
+	var outgoing_on_pitch: bool = false
+	for outgoing_id: String in outgoing_ids:
+		outgoing_on_pitch = outgoing_on_pitch or on_pitch.has(outgoing_id)
+	_expect(not outgoing_on_pitch and on_pitch.size() == 11, "退いた選手はピッチの記録に残らず、ピッチの選手は11人（退場を含む）")
+	var role_on_outgoing: Dictionary = kernel.apply_tactics(_request("home", "SET_ROLE", 1, {"role_overrides": {outgoing_ids[0]: "FW"}}))
+	_expect(not (role_on_outgoing["accepted"] as bool), "交代で退いた選手のIDへの役割の指定は拒否する")
+	var zone_ok: bool = true
+	# 控えに残る選手は、使える名簿（live_roster_ids）に入ります。
+	_expect(home.live_roster_ids().size() == 11 + home.bench.size(), "使える名簿は、ピッチの11人と控えの人数の合計")
+	for player: PlayerState in home.players:
+		zone_ok = zone_ok and player.zone_rank >= 0.0 and player.zone_rank <= 1.0
+	_expect(zone_ok, "ゾーンの順番は0から1の範囲にある")
+
+
+# {
+#   責務: [_check_key_markers: 重点の相手に寄る味方が、近い順に人数分だけ選ばれることを検査します]
+#   処理: [1: 相手の一人を重点として、寄る味方を2人選ぶ; 2: 選ばれた二人がGK以外で、残りより近いことを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_key_markers() -> void:
+	var kernel: MatchKernel = _kernel({})
+	_start(kernel)
+	var state: MatchState = kernel._state
+	var key: PlayerState = state.away.players[6]
+	var markers: Array = DefensiveActionSystem.key_markers(state, key, 2)
+	_expect(markers.size() == 2, "重点の相手に寄る味方は2人（実際 %d）" % markers.size())
+	var farthest_marker: float = 0.0
+	for marker: Variant in markers:
+		farthest_marker = maxf(farthest_marker, _distance(marker as PlayerState, key))
+	var closer_other: bool = false
+	for mate: PlayerState in state.home.players:
+		if not PassDecisionSystem.is_keeper(mate) and not markers.has(mate) and _distance(mate, key) < farthest_marker:
+			closer_other = true
+	_expect(not closer_other, "寄る味方は、他の味方より相手に近い")
+
+
+# {
+#   責務: [_check_recorded_replay: 試合前・ハーフタイム・交代の停止で受理した監督の変更を記録し、記録からの再生で最後の状態が一致することを検査します]
+#   処理: [1: 記録を有効にして、試合前に受理・拒否の変更を一つずつ行う; 2: 開始して前半終了の窓で変更する; 3: 試合の最後まで進め、交代の停止の窓で受理できる変更を行う; 4: 記録の変更だけが残り、記録から同じ状態になることを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_recorded_replay() -> void:
+	var total_stoppage: int = 0
+	for seed_text: String in [SEED_TEXT, "7"]:
+		total_stoppage += _replay_one_match(seed_text)
+	print("KADOCALCIO_MATCH_TACTICS_REPLAY_STOPPAGE_CHANGES: %d" % total_stoppage)
+	# 注意: 検査の試合では交代が前半に集中し、後半の交代の停止の記録は再生で確かめていません（窓の受理は別に検査します）。
+
+
+# {
+#   責務: [_replay_one_match: 一試合で、試合前・ハーフタイム・交代の停止の変更を記録し、記録からの再生で最後の状態が一致するかを検査します]
+#   処理: [1: 記録を有効にして、試合前に受理と拒否の変更を行う; 2: 開始して前半終了の窓で変更する; 3: 最後まで進め、交代の停止の窓で受理できる変更を行う; 4: 記録を再生し、状態の一致を確かめる]
+#   引数: [seed_text: 試合の種]
+#   戻り値: [int: 交代の停止で受理した変更の数]
+# }
+func _replay_one_match(seed_text: String) -> int:
+	var kernel: MatchKernel = _kernel_with_bench({"pressing": 2}, seed_text)
+	_expect(kernel.enable_operation_record(), "操作の記録を始められる")
+	_expect(kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 1}))["accepted"] as bool, "試合前の変更を受理する")
+	_expect(not (kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 2}))["accepted"] as bool), "古い版の変更は拒否する")
+	_start(kernel)
+	var state: MatchState = kernel._state
+	var steps: int = 0
+	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < HALF_STEPS_LIMIT:
+		kernel.apply({"kind": "STEP", "dt": DT})
+		steps += 1
+	_expect(kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"defensive_line": 1}))["accepted"] as bool, "前半終了の窓の変更を受理する")
+	var stoppage_changes: int = 0
+	var revision: int = 2
+	steps = 0
+	while state.clock.state != "FULLTIME" and steps < FULL_STEPS_LIMIT:
+		if state.clock.banner_timer <= 0.0 and BoundaryRestartSystem.is_waiting(state) and state.home.get_meta(MatchTacticsTable.SUBSTITUTION_KEY, false) as bool:
+			if kernel.apply_tactics(_request("home", "SET_TACTICS", revision, {"pressing": 1}))["accepted"] as bool:
+				stoppage_changes += 1
+				revision += 1
+		kernel.apply({"kind": "STEP", "dt": DT})
+		steps += 1
+	var recorded: Dictionary = kernel.recorded_input()
+	var tactics_ops: int = 0
+	for operation: Variant in recorded["operations"] as Array:
+		tactics_ops += 1 if (operation as Dictionary)["kind"] == "TACTICS" else 0
+	_expect(tactics_ops == 2 + stoppage_changes, "受理した変更だけが記録に残る（拒否は残らない）")
+	var replay: MatchKernel = MatchKernel.from_input(recorded)
+	_expect(replay.error.is_empty(), "記録は試合の入力として読める（%s）" % replay.error)
+	var replayed: bool = true
+	for operation: Variant in recorded["operations"] as Array:
+		if not replayed:
+			break
+		replayed = replay.apply(operation as Dictionary)
+		# 開始の操作の後に、刻みの段階を登録します（_start と同じ順序）。
+		if replayed and (operation as Dictionary)["kind"] == "START":
+			replayed = MatchTickSchedule.register(replay)
+	_expect(replayed, "記録の操作は全部、再生で受理される")
+	_expect(replay.observe().hash() == kernel.observe().hash(), "記録からの再生の最後の状態は元の試合と一致する（種 %s・交代の停止の変更 %d）" % [seed_text, stoppage_changes])
+	return stoppage_changes
+
+
+# {
+#   責務: [_check_hold_half_time: 前半終了の案内を止める設定で、続ける入力（RESUME）まで時計と窓が進まないことを検査します]
+#   処理: [1: 設定を付けて前半終了まで進める; 2: 多くの刻みの後も時計と案内が進まず窓が開いたままか確かめる; 3: RESUMEで案内を終え、時計が進むことを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_hold_half_time() -> void:
+	var payload: Dictionary = AiEvaluatorJob._payload(_team(1, {}), _team(2, {}), SEED_TEXT)
+	(payload["repro_input"] as Dictionary)["settings"]["hold_half_time"] = true
+	var kernel: MatchKernel = MatchKernel.from_input(payload)
+	_start(kernel)
+	var state: MatchState = kernel._state
+	var steps: int = 0
+	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < HALF_STEPS_LIMIT:
+		kernel.apply({"kind": "STEP", "dt": DT})
+		steps += 1
+	var held_time: float = state.clock.game_time
+	for index: int in 200:
+		kernel.apply({"kind": "STEP", "dt": DT})
+	_expect(is_equal_approx(state.clock.game_time, held_time) and state.clock.banner_timer > 0.0, "続ける入力が無い間は、時計も案内も進まない")
+	var window: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"width": 1}))
+	_expect(window["effective_phase"] == "HALF_TIME", "止まっている間は前半終了の窓のまま")
+	_expect(kernel.apply({"kind": "RESUME"}), "続ける入力（RESUME）を受理する")
+	_expect(state.clock.banner_timer == 0.0, "続ける入力で案内が終わる")
+	for index: int in 20:
+		kernel.apply({"kind": "STEP", "dt": DT})
+	_expect(state.clock.game_time > held_time, "続けた後は時計が進む")
+
+
+# {
+#   責務: [_check_pre_match_checks: 試合前の保存の検査が、試合中と同じ命令名・項目・陣形の計画の道を通ることを検査します]
+#   処理: [1: 未知の命令を拒否する; 2: 命令に無い項目（要注意選手）を拒否する; 3: 無い陣形（9-9-9）を計画の段階で拒否する; 4: 全部0の最初の変更は変更なし（版は動かない）]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_pre_match_checks() -> void:
+	var kernel: MatchKernel = _kernel({})
+	var home_cells: Array = TacticsFormation.cells_of(kernel._state.home.definitions)
+	var service: TacticsService = TacticsService.new()
+	service.load({})
+	var roster: Dictionary = {"own_ids": [], "opponent_ids": [], "starter_roles": {}}
+	var bogus: Dictionary = service.apply_pre_match({"team_side": "home", "command": "SET_BOGUS", "expected_revision": 0, "fields": {}}, roster)
+	_expect(not (bogus["accepted"] as bool), "試合前でも未知の命令は拒否する")
+	var wrong_field: Dictionary = service.apply_pre_match({"team_side": "home", "command": "SET_TACTICS", "expected_revision": 0, "fields": {"key_opponent_player_id": "x"}}, roster)
+	_expect(not (wrong_field["accepted"] as bool), "試合前でも命令に無い項目は拒否する")
+	var formation_roster: Dictionary = {"own_ids": [], "opponent_ids": [], "starter_roles": {}, "cells": home_cells,
+		"starter_ids": []}
+	var bad_formation: Dictionary = service.apply_pre_match({"team_side": "home", "command": "SET_TACTICS", "expected_revision": 0, "fields": {"formation_id": "9-9-9"}}, formation_roster)
+	_expect(not (bad_formation["accepted"] as bool), "試合前でも陣形の計画の検査を通る（9-9-9は拒否）")
+	var zero: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 0, "defensive_line": 0, "width": 0, "pressing": 0, "tempo": 0}))
+	_expect(zero["accepted"] as bool and not (zero["changed"] as bool) and _int(zero["new_revision"]) == 0, "全部0の変更は変更なしとして受理し、版は動かさない")
+
+
+# {
+#   責務: [_distance: 二人の選手の位置の距離を返します]
+#   引数: [a: 選手; b: 選手]
+#   戻り値: [float: 平面上の距離]
+# }
+func _distance(a: PlayerState, b: PlayerState) -> float:
+	var dx: float = a.position.x - b.position.x
+	var dy: float = a.position.y - b.position.y
+	return sqrt(dx * dx + dy * dy)

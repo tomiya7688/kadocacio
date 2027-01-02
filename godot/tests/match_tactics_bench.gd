@@ -7,7 +7,7 @@ extends SceneTree
 #   補足: [試合の組立ては match_kernel_bench と同じ AiEvaluatorJob・AiEvaluatorTeams を使います。計測は試合の結果を変えません（読むだけ）]
 # }
 
-const SEEDS: Array[String] = ["20260101", "7", "424242"]
+const SEEDS: Array[String] = ["20260101", "7", "424242", "1001", "2002", "3003", "4004", "5005"]
 const SAMPLE_EVERY: int = 50
 const DT: float = 0.05
 const ITEMS: Array[String] = ["attack_mentality", "defensive_line", "width", "pressing", "tempo", "marking", "role", "formation"]
@@ -41,10 +41,12 @@ func _initialize() -> void:
 # }
 func _run() -> void:
 	var rows: Array = []
-	for seed_text: String in SEEDS:
-		rows.append(_measure("baseline", seed_text, {}, {}))
+	# 基準（戦術なし）は baseline の項目と全体の実行のときだけ計測し、項目ごとの実行では重ねません。
+	if _only_item.is_empty() or _only_item == "baseline":
+		for seed_text: String in SEEDS:
+			rows.append(_measure("baseline", seed_text, {}, {}))
 	for item: String in ITEMS:
-		if not _only_item.is_empty() and _only_item != item:
+		if _only_item == "baseline" or (not _only_item.is_empty() and _only_item != item):
 			continue
 		if item == "formation":
 			for formation: String in FORMATION_VARIANTS:
@@ -52,8 +54,6 @@ func _run() -> void:
 					rows.append(_measure("formation=%s" % formation, seed_text, {"formation_id": formation}, {}))
 			continue
 		for level: int in [-2, 2]:
-			if item == "role" and level == -2:
-				continue
 			for seed_text: String in SEEDS:
 				rows.append(_measure("%s=%d" % [item, level], seed_text, _home_tactics(item, level), {}))
 
@@ -94,7 +94,8 @@ func _home_tactics(item: String, level: int) -> Dictionary:
 		"marking":
 			return {"key_opponent_player_id": "KEY", "marking_mode": "close" if level == 2 else "deny_space"}
 		"role":
-			return {"role_overrides": {"DF_FIRST": "FW"}} if level == 2 else {}
+			# +2: 先頭のDFをFWの役割へ。-2: 先頭のFWをDFの役割へ（どちらも先発の一人だけ）。
+			return {"role_pick": "DF", "role_target": "FW"} if level == 2 else {"role_pick": "FW", "role_target": "DF"}
 	return {}
 
 
@@ -125,13 +126,15 @@ func _team(index: int, tactics: Dictionary, opponent_first: String) -> Dictionar
 	var copy: Dictionary = tactics.duplicate(true)
 	if copy.has("key_opponent_player_id"):
 		copy["key_opponent_player_id"] = opponent_first
-	if copy.has("role_overrides"):
-		var first_df: String = ""
+	if copy.has("role_pick"):
+		var picked_id: String = ""
 		for record: Variant in team["starters"] as Array:
-			if str((record as Dictionary).get("slot", ["", 0, 0])[0]) == "DF":
-				first_df = _bench_id(record as Dictionary)
+			if str((record as Dictionary).get("slot", ["", 0, 0])[0]) == str(copy["role_pick"]):
+				picked_id = _bench_id(record as Dictionary)
 				break
-		copy["role_overrides"] = {first_df: "FW"}
+		copy["role_overrides"] = {picked_id: str(copy["role_target"])}
+		copy.erase("role_pick")
+		copy.erase("role_target")
 	if not copy.is_empty():
 		team["tactics"] = copy
 	return team
@@ -185,7 +188,25 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 	var home_stamina: float = 0.0
 	var last_timers: Dictionary = {}
 	var passes_open: bool = false
+	var role_player: PlayerState = null
+	if home_tactics.has("role_pick"):
+		for player: PlayerState in state.home.players:
+			if player.definition.slot[0] == str(home_tactics["role_pick"]):
+				role_player = player
+				break
 	var home_entries: int = 0
+	var pass_total: int = 0
+	var pass_forward: int = 0
+	var pass_is_home: bool = false
+	var pass_start_progress: float = 0.0
+	var own_half_steps: int = 0
+	var losses: int = 0
+	var last_side: String = ""
+	var back_sum: float = 0.0
+	var back_samples: int = 0
+	var role_progress: float = 0.0
+	var stamina_sum: float = 0.0
+	var stamina_samples: int = 0
 	var away_entries: int = 0
 	var attack_progress: float = 0.0
 	var attack_count: int = 0
@@ -206,7 +227,21 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 		var now_open: bool = not log.pending_pass.is_empty()
 		if now_open and not passes_open:
 			attempts += 1
+			pass_is_home = (log.pending_pass["team"] as TeamState) == state.home
+			pass_start_progress = PassDecisionSystem.team_progress(state.home.direction, state.ball.position.x)
+		if not now_open and passes_open and pass_is_home:
+			# 前へのパスは、ボールの進行が保持の開始より 0.02 以上増えたものとします（近似）。
+			pass_total += 1
+			if home_progress - pass_start_progress > 0.02:
+				pass_forward += 1
 		passes_open = now_open
+		if state.ball.owner != null and state.home.players.has(state.ball.owner) and home_progress >= 0.5:
+			own_half_steps += 1
+		if state.ball.owner != null:
+			var side: String = "home" if state.home.players.has(state.ball.owner) else "away"
+			if last_side == "home" and side == "away":
+				losses += 1
+			last_side = side
 		for player: PlayerState in state.home.players:
 			if player.body.action_command == "PRESS" or player.body.action_command == "SKILL_RELENTLESS_PRESS":
 				press_steps += 1
@@ -219,6 +254,18 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 			last_timers[key] = timer
 		if step % SAMPLE_EVERY == 0:
 			samples += 1
+			stamina_samples += 1
+			var mean_stamina: float = 0.0
+			for stamina_player: PlayerState in state.home.players:
+				mean_stamina += stamina_player.stamina / maxf(0.001, stamina_player.stamina_max)
+			stamina_sum += mean_stamina / maxf(1.0, float(state.home.players.size()))
+			if role_player != null:
+				role_progress += PassDecisionSystem.team_progress(state.home.direction, role_player.position.x)
+			if state.ball.owner != null and state.home.players.has(state.ball.owner):
+				back_samples += 1
+				for back_player: PlayerState in state.home.players:
+					if not PassDecisionSystem.is_keeper(back_player) and not back_player.sent_off and PassDecisionSystem.team_progress(state.home.direction, back_player.position.x) < 0.35:
+						back_sum += 1.0
 			var field: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
 			var center: float = (field[1] as float) + (field[3] as float) / 2.0
 			var defenders: int = 0
@@ -251,5 +298,9 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 		"press_steps": press_steps, "mark_steps": mark_steps, "decisions": decisions,
 		"home_stamina_ratio": home_stamina / maxf(1.0, float(state.home.players.size())),
 		"home_entries": home_entries, "away_entries": away_entries,
+		"pass_total": pass_total, "pass_forward": pass_forward, "own_half_share": float(own_half_steps) / float(full_steps),
+		"home_losses": losses, "home_back_players": back_sum / maxf(1.0, float(back_samples)),
+		"role_progress": role_progress / maxf(1.0, float(stamina_samples)) if role_player != null else -1.0,
+		"home_stamina_mean": stamina_sum / maxf(1.0, float(stamina_samples)), "home_subs": state.home.substitutions_used,
 		"home_attack_progress": attack_progress / maxf(1.0, float(attack_count)),
 		"steps": full_steps}

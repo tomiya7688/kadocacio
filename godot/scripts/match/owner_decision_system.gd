@@ -218,6 +218,10 @@ static func update_owner(state: MatchState, dt: float, rng: Object) -> void:
 		pass_utility += clampf((route["receiver_margin"] as float) + 0.12, -0.20, 0.42) * (0.12 + intelligence * 0.24)
 		if (route["touchline_margin"] as float) < 54.0:
 			pass_utility -= (54.0 - (route["touchline_margin"] as float)) / 150.0 * (0.12 + intelligence * 0.26)
+	# 監督の攻撃の姿勢は、前へ進むパスの効用へ足します（表が無い時、または係数が0の時は変えません）。
+	if target != null and tactics_table != null and tactics_table.forward_pass_bonus != 0.0:
+		var forward_progress: float = (target.position.x - owner.position.x) * owner.direction
+		pass_utility += tactics_table.forward_pass_bonus * clampf(forward_progress / 260.0, -1.0, 1.0)
 	var conservation: float = PlayerBodySystem.conservation(owner)
 	if target != null and conservation > 0.0:
 		pass_utility += conservation * (0.38 + (owner.definition.normalized_stats["StaminaManagement"] as float) * 0.34)

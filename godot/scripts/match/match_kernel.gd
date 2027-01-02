@@ -12,6 +12,10 @@ var _state: MatchState
 var _systems: Dictionary = {}
 var _system_owners: Dictionary = {}
 var _started: bool = false
+# 読込時の入力（再生用に複製して保持する）と、受理した操作の記録（enable_operation_recordの後だけ増えます）。
+var _input_payload: Dictionary = {}
+var _recording: bool = false
+var _recorded: Array = []
 
 
 static func from_input(payload: Variant, audit_rng: bool = false) -> MatchKernel:
@@ -31,6 +35,7 @@ static func from_input(payload: Variant, audit_rng: bool = false) -> MatchKernel
 			return kernel
 	kernel.rng = ObservedMatchRandom.new(settings["seed"] as String)
 	kernel.rng.enabled = audit_rng
+	kernel._input_payload = record.duplicate(true)
 	kernel._state = MatchSetup.create(record, kernel.rng)
 	return kernel
 
@@ -85,6 +90,9 @@ func apply(payload: Variant) -> bool:
 		error = "invalid session/operation"
 		return false
 	error = ""
+	# 監督の変更は開始の前後どちらでも受け付け、受理された時だけ記録します（検査は apply_tactics と同じ道です）。
+	if operation.kind == "TACTICS":
+		return apply_tactics(operation.to_payload()["request"] as Dictionary)["accepted"] as bool
 	if operation.kind == "START":
 		if _started:
 			error = "START may only occur once"
@@ -92,6 +100,7 @@ func apply(payload: Variant) -> bool:
 		rng.purpose = "start"
 		MatchSetup.start(_state, rng)
 		_started = true
+		_record_operation(operation)
 		return true
 	if not _started:
 		error = "START required"
@@ -100,12 +109,58 @@ func apply(payload: Variant) -> bool:
 		_state.speed_multiplier = operation.to_payload()["value"] as int
 	elif operation.kind == "PAUSE" or operation.kind == "RESUME":
 		_state.paused = operation.kind == "PAUSE"
+		# 前半終了の案内を止める設定の時、続けるの入力（RESUME）で案内を終えます。
+		if operation.kind == "RESUME" and (_state.clock.get_meta("hold_half_time", false) as bool) and _state.clock.banner == "HALF TIME":
+			_state.clock.banner_timer = 0.0
 	else:
 		var stepped: bool = _step(operation.to_payload()["dt"] as float)
 		# 構造化の記録は試合状態を読むだけで、記録が無効な時は何もしません。
 		MatchActionRecorder.observe_step(_state)
+		if stepped and _recording:
+			_recorded.append(operation.to_payload())
 		return stepped
+	_record_operation(operation)
 	return true
+
+
+# {
+#   責務: [enable_operation_record: 以後に受理した操作を順に記録する設定にします（再生用の入力を作るため）]
+#   処理: [1: 記録の有効フラグを立てる; 2: 既存の記録は残す]
+#   引数: []
+#   戻り値: [bool: 試合状態があり記録を始めたらtrue]
+#   副作用: [_recording を true にします。記録は受理した操作だけを追加し、拒否した操作は入れません]
+# }
+func enable_operation_record() -> bool:
+	if _state == null:
+		return false
+	_recording = true
+	return true
+
+
+# {
+#   責務: [recorded_input: 読込時の入力と、記録した操作の列から、再生に使える入力の辞書を作ります]
+#   処理: [1: 読込時の入力を複製する; 2: operations を記録の列で置き換える]
+#   引数: []
+#   戻り値: [Dictionary: MatchInputRecord で読める入力。入力が無い時は空の辞書]
+# }
+func recorded_input() -> Dictionary:
+	if _input_payload.is_empty():
+		return {}
+	var result: Dictionary = _input_payload.duplicate(true)
+	result["operations"] = _recorded.duplicate(true)
+	return result
+
+
+# {
+#   責務: [_record_operation: 受理した操作を記録の列へ足します（記録が無効な時は何もしません）]
+#   処理: [1: 記録が無効なら戻る; 2: 操作の辞書を複製して足す]
+#   引数: [operation: 受理した操作（MatchOperation）]
+#   戻り値: [void]
+#   副作用: [_recorded を書き換えます（記録が有効な時だけ）]
+# }
+func _record_operation(operation: MatchOperation) -> void:
+	if _recording:
+		_recorded.append(operation.to_payload())
 
 
 # {
@@ -257,4 +312,8 @@ func speed() -> int:
 func apply_tactics(request: Dictionary) -> Dictionary:
 	if _state == null:
 		return {"accepted": false, "reason": "試合状態がありません", "new_revision": 0, "effective_phase": "", "event_id": 0}
-	return TacticsCommandGate.apply(_state, _started, request)
+	var result: Dictionary = TacticsCommandGate.apply(_state, _started, request)
+	# 受理された変更だけを、操作の列へ同じ位置で記録します（拒否した命令は記録しません）。
+	if result["accepted"] as bool and _recording:
+		_recorded.append({"kind": "TACTICS", "request": request.duplicate(true)})
+	return result

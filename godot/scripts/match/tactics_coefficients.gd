@@ -81,6 +81,9 @@ static func validate(rules: Dictionary) -> String:
 	var press_value: Variant = _group(rules, "pressing").get("press_utility_per_level")
 	if not _finite_number(press_value) or absf((press_value as float)) > utility_max * 0.2:
 		return "tactics_rules.json の pressing.press_utility_per_level が幅の外です"
+	var forward_value: Variant = _group(rules, "mentality").get("forward_pass_per_level")
+	if not _finite_number(forward_value) or absf((forward_value as float)) > utility_max * 0.2:
+		return "tactics_rules.json の mentality.forward_pass_per_level が幅の外です"
 	var role_values: Variant = _group(rules, "role").get("progress_per_role")
 	if not role_values is Dictionary:
 		return "tactics_rules.json の role.progress_per_role が辞書ではありません"
@@ -91,6 +94,9 @@ static func validate(rules: Dictionary) -> String:
 	var marking_values: Variant = _group(rules, "marking").get("key_utility")
 	if not marking_values is Dictionary:
 		return "tactics_rules.json の marking.key_utility が辞書ではありません"
+	var markers: Variant = _group(rules, "marking").get("max_markers")
+	if not (markers is int or markers is float) or not is_finite(markers as float) or int(markers as float) != markers or (markers as float) < 1.0 or (markers as float) > 3.0:
+		return "tactics_rules.json の marking.max_markers は1から3の整数にしてください"
 	for mode: String in MARKING_MODES:
 		var bonus: Variant = (marking_values as Dictionary).get(mode)
 		if not _finite_number(bonus) or (bonus as float) < 0.0 or (bonus as float) > utility_max:

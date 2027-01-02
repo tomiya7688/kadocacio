@@ -69,23 +69,44 @@ func revision() -> int:
 # {
 #   責務: [apply_pre_match: 試合前の変更を一件、版と名簿の検査を通して基本の戦術へ反映します]
 #   処理: [1: 版が一致するか確かめる; 2: 命令と項目を重ねた辞書を作る; 3: 試合側の検査と名簿の照合を行う; 4: 通った時だけ基本の戦術と版を置き換える]
-#   引数: [request: {team_side・command・expected_revision・fields}（TacticsCommandAdapterで検査済み）; roster: {own_ids・opponent_ids・starter_roles}]
+#   引数: [request: {team_side・command・expected_revision・fields}（TacticsCommandAdapterで検査済み）; roster: {own_ids・opponent_ids・starter_roles・starter_ids・cells（任意。あれば陣形の計画で役割を求める）}]
 #   戻り値: [Dictionary: accepted・reason・new_revision・effective_phase（PRE_MATCH）]
 #   副作用: [受理された時だけ基本の戦術と版を書き換えます。拒否の時は何も変えません]
 # }
 func apply_pre_match(request: Dictionary, roster: Dictionary) -> Dictionary:
+	var command: String = str(request.get("command", ""))
+	var fields: Variant = request.get("fields", {})
+	if not TacticsCommandGate.COMMAND_FIELDS.has(command) or not fields is Dictionary:
+		return {"accepted": false, "reason": "未知の命令か、項目が辞書ではありません", "new_revision": _revision, "effective_phase": "PRE_MATCH"}
+	# 試合中と同じ窓の規則（命令名と項目の組）で、試合前の項目を確かめます。
+	var window_error: String = TacticsCommandGate._window_error("PRE_MATCH", command, fields as Dictionary)
+	if not window_error.is_empty():
+		return {"accepted": false, "reason": window_error, "new_revision": _revision, "effective_phase": "PRE_MATCH"}
 	var expected: Variant = request.get("expected_revision")
 	if not (expected is int or expected is float) or int(expected as float) != _revision:
 		return {"accepted": false, "reason": "版が一致しません（古い更新）", "new_revision": _revision, "effective_phase": "PRE_MATCH"}
-	var merged: Dictionary = TacticsCommandGate.merge(_effective_base(), str(request.get("command", "")), request.get("fields", {}) as Dictionary)
+	var merged: Dictionary = TacticsCommandGate.merge(_effective_base(), command, fields as Dictionary)
 	if merged.is_empty():
 		return {"accepted": false, "reason": "項目の値が不正です", "new_revision": _revision, "effective_phase": "PRE_MATCH"}
 	var normalized: Dictionary = MatchTacticsTable.normalize(merged)
 	if not (normalized["ok"] as bool):
 		return {"accepted": false, "reason": str(normalized["error"]), "new_revision": _revision, "effective_phase": "PRE_MATCH"}
 	var payload: Dictionary = normalized["payload"] as Dictionary
+	# 陣形が変わる時は、試合と同じ計画（TacticsFormation.plan）で先発の配置を確かめ、役割はその配置から取ります。
+	var starter_roles: Dictionary = roster.get("starter_roles", {}) as Dictionary
+	var cells: Array = roster.get("cells", []) as Array
+	if not cells.is_empty():
+		var formation_changed: bool = str(payload.get("formation_id", "")) != str(_effective_base().get("formation_id", ""))
+		var planned: Dictionary = TacticsFormation.plan(cells, str(payload.get("formation_id", "")) if formation_changed else "")
+		if not (planned["ok"] as bool):
+			return {"accepted": false, "reason": str(planned["error"]), "new_revision": _revision, "effective_phase": "PRE_MATCH"}
+		starter_roles = {}
+		var starter_ids: Array = roster.get("starter_ids", []) as Array
+		var planned_cells: Array = planned["cells"] as Array
+		for index: int in mini(starter_ids.size(), planned_cells.size()):
+			starter_roles[str(starter_ids[index])] = TeamPayloadDecoder.role((planned_cells[index] as Vector2i).y)
 	var roster_error: String = MatchTacticsTable.check_roster(payload, roster.get("own_ids", []) as Array,
-		roster.get("opponent_ids", []) as Array, roster.get("starter_roles", {}) as Dictionary)
+		roster.get("opponent_ids", []) as Array, starter_roles)
 	if not roster_error.is_empty():
 		return {"accepted": false, "reason": roster_error, "new_revision": _revision, "effective_phase": "PRE_MATCH"}
 	if payload != _effective_base():

@@ -59,6 +59,10 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	incoming.target.set_values(outgoing.target.x, outgoing.target.y)
 	incoming.body.command_target.set_values(outgoing.body.command_target.x, outgoing.body.command_target.y)
 	team.players[seat] = incoming
+	# 陣形を変えた試合では、入る選手も退く選手の席の配置と役割を受け継ぎます（陣形を変えない試合は何もしません）。
+	var seat_cells: Array = team.seat_cell_list()
+	if not seat_cells.is_empty():
+		TacticsFormation.apply_plan([incoming.definition], [seat_cells[seat]])
 	team.bench.remove_at(bench_index)
 	team.substituted_out.append(outgoing)
 	team.substitutions_used += 1

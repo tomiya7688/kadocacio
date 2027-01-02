@@ -12,7 +12,8 @@
   },
   "mentality": {
     "shot_per_level": 0.1,
-    "risk_per_level": 0.12
+    "risk_per_level": 0.12,
+    "forward_pass_per_level": 0.05
   },
   "defensive_line": {
     "progress_per_level": 0.02
@@ -32,7 +33,8 @@
       "none": 0.0,
       "close": 0.18,
       "deny_space": 0.08
-    }
+    },
+    "max_markers": 2
   },
   "role": {
     "progress_per_role": {

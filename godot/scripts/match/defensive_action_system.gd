@@ -75,6 +75,29 @@ static func defensive_intercept_target(state: MatchState, player: PlayerState, o
 
 
 # {
+#   責務: [key_markers: 重点の相手に寄る味方を、相手に近い順に人数まで選びます]
+#   処理: [1: 相手と同じ側のGK以外・退場していない選手を、相手との距離の二乗で並べる; 2: 先頭から人数分を返す]
+#   引数: [state: 試合状態; key_player: 重点の相手の選手; count: 寄る人数（1以上）]
+#   戻り値: [Array: 寄る味方の選手（PlayerState）の並び]
+#   副作用: [無し（並べ替えは複製した配列で行います）]
+# }
+static func key_markers(state: MatchState, key_player: PlayerState, count: int) -> Array:
+	var marker_team: TeamState = state.away if state.home.players.has(key_player) else state.home
+	var ranked: Array = []
+	for mate: PlayerState in marker_team.players:
+		if mate.sent_off or PassDecisionSystem.is_keeper(mate):
+			continue
+		var dx: float = mate.position.x - key_player.position.x
+		var dy: float = mate.position.y - key_player.position.y
+		ranked.append([dx * dx + dy * dy, mate])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as float) < (b[0] as float))
+	var result: Array = []
+	for index: int in mini(count, ranked.size()):
+		result.append((ranked[index] as Array)[1])
+	return result
+
+
+# {
 #   責務: [_key_opponent: 防ぐ側の選手から見て、監督が重点に選んだ相手の選手を返します]
 #   処理: [1: 相手の選手を順に見る; 2: 選手IDのメタ情報が重点のIDと同じ選手を返す; 3: 無ければnull]
 #   引数: [state: 試合状態; player: 守る選手; key_id: 重点の相手の選手ID（空なら探さない）]
@@ -114,7 +137,8 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 	var key_marked: bool = false
 	if tactics_table != null and tactics_table.key_mark_bonus > 0.0:
 		var key_player: PlayerState = _key_opponent(state, player, tactics_table.key_opponent_id)
-		if key_player != null:
+		# 重点の相手には、近い数人（data の marking.max_markers）だけが寄ります。残りは従来どおりの見方です。
+		if key_player != null and key_markers(state, key_player, tactics_table.key_marker_count).has(player):
 			marked_opponent = key_player
 			key_marked = true
 	var alertness: float = player.alertness.get(marked_opponent.identity, 0.50) as float

@@ -70,6 +70,8 @@ static func _validate(payload: Variant) -> String:
 		return "invalid step budget"
 	if settings.get("fixed_physics_dt") != MatchProtocol.values()["max_dt"] or not ["HOME", "AWAY", "NEUTRAL"].has(settings.get("venue_mode")):
 		return "incompatible fixed step/venue"
+	if settings.has("hold_half_time") and not settings["hold_half_time"] is bool:
+		return "hold_half_time must be a boolean"
 	var multiplier: Variant = settings.get("ai_rethink_multiplier")
 	if not (multiplier is int or multiplier is float) or not is_finite(multiplier as float) or (multiplier as float) < 0.5 or (multiplier as float) > 3:
 		return "invalid AI frequency"
@@ -86,14 +88,18 @@ static func _validate(payload: Variant) -> String:
 		return "operations must start with START"
 	var start_count: int = 0
 	var steps: int = 0
+	var started: bool = false
 	for item: Variant in data["operations"] as Array:
 		var operation: MatchOperation = MatchOperation.read(item)
 		if not operation.is_valid():
 			return operation.error
 		start_count += 1 if operation.kind == "START" else 0
 		steps += 1 if operation.kind == "STEP" else 0
-	var first: MatchOperation = MatchOperation.read((data["operations"] as Array)[0])
-	if start_count != 1 or first.kind != "START":
+		started = started or operation.kind == "START"
+		# 開始の前に置けるのは監督の変更（TACTICS）だけです。それ以外は開始の後に続きます。
+		if not started and operation.kind != "START" and operation.kind != "TACTICS":
+			return "exactly one leading START required"
+	if start_count != 1:
 		return "exactly one leading START required"
 	return "physics step budget exceeded" if steps > (settings["max_steps"] as int) else ""
 

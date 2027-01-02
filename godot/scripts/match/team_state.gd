@@ -34,6 +34,8 @@ var direction: int
 var players: Array[PlayerState] = []
 var bench: Array = []
 var definitions: Array[PlayerDefinition] = []
+# 陣形を変えた後の席ごとの配置は、メタ情報（SEAT_CELLS_KEY）に置きます（状態の比較の対象にしないため、変数は足しません）。
+const SEAT_CELLS_KEY: String = "tactics_seat_cells"
 var score: int = 0
 var shots: int = 0
 var possession: float = 0.0
@@ -173,18 +175,90 @@ func starter_roles() -> Dictionary:
 
 
 # {
-#   責務: [starter_roles_for_cells: 先発の選手IDと、指定の配置（陣形の変更の計画）から、役割の辞書を作ります]
-#   処理: [1: 先発の選手IDと配置を先頭から組にする; 2: 配置のYから役割（TeamPayloadDecoder.role）を入れる]
-#   引数: [cells: 先発の順番の配置（Vector2i）の並び]
+#   責務: [seat_roles_for_cells: 今ピッチにいる選手（席の順）と、指定の席の配置から、役割の辞書を作ります]
+#   処理: [1: 席の順に選手の判断IDと配置を組にする; 2: 配置のYから役割（TeamPayloadDecoder.role）を入れる]
+#   引数: [cells: 席の順の配置（Vector2i）の並び]
 #   戻り値: [Dictionary: 選手ID → 配置後の役割]
-#   補足: [陣形を変える前に役割を確かめるため、定義を書き換えずに使います]
+#   補足: [陣形を変える前に役割を確かめるため、定義を書き換えずに使います。交代で入った選手も、その席の役割になります]
 # }
-func starter_roles_for_cells(cells: Array) -> Dictionary:
+func seat_roles_for_cells(cells: Array) -> Dictionary:
 	var roles: Dictionary = {}
-	var starter_ids: Array = _player_id_list("starters")
-	for index: int in mini(starter_ids.size(), cells.size()):
-		roles[str(starter_ids[index])] = TeamPayloadDecoder.role((cells[index] as Vector2i).y)
+	for index: int in mini(players.size(), cells.size()):
+		var player_id: String = players[index].get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+		if not player_id.is_empty():
+			roles[player_id] = TeamPayloadDecoder.role((cells[index] as Vector2i).y)
 	return roles
+
+
+# {
+#   責務: [live_roster_ids: 今の試合で使える選手ID（ピッチの選手と、まだ控えにいる選手）を返します]
+#   処理: [1: 席の順にピッチの選手の判断IDを集める; 2: 控えの記録に残っているIDを足す（退いた選手は含まない）]
+#   引数: []
+#   戻り値: [Array: 選手IDの文字列の並び]
+#   補足: [交代で退いた選手は、役割の指定や重点の相手として選べません]
+# }
+func live_roster_ids() -> Array:
+	var result: Array = on_pitch_ids()
+	for record: Variant in bench:
+		var bench_id: String = str((record as Dictionary).get(BENCH_ID_KEY, ""))
+		if not bench_id.is_empty():
+			result.append(bench_id)
+	return result
+
+
+# {
+#   責務: [on_pitch_ids: 今ピッチにいる選手（席の順）の判断IDを返します]
+#   処理: [1: 席の順に選手のメタ情報の判断IDを集める; 2: 無い選手は飛ばす]
+#   引数: []
+#   戻り値: [Array: 選手IDの文字列の並び（退場者も席に残るので、席の数と一致します）]
+# }
+func on_pitch_ids() -> Array:
+	var result: Array = []
+	for player: PlayerState in players:
+		var player_id: String = player.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+		if not player_id.is_empty():
+			result.append(player_id)
+	return result
+
+
+# {
+#   責務: [formation_cells: 陣形の変更の計画に使う、席の順の配置を返します]
+#   処理: [1: 陣形を変えた後の席の配置があればそれを返す; 2: 無ければ定義の配置（席の順）を返す]
+#   引数: []
+#   戻り値: [Array: 席の順の配置（Vector2i）の並び]
+# }
+func formation_cells() -> Array:
+	var seat_cells: Array = seat_cell_list()
+	if not seat_cells.is_empty():
+		return seat_cells.duplicate()
+	return TacticsFormation.cells_of(definitions)
+
+
+# {
+#   責務: [seat_cell_list: 陣形を変えた後の席ごとの配置を返します（交代で入る選手が受け継ぐ配置）]
+#   処理: [1: メタ情報の配置を複製して返す; 2: 無ければ空の配列]
+#   引数: []
+#   戻り値: [Array: 席の順の配置（Vector2i）の並び。陣形を変えていない時は空]
+# }
+func seat_cell_list() -> Array:
+	return (get_meta(SEAT_CELLS_KEY, []) as Array).duplicate()
+
+
+# {
+#   責務: [apply_formation_cells: 計画した席の配置を、今の選手と定義へ書き込み、ゾーンの順番を作り直します]
+#   処理: [1: 席の配置を保持する; 2: 定義と今の選手の定義へ配置・役割を書く; 3: ゾーンの順番を作り直す]
+#   引数: [cells: 席の順の配置（Vector2i）の並び]
+#   戻り値: [void]
+#   副作用: [席の配置（メタ情報）・定義・選手の定義・選手のzone_rankを書き換えます]
+# }
+func apply_formation_cells(cells: Array) -> void:
+	set_meta(SEAT_CELLS_KEY, cells.duplicate())
+	TacticsFormation.apply_plan(definitions, cells)
+	var seat_definitions: Array = []
+	for player: PlayerState in players:
+		seat_definitions.append(player.definition)
+	TacticsFormation.apply_plan(seat_definitions, cells)
+	assign_zone_ranks()
 
 
 # {
@@ -202,6 +276,7 @@ func _apply_initial_formation() -> void:
 	if not (planned["ok"] as bool):
 		return
 	TacticsFormation.apply_plan(definitions, planned["cells"] as Array)
+	set_meta(SEAT_CELLS_KEY, (planned["cells"] as Array).duplicate())
 
 
 # {
