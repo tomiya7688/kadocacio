@@ -182,3 +182,18 @@ func _names() -> Dictionary:
 	for key: Variant in record.team_names.keys():
 		names[key] = record.team_names[key]
 	return names
+
+
+# {
+#   責務: [seek_scene_end: 今の出来事の場面の最後の枠へ位置を移します（得点の瞬間を見せる時に使います）]
+#   処理: [1: 出来事が無ければ何もしない; 2: 場面があれば末尾の枠の位置にする]
+#   引数: []
+#   戻り値: [void: 位置を変えます（記録と試合は変えません）]
+# }
+func seek_scene_end() -> void:
+	var event: MatchTimelineEvent = current_event()
+	if event == null:
+		return
+	var frames: Array = record.frames_for(event)
+	if not frames.is_empty():
+		_frame_cursor = float(frames.size() - 1)

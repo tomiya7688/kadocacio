@@ -60,14 +60,17 @@ static func label_of(kind: String) -> String:
 #   戻り値: [String: 日本語の一行の文]
 # }
 func text(names: Dictionary) -> String:
+	var minute: String = "%d分" % floori(match_time / 60.0)
 	var original: String = str(metadata.get("text", ""))
 	if not original.is_empty():
-		return original
-	var minute: String = "%d分" % floori(match_time / 60.0)
+		# 文の記録には分が無いので、必ず分を前に付けます。
+		return "%s %s" % [minute, original]
 	var player: String = _name_of(player_ids[0] if not player_ids.is_empty() else "", names)
 	var team: String = str(names.get(team_id, team_id))
 	match event_type:
 		"goal":
+			if player.is_empty():
+				return "%s ゴール！ オウンゴール（%s）" % [minute, team]
 			return "%s ゴール！ %s（%s）" % [minute, player, team]
 		"shot_on_target":
 			return "%s 枠内シュート %s（%s）" % [minute, player, team]

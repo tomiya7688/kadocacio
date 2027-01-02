@@ -39,8 +39,9 @@ func _ready() -> void:
 	add_child(_score_label)
 	for kind: String in MatchViewPolicy.MANAGER_ACTIONS:
 		var button: Button = UiLayout.button(COMMAND_LABELS[kind] as String)
-		button.custom_minimum_size = Vector2(120, 44)
+		button.custom_minimum_size = Vector2(120, 40)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.pressed.connect(_on_pressed.bind(kind))
 		add_child(button)
 		_buttons[kind] = button
@@ -60,8 +61,30 @@ func _ready() -> void:
 func set_phase(phase: String) -> void:
 	if _phase_label != null:
 		_phase_label.text = str(PHASE_LABELS.get(phase, phase))
+	var blocked: PackedStringArray = PackedStringArray()
 	for kind: String in _buttons.keys():
-		(_buttons[kind] as Button).disabled = not MatchViewPolicy.manager_allowed(phase, kind)
+		var allowed: bool = MatchViewPolicy.manager_allowed(phase, kind)
+		(_buttons[kind] as Button).disabled = not allowed
+		(_buttons[kind] as Button).tooltip_text = "" if allowed else _reason_text(phase)
+		if not allowed:
+			blocked.append(COMMAND_LABELS[kind] as String)
+	if _note != null:
+		# 押せない命令がある時は、その理由を案内の文に並べます（帯を一段に保つため）。
+		_note.text = "選手は直接動かせません。" if blocked.is_empty() else "%sは使えません（%s）" % ["・".join(blocked), _reason_text(phase)]
+
+
+# {
+#   責務: [_reason_text: 局面ごとに、監督の命令が使えない理由を短い日本語で返します]
+#   処理: [1: 試合中は交代と戦術を止められないことを返す; 2: 試合前・ハーフタイム・中断・終了の理由を返す]
+#   引数: [phase: 局面]
+#   戻り値: [String: 理由の文]
+# }
+func _reason_text(phase: String) -> String:
+	if phase == MatchViewPolicy.PLAYING:
+		return "試合中は見るだけです"
+	if phase == MatchViewPolicy.FULL_TIME:
+		return "試合は終了しました"
+	return "この局面では使えません"
 
 
 # {

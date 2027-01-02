@@ -121,7 +121,7 @@ func _test_text_without_snapshot() -> void:
 	var kickoff: MatchTimelineEvent = MatchTimelineEvent.new("e0002", 0.0, "kickoff", "", [], 0, 0, {}, -1)
 	_expect(kickoff.text({}) == "キックオフ", "キックオフの文")
 	var quoted: MatchTimelineEvent = MatchTimelineEvent.new("e0003", 60.0, "substitution", "KAD", [], 0, 0, {"text": "KAD交代 山田→鈴木"}, -1)
-	_expect(quoted.text({}) == "KAD交代 山田→鈴木", "記録の文があればその文を使う")
+	_expect(quoted.text({}) == "1分 KAD交代 山田→鈴木", "記録の文があればその文を使い、分を前に付ける")
 
 
 # {

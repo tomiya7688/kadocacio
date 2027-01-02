@@ -217,7 +217,7 @@ func _build(candidate: Dictionary, actions: Array[Dictionary]) -> Dictionary:
 		metadata = {"text": str(candidate["text"])}
 	if kind == "card":
 		metadata["card"] = str(metadata.get("card", ""))
-	return {"kind": kind, "time": time, "team": team, "players": players, "home": candidate["home"], "away": candidate["away"], "metadata": metadata, "frames": candidate["frames"]}
+	return {"kind": kind, "time": time, "team": team, "players": players, "home": candidate["home"], "away": candidate["away"], "metadata": metadata, "frames": _scene_frames(candidate, kind)}
 
 
 # {
@@ -315,7 +315,26 @@ func _write_players(frame: PackedFloat32Array, offset: int, team: TeamState) -> 
 func _collect_names(team: TeamState) -> void:
 	for player: PlayerState in team.players:
 		_names[MatchActionRecorder._player_id(player)] = player.definition.name
+	# 控えの選手も、交代で出た時に同じIDで引けるよう名前を集めます（試合は変えません）。
+	for reserve: Variant in team.bench:
+		var record: Dictionary = reserve as Dictionary
+		_names[_reserve_id(record)] = str(record.get("name", ""))
 	_team_names[str(team.choice.get("id", ""))] = str(team.choice.get("short", ""))
+
+
+# {
+#   責務: [_reserve_id: 控えの選手の記録IDを、行動の記録と同じ規則（ID・選手ID・背番号の順）で返します]
+#   処理: [1: 原票の ID か 選手ID の空でない最初の値を使う; 2: 無ければ背番号を使う]
+#   引数: [record: 控えの選手の記録（raw・number を持つ）]
+#   戻り値: [String: 記録で使うID]
+# }
+static func _reserve_id(record: Dictionary) -> String:
+	var raw: Dictionary = record.get("raw", {}) as Dictionary
+	for key: String in ["ID", "選手ID"]:
+		var value: Variant = raw.get(key, null)
+		if value != null and str(value) != "":
+			return str(value)
+	return str(record.get("number", ""))
 
 
 # {
@@ -366,3 +385,23 @@ func _possession_of(side: String) -> float:
 	var observation: Dictionary = _kernel.observe()["snapshot"] as Dictionary
 	var team: Dictionary = observation[side] as Dictionary
 	return team["possession"] as float
+
+
+# {
+#   責務: [_scene_frames: 出来事の場面を作ります。得点は、得点の刻みで並びが初期化された後の枠を外します（得点の直前の、ボールがゴールに近い枠を残す）]
+#   処理: [1: 得点以外は候補の場面をそのまま返す; 2: 得点は候補の得点の後の合計（得点の刻み以降）に届く最初の枠で切る; 3: 切った場面を返す]
+#   引数: [candidate: 候補（frames と home・away を持つ）; kind: 出来事の種類]
+#   戻り値: [Array: 場面の並び（PackedFloat32Array の配列）]
+# }
+func _scene_frames(candidate: Dictionary, kind: String) -> Array:
+	var frames: Array = candidate["frames"] as Array
+	if kind != "goal":
+		return frames
+	var total: int = (candidate["home"] as int) + (candidate["away"] as int)
+	var kept: Array = []
+	for frame: Variant in frames:
+		var values: PackedFloat32Array = frame as PackedFloat32Array
+		if int(values[3]) + int(values[4]) >= total:
+			break
+		kept.append(frame)
+	return kept

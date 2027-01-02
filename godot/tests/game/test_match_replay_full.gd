@@ -40,6 +40,7 @@ func _initialize() -> void:
 	var record: MatchReplayRecord = run.finish_record()
 	_check_record(record, result)
 	_check_replay(record, result)
+	_check_scenes(record, result)
 	_finish()
 
 
@@ -90,6 +91,42 @@ func _check_record(record: MatchReplayRecord, result: Dictionary) -> void:
 #   引数: [record: 試合の記録; result: 試合の結果]
 #   戻り値: [void: 結果を数えます]
 # }
+# {
+#   責務: [_check_scenes: 得点の場面（ボールがゴール近く、得点後の並びを含まない）・支配率の合計・得点者の名前・時刻の行を確かめます]
+#   処理: [1: 得点ごとに場面の最後の枠のボールがゴール線の近くかを見る; 2: 得点前の得点数を超える枠が無いかを見る; 3: 支配率の割合の合計が100になるかを見る; 4: 得点者に選手不明が無いか、全ての行に時刻があるかを見る]
+#   引数: [record: 読み直した記録; result: 試合の結果の辞書]
+#   戻り値: [void: 検査の結果を加えます]
+# }
+func _check_scenes(record: MatchReplayRecord, result: Dictionary) -> void:
+	var field: Rect2 = MatchPitchSpace.field()
+	var centre_y: float = field.position.y + field.size.y * 0.5
+	var goal_half: float = MatchPitchSpace.goal_half_width()
+	var goal_index: int = 0
+	for event: MatchTimelineEvent in record.timeline:
+		if event.event_type != "goal":
+			continue
+		var frames: Array = record.key_snapshots[event.snapshot_ref] as Array
+		_expect(not frames.is_empty(), "得点の場面がある（%s）" % event.event_id)
+		if not frames.is_empty():
+			var last: PackedFloat32Array = frames[frames.size() - 1] as PackedFloat32Array
+			var near_line: bool = minf(absf(last[1] - field.position.x), absf(last[1] - (field.position.x + field.size.x))) <= 60.0
+			_expect(near_line and absf(last[2] - centre_y) <= goal_half + 60.0, "得点の場面の最後の枠でボールがゴール線の近くにある（%s）" % event.event_id)
+		var before_total: int = goal_index
+		for frame: Variant in frames:
+			var values: PackedFloat32Array = frame as PackedFloat32Array
+			_expect(int(values[3]) + int(values[4]) <= before_total, "得点の場面に得点後の並びを含まない（%s）" % event.event_id)
+		goal_index += 1
+	var summary: Dictionary = MatchResultSummary.build(record)
+	var shares: Array = summary["stats"] as Array
+	var possession_row: Dictionary = shares[1] as Dictionary
+	var total: int = (possession_row["home"] as int) + (possession_row["away"] as int)
+	_expect(total == 100 or total == 99 or total == 101, "支配率の割合の合計が100%%（%d%%）" % total)
+	for scorer: Variant in summary["scorers"] as Array:
+		_expect(str((scorer as Dictionary)["player"]) != "選手不明", "得点者の名前が分かる（%s）" % str(scorer))
+	for row: Variant in summary["timeline"] as Array:
+		_expect(str((row as Dictionary)["text"]).find("分") > 0, "時系列の行に時刻がある: " + str((row as Dictionary)["text"]))
+
+
 func _check_replay(record: MatchReplayRecord, result: Dictionary) -> void:
 	var before_record: String = JSON.stringify(record.to_dict())
 	var before_result: String = JSON.stringify(result)

@@ -22,10 +22,10 @@ static func build(record: MatchReplayRecord) -> Dictionary:
 	for key: Variant in record.team_names.keys():
 		names[key] = record.team_names[key]
 	for event: MatchTimelineEvent in record.timeline:
-		var row: Dictionary = {"minute": floori(event.match_time / 60.0), "text": event.text(names), "kind": event.event_type, "event_id": event.event_id}
+		var row: Dictionary = {"minute": floori(event.match_time / 60.0), "text": event.text(names), "kind": event.event_type, "event_id": event.event_id, "mark": _mark_of(event.event_type)}
 		timeline.append(row)
 		if event.event_type == "goal":
-			scorers.append({"minute": row["minute"], "player": str(names.get(_first(event), "選手不明")), "team": names.get(event.team_id, event.team_id)})
+			scorers.append({"minute": row["minute"], "player": _scorer_name(event, names), "team": names.get(event.team_id, event.team_id)})
 		elif event.event_type == "card":
 			cards.append(row)
 		elif event.event_type == "substitution":
@@ -73,3 +73,32 @@ static func _share(result: Dictionary, home_key: String, away_key: String, side:
 	if total <= 0.0:
 		return 0
 	return roundi((home if side == 0 else away) / total * 100.0)
+
+
+# {
+#   責務: [_mark_of: 出来事の種類から一覧に付ける印（文字）を返します（色と併せて見分けるため）]
+#   処理: [1: 得点・カード・交代・その他の4種類に分ける]
+#   引数: [kind: 出来事の種類]
+#   戻り値: [String: 行の頭に付ける印]
+# }
+static func _mark_of(kind: String) -> String:
+	if kind == "goal":
+		return "【得点】"
+	if kind == "card":
+		return "【カード】"
+	if kind == "substitution":
+		return "【交代】"
+	return ""
+
+
+# {
+#   責務: [_scorer_name: 得点者の表示名を返します（得点者の記録が空なら、守備側の選手が触れた得点としてオウンゴールと書く）]
+#   処理: [1: 得点者のIDが空ならオウンゴールを返す; 2: 名前の表に有れば名前を返す; 3: 表に無ければ選手不明を返す]
+#   引数: [event: 得点の出来事; names: 選手IDから名前の辞書]
+#   戻り値: [String: 得点者の表示名]
+# }
+static func _scorer_name(event: MatchTimelineEvent, names: Dictionary) -> String:
+	var id: String = _first(event)
+	if id.is_empty():
+		return "オウンゴール"
+	return str(names.get(id, "選手不明"))

@@ -15,6 +15,7 @@ var _progress: Label = null
 var _speed_buttons: Array[Button] = []
 var _play: Button = null
 var _playing: bool = true
+var _status: Label = null
 # 今の速さの添字です（再生器を作る前でも選択を保つため、画面で持ちます）。
 var _speed: int = 1
 
@@ -36,6 +37,8 @@ func _ready() -> void:
 	column.add_child(_pitch)
 	_progress = UiLayout.label("", 16)
 	column.add_child(_progress)
+	_status = UiLayout.label("", 16)
+	column.add_child(_status)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	column.add_child(row)
@@ -51,6 +54,8 @@ func _ready() -> void:
 	for index: int in ReplayPlayer.SPEEDS.size():
 		var speed: float = ReplayPlayer.SPEEDS[index] as float
 		var button: Button = UiLayout.button(("%s倍" % ("%d" % int(speed) if speed == floorf(speed) else "%.1f" % speed)))
+		# 選んでいる速さは押下状態で示します（押せなくするのではなく、選択中を明るく見せる）。
+		button.toggle_mode = true
 		button.pressed.connect(_set_speed.bind(index))
 		row.add_child(button)
 		_speed_buttons.append(button)
@@ -71,6 +76,19 @@ func show_record(record: MatchReplayRecord, start: int = 0) -> void:
 	_player = ReplayPlayer.new(record)
 	_player.select(clampi(start, 0, maxi(record.timeline.size() - 1, 0)))
 	_playing = true
+	_refresh()
+
+
+# {
+#   責務: [jump_to_scene_end: 今の出来事の場面の最後の枠へ移します（得点の瞬間を確かめる時に使います）]
+#   処理: [1: 再生器が無ければ何もしない; 2: 再生器の位置を場面の末尾にする; 3: 表示を更新する]
+#   引数: []
+#   戻り値: [void: 表示を更新します]
+# }
+func jump_to_scene_end() -> void:
+	if _player == null:
+		return
+	_player.seek_scene_end()
 	_refresh()
 
 
@@ -160,7 +178,7 @@ func _set_speed(index: int) -> void:
 	if _player != null:
 		_player.set_speed_index(index)
 	for position: int in _speed_buttons.size():
-		_speed_buttons[position].disabled = position == index
+		_speed_buttons[position].button_pressed = position == index
 	_refresh()
 
 
@@ -189,3 +207,6 @@ func _refresh() -> void:
 	_title.text = _player.text()
 	_pitch.set_frame(_player.current_frame())
 	_progress.text = "%d / %d件目　%d分" % [_player.event_index() + 1, _player.record.timeline.size(), floori(_player.current_event().match_time / 60.0)]
+	var speed: float = ReplayPlayer.SPEEDS[_speed] as float
+	var speed_text: String = "%d" % int(speed) if speed == floorf(speed) else "%.1f" % speed
+	_status.text = "%s　速さ %s倍" % ["再生中" if _playing else "一時停止中", speed_text]

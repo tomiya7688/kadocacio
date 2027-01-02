@@ -15,6 +15,7 @@ var _scorers: Label = null
 var _stats: GridContainer = null
 var _cards: Label = null
 var _tasks: Label = null
+var _injuries: Label = null
 var _timeline_box: VBoxContainer = null
 var _next: Button = null
 var _digest: Button = null
@@ -47,10 +48,16 @@ func _ready() -> void:
 	left.add_child(_cards)
 	_tasks = UiLayout.label("", 16)
 	left.add_child(_tasks)
+	_injuries = UiLayout.label("", 16)
+	left.add_child(_injuries)
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	middle.add_child(scroll)
+	var timeline_column: VBoxContainer = VBoxContainer.new()
+	timeline_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle.add_child(timeline_column)
+	timeline_column.add_child(UiLayout.label("時系列（全タイムライン）", 18))
+	timeline_column.add_child(scroll)
 	_timeline_box = VBoxContainer.new()
 	_timeline_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_timeline_box)
@@ -68,11 +75,11 @@ func _ready() -> void:
 # {
 #   責務: [show_result: 記録から結果画面の内容を作ります]
 #   処理: [1: MatchResultSummary で値を作る; 2: 得点・得点者・主な数字・カードと交代を表示する; 3: 手に入れた課題を表示する; 4: 時系列の行を作り直す]
-#   引数: [record: 読み直した試合の記録; earned_tasks: 手に入れた課題の名前（呼び出し側が渡す。無ければ空）]
+#   引数: [record: 読み直した試合の記録; earned_tasks: 手に入れた課題の名前（呼び出し側が渡す。無ければ空）; after_match_injuries: 試合後に分かった怪我の文（試合核には無いため時系列へは出さず、別の欄に出す。無ければ空）]
 #   戻り値: [void: 表示を更新します]
 #   副作用: [時系列の行を作り直します]
 # }
-func show_result(record: MatchReplayRecord, earned_tasks: Array[String]) -> void:
+func show_result(record: MatchReplayRecord, earned_tasks: Array[String], after_match_injuries: Array[String] = []) -> void:
 	var summary: Dictionary = MatchResultSummary.build(record)
 	var home: String = str(record.team_names.get(str(record.final_result.get("home_team_id", "")), "ホーム"))
 	var away: String = str(record.team_names.get(str(record.final_result.get("away_team_id", "")), "アウェイ"))
@@ -87,6 +94,7 @@ func show_result(record: MatchReplayRecord, earned_tasks: Array[String]) -> void
 		card_texts.append(str(row["text"]))
 	_cards.text = "カード: " + ("、".join(card_texts) if not card_texts.is_empty() else "なし")
 	_tasks.text = "手に入れた課題: " + ("、".join(earned_tasks) if not earned_tasks.is_empty() else "なし")
+	_injuries.text = "試合後に分かった怪我: " + ("、".join(after_match_injuries) if not after_match_injuries.is_empty() else "なし")
 	_rebuild_timeline(summary["timeline"] as Array)
 	_next.grab_focus()
 
@@ -120,9 +128,13 @@ func _rebuild_timeline(rows: Array) -> void:
 		child.queue_free()
 	for index: int in rows.size():
 		var row: Dictionary = rows[index] as Dictionary
-		var button: Button = UiLayout.button(str(row["text"]))
+		var button: Button = UiLayout.button(str(row["mark"]) + str(row["text"]))
 		button.custom_minimum_size.y = 36
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		# 得点・カード・交代は色でも見分けられるようにします（文字の印と併用）。
+		var tint: Color = _tint_of(str(row["kind"]))
+		if tint != Color.WHITE:
+			button.add_theme_color_override("font_color", tint)
 		button.pressed.connect(timeline_pressed.emit.bind(index))
 		_timeline_box.add_child(button)
 
@@ -135,3 +147,19 @@ func _rebuild_timeline(rows: Array) -> void:
 # }
 func timeline_row_count() -> int:
 	return _timeline_box.get_child_count() if _timeline_box != null else 0
+
+
+# {
+#   責務: [_tint_of: 出来事の種類から一覧の文字色を返します]
+#   処理: [1: 得点は黄、カードは赤寄り、交代は水色、その他は白を返す]
+#   引数: [kind: 出来事の種類]
+#   戻り値: [Color: 文字色]
+# }
+func _tint_of(kind: String) -> Color:
+	if kind == "goal":
+		return Color(1.0, 0.86, 0.3)
+	if kind == "card":
+		return Color(1.0, 0.5, 0.45)
+	if kind == "substitution":
+		return Color(0.55, 0.85, 1.0)
+	return Color.WHITE

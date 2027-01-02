@@ -1,7 +1,7 @@
 # {
-#   責務: [ReplayPitch: 記録の一場面（球と両チームの選手の位置）を、競技場の線の上に描く部品です（試合を計算しません）]
+#   責務: [ReplayPitch: 記録の一場面（球と両チームの選手）を、競技場の線・ペナルティエリア・ゴールの上に描く部品です（試合を計算しません）]
 #   フィールド: [_frame: 描く場面の数値（MatchReplayRecord.FRAME_VALUES 個。空なら文だけの案内を出す）]
-#   補足: [競技場の矩形は MatchPitchSpace.field() に合わせます。選手の位置が-1（足りない枠）は描きません]
+#   補足: [競技場の矩形とゴール・ペナルティエリアの寸法は試合契約（MatchPitchSpace と match_contract の ball_rules）に合わせます。選手の背番号は記録に無いため、色（ホームは赤、アウェイは青）で見分けます]
 # }
 class_name ReplayPitch
 extends Control
@@ -11,6 +11,10 @@ const HOME_COLOR: Color = Color(0.86, 0.22, 0.2)
 const AWAY_COLOR: Color = Color(0.22, 0.45, 0.9)
 const LINE_COLOR: Color = Color(0.92, 0.95, 0.9, 0.9)
 const GRASS_COLOR: Color = Color(0.13, 0.42, 0.18)
+const GRASS_STRIPE: Color = Color(0.11, 0.38, 0.16)
+# ペナルティエリアの奥行きと幅（試合契約の ball_rules と同じ値）です。
+const PENALTY_DEPTH: float = 400.0
+const PENALTY_WIDTH: float = 760.0
 
 var _frame: PackedFloat32Array = PackedFloat32Array()
 
@@ -28,22 +32,22 @@ func set_frame(frame: PackedFloat32Array) -> void:
 
 
 # {
-#   責務: [_draw: 芝・線・両チームの選手・球を描きます]
-#   処理: [1: 芝と外枠と中央線を描く; 2: 場面が無ければ案内を描いて終わる; 3: 両チームの選手と球を描く]
+#   責務: [_draw: 芝・線・ペナルティエリア・ゴール・両チームの選手・球を描きます]
+#   処理: [1: 芝と外枠を描く; 2: 競技場の矩形から描画への倍率と左上を決める; 3: 線・エリア・ゴールを描く; 4: 場面が無ければ案内を描いて終わる; 5: 両チームの選手と球を描く]
 #   引数: []
 #   戻り値: [void: 描画します]
 # }
 func _draw() -> void:
-	var area: Rect2 = Rect2(Vector2.ZERO, size)
-	draw_rect(area, GRASS_COLOR)
 	var field: Rect2 = MatchPitchSpace.field()
-	var top_left: Vector2 = Vector2(MARGIN, MARGIN)
-	var scale_x: float = (size.x - MARGIN * 2.0) / field.size.x
-	var scale_y: float = (size.y - MARGIN * 2.0) / field.size.y
-	var scale: float = minf(scale_x, scale_y)
-	var origin: Vector2 = top_left + (size - Vector2(MARGIN, MARGIN) * 2.0 - field.size * scale) * 0.5
-	draw_rect(Rect2(origin, field.size * scale), LINE_COLOR, false, 2.0)
-	draw_line(origin + Vector2(field.size.x * 0.5 * scale, 0), origin + Vector2(field.size.x * 0.5 * scale, field.size.y * scale), LINE_COLOR, 2.0)
+	draw_rect(Rect2(Vector2.ZERO, size), GRASS_COLOR)
+	var scale: float = minf((size.x - MARGIN * 2.0) / field.size.x, (size.y - MARGIN * 2.0) / field.size.y)
+	var origin: Vector2 = Vector2(MARGIN, MARGIN) + (size - Vector2(MARGIN, MARGIN) * 2.0 - field.size * scale) * 0.5
+	# 芝の縞（見た目の区切り）を縦に入れます。
+	for stripe: int in 6:
+		if stripe % 2 == 1:
+			var x0: float = origin.x + field.size.x * scale * stripe / 6.0
+			draw_rect(Rect2(Vector2(x0, origin.y), Vector2(field.size.x * scale / 6.0, field.size.y * scale)), GRASS_STRIPE)
+	_draw_markings(origin, scale, field)
 	if _frame.size() != MatchReplayRecord.FRAME_VALUES:
 		var font: Font = get_theme_default_font()
 		draw_string(font, Vector2(MARGIN, size.y * 0.5), "場面はありません（文だけ表示します）", HORIZONTAL_ALIGNMENT_CENTER, size.x - MARGIN * 2.0, 20, LINE_COLOR)
@@ -51,11 +55,35 @@ func _draw() -> void:
 	_draw_players(origin, scale, field, 5, HOME_COLOR)
 	_draw_players(origin, scale, field, 27, AWAY_COLOR)
 	var ball: Vector2 = origin + (Vector2(_frame[1], _frame[2]) - field.position) * scale
+	draw_circle(ball + Vector2(1.5, 1.5), 6.0, Color(0, 0, 0, 0.35))
 	draw_circle(ball, 5.0, Color.WHITE)
 
 
 # {
-#   責務: [_draw_players: 一チームの選手の位置を円で描きます]
+#   責務: [_draw_markings: 競技場の線・中央線・中央の円・両端のペナルティエリアとゴールを描きます]
+#   処理: [1: 外枠と中央線を描く; 2: 中央の円を描く; 3: 両端のペナルティエリアを描く; 4: 両端のゴール（線の外側の白い枠）を描く]
+#   引数: [origin: 描画の左上; scale: 競技場から描画への倍率; field: 競技場の矩形]
+#   戻り値: [void: 線を描きます]
+# }
+func _draw_markings(origin: Vector2, scale: float, field: Rect2) -> void:
+	var board: Rect2 = Rect2(origin, field.size * scale)
+	draw_rect(board, LINE_COLOR, false, 2.0)
+	var center: Vector2 = origin + field.size * scale * 0.5
+	draw_line(Vector2(center.x, origin.y), Vector2(center.x, origin.y + field.size.y * scale), LINE_COLOR, 2.0)
+	draw_arc(center, 915.0 * scale, 0.0, TAU, 48, LINE_COLOR, 2.0)
+	var goal_half: float = MatchPitchSpace.goal_half_width() * scale
+	var mid_y: float = center.y
+	var depth: float = PENALTY_DEPTH * scale
+	var width_half: float = PENALTY_WIDTH * 0.5 * scale
+	# 左右のペナルティエリアと、線の外側のゴール枠。
+	draw_rect(Rect2(Vector2(origin.x, mid_y - width_half), Vector2(depth, width_half * 2.0)), LINE_COLOR, false, 2.0)
+	draw_rect(Rect2(Vector2(origin.x + field.size.x * scale - depth, mid_y - width_half), Vector2(depth, width_half * 2.0)), LINE_COLOR, false, 2.0)
+	draw_rect(Rect2(Vector2(origin.x - 12.0, mid_y - goal_half), Vector2(12.0, goal_half * 2.0)), LINE_COLOR)
+	draw_rect(Rect2(Vector2(origin.x + field.size.x * scale, mid_y - goal_half), Vector2(12.0, goal_half * 2.0)), LINE_COLOR)
+
+
+# {
+#   責務: [_draw_players: 一チームの選手の位置を色の円で描きます]
 #   処理: [1: 11人の位置を順に読む; 2: 負の値（足りない枠）は飛ばす; 3: 競技場の座標から描く座標へ写して円を描く]
 #   引数: [origin: 描画の左上; scale: 競技場から描画への倍率; field: 競技場の矩形; offset: 場面でのこのチームの先頭の添字; color: 円の色]
 #   戻り値: [void: 描画します]
@@ -66,4 +94,7 @@ func _draw_players(origin: Vector2, scale: float, field: Rect2, offset: int, col
 		var y: float = _frame[offset + slot * 2 + 1]
 		if x < 0.0 or y < 0.0:
 			continue
-		draw_circle(origin + (Vector2(x, y) - field.position) * scale, 8.0, color)
+		var point: Vector2 = origin + (Vector2(x, y) - field.position) * scale
+		draw_circle(point + Vector2(1.0, 1.5), 8.0, Color(0, 0, 0, 0.3))
+		draw_circle(point, 8.0, color)
+		draw_arc(point, 8.0, 0.0, TAU, 16, Color.WHITE, 1.5)

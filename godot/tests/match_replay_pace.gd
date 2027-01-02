@@ -19,15 +19,20 @@ func _run() -> void:
 	var start: int = Time.get_ticks_usec()
 	var last: int = start
 	var frames: int = 0
+	var steps: int = 0
+	var idle_loops: int = 0
 	while not run.is_finished() and run.error.is_empty():
 		var now: int = Time.get_ticks_usec()
 		var real_dt: float = float(now - last) / 1000000.0
 		last = now
-		run.advance_real(real_dt, 256)
+		var taken: int = run.advance_real(real_dt, 256)
+		steps += maxi(taken, 0)
+		if taken <= 0:
+			idle_loops += 1
 		frames += 1
 		# 描画が無いので、次の刻みまで譲って時間を進めます（CPUを使い切らない）。
 		OS.delay_msec(1)
 	var wall: float = float(Time.get_ticks_usec() - start) / 1000000.0
 	var record: MatchReplayRecord = run.finish_record()
-	print("PACE_DONE wall=%.2f s frames=%d game_time=%.1f events=%d dropped=%d" % [wall, frames, run.result()["game_time"] as float, record.timeline.size(), record.dropped])
+	print("PACE_DONE wall=%.2f s frames=%d steps=%d idle_loops=%d game_time=%.1f events=%d dropped=%d" % [wall, frames, steps, idle_loops, run.result()["game_time"] as float, record.timeline.size(), record.dropped])
 	quit(0)

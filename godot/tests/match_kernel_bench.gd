@@ -16,6 +16,8 @@ var _pair_away: int = -1
 var _hash_steps: int = 3000
 # 出来事の記録（action log と ReplayRecorder）を付けて計る時は true（--record）。結果は記録なしと一致しなければなりません。
 var _record: bool = false
+# 既存の行動の記録（action log）だけを付けて計る時は true（--record-actions）。ReplayRecorder は付けません。
+var _record_actions: bool = false
 var _owner_names: Dictionary = {}
 var _timing_matches: int = 0
 const TIMING_REPEATS: int = 3
@@ -60,6 +62,9 @@ func _run() -> void:
 			index += 3
 		elif args[index] == "--record":
 			_record = true
+			index += 1
+		elif args[index] == "--record-actions":
+			_record_actions = true
 			index += 1
 		elif args[index] == "--hash-steps" and index + 1 < args.size():
 			_hash_steps = args[index + 1].to_int()
@@ -132,7 +137,7 @@ func _create(payload: Dictionary, audit: bool) -> MatchKernel:
 	var kernel: MatchKernel = MatchKernel.from_input(payload, audit)
 	if not kernel.error.is_empty():
 		return kernel
-	if _record and not kernel.enable_action_log():
+	if (_record or _record_actions) and not kernel.enable_action_log():
 		return kernel
 	if not kernel.apply({"kind": "START"}):
 		return kernel

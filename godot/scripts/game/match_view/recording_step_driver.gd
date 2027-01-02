@@ -49,8 +49,10 @@ func advance(real_dt: float, max_steps: int = 256) -> int:
 		if _recorder != null:
 			_recorder.observe_step()
 		var advanced: bool = _recorder == null or _recorder.game_time() > before + 1e-9
-		pending_time = maxf(0.0, pending_time - cost)
-		cost = fixed_dt if advanced else fixed_dt / WAIT_PACE
+		# 引く実時間は、この刻みの結果（時計が動いたか）で決めます。次の刻みの待ちの目安も同じ結果から決めます。
+		var charge: float = fixed_dt if advanced else fixed_dt / WAIT_PACE
+		pending_time -= charge
+		cost = charge
 		count += 1
 		if not _kernel.is_playing():
 			pending_time = 0.0
