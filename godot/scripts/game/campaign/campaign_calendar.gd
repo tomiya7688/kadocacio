@@ -22,6 +22,17 @@ func _init(league: LeagueSeasonState) -> void:
 
 
 # {
+#   責務: [weeks_per_season: 1シーズン（1年）の週数を返します（リーグの1年の日数を7日の週で区切った数）]
+#   処理: [1: リーグの1年の日数を週の日数で割り、切り捨てる]
+#   引数: []
+#   戻り値: [int: 1シーズンの週数（現行は52）]
+#   補足: [年齢の週への換算（選手の成長）に使います。週の区切りは week_of_day と同じです]
+# }
+static func weeks_per_season() -> int:
+	return floori(float(LeagueSeasonProgress.YEAR_DAYS) / float(DAYS_PER_WEEK))
+
+
+# {
 #   責務: [week_of_day: リーグの日（1始まり）がキャンペーンのどの週に入るかを返します]
 #   処理: [1: 1未満の日は週なしとして-1を返す; 2: 日から1を引き、7日で割った商を返す]
 #   引数: [day: リーグの日]

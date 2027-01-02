@@ -1721,6 +1721,18 @@ def run_training_service_checks(engine: Path, project: Path, timeout: float) -> 
 
 
 # {
+#   責務: [run_player_growth_checks: 選手の成長（伸びしろ・年齢・ピーク・衰え・週の自主練・特訓への倍率・保存と読み直し・段階の失敗の扱い）を検査します]
+#   処理: [1: 参照fixtureを使わずに test_player_growth.gd を実行する（配布版の成長データとチームを読む）; 2: 完了の印 KADOCALCIO_PLAYER_GROWTH_TESTS: を確かめる]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_player_growth_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/game/test_player_growth.gd",
+    ), timeout, ("KADOCALCIO_PLAYER_GROWTH_TESTS:",))
+
+
+# {
 #   責務: [run_match_repro_checks: 再現確認の入力検査・出来事の違い・画面なしと画面ありの一致をPython参照fixtureと実試合で照合し、続けてCLIを起動します]
 #   処理: [1: fixtureを隔離フォルダへ書く; 2: run_match_repro_checks.gd を実行する; 3: 再現確認CLIの起動の照合を行う]
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
@@ -1748,7 +1760,7 @@ def run_match_repro_checks(engine: Path, project: Path, timeout: float) -> int:
 #   戻り値: [tuple: 検査関数の組（順番が依存順）]
 # }
 def check_order() -> tuple[Callable[..., int], ...]:
-    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_league_parallel_checks, run_league_worker_process_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks, run_league_evaluator_checks, run_league_stress_checks, run_campaign_week_checks, run_match_task_reward_checks, run_match_action_checks, run_campaign_match_checks, run_training_service_checks)
+    return (run_team_checks, run_match_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_league_parallel_checks, run_league_worker_process_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks, run_league_evaluator_checks, run_league_stress_checks, run_campaign_week_checks, run_match_task_reward_checks, run_match_action_checks, run_campaign_match_checks, run_training_service_checks, run_player_growth_checks)
 
 
 # {

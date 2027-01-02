@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 1週間をキャンペーンの唯一の進行単位にし、公式戦・特訓・休養・交渉・出場停止・自主練の更新順を1か所（`CampaignService.advance_week`）に固定します。
-- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。特訓（#160）は、課題1〜3個の予告・確定・試合の能力への反映まで実装済みです（画面は #171）。
+- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。特訓（#160）は、課題1〜3個の予告・確定・試合の能力への反映まで実装済みです（画面は #171）。選手の成長（#161）は、伸びしろ・年齢・ピーク・衰え・週の自主練と、特訓の倍率までを実装済みです（下の「選手の成長（#161）」）。
 - 最終確認日: 2027-01-02
 - 親ページ: [設計書の目次](../docs/README.md)
 - 関連: 対象Issue [#158](https://github.com/tomiya7688/kadocacio/issues/158)、依存 [#121](https://github.com/tomiya7688/kadocacio/issues/121)・[#136](https://github.com/tomiya7688/kadocacio/issues/136)（リーグ日程とセーブ）、後続 [#159](https://github.com/tomiya7688/kadocacio/issues/159)〜[#166](https://github.com/tomiya7688/kadocacio/issues/166)
@@ -11,7 +11,7 @@
 ## 適用範囲
 
 - 対象: 週の状態、公式戦と特訓の記録、`advance_week` の拒否と固定順、週の乱数の流れ、キャンペーンの保存と読込、リーグ日程からの公式戦の読み取り。
-- 対象外: 課題の生成（#159）、特訓の効果（#160）、選手の成長（#161）、疲労・怪我・出場停止の計算（#162）、交渉・移籍（#166）、クラブ経営（#165）、UI。これらは後続Issueで差し込み口に入れます。
+- 対象外: 課題の生成（#159）、特訓の効果（#160）、疲労・怪我・出場停止の計算（#162）、交渉・移籍（#166）、クラブ経営（#165）、UI。これらは後続Issueで差し込み口に入れます。
 
 ## 構成要素
 
@@ -39,7 +39,7 @@
 | 2 | 交渉の進行 | `negotiation` | #166 |
 | 3 | 出場停止・怪我の残り週を減らす | `availability` | #162 |
 | 4 | 疲労の回復 | `fatigue_recovery` | #162 |
-| 5 | 自主練と成長 | `autonomous_training` | #161 |
+| 5 | 自主練と成長（`PlayerGrowthWeekPhase` を差し込む。既定は何もしない） | `autonomous_training` | #161（実装済み） |
 | 6 | 契約と季の境界 | `contract_season` | #166 |
 | 7 | カレンダーから次の週の公式戦を読む | （サービス内） | #158 |
 | 8 | 週の番号を1増やし、新しい週の状態を作る | （サービス内） | #158 |
@@ -302,7 +302,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 ### 差し込み口（#161・#162）
 
-- `TrainingHooks.growth_multiplier(player_id, stat_key)`: 既定は1.0。#161の伸びしろの倍率はここで差し替えます。
+- `TrainingHooks.growth_multiplier(player_id, stat_key)`: 既定は1.0。#161の伸びしろの倍率は `PlayerGrowthTrainingHooks` で差し替えます（下の節）。
 - `TrainingHooks.apply_fatigue(player_state, delta)`: 既定は疲労の値へ加算して OK を返します。#162はここで疲労の計算に置き換え、失敗を返せます。
 - 差し込み口は `TrainingService` の `_init` で渡します（省略時は既定）。
 
@@ -310,8 +310,110 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 - Issueの例のうち `movement_basic`（課題にない）・`direct_shot`（技にない）・`attacking`（型にない）は、既存の定義へ置き換えて使っています（`passing_clean`・`ダイレクトボレー`・`アタッカー`）。
 - 汎用1〜3個の上がり幅は仮の値で、能力の種類は課題に依りません。
-- 疲労の値は記録のみです（#162）。伸びしろの倍率は1のままです（#161）。
+- 疲労の値は記録のみです（#162）。伸びしろの倍率は #161 で接続済みです（キャリアの無い選手は1.0）。
 - 画面からの特訓の操作と、選手の状態の登録の呼び出し場所は #171 で接続します。
+
+## 選手の成長（#161）
+
+### 要約
+
+- 目的: 選手の現在の能力（`stats`）と伸びしろ（潜在能力・成長曲線・年齢）を分け、特訓の上がり幅と週の自主練・衰えを決めます。係数は全て `godot/data/game/growth_curves.json` に置きます。
+- 実装: `godot/scripts/game/player/`（`PlayerGrowthService`・`PlayerCareerState`・`GrowthCurve`・`GrowthCurveCatalog`・`GrowthContext`・`GrowthResult`・`PlayerGrowthWeekPhase`・`PlayerGrowthTrainingHooks`）。
+- 試験: `godot/tests/game/test_player_growth.gd`（実行: `python3 -m scripts.tools.godot_runner test --one run_player_growth_checks --timeout 900`）。
+- 注意: 週の自主練は、`CampaignService` の差し込み口 `autonomous_training` に `PlayerGrowthWeekPhase` を渡した時だけ動きます（既定は何もしません。画面の接続は #171）。
+
+### Issueからの置き換え
+
+- 対象: Issue の `PlayerState`（試合中の状態）ではなく、キャンペーンの選手の辞書（`stats`・`player_type`・`skills`）を対象にします。成長の計算は辞書の能力の値を直接書き換えます。
+- 保存: キャリアは `player_campaign_states[選手ID]["career"]` に保存します。元のチームデータ（`TeamDefinition` の形）は書き換えません。
+- `apply_weekly_growth(player, career, context)`: 辞書とキャリアを受け取り、成功した時だけ書き換えます。失敗時は何も変えず、`GrowthResult` の `ok` が偽になります。
+- `advance_age(career)`: 年齢（週）を1増やし、曲線のピークに達していればピークの印を立てます。
+- `weeks_since_last_match`: 試合の出場の記録がまだ無いため、今週特訓した選手を「活動」として数えます（試合の反映は後続）。
+- 契約・移籍（#166）と怪我（#162）は対象外です。
+
+### 式
+
+- 伸びしろの係数: `potential_factor = lerp(training_range[0], training_range[1], 潜在能力)`（既定は 0.55〜1.45）。
+- 成長曲線の伸び率: `curve_multiplier = 曲線の折れ線(年齢)`。年齢は `age_weeks ÷ 52`（`CampaignCalendar.weeks_per_season()`）の年です。点の間は直線で補間し、最初の点より前と最後の点より後は端の値を使います。
+- 特訓（`PlayerGrowthTrainingHooks` 経由で予告と確定の両方に効きます）: `effective_delta = round(base_delta × potential_factor × curve_multiplier)`。能力の下限と上限は `StatScale.current_bounds()`（0〜5500）で、既存の `TrainingService` の処理のまま効きます。
+- 週の自主練（選手ごと、週に1回）:
+  1. 年齢を1週進める（`advance_age`）。
+  2. 活動: 今週特訓したら `weeks_since_last_match` を0にし、しなければ1増やす。
+  3. 活動の減衰 `activity = max(inactive_min_factor, 1 − inactive_decay_per_week × weeks_since_last_match)`。
+  4. 成長率 `g = base_points_per_week × potential_factor × curve_multiplier × activity`（点/週）。
+  5. 衰えの率 `d = 衰えの対象の能力の率の和`（点/週）。ピークに達し、選手の `decline_enabled` が真の時だけ効きます。
+  6. 端数: `accumulated = development_points + g − d`。`n = floor(accumulated)` を `±max_points_per_week` に収め、`development_points = accumulated − n` として次の週へ貯めます（失いません）。
+  7. 点: `n > 0` なら自主練の対象（34能力）から一様に、`n < 0` なら衰えの対象から率に比例して乱数で一つ選びます。1点につき `±points_unit`（40）を加え、0〜5500 に収めます。
+- 1週の変化の上限: 1能力につき `max_points_per_week × points_unit`（既定で 2 × 40 = 80）。
+- 順序と乱数: 段階 `autonomous_training` で1週に1回だけ行います。選手はIDの昇順に処理します。乱数は `CampaignRandomStream` の流れ（種・季・週・`player_growth/gain/選手ID` か `player_growth/decline/選手ID`）から作るため、同じ入力なら同じ結果になります。
+- 失敗: 段階が失敗すると `advance_week` 全体が拒否され、元の状態は変わりません（作業用の複製で行うため）。
+
+### 生成と補完
+
+- 潜在能力: `CampaignRandomStream.create(種, 0, 0, "player_growth/create/選手ID").randf()` を 1e-6 の刻みに揃えます。
+- 成長曲線: 同じ乱数の流れで、曲線の名前の昇順の一覧から一つ選びます。
+- 年齢: チームデータの `age`（無ければ `年齢`）を年として読みます。数でない・範囲（`age_years.min`〜`max`、既定 1〜99）外・欠落は、既定の年齢（`age_years.default`、既定 22 歳）にします。週へは年 × 52 で直します。
+- チームの登録: `PlayerGrowthService.register_team(state, team_choice)` が、キャリアの無い選手へチームの年齢から作ったキャリアを入れます。`TrainingService.register_team` の後に呼びます（選手の辞書が必要なため）。既にあるキャリアは変えません。
+- 古い保存の補完: `PlayerGrowthService.ensure_careers(state)`（段階の先頭で呼ばれます）が、キャリアの無い選手へ種と選手IDから同じ潜在能力・曲線を作り、年齢は既定の年齢にします。読み直しても同じ値です。
+- 衰えの初期値: データの `decline.enabled_by_default`。選手ごとの `decline_enabled` で切り替えられます（既存の保存の選手も切り替えられます）。
+
+### データの書き方（growth_curves.json）
+
+```json
+{
+  "format_version": 1,
+  "training_range": [0.55, 1.45],
+  "age_years": {"default": 22, "min": 1, "max": 99},
+  "weekly": {"base_points_per_week": 0.9, "points_unit": 40, "max_points_per_week": 2, "inactive_decay_per_week": 0.02, "inactive_min_factor": 0.6},
+  "decline": {"enabled_by_default": true, "categories": [{"id": "physical", "rate_per_week": 0.04, "stats": ["DashSpeed", "..."]}]},
+  "curves": {"early": {"peak_age_years": 24, "growth": [[12, 1.8], [18, 1.7], [21, 1.2], [24, 0.4], [26, 0.0]]}}
+}
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `training_range` | 潜在能力0と1に対応する伸びしろの係数（0以上。低い値が高い値より小さいこと）。 |
+| `age_years` | 既定の年齢と受け付ける範囲（1〜99。min ≤ default ≤ max）。 |
+| `weekly` | 基本の点数（伸び率1・係数1の週あたり）、1点の変化量（内部の単位）、1週の点数の上限、活動の減衰と下限。 |
+| `decline.categories` | 能力の区分。`rate_per_week` は区分の能力それぞれが1週に失う点数の期待値（0で衰えない）。能力キーは `team_contract.json` の `stat_keys` と一致し、重複しないこと。区分に無い能力は成長も衰えもしません。 |
+| `curves` | 曲線の名前ごとの `peak_age_years`（ピークの年齢）と `growth`（[年齢, 伸び率] の昇順の点。伸び率は0以上）。 |
+
+- 読込は `GrowthCurveCatalog.load_from_path` で行い、失敗時は理由を返して何も保持しません。版・範囲・能力キー・重複・昇順・0以上の値を検証します。
+- 配布版の曲線は、早熟（`early`・ピーク24歳）・標準（`standard`・27歳）・晩成（`late`・30歳）の3つです。
+
+### 保存する項目
+
+`player_campaign_states[選手ID]["career"]`（`PlayerCareerState.to_dictionary`）:
+
+| キー | 型 | 内容 |
+| --- | --- | --- |
+| `age_weeks` | 整数 | 年齢（週）。52週で1歳。 |
+| `potential` | 実数 | 潜在能力（0〜1）。1e-6 の刻み。 |
+| `curve_id` | 文字列 | 成長曲線の名前。 |
+| `development_points` | 実数 | 週をまたいで貯める端数の点。1e-6 の刻み。 |
+| `peak_reached` | 真偽 | ピークに達したか。 |
+| `decline_enabled` | 真偽 | 衰えを効かせるか。 |
+| `weeks_since_last_match` | 整数 | 活動していない週数（特訓した週は0）。 |
+
+- 読み直し: `PlayerCareerState.from_dictionary` は、整数値の実数（JSONの読込で `52` が `52.0` になる）を整数として読みます。能力の値も整数に直して計算するため、保存の前後で結果が変わりません。
+- 能力の値（`stats`）は選手の辞書の既存の項目で、特訓と同じ場所に入ります。元のチームデータは書き換えません。
+
+### 15シーズンの例
+
+- 条件: 三人の選手（潜在能力 0.5、年齢 18 歳から開始、能力 57 項目が全て 2979）を、`CampaignService.advance_week` で 15 × 52 週進めた時の、能力の合計（57 項目）。
+- 年齢ごとの合計（18・21・24・27・30・33歳。開始から 0・3・6・9・12・15 シーズン後）:
+
+| 曲線 | 18歳 | 21歳 | 24歳 | 27歳 | 30歳 | 33歳 | ピーク |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 早熟（early） | 169803 | 174883 | 177563 | 172843 | 167683 | 162563 | 24歳（177563） |
+| 標準（standard） | 169803 | 173803 | 177363 | 180003 | 176123 | 171043 | 27歳（180003） |
+| 晩成（late） | 169803 | 173203 | 177003 | 181123 | 185283 | 182323 | 30歳（185283） |
+
+- 伸びの順番: 18〜21歳の増えは、早熟 +5080、標準 +4000、晩成 +3400。27〜30歳の増えは、晩成 +4160、早熟は −5160（下り）。
+- ピーク後の低下: 早熟はピーク後 9 シーズンで −15000（能力1項目あたり 1 シーズン約 −29）。標準は 9 シーズンで −8960、晩成は 3 シーズンで −2960（能力1項目あたり 1 シーズン約 −17）。低下は緩やかで、急落はしません。
+- 1週の変化: 1能力の 1 週の変化は ±80 以内（試験で確認）。
+- 試験で確かめた性質: 同じ種で同じ結果、登録の順に依らない結果、50週ごとに保存して読み直しても 100 週の連続進行と同じ結果、衰えを切った選手の合計が下がらないこと、能力が 0〜5500 に収まること、週の失敗で状態が変わらないこと、潜在能力が高いほど特訓の上がり幅が大きいこと、16歳では早熟の特訓が晩成より大きく 28歳では逆になること、チームのデータが変わらないこと。
+- 数値は仮の値です。係数は `growth_curves.json` を変えれば調整できます。
 
 ## 未解決
 
