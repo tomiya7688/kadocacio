@@ -166,6 +166,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 #### 試合側の出来事の記録（#159）
 
 - 実装: `godot/scripts/match/`（`MatchActionEvent`・`MatchActionLog`・`MatchActionRecorder`）。既存の判定が起きた場所で記録するだけで、判定は新しく作りません。
+- 記録の選手IDは、正式名の「ID」、次に「選手ID」の空でない最初の値を使い、どちらも無い時だけ背番号にします（読み込み後の定義は `TeamPayloadDecoder.canonical_keys` で揃います）。チームIDは `choice["id"]`（無ければ側の名前）です。
 - 記録は試合の結果を変えません（乱数を使わず、状態を書かず、計算の順序も変えません）。記録は試合状態のメタ情報に付き、ハッシュ試験の対象になる script 変数には入りません。
 - 既定では記録しません。`MatchKernel.enable_action_log()` を START の前に呼んだ時だけ記録します。件数の上限は `MatchActionLog.MAX_EVENTS`（3000件）です。
 
@@ -186,9 +187,16 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - パス成功の記録: 蹴った時は試合状態に何も足さず、記録の `pending_pass` に「届くのを待つパス」を1件だけ置きます（CLEAN以外も対象）。
   - 刻みの後に球の保持者か最終接触者が蹴った選手以外になったら決着します。同じチームの別の選手なら成功（`pass_completed`）として蹴った時刻で記録し、相手なら記録せずに消します。蹴った選手本人が持ち直した時も記録せずに消します。
   - 受けてすぐ次を出した時（ワンタッチの中継）は、新しいパスを置く前に前の待ちを決着させます。
-  - シュート・セットプレーの開始・得点・キックオフ・試合終了の時は、届いた後の決着を先にしてから待ちを消します。
+  - プレーが切れる時は、届いた後の決着を先にしてから待ちを消し、続いている保持の区間も切れた時点で閉じます（`MatchActionRecorder.end_play`）。切れる経路と呼び出し場所は次の通りです。
+    - ボールが外へ出た時（`ball_simulation_system.gd` の境界の検出）
+    - スローインの開始（`throw_in_system.gd` の `start_throw_in`）
+    - セットプレーの開始（`set_piece_system.gd` の `start_set_piece`。コーナー・ゴールキック・フリーキック・PK・オフサイドの再開を含む）
+    - 反則（`foul_system.gd` の `call_foul`）
+    - シュート（`shot_release_system.gd`）・得点（`goal_system.gd`）
+    - キックオフとハーフタイムの再配置（`match_setup.gd` の `reset_positions`）
+    - 試合終了（`MatchActionRecorder.finish`）
   - 成功の件数は蹴ったパスの総数（`pass_outcome_counts` の合計。結果の `pass_sent_total`）以下です。
-- 保持（hold）は同じチームが8秒以上持った区間、前進（progress）は保持中に200以上前へ進んだ区間です。相手に渡った時に区間を閉じます。
+- 保持（hold）は同じチームが8秒以上持った区間、前進（progress）は保持中に200以上前へ進んだ区間です。相手に渡った時、または切れ目（上の `end_play`）で区間を閉じます。切れ目をまたいだ保持は続けず、再開の後の保持は新しく数えます。
 - `quality` は保持は20秒、前進は400、走行距離は `DISTANCE_QUALITY_UNITS`（仮の値90000）で割り、0〜2に収めます。仮の値は実測の平均（1試合で約37000）から後で決めます。
 - 位置取り（`positioning`）は既存の統計から決まらないため記録しません（残課題）。
 

@@ -34,6 +34,8 @@ func _run() -> void:
 	if teams.size() >= 2:
 		_check_match(teams[0] as Dictionary, teams[1] as Dictionary)
 		_check_pass_rules(teams[0] as Dictionary, teams[1] as Dictionary)
+		_check_play_cuts(teams[0] as Dictionary, teams[1] as Dictionary)
+		_check_player_id_keys(teams[0] as Dictionary, teams[1] as Dictionary)
 	print("KADOCALCIO_MATCH_ACTION_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -173,6 +175,88 @@ func _check_pass_rules(home: Dictionary, away: Dictionary) -> void:
 	state.ball.owner = mate
 	MatchActionRecorder.observe_step(state)
 	_expect(MatchActionRecorder.log_of(state) == null, "記録が無い時は待ちも記録も作らない")
+	_reset_ball(state)
+
+
+# {
+#   責務: [_check_play_cuts: プレーが切れた時の扱い（スローインの再開で待ちのパスが成功に数えられないこと、切れ目をまたいで保持が続かないこと）を検査します]
+#   処理: [1: 2チームの実際の選手で試合状態を組む; 2: 届くのを待つパスを置いてからスローインを始め、再開で味方が触れても pass_completed が付かないことを確かめる; 3: 保持の区間を切れ目で区切り、保持の秒数が切れ目をまたがないことを確かめる]
+#   引数: [home: ホームの選択データ; away: アウェイの選択データ]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_play_cuts(home: Dictionary, away: Dictionary) -> void:
+	var rng: ObservedMatchRandom = ObservedMatchRandom.new()
+	var state: MatchState = MatchState.new()
+	state.home = TeamState.new(home, "HOME", 1, rng)
+	state.away = TeamState.new(away, "AWAY", -1, rng)
+	var passer: PlayerState = state.home.players[0]
+	var mate: PlayerState = state.home.players[1]
+	var rival: PlayerState = state.away.players[0]
+	var log: MatchActionLog = _fresh_log(state)
+	# 1. スローインの再開: 外へ出る前に蹴ったパスは、再開した味方が触れても届いたことにしない
+	_reset_ball(state)
+	MatchActionRecorder.begin_pass(state, state.home, passer, "CLEAN")
+	state.ball.position.set_values(-1000.0, 0.0, 0.0)
+	ThrowInSystem.start_throw_in(state, rng)
+	state.ball.owner = null
+	state.ball.last_touch = mate
+	state.ball.owner = mate
+	MatchActionRecorder.observe_step(state)
+	_expect(_passes(log).is_empty(), "スローインの再開で味方が触れても、切れる前のパスは pass_completed にならない")
+	# 2. 切れ目をまたいで保持が続かない: 0秒から5秒まで保持し、切れ目で閉じ、6秒から14秒まで保持する
+	log = _fresh_log(state)
+	_reset_ball(state)
+	state.ball.position.set_values(0.0, 0.0, 0.0)
+	state.clock.game_time = 0.0
+	state.ball.owner = passer
+	MatchActionRecorder.observe_step(state)
+	state.clock.game_time = 5.0
+	MatchActionRecorder.end_play(state)
+	state.clock.game_time = 6.0
+	state.ball.owner = mate
+	MatchActionRecorder.observe_step(state)
+	state.clock.game_time = 14.0
+	state.ball.owner = rival
+	MatchActionRecorder.observe_step(state)
+	var holds: Array = []
+	for event: Dictionary in log.to_array():
+		if event["event_type"] == "possession" and str(event["metadata"]["kind"]) == "hold":
+			holds.append(event)
+	_expect(holds.size() == 1 and absf((holds[0]["metadata"]["duration"] as float) - 8.0) < 0.001, "切れ目で保持の区間を閉じ、次の保持は切れ目の後から数える（保持の秒数は8秒）: 件数%d" % holds.size())
+	MatchActionRecorder.attach(state, null)
+	_reset_ball(state)
+
+
+# {
+#   責務: [_check_player_id_keys: 記録の選手IDが「ID」だけ・「選手ID」だけのデータの両方で選手のIDになり、どちらも無い時だけ背番号になることを検査します]
+#   処理: [1: 2チームの実際の選手で試合状態を組む; 2: 三通りの定義（「ID」だけ・「選手ID」だけ・無い）の選手で、パスの記録の選手IDと副次の選手IDを確かめる]
+#   引数: [home: ホームの選択データ; away: アウェイの選択データ]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_player_id_keys(home: Dictionary, away: Dictionary) -> void:
+	var rng: ObservedMatchRandom = ObservedMatchRandom.new()
+	var state: MatchState = MatchState.new()
+	state.home = TeamState.new(home, "HOME", 1, rng)
+	state.away = TeamState.new(away, "AWAY", -1, rng)
+	var passer: PlayerState = state.home.players[0]
+	var mate: PlayerState = state.home.players[1]
+	var cases: Array = [
+		{"name": "ID", "passer": {"ID": "id-only-a"}, "mate": {"ID": "id-only-b"}, "expect": ["id-only-a", "id-only-b"]},
+		{"name": "選手ID", "passer": {"選手ID": "jp-only-a"}, "mate": {"選手ID": "jp-only-b"}, "expect": ["jp-only-a", "jp-only-b"]},
+		{"name": "無し", "passer": {}, "mate": {}, "expect": [str(passer.definition.number), str(mate.definition.number)]},
+	]
+	for case: Dictionary in cases:
+		passer.definition.raw = (case["passer"] as Dictionary).duplicate()
+		mate.definition.raw = (case["mate"] as Dictionary).duplicate()
+		var log: MatchActionLog = _fresh_log(state)
+		_reset_ball(state)
+		MatchActionRecorder.begin_pass(state, state.home, passer, "CLEAN")
+		state.ball.owner = mate
+		MatchActionRecorder.observe_step(state)
+		var passes: Array = _passes(log)
+		var expect: Array = case["expect"] as Array
+		_expect(passes.size() == 1 and str(passes[0]["player_id"]) == str(expect[0]) and str(passes[0]["secondary_player_id"]) == str(expect[1]), "定義が「%s」の時、記録の選手IDは選手のID（無ければ背番号）になる" % str(case["name"]))
+	MatchActionRecorder.attach(state, null)
 	_reset_ball(state)
 
 

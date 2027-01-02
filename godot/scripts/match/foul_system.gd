@@ -33,6 +33,8 @@ static func foul_is_penalty(defending: TeamState, spot: SimulationCoordinate) ->
 #   エラー: [被反則者側に退場していない選手がいない場合、Pythonは例外ですがここでは再開状態の設定前に戻ります]
 # }
 static func call_foul(state: MatchState, offender: PlayerState, victim: PlayerState, dangerousness: float, rng: ObservedMatchRandom) -> void:
+	# 構造化の記録: 反則でプレーが切れるため、届くのを待つパスを決着させて保持を閉じます（再開の配置より前）。
+	MatchActionRecorder.end_play(state)
 	var field: Dictionary = SetPieceSystem._field()
 	var spot: SimulationCoordinate = SimulationCoordinate.new()
 	spot.set_values(victim.position.x, victim.position.y)

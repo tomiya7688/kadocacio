@@ -86,11 +86,11 @@ static func begin_pass(state: MatchState, team: TeamState, passer: PlayerState, 
 
 
 # {
-#   責務: [end_play: プレーが切れた時（シュート・セットプレーの開始・得点・キックオフ・試合終了）に、届いた後の決着を先にしてから待ちを消します]
-#   処理: [1: 記録が無効なら何もしない; 2: 球の状態で待ちを決着させる; 3: 残った待ちは届かなかったものとして消す]
+#   責務: [end_play: プレーが切れた時（ボールが外へ出た・反則・セットプレーとスローインの開始・シュート・得点・キックオフ・ハーフタイム・試合終了）に、届いた後の決着を先にしてから待ちを消し、続いている保持の区間を切れた時点で閉じます]
+#   処理: [1: 記録が無効なら何もしない; 2: 球の状態で待ちを決着させる; 3: 残った待ちは届かなかったものとして消す; 4: 続いている保持の区間を切れた時点の時間と位置で閉じる]
 #   引数: [state: 試合状態]
-#   戻り値: [void: 記録の待ちを空にします]
-#   副作用: [記録の pending_pass を空にし、届いていれば pass_completed を1件加えます]
+#   戻り値: [void: 記録の待ちと保持の区間を空にします]
+#   副作用: [記録の pending_pass と possession_spell を空にし、届いていれば pass_completed・保持（hold/progress）の出来事を加えます]
 # }
 static func end_play(state: MatchState) -> void:
 	var log: MatchActionLog = log_of(state)
@@ -98,6 +98,9 @@ static func end_play(state: MatchState) -> void:
 		return
 	_settle_from_ball(state, log)
 	_settle_pending(state, log, null)
+	# 保持の区間も切れた時点で閉じます（停止時間と再開位置を保持の秒数や前進に混ぜないため）。次の保持は新しく始めます。
+	if not log.possession_spell.is_empty():
+		_close_spell(state, log)
 
 
 # {
@@ -245,12 +248,18 @@ static func _team_id(team: TeamState) -> String:
 
 
 # {
-#   責務: [_player_id: 選手の安定したIDを返します（配布データの選手ID。無ければ背番号）]
-#   処理: [1: 選手が無ければ空を返す; 2: 定義の元の項目から選手IDを読む; 3: 無ければ背番号を返す]
+#   責務: [_player_id: 選手の安定したIDを返します（「ID」、次に「選手ID」の空でない最初の値。どちらも無ければ背番号）]
+#   処理: [1: 選手が無ければ空を返す; 2: 定義の元の項目から「ID」、次に「選手ID」を空でない最初の値で読む; 3: 無ければ背番号を返す]
 #   引数: [player: 選手（無ければnull）]
 #   戻り値: [String: 選手ID（無ければ空）]
 # }
 static func _player_id(player: PlayerState) -> String:
 	if player == null:
 		return ""
-	return str(player.definition.raw.get("選手ID", player.definition.number))
+	var raw: Dictionary = player.definition.raw
+	# 正式名の「ID」、次に「選手ID」の順に、空でない最初の値を使います。どちらも無ければ背番号です。
+	for key: String in ["ID", "選手ID"]:
+		var value: Variant = raw.get(key, null)
+		if value != null and str(value) != "":
+			return str(value)
+	return str(player.definition.number)

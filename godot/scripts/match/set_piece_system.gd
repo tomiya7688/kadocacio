@@ -212,6 +212,8 @@ static func move_set_piece_players(state: MatchState, dt: float) -> float:
 #   副作用: [名簿・待ち・予約キック・再開状態・目標位置・ボール・準備秒・restart_countsを更新し、交代と戦術RANDOMのコーナーで乱数を消費します]
 # }
 static func start_set_piece(state: MatchState, restart_type: String, team: TeamState, spot: SimulationCoordinate, rng: ObservedMatchRandom) -> void:
+	# 構造化の記録: セットプレー（コーナー・ゴールキック・フリーキック・PK・オフサイドの再開を含む）の開始でプレーが切れるため、先に決着させて保持を閉じます。
+	MatchActionRecorder.end_play(state)
 	SubstitutionSystem.apply_pending_manager_changes(state, "セットプレー", rng)
 	var players: Dictionary = {}
 	for side: TeamState in [state.home, state.away]:
