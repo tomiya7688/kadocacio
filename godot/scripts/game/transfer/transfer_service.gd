@@ -64,14 +64,14 @@ func read_market(state: CampaignState) -> Dictionary:
 # {
 #   責務: [register_team_contracts: 自クラブのチームを、1年契約の選手として初めて登録します（チームの選手の状態・キャリアも作ります）]
 #   処理: [1: 契約が無いことと人数・先発・GKの条件を確かめる; 2: 選手の状態とキャリアを登録する; 3: 各選手の記録と1年契約を作り、年俸の確定を加える（予算の確認はしない）]
-#   引数: [state: キャンペーンの状態（成功時に書き換える）; team_choice: チームの選択データ（TeamDefinition.to_choice と同じ形。書き換えない）]
+#   引数: [state: キャンペーンの状態（成功時に書き換える）; team_choice: チームの選択データ（TeamDefinition.to_choice と同じ形。書き換えない）; salary_ratio: 開始時の年俸に掛ける倍率（1.0なら従来どおり）; potentials: 選手のID（チームID/選手ID）から生成した潜在能力の辞書（空なら従来の値）]
 #   戻り値: [Dictionary: {ok: bool, error: String}]
 #   副作用: [成功した時だけ状態・クラブの経営・移籍市場を書き換えます]
 # }
-func register_team_contracts(state: CampaignState, team_choice: Dictionary, salary_ratio: float = 1.0) -> Dictionary:
+func register_team_contracts(state: CampaignState, team_choice: Dictionary, salary_ratio: float = 1.0, potentials: Dictionary = {}) -> Dictionary:
 	if not (salary_ratio > 0.0 and salary_ratio <= 1.0):
 		return _fail("開始時の年俸の倍率は0より大きく1以下で指定します")
-	return _transact(state, _register_team_work.bind(team_choice, salary_ratio))
+	return _transact(state, _register_team_work.bind(team_choice, salary_ratio, potentials))
 
 
 # {
@@ -280,11 +280,11 @@ func _transact(state: CampaignState, action: Callable) -> Dictionary:
 # {
 #   責務: [_register_team_work: 自クラブのチームの選手を契約として登録します（IDはクラブIDを付けて一意にします）]
 #   処理: [1: クラブIDを付けたチームデータを作る; 2: 自クラブの契約が無いことと選手IDの重複（市場内も含む）を確かめる; 3: 先発・GK・25人枠を確かめる; 4: 試合用の能力とキャリアを登録する; 5: 契約と年俸の合計を作り、市場へ書く]
-#   引数: [work: 作業用の状態; source_choice: 元のチームデータ（複製して使う）; salary_ratio: 開始時の年俸に掛ける倍率（1.0なら従来どおり）]
+#   引数: [work: 作業用の状態; source_choice: 元のチームデータ（複製して使う）; salary_ratio: 開始時の年俸に掛ける倍率（1.0なら従来どおり）; potentials: 潜在能力の辞書（登録の前に入れる）]
 #   戻り値: [Dictionary: {ok, error}]
 #   補足: [開始時は予算を超えても登録します（超えたクラブは新しい契約だけ拒否されます）。salary_ratio が1.0未満の時は、開始時の年俸へ倍率を掛けて最小値以上に丸めます（新規クラブ用）]
 # }
-func _register_team_work(work: CampaignState, source_choice: Dictionary, salary_ratio: float) -> Dictionary:
+func _register_team_work(work: CampaignState, source_choice: Dictionary, salary_ratio: float, potentials: Dictionary) -> Dictionary:
 	var team_choice: Dictionary = TransferPlayerIds.scope_choice(work.club_id, source_choice)
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
@@ -327,6 +327,10 @@ func _register_team_work(work: CampaignState, source_choice: Dictionary, salary_
 	var growth_result: Error = _growth.register_team(work, team_choice)
 	if growth_result != OK:
 		return _fail("選手のキャリアを登録できません: " + error_string(growth_result))
+	# 生成した潜在能力を、年俸・市場の記録・成長が同じ値を読むように先に入れます。
+	var potential_problem: String = _apply_potentials(work, potentials)
+	if not potential_problem.is_empty():
+		return _fail(potential_problem)
 	# 開始時点に在籍する選手は既存として、連携の慣れを登録します（登録済みの慣れは変えません）。
 	for item: Dictionary in entries:
 		var state_entry: Variant = work.player_campaign_states.get(item["id"] as String)
@@ -972,7 +976,7 @@ func _make_entry(work: CampaignState, record: Dictionary, starter: bool) -> Dict
 	var player_id: String = TransferPlayerIds.player_id_of(record)
 	var raw: Variant = record.get("raw")
 	var age: float = _growth.age_years_from_record(raw as Dictionary) if raw is Dictionary else 0.0
-	var career: PlayerCareerState = _growth.create_career(work.seed, player_id, age)
+	var career: PlayerCareerState = _career_of(work, player_id, age)
 	var season_record: Dictionary = {}
 	var state_entry: Variant = work.player_campaign_states.get(player_id)
 	if state_entry is Dictionary:
@@ -992,6 +996,61 @@ func _make_entry(work: CampaignState, record: Dictionary, starter: bool) -> Dict
 #   引数: [entry: 市場の記録]
 #   戻り値: [int: 提示の基準の年俸（1以上）]
 # }
+func renewal_ask(state: CampaignState, player_id: String) -> Dictionary:
+	var loaded: Dictionary = read_market(state)
+	if not (loaded["ok"] as bool):
+		return {"ok": false, "salary": 0, "calculated": 0, "cap": 0, "error": str(loaded["error"])}
+	var market: TransferMarketState = loaded["market"] as TransferMarketState
+	var contract: PlayerContract = market.contracts.get(player_id) as PlayerContract
+	if contract == null or contract.club_id != state.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT or contract.end_season != state.season:
+		return {"ok": false, "salary": 0, "calculated": 0, "cap": 0, "error": "今季末に切れる自クラブの契約ではありません: " + player_id}
+	var entry: Variant = market.records.get(player_id)
+	if not entry is Dictionary:
+		return {"ok": false, "salary": 0, "calculated": 0, "cap": 0, "error": "選手の記録がありません: " + player_id}
+	var calculated: int = _suggested(entry as Dictionary)
+	var cap: int = roundi(float(contract.salary) * (1.0 + _rules.renewal_raise_limit))
+	var salary: int = maxi(_rules.salary_minimum, mini(calculated, cap))
+	return {"ok": true, "salary": salary, "calculated": calculated, "cap": cap, "error": ""}
+
+
+# {
+#   責務: [_career_of: 選手のキャリアを、保存済みのものがあればそれを、無ければ生成して返します]
+#   処理: [1: 選手の状態にキャリアがあれば読む; 2: 読めればそれを返す; 3: 無ければ成長の窓口で作る]
+#   引数: [work: 作業中の状態; player_id: 選手のID; age: 年齢（年）]
+#   戻り値: [PlayerCareerState: キャリア]
+# }
+func _career_of(work: CampaignState, player_id: String, age: float) -> PlayerCareerState:
+	var state_entry: Variant = work.player_campaign_states.get(player_id)
+	if state_entry is Dictionary and (state_entry as Dictionary).has(PlayerCareerState.DICTIONARY_KEY):
+		var read: Dictionary = PlayerCareerState.from_dictionary(player_id, (state_entry as Dictionary)[PlayerCareerState.DICTIONARY_KEY])
+		if read["ok"] as bool:
+			return read["career"] as PlayerCareerState
+	return _growth.create_career(work.seed, player_id, age)
+
+
+# {
+#   責務: [_apply_potentials: 生成した潜在能力を、各選手のキャリアへ入れます]
+#   処理: [1: 選手IDを昇順に並べる; 2: キャリアを読み、潜在能力だけを生成値にして書き戻す; 3: 読めない時は理由を返す]
+#   引数: [work: 作業中の状態（書き換える）; potentials: 選手のIDから潜在能力の辞書]
+#   戻り値: [String: 失敗の理由（成功は空）]
+#   副作用: [work の選手のキャリアの潜在能力を書き換えます]
+# }
+func _apply_potentials(work: CampaignState, potentials: Dictionary) -> String:
+	var ids: Array = potentials.keys()
+	ids.sort()
+	for player_id: Variant in ids:
+		var entry: Variant = work.player_campaign_states.get(str(player_id))
+		if not entry is Dictionary or not (entry as Dictionary).has(PlayerCareerState.DICTIONARY_KEY):
+			return "選手の状態が見つかりません: " + str(player_id)
+		var read: Dictionary = PlayerCareerState.from_dictionary(str(player_id), (entry as Dictionary)[PlayerCareerState.DICTIONARY_KEY])
+		if not (read["ok"] as bool):
+			return "選手のキャリアを読めません: " + str(read["error"])
+		var career: PlayerCareerState = read["career"] as PlayerCareerState
+		career.potential = JsonValue.number(potentials[player_id], 0.0)
+		(entry as Dictionary)[PlayerCareerState.DICTIONARY_KEY] = career.to_dictionary()
+	return ""
+
+
 func _suggested(entry: Dictionary) -> int:
 	var overall: float = TransferRules._to_float(entry["overall"])
 	var potential: float = TransferRules._to_float(entry["potential"])

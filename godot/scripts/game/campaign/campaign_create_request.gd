@@ -6,6 +6,8 @@
 class_name CampaignCreateRequest
 extends RefCounted
 
+const IDEOGRAPHIC_SPACE: String = "\u3000"
+
 const NAME_MAX_LENGTH: int = 40
 const SHORT_NAME_MAX_LENGTH: int = 8
 
@@ -20,6 +22,19 @@ var seed: int = 0
 
 
 # {
+#   責務: [trim: 前後の空白（半角・改行・タブと全角の空白）を除きます]
+#   処理: [1: 通常の前後の空白を除く; 2: 全角の空白が前後に残らなくなるまで除く]
+#   引数: [text: 入力文字列]
+#   戻り値: [String: 前後の空白を除いた文字列]
+# }
+static func trim(text: String) -> String:
+	var result: String = text.strip_edges()
+	while result.begins_with(IDEOGRAPHIC_SPACE) or result.ends_with(IDEOGRAPHIC_SPACE):
+		result = result.trim_prefix(IDEOGRAPHIC_SPACE).trim_suffix(IDEOGRAPHIC_SPACE).strip_edges()
+	return result
+
+
+# {
 #   責務: [copy_normalized: 前後の空白を除いた独立した入力の複製を作ります]
 #   処理: [1: 文字列の項目の前後の空白を除く; 2: 色・テンプレート・種を写す]
 #   引数: []
@@ -27,10 +42,10 @@ var seed: int = 0
 # }
 func copy_normalized() -> CampaignCreateRequest:
 	var result: CampaignCreateRequest = CampaignCreateRequest.new()
-	result.manager_name = manager_name.strip_edges()
-	result.club_name = club_name.strip_edges()
-	result.club_short_name = club_short_name.strip_edges()
-	result.home_town = home_town.strip_edges()
+	result.manager_name = trim(manager_name)
+	result.club_name = trim(club_name)
+	result.club_short_name = trim(club_short_name)
+	result.home_town = trim(home_town)
 	result.primary_color = primary_color
 	result.secondary_color = secondary_color
 	result.campaign_template_id = campaign_template_id
@@ -67,7 +82,7 @@ func validate() -> Array[Dictionary]:
 #   副作用: [problems を書き換えます]
 # }
 static func _check_text(problems: Array[Dictionary], field: String, label: String, text: String, max_length: int) -> void:
-	var trimmed: String = text.strip_edges()
+	var trimmed: String = trim(text)
 	if trimmed.is_empty():
 		problems.append(_problem(field, label + "を入力してください"))
 		return

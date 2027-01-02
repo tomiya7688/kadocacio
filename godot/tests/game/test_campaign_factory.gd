@@ -10,6 +10,9 @@ const TEST_SEED: int = 170001
 const MEASURE_SEEDS: int = 24
 const STEP_LIMIT: int = 18000
 const SEASON: int = 1
+const RENEWAL_SEEDS: int = 12
+const RENEWAL_SEASONS: int = 3
+const CLI_PATH: String = "res://scripts/game/campaign/campaign_create_cli.gd"
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -44,6 +47,14 @@ func _run() -> void:
 	_check_bundled_unchanged()
 	_check_through(first)
 	_check_measure()
+	_check_potential_consistency()
+	_check_all_stats()
+	_check_full_width_names()
+	_check_listing_and_temp()
+	_check_stale_cleanup()
+	_check_cli()
+	_check_tier_and_bundled()
+	_check_renewal_three_seasons()
 	for line: String in _measure_lines:
 		print(line)
 	print(MARKER + " assertions=%d failures=%d" % [_assertions, _failures])
@@ -107,7 +118,7 @@ func _check_validation() -> void:
 			request.set(field, case_data["value"])
 		var result: CampaignCreateResult = CampaignFactory.new(_root).create(request)
 		_expect(not result.ok and not result.problems.is_empty(), "不正な入力は拒否される: " + field)
-	_expect(_entry_count(_root) == 0, "拒否された入力では保存先に何も作られない")
+	_expect(_entry_count(_root) == 0, "拒否された入力では保存先に何も作られない: " + str(_entry_names(_root)))
 
 
 # {
@@ -431,6 +442,22 @@ func _entry_count(folder: String) -> int:
 
 
 # {
+#   責務: [_entry_names: 保存先の直下の名前を並べます（試験の失敗の理由を出すため）]
+#   処理: [1: フォルダとファイルの名前を集める]
+#   引数: [folder: 保存先]
+#   戻り値: [PackedStringArray: 名前の一覧]
+# }
+func _entry_names(folder: String) -> PackedStringArray:
+	var names: PackedStringArray = []
+	var directory: DirAccess = DirAccess.open(folder)
+	if directory == null:
+		return names
+	names.append_array(directory.get_directories())
+	names.append_array(directory.get_files())
+	return names
+
+
+# {
 #   責務: [_read_json: JSON のファイルを辞書として読みます（失敗時は空）]
 #   処理: [1: 文字列を読む; 2: 解析して辞書なら返す]
 #   引数: [path: ファイルの絶対パス]
@@ -468,6 +495,278 @@ func _mean_of(values: Array[float]) -> float:
 	for value: float in values:
 		total += value
 	return total / float(values.size())
+
+
+# {
+#   責務: [_check_potential_consistency: 生成した選手の潜在能力が、市場の記録とキャリアで同じ値であることを確かめます]
+#   処理: [1: 作成して状態を読む; 2: クラブの契約の選手ごとに市場の記録の潜在能力とキャリアの潜在能力を比べる; 3: 選手の数が18人であることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_potential_consistency() -> void:
+	var folder: String = _root.path_join("consistency")
+	var created: CampaignCreateResult = CampaignFactory.new(folder).create(_request(TEST_SEED + 5))
+	_expect(created.ok, "一貫性の試験用に作成できる: " + created.error)
+	if not created.ok:
+		return
+	var loaded: Dictionary = CampaignSaveStore.new(folder).load(created.campaign_id)
+	_expect(loaded["ok"] as bool, "一貫性の試験: 作成した状態を読める")
+	if not (loaded["ok"] as bool):
+		return
+	var state: CampaignState = loaded["state"] as CampaignState
+	var transfer: TransferService = CampaignFactory.services_for(CampaignFactory.load_env())["transfer"] as TransferService
+	var market: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+	var checked: int = 0
+	var mismatched: int = 0
+	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		if contract.club_id != state.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT:
+			continue
+		var record: Dictionary = market.records.get(player_id, {}) as Dictionary
+		var entry: Dictionary = state.player_campaign_states.get(player_id, {}) as Dictionary
+		var parsed: Dictionary = PlayerCareerState.from_dictionary(player_id, entry.get("career", entry))
+		if not (parsed["ok"] as bool) or record.is_empty():
+			mismatched += 1
+			continue
+		var career: PlayerCareerState = parsed["career"] as PlayerCareerState
+		var record_potential: float = JsonValue.number((record.get("potential", -1.0)), -1.0)
+		checked += 1
+		if absf(record_potential - career.potential) > 0.000001:
+			mismatched += 1
+	_expect(checked == 18, "クラブの選手18人の潜在能力を比べられる: " + str(checked))
+	_expect(mismatched == 0, "市場の記録とキャリアの潜在能力は生成と同じ値（不一致 %d）" % mismatched)
+
+
+# {
+#   責務: [_check_all_stats: 生成した選手が能力の全項目（57）を持ち、既定の0のままの項目が無いことを確かめます]
+#   処理: [1: 生成の係数と名前を読む; 2: 20通りの種で選手を作る; 3: 全項目の有無と0の数を数える; 4: 守備・連携の項目が含まれることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_all_stats() -> void:
+	var env: Dictionary = CampaignFactory.load_env()
+	var template: Dictionary = (env["templates"] as CampaignTemplateCatalog).template("local_start")
+	var rules: TransferRules = env["transfer"] as TransferRules
+	var keys: Array = TeamContract.values()["stat_keys"] as Array
+	for required: String in ["ZoneMarking", "ManMarking", "Support", "Triangle", "GoalPoaching", "RunIntoSpace", "Mental"]:
+		_expect(keys.has(required), "能力の項目に " + required + " がある")
+	var missing: int = 0
+	var zeros: int = 0
+	var values_total: int = 0
+	var players_total: int = 0
+	for index: int in 20:
+		var roster: GeneratedRoster = PlayerGenerator.generate_roster(template, env["names"] as NamePoolCatalog, TEST_SEED + 100 + index, rules.overall_max * 0.8, rules.overall_max)
+		_expect(roster.is_ok(), "能力の試験用の選手を作れる: " + roster.error)
+		for player: Dictionary in roster.players:
+			var stats: Dictionary = player["stats"] as Dictionary
+			players_total += 1
+			for key: Variant in keys:
+				values_total += 1
+				if not stats.has(key):
+					missing += 1
+				elif JsonValue.number(stats[key], 0.0) == 0.0:
+					zeros += 1
+	_expect(missing == 0, "全選手が能力の全項目を持つ（欠け %d）" % missing)
+	_measure_lines.append("MEASURE stats players=%d keys=%d zero_values=%d of %d" % [players_total, keys.size(), zeros, values_total])
+	_expect(zeros * 100 <= values_total, "0のままの能力は1パーセント以下（%d件）" % zeros)
+
+
+# {
+#   責務: [_check_full_width_names: 全角の空白だけの名前を空として拒否し、前後の全角の空白は除いて受け入れることを確かめます]
+#   処理: [1: 全角の空白だけの監督名で検査する; 2: 監督名の問題が出ることを確かめる; 3: 前後に全角の空白がある名前は問題にならないことを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_full_width_names() -> void:
+	var request: CampaignCreateRequest = _request(TEST_SEED)
+	request.manager_name = "\u3000\u3000"
+	var blank_problems: Array[Dictionary] = request.validate()
+	_expect(_has_field(blank_problems, "manager_name"), "全角の空白だけの監督名は拒否される")
+	request.manager_name = "\u3000山田 太郎\u3000"
+	_expect(not _has_field(request.validate(), "manager_name"), "前後の全角の空白は除いて受け入れる")
+
+
+# {
+#   責務: [_has_field: 問題の一覧に指定の欄の問題があるかを返します]
+#   処理: [1: 一覧を順に見る; 2: 欄の名前が一致する問題があれば真]
+#   引数: [problems: 問題の一覧; field: 欄の名前]
+#   戻り値: [bool: 一致する問題があれば真]
+# }
+func _has_field(problems: Array[Dictionary], field: String) -> bool:
+	for problem: Dictionary in problems:
+		if str(problem.get("field", "")) == field:
+			return true
+	return false
+
+
+# {
+#   責務: [_check_listing_and_temp: キャンペーンの一覧が一時フォルダと印の無いフォルダを数えないことを確かめます]
+#   処理: [1: 作成して一時フォルダと印の無いフォルダを置く; 2: 一覧が作成したIDだけになることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_listing_and_temp() -> void:
+	var folder: String = _root.path_join("listing")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var created: CampaignCreateResult = CampaignFactory.new(folder).create(_request(TEST_SEED + 9))
+	_expect(created.ok, "一覧の試験用に作成できる: " + created.error)
+	DirAccess.make_dir_recursive_absolute(folder.path_join(CampaignPackageWriter.STAGING_DIR_NAME).path_join("creating-aaa"))
+	DirAccess.make_dir_recursive_absolute(folder.path_join("junk-folder"))
+	var ids: Array[String] = CampaignSaveStore.new(folder).list_campaign_ids()
+	_expect(created.ok and ids == [created.campaign_id], "一覧は一時フォルダと印の無いフォルダを数えない: " + str(ids))
+
+
+# {
+#   責務: [_check_stale_cleanup: 24時間より古い自分の一時フォルダだけを消し、新しいものは残すことを確かめます]
+#   処理: [1: 古い印と新しい印の一時フォルダを作る; 2: 掃除を行う; 3: 古いものだけ消えたことを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_stale_cleanup() -> void:
+	var staging: String = _root.path_join("stale").path_join(CampaignPackageWriter.STAGING_DIR_NAME)
+	var now: int = 2000000000
+	var old_dir: String = staging.path_join(CampaignPackageWriter.STAGING_PREFIX + "old01")
+	var new_dir: String = staging.path_join(CampaignPackageWriter.STAGING_PREFIX + "new01")
+	for item: Array in [[old_dir, now - 90000], [new_dir, now - 60]]:
+		DirAccess.make_dir_recursive_absolute(item[0] as String)
+		var marker: FileAccess = FileAccess.open((item[0] as String).path_join(CampaignPackageWriter.MARKER_NAME), FileAccess.WRITE)
+		marker.store_string(JSON.stringify({"created_unix": item[1]}))
+		marker.close()
+	var removed: int = CampaignPackageWriter.remove_stale(staging, now)
+	_expect(removed == 1, "古い一時フォルダを1つ消す: " + str(removed))
+	_expect(not DirAccess.dir_exists_absolute(old_dir), "24時間を超えた一時フォルダは消える")
+	_expect(DirAccess.dir_exists_absolute(new_dir), "新しい一時フォルダは残る")
+
+
+# {
+#   責務: [_check_cli: 画面なしの入口が作成し、引数の誤りを終了コード2で返すことを確かめます]
+#   処理: [1: 正しい引数で実行し終了コード0とJSONのIDを確かめる; 2: 引数が足りない時に2を返すことを確かめる; 3: 色の形が違う時に2を返すことを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_cli() -> void:
+	var cli: GDScript = load(CLI_PATH) as GDScript
+	var folder: String = _root.path_join("cli")
+	var args: PackedStringArray = ["--manager", "試験 太郎", "--club", "テストFC", "--short", "テスト", "--town", "試験町", "--primary", "#1F4E96", "--secondary", "#E6E6E6", "--seed", "424242", "--saves-dir", folder]
+	var outcome: Dictionary = cli.call("run", args) as Dictionary
+	_expect(JsonValue.integer(outcome["exit"]) == 0, "CLIは正しい引数で終了コード0: " + str(outcome["text"]))
+	var parsed: Variant = JSON.parse_string(str(outcome["text"]))
+	var parsed_dict: Dictionary = parsed as Dictionary if parsed is Dictionary else {}
+	_expect((parsed_dict.get("ok", false) as bool) and not str(parsed_dict.get("campaign_id", "")).is_empty(), "CLIの出力はIDを含む1行のJSON")
+	var missing: Dictionary = cli.call("run", PackedStringArray(["--manager", "x"])) as Dictionary
+	_expect(JsonValue.integer(missing["exit"]) == 2, "引数が足りない時は終了コード2")
+	args[args.find("#1F4E96")] = "red"
+	var bad_color: Dictionary = cli.call("run", args) as Dictionary
+	_expect(JsonValue.integer(bad_color["exit"]) == 2, "色の形が違う時は終了コード2")
+
+
+# {
+#   責務: [_check_tier_and_bundled: 階層のクラブ数の検査と、工場が同梱のチームだけを使うことを確かめます]
+#   処理: [1: 全クラブを一つの存在しない大会へ入れて最初の季を作ろうとし、失敗することを確かめる; 2: 工場の配布元が同梱のチームフォルダだけであることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_tier_and_bundled() -> void:
+	var env: Dictionary = CampaignFactory.load_env()
+	var season: SeasonAdvanceService = CampaignFactory.services_for(env)["season"] as SeasonAdvanceService
+	var pool: Dictionary = CampaignFactory.new(_root).call("_pool_choices") as Dictionary
+	var choices: Array = []
+	var memberships: Dictionary = {}
+	for key: Variant in (pool["choices"] as Dictionary):
+		var choice: Dictionary = (pool["choices"] as Dictionary)[key] as Dictionary
+		choices.append(choice)
+		memberships[str(choice["id"])] = "no-such-league"
+	var placed: Dictionary = season.begin_league_placed(TEST_SEED, SEASON, choices, memberships)
+	_expect(not (placed["ok"] as bool), "設定にない大会への所属は最初の季の作成で拒否される")
+	var roots: PackedStringArray = CampaignFactory._bundled_roots()
+	_expect(roots.size() == 1 and roots[0].begins_with(MigrationPaths.data_root()), "工場の配布元は同梱のチームフォルダだけ")
+
+
+# {
+#   責務: [_check_renewal_three_seasons: 新しいクラブが3季続いた時の年俸の合計と予算の比を、更改の全件と無更改の場合で求め、更改の上限を守ることを確かめます]
+#   処理: [1: 種ごとに全件更改と無更改の二通りで作る; 2: 季の終わりの処理（更改・締め）を3季行い、季ごとの年俸の合計を予算で割る; 3: 更改の希望額が上限を超えないことと、作成できた数を確かめる; 4: 季ごとの最小・平均・最大を表示する]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+#   補足: [試合は行わず、季の終わりの移籍の処理だけを回します。能力の成績は作成時の値のままです]
+# }
+func _check_renewal_three_seasons() -> void:
+	var env: Dictionary = CampaignFactory.load_env()
+	var transfer: TransferService = CampaignFactory.services_for(env)["transfer"] as TransferService
+	var ratios_by_mode: Dictionary = {"all_renew": [], "no_renew": []}
+	var failed: int = 0
+	var violations: int = 0
+	for index: int in RENEWAL_SEEDS:
+		var seed_value: int = TEST_SEED + 2000 + index * 104729
+		for mode: String in ["all_renew", "no_renew"]:
+			var run: Dictionary = _renewal_run(transfer, seed_value, mode == "all_renew", _root.path_join("renewal_" + mode))
+			if not (run["ok"] as bool):
+				failed += 1
+				continue
+			violations += JsonValue.integer(run["violations"])
+			(ratios_by_mode[mode] as Array).append(run["ratios"])
+	_expect(failed == 0, "更改の試験の作成と季の処理が全件で通る: 失敗 %d" % failed)
+	_expect(violations == 0, "更改の希望額は上限を超えない（超過 %d）" % violations)
+	for mode: String in ["all_renew", "no_renew"]:
+		var runs: Array = ratios_by_mode[mode] as Array
+		_expect(runs.size() >= 10, "10種以上で測れる（%s: %d）" % [mode, runs.size()])
+		for season_index: int in RENEWAL_SEASONS:
+			var column: Array[float] = []
+			for run: Variant in runs:
+				column.append(JsonValue.number((run as Array)[season_index], 0.0))
+			_measure_lines.append("MEASURE renewal %s season%d salary/budget min=%.3f mean=%.3f max=%.3f n=%d" % [mode, season_index + 1, _min_of(column), _mean_of(column), _max_of(column), column.size()])
+
+
+# {
+#   責務: [_renewal_run: 一つの種で作ったクラブを3季の季の終わりの処理にかけ、季ごとの年俸の合計と予算の比を返します]
+#   処理: [1: 作成して状態を読む; 2: 季ごとに季の開始・契約の一覧・更改（全件の時だけ）・締めを行う; 3: 更改の希望額と上限を比べる; 4: 締めの後の年俸の合計を予算で割る]
+#   引数: [transfer: 移籍の業務; seed_value: 種; renew_all: 全件を更改するなら真; folder: 保存先]
+#   戻り値: [Dictionary: ok・ratios（季ごとの比の配列）・violations（上限超過の数）]
+#   副作用: [保存先に作成した試験用のクラブを作ります]
+# }
+func _renewal_run(transfer: TransferService, seed_value: int, renew_all: bool, folder: String) -> Dictionary:
+	var created: CampaignCreateResult = CampaignFactory.new(folder).create(_request(seed_value))
+	if not created.ok:
+		return {"ok": false, "ratios": [], "violations": 0}
+	var budget: float = JsonValue.number(created.report["annual_budget"], 0.0)
+	var loaded: Dictionary = CampaignSaveStore.new(folder).load(created.campaign_id)
+	if not (loaded["ok"] as bool):
+		return {"ok": false, "ratios": [], "violations": 0}
+	var state: CampaignState = loaded["state"] as CampaignState
+	var ratios: Array[float] = []
+	var violations: int = 0
+	for season_index: int in RENEWAL_SEASONS:
+		if not (transfer.begin_season_end(state)["ok"] as bool):
+			return {"ok": false, "ratios": [], "violations": violations}
+		if renew_all:
+			for player_id: String in transfer.list_season_end_contracts(state):
+				var ask: Dictionary = transfer.renewal_ask(state, player_id)
+				if not (ask["ok"] as bool):
+					return {"ok": false, "ratios": [], "violations": violations}
+				var salary: int = JsonValue.integer(ask["salary"])
+				if salary > JsonValue.integer(ask["cap"]):
+					violations += 1
+				transfer.renew_contract(state, player_id, salary)
+		if not (transfer.close_season(state, {"season": state.season, "final_rank": 9})["ok"] as bool):
+			return {"ok": false, "ratios": [], "violations": violations}
+		ratios.append(_club_bill(transfer, state) / maxf(budget, 1.0))
+		state.season += 1
+	return {"ok": true, "ratios": ratios, "violations": violations}
+
+
+# {
+#   責務: [_club_bill: クラブの契約（移籍の自由契約を除く）の年俸の合計を返します]
+#   処理: [1: 市場の契約を順に見る; 2: クラブのものでフリーエージェントでないものの年俸を足す]
+#   引数: [transfer: 移籍の業務; state: キャンペーンの状態]
+#   戻り値: [float: 年俸の合計]
+# }
+func _club_bill(transfer: TransferService, state: CampaignState) -> float:
+	var market: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+	var total: float = 0.0
+	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		if contract.club_id == state.club_id and contract.status != PlayerContract.STATUS_FREE_AGENT:
+			total += float(contract.salary)
+	return total
 
 
 # {

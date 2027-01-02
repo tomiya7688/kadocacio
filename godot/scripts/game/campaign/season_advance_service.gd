@@ -50,7 +50,7 @@ func begin_league(campaign_seed: int, season: int, team_choices: Array) -> Dicti
 
 # {
 #   責務: [begin_league_placed: 所属を呼び出し側が決めた最初の季のリーグ状態を作ります（新規クラブの配置など、チームIDの順と違う所属に使います）]
-#   処理: [1: チームIDの重複を確かめ、選択データを辞書にする; 2: 所属の検証（大会ごとの数・二重所属）は日程の作成で行う; 3: 最初の季は順位表が無いので、所属から参加資格を求める; 4: 次の季の日程を作る; 5: リーグ状態を組み立てる]
+#   処理: [1: チームIDの重複を確かめ、選択データを辞書にする; 2: 所属の検証（大会ごとのクラブ数・設定にない大会・所属の欠け）を行う; 3: 最初の季は順位表が無いので、所属から参加資格を求める; 4: 次の季の日程を作る; 5: リーグ状態を組み立てる]
 #   引数: [campaign_seed: キャンペーンの種; season: 最初の季（1以上）; team_choices: チームの選択データの一覧（id と name を持つ）; memberships: チームIDから大会IDへの所属（チームの一覧と同じ集合であること）]
 #   戻り値: [Dictionary: {ok, league（新しいリーグ状態。失敗時は null）, error}]
 #   副作用: [無し（新しいリーグ状態を返すだけです）]
@@ -71,6 +71,17 @@ func begin_league_placed(campaign_seed: int, season: int, team_choices: Array, m
 	for team_id: String in team_ids:
 		if not memberships.has(team_id):
 			return _fail("所属のないチームがあります: " + team_id)
+	# 階層ごとのクラブ数が大会の設定と一致するかを確かめます（数が違うと日程と昇降格が崩れるため）。
+	var counts: Dictionary = {}
+	for team_id: String in team_ids:
+		var league_id: String = str(memberships[team_id])
+		counts[league_id] = JsonValue.integer(counts.get(league_id, 0)) + 1
+	for definition: Dictionary in _rules.leagues:
+		var league_id: String = str(definition["id"])
+		if JsonValue.integer(counts.get(league_id, 0)) != JsonValue.integer(definition["teams"]):
+			return _fail("大会のクラブ数が設定と一致しません: " + league_id)
+	if counts.size() != _rules.leagues.size():
+		return _fail("設定にない大会の所属があります")
 	var standings: Dictionary = _sorted_standings(memberships, choices_by_id)
 	var cups: Dictionary = _cup_teams(standings, {"tier_by_competition": _tiers(), "previous_winners": {}})
 	if not (cups["ok"] as bool):

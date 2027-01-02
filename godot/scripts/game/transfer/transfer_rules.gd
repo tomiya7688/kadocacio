@@ -27,6 +27,8 @@ var deadline_week: int = 30
 var resolve_min_weeks: int = 1
 var resolve_max_weeks: int = 3
 var free_agent_min_ratio: float = 1.0
+# 更改の希望額の上限（今の年俸に対する上げ幅の比。0.25 なら 1.25 倍まで）
+var renewal_raise_limit: float = 0.25
 var acceptance_base: float = 0.35
 var acceptance_salary_ratio_weight: float = 0.3
 var acceptance_club_scale_weight: float = 0.1
@@ -170,7 +172,7 @@ func _read_negotiation(section: Dictionary) -> String:
 	var ints: Dictionary = _read_ints(section, ["resolve_min_weeks", "resolve_max_weeks"])
 	if ints.has("error"):
 		return "negotiation: " + str(ints["error"])
-	var reals: Dictionary = _read_reals(section, ["free_agent_min_ratio"])
+	var reals: Dictionary = _read_reals(section, ["free_agent_min_ratio", "renewal_raise_limit"])
 	if reals.has("error"):
 		return "negotiation: " + str(reals["error"])
 	var acceptance: Variant = section.get("acceptance")
@@ -183,11 +185,14 @@ func _read_negotiation(section: Dictionary) -> String:
 		return "negotiation: 返答の週数の範囲が不正です"
 	if (reals["free_agent_min_ratio"] as float) <= 0.0:
 		return "negotiation: 自由契約の比が不正です"
+	if (reals["renewal_raise_limit"] as float) < 0.0 or (reals["renewal_raise_limit"] as float) > 1.0:
+		return "negotiation: 更改の上限率は0以上1以下です"
 	if (chances["min"] as float) < 0.0 or (chances["max"] as float) > 1.0 or (chances["min"] as float) > (chances["max"] as float):
 		return "acceptance: 受諾率の範囲が不正です"
 	resolve_min_weeks = ints["resolve_min_weeks"] as int
 	resolve_max_weeks = ints["resolve_max_weeks"] as int
 	free_agent_min_ratio = reals["free_agent_min_ratio"] as float
+	renewal_raise_limit = reals["renewal_raise_limit"] as float
 	acceptance_base = chances["base"] as float
 	acceptance_salary_ratio_weight = chances["salary_ratio_weight"] as float
 	acceptance_club_scale_weight = chances["club_scale_weight"] as float

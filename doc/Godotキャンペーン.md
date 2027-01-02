@@ -933,65 +933,82 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 ### 要約
 
 - 目的: 利用者が監督名・クラブ名・略称・ホームタウン・色を入力すると、最下位の階層に入る新規クラブと、その初期の弱小スカッド（18人・GK2人・先発11人）を作り、最初の季のリーグとキャンペーンの状態を一度に保存する。
-- 状態: 実装済み（作成の口・生成・保存・画面の入力と確認。画面はメニューから開きません。作成の後の行き先は #171 で決めるため、この画面には出しません）。
-- 作成の口: `CampaignFactory.create(request)`。画面（`NewCampaignView`）と試験は同じ口を通します。
+- 状態: 実装済み。作成の口は画面（`NewCampaignView`）と画面を使わない CLI（`campaign_create_cli.gd`）と試験で同じ `CampaignFactory.create` を通す。画面はメニューから開かない（`NewCampaignView.open` だけを用意）。作成の後の行き先は #171 で決めるため、画面には出さない。
 - 親ページ: [設計書の目次](../docs/README.md)。直前の節: 昇降格（#167）。
 
 ### 流れ（CampaignFactory.create の順番）
 
-1. 入力を検査する（`CampaignCreateRequest.validate`）。問題があれば保存せず、欄ごとの問題を返す。
+1. 入力を検査する（`CampaignCreateRequest.copy_normalized` で前後の空白を除いてから `validate`）。問題があれば保存せず、欄ごとの問題を返す。
 2. 雛形・名前の候補・係数を読む（`CampaignFactory.load_env`）。どれか一つでも読めなければ止まる。
 3. キャンペーンのIDを作る（入力と種の SHA-256 から `camp-` と16進16桁）。保存先に同じフォルダがあれば、番号を進めて別のIDにする。既存のキャンペーンは上書きしない。
-4. 配布版のチームから、最下位の階層に入れ替えるクラブを決める（`CampaignLeaguePlacement.plan`。下の規則）。
+4. 配布チームを読む。読む場所は同梱の `data/teams` だけ（利用者が `user_data/teams` に追加したチームは使わないので、結果は利用者の追加に左右されない）。最下位の階層に入れ替えるクラブを決める（`CampaignLeaguePlacement.plan`。下の規則）。
 5. 基準の強さ（最下位の階層の配布クラブの選手の総合値の平均）を求め、選手を生成する（`PlayerGenerator.generate_roster`）。
 6. チームデータを既存の形式で組み立て（`CampaignTeamBuilder.build`）、既存の検査（`TeamJsonRepository.load_payload`）を通す。通らなければ保存しない。
-7. 最初の季のリーグを作る（`SeasonAdvanceService.begin_league_placed`。所属は手順4の決まり）。
-8. キャンペーンの状態を作り（`CampaignService.create_campaign`）、経営（支持率・規模・予算）を雛形の値にし、選手の登録をする（`TransferService.register_team_contracts` に雛形の `starting_salary_ratio` を渡す）。
-9. 選手の潜在能力を生成値にそろえる（下の「潜在能力」）。
-10. フォルダ一式を一時フォルダに書き、読み直して検査し、最後に名前を変えて置く（`CampaignPackageWriter.write`）。どこかで失敗したら一時フォルダを消し、保存先には何も残さない。
+7. 最初の季のリーグを作る（`SeasonAdvanceService.begin_league_placed`。所属は手順4の決まり。階層ごとのクラブ数が大会の設定と違えば失敗する）。
+8. キャンペーンの状態を作り（`CampaignService.create_campaign`）、経営（支持率・規模・予算）を雛形の値にし、選手を登録する（`TransferService.register_team_contracts`。潜在能力と年俸の比率 `starting_salary_ratio` を渡す）。
+9. 保存のための一時フォルダに書き、読み直して検査し、最後に名前を変えて置く（`CampaignPackageWriter.write`）。どこかで失敗したら一時フォルダを消し、保存先には何も残さない。
 
 ### 弱さの基準（下位の階層の中で弱い）
 
 - 基準は、最下位の階層にいる配布クラブの選手の総合値の平均（`TransferPricing.overall_of` の平均）。
 - 生成するクラブの総合値は、基準に `min_ratio`〜`max_ratio`（0.70〜0.90）を掛けた目標になるよう、選手ごとの能力の平均を決める。
-- 24種の種での実測（`local_start`）: 総合値÷基準 は 最小 0.781・平均 0.799・最大 0.829。全ての種で1.0未満。
+- 24種の種での実測（`local_start`、試験 `MEASURE ratio`）: 総合値÷基準 は 最小 0.781・平均 0.799・最大 0.829。全ての種で1.0未満。
+
+### 能力の項目（全項目を生成）
+
+- 能力は契約の全項目（`TeamContract` の `stat_keys` の57項目。ZoneMarking・ManMarking・Support・Triangle・GoalPoaching・RunIntoSpace・Mental を含む）を生成する。以前は項目の群の対応で一部を外していたため、既定の値のままになる項目があった（置き換え）。
+- 実測（20通りの種・360人・57項目）: 0 のままの値は 20520 件中 0 件。全選手が全項目を持つ（試験 `MEASURE stats`）。
+
+### 潜在能力（生成値を登録より前に使う）
+
+- 選手の潜在能力は生成値（雛形の `potential` の範囲）を、登録の前に決める。登録の時に `CampaignFactory._potentials_of` の辞書（チームID/選手ID → 潜在能力）を `register_team_contracts` に渡し、キャリア・市場の記録・年俸の計算が同じ値を使う。
+- 試験: クラブの18人について、市場の記録の潜在能力とキャリアの潜在能力が全て一致する（`_check_potential_consistency`）。
+- 以前は登録の後に上書きしていたため、記録と年俸の計算が既定の式の値を使っていた（置き換え）。
 
 ### 初期の予算（行き詰まりが無いこと）
 
 - 年間予算は `ClubEconomyService.budget_for(規模1, 支持率35)` = 955。
-- 登録する年俸の合計は、雛形の `starting_salary_ratio`（0.4）を標準の年俸に掛けたもの。24種での実測: 年俸の合計÷予算 は 最小 0.580・平均 0.655・最大 0.719。全ての種で予算の内。
-- 人数は18人（GK2・先発11）で、チームデータの検査と先発の形（`TeamJsonRepository`）を通る。
+- 登録する年俸の合計は、雛形の `starting_salary_ratio`（0.4）を標準の年俸に掛けたもの。24種での実測: 年俸の合計÷予算 は 最小 0.624・平均 0.693・最大 0.739。全ての種で予算の内。
 - 比率 0.4 は、標準の年俸（1人あたり約55〜110）では18人が予算（955）を超えるため、雛形で下げた値です（Issueの「予算が足りて行き詰まらない」を満たすための置き換え）。
+
+### 更改の希望額（2季目以降）
+
+- 更改の希望額は `min(計算された適正額, 現在の年俸 × (1 + renewal_raise_limit))`。`renewal_raise_limit` は `data/game/transfer_rules.json` の 0.25（0〜1の範囲で読込時に検査）。下限は `salary_minimum`。
+- 他のクラブの獲得額は変えない（この上限は更改の希望額だけ）。緊急の更改（締めで先発・GKが足りない時）は最低額のまま。
+- 試験（`TransferService.renewal_ask`）: 希望額が上限を超えない。
+- 3季の実測（12種・試合は行わず季の終わりの移籍の処理だけを回す。年俸の合計÷予算。季ごとの最小・平均・最大）:
+  - 全件を更改: 1季目 0.847・0.880・0.913、2季目 0.434・0.578・0.731、3季目 0.543・0.724・0.914。全て1.0未満で、予算を大きく超えないため、上限の候補の変更は不要。2季目が低いのは契約の満了の時期による。
+  - 無更改: 季ごとに 0.007（緊急の更改の最低額だけが残る）。既存の締めの規則どおりで、行き詰まりの対策は範囲外（別の作業で決める）。
 
 ### 最下位の階層への入れ替え規則（クラブの数を保つ）
 
 - 配布版の全チームのIDを昇順に並べ、先頭から大会の合計（18）を取り、大会の順（1部・2部・3部）に所属を割り当てる（既存の割り当てと同じ）。
 - 最下位の階層（3部）の中で、IDが最も大きいクラブを入れ替えの相手にし、キャンペーンから外す（配布版のデータは変えない）。
 - 新規クラブを最下位の階層へ入れる。これでクラブの数は18のまま。
+- 階層ごとのクラブ数が大会の設定と違う時、`begin_league_placed` は失敗する（設定にない大会への所属も拒否する）。
 - 外したクラブは、このキャンペーンの中にだけ存在しない。別のキャンペーンでは配布版から読み直すので影響しない。
 
 ### 乱数の流れ
 
 - 選手ごとに別の流れを使う（`CampaignRandomStream.create(種, 0, 0, "campaign/generate/player/<番号>/<用途>")`。用途は attributes・potential・age・name）。選手を1人増やしても、他の選手の結果は変わらない。
 - 同じ入力と種なら、同じ文書になる（試験で二回作って `players.json` の文字列を比べる）。種を変えると能力が変わる（試験）。
-- 時刻やOSの乱数は使わない。画面で種を指定しない時は、作成の時に1回だけ決めて `campaign.json` に保存する（再現のため）。
+- 時刻やOSの乱数は使わない。画面で種を決めるのは確認の時の1回だけで、作成の時は確認で決めた種をそのまま使う（作り直しは「別の選手で作り直す」の操作だけ）。
 - 辞書の並び順に依存しないよう、IDと名前の並びはソートして使う。
-
-### 潜在能力（#161からの置き換え）
-
-- 既存の `PlayerGrowthService.create_career` の潜在能力（ハッシュから決まる値）は、生成した値（雛形の `potential` の範囲 0.25〜0.95）で上書きする。
-- 移籍の年俸の計算は、登録の時点の潜在能力（既存の値）で行う。上書きは登録の後なので、年俸は既存の式の値から `starting_salary_ratio` を掛けたもの。
 
 ### 保存の単位
 
 - 保存先は既存の設計どおり `user_data/saves/campaigns/<campaign_id>/`（`CampaignSaveStore.default_saves_dir`）。Issueの `user://saves` は、既存のキャンペーンの置き場に合わせて置き換えた。
 - 中身: `campaign.json`（既存の保存）・`club.json`（入力の値・配置・報告・チームデータ）・`players.json`（選手の要約）・`competition.json`（既存のリーグの保存形式）・`replay/`（空）。
-- 一時フォルダ `.creating/<campaign_id>/` に全部書き、読み直しの検査を通してから、名前を変えて一度に置く。失敗時は一時フォルダを消す（`CampaignPackageWriter`）。
+- 一時フォルダは作成ごとに名前を変える（`.creating/creating-<一意の値>/`）。その中に `claim.json`（作成の時刻）の印を書き、キャンペーン（`<campaign_id>/`）を保存の仕組み（`CampaignSaveStore`）で書いて読み直しの検査を通してから、一時フォルダの中の名前を `campaign_id` に変えて一度に置く。失敗時は一時フォルダを消す。
+- 作成の前に、自分の印の一時フォルダで作成から24時間を超えたものだけを消す（`CampaignPackageWriter.remove_stale`）。他の名前のフォルダには触らない。
+- キャンペーンの一覧（`CampaignSaveStore.list_campaign_ids`）は、名前が「.」で始まるフォルダと `campaign.json` の無いフォルダを数えない。
 - 同じIDのフォルダが既にあれば拒否する（上書きしない）。
+- 隠しフォルダも含めて消すため、`CampaignPackageWriter._remove_tree` は隠しの項目も列挙する（以前は隠しフォルダが残っていた。修正）。
 
 ### 入力の検査
 
 - 監督名・クラブ名・ホームタウン: 前後の空白を除いて 1〜40 文字。制御文字（C0・DEL・C1・ゼロ幅など）は不可。
+- 前後の空白は半角・改行・タブと全角の空白（U+3000）を除く（`CampaignCreateRequest.trim`）。全角の空白だけの名前は空として拒否する。
 - 略称: 前後の空白を除いて 1〜8 文字。同じ制御文字の検査。
 - 色: `#RRGGBB` の形。不透明（アルファ1）。
 - 問題の文言は欄の名前つきの日本語で、画面の確認の欄に出す（`NewCampaignSession.problems`）。
@@ -999,29 +1016,46 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 ### 画面
 
-- `NewCampaignView`（`scenes/app/new_campaign.tscn`）: 入力→確認する→作成する→戻る。Enterで確認、Escで戻る。
-- 入力欄は縦の細い欄を並べ、スクロールで収める。確認・作成・戻ると文言は下の固定の欄に置くので、小さい画面でも切れない（1280x720 で撮影して確認）。
+- `NewCampaignView`（`scenes/app/new_campaign.tscn`）は二段階。入力の段階: 左に4つの文字欄と2つの色（`ColorPickerButton`）、右に色の見本（メインとサブの帯）。確認の段階: 左に入力の内容と種、右に選手の一覧（名前・ポジション・年齢・総合）。
+- 下部の固定の欄に操作を置く。入力の段階は「確認する」「戻る」。確認の段階は「入力に戻る」「別の選手で作り直す」「作成する」「戻る」。「作成する」は確認の後だけ表示する。
+- 初期フォーカスは監督名。Enterで確認、Escは確認の段階なら入力へ戻り、入力の段階なら戻る要求を出す（Escは入力欄に先に取られないよう `_input` で受ける）。Tabで欄とボタンを移れる。
+- 作成の途中は「作成しています」を出し、ボタンを押せなくする（二重押しを防ぐ）。失敗したら理由と問題を出し、押し直せる（確認は保つ）。
+- スクロールを使わない。1280x720 で2列に収まることを撮影で確認（`new_campaign_1.png` が入力、`new_campaign_2.png` が確認）。
 - メニューからは開かない。`NewCampaignView.open(host, saves_dir)` だけを用意する。作成の後の行き先（#171）は画面に出さない。
+
+### 画面を使わない入口（CLI）
+
+- `godot --headless --path godot --script res://scripts/game/campaign/campaign_create_cli.gd -- --manager 名 --club 名 --short 略称 --town 町 --primary #RRGGBB --secondary #RRGGBB --seed 整数 [--saves-dir 保存先] [--template ID]`。
+- 既存の evaluator の CLI と同じ起動の形（`extends SceneTree`、`--` の後が引数）。結果は1行のJSONで表示する。
+- 終了コード: 0 は作成できた。1 は工場が失敗した（入力の問題を含む）。2 は引数の誤り。
+- 画面との違い: CLI は `--seed` を必ず指定する（画面は確認の時に種を決め、作り直しができる）。CLI は確認の段階を持たず、作り直しの操作もない。保存先は既定の `user_data/saves/campaigns`（`--saves-dir` で変更）。
 
 ### 追加・変更したAPI
 
-- `SeasonAdvanceService.begin_league_placed(seed, season, team_choices, memberships)`: 所属を外から渡して最初の季を作る。`begin_league` の動きは変えない。
-- `TransferService.register_team_contracts(state, choice, salary_ratio = 1.0)`: 年俸に掛ける比率を渡せるようにした（既定の1.0は従来どおり）。
+- `SeasonAdvanceService.begin_league_placed(seed, season, team_choices, memberships)`: 所属を外から渡して最初の季を作る。階層ごとのクラブ数を検査する。`begin_league` の動きは変えない。
+- `TransferService.register_team_contracts(state, choice, salary_ratio = 1.0, potentials = {})`: 年俸に掛ける比率と潜在能力の辞書を渡せるようにした（既定は従来どおり）。
+- `TransferService.renewal_ask(state, player_id)`: 更改の希望額と上限を返す（上の規則）。`TransferRules.renewal_raise_limit` を追加（0.25）。
+- `CampaignFactory.preview(request)`: 保存せずに選手の一覧（名前・ポジション・背番号・年齢・先発・総合）を作る。確認の段階で使う。作成と同じ手順・同じ種なら同じ選手になる。
+- `CampaignSaveStore.list_campaign_ids()`、`CampaignCreateRequest.trim(text)`、`CampaignPackageWriter.remove_stale(root, now_unix)`、`CampaignCreateCli.run(args)` / `parse_args(args)`。
 
 ### 試験
 
-- `tests/game/test_campaign_factory.gd`（`KADOCALCIO_CAMPAIGN_FACTORY_TESTS:`）: 入力の検査、既定の作成（18人・GK2・先発11・能力0〜5500・キャリアの有無）、同じ種で同じ文書・種で変わる、既存の非上書き、原子的な失敗（一時フォルダも残らない）、配布版の不変、作成→最初の週→公式戦（18000ステップ）→反映→保存→読み直しの通し、24種の数値。
-- `tests/new_campaign_screen_tests.gd`（`KADOCALCIO_NEW_CAMPAIGN_SCREEN_TESTS:`）: 空欄・長さ・制御文字・色の誤りの文言、前後の空白の除去、確認の前の作成の拒否、Enterの確認、作成、Escで戻る、1280x720の撮影（環境変数 `KADOCALCIO_NEW_CAMPAIGN_SHOT` で保存先を指定した時）。
+- `tests/game/test_campaign_factory.gd`（`KADOCALCIO_CAMPAIGN_FACTORY_TESTS:`）: 入力の検査、既定の作成（18人・GK2・先発11・能力0〜5500・キャリアの有無）、同じ種で同じ文書・種で変わる、既存の非上書き、原子的な失敗（一時フォルダも残らない）、配布版の不変、作成→最初の週→公式戦（18000ステップ）→反映→保存→読み直しの通し、24種の数値、潜在能力の一貫性、能力の全項目、全角の空白の拒否、一覧が一時フォルダを数えないこと、古い一時フォルダの掃除、CLI（成功・引数の不足・色の誤り）、階層のクラブ数の検査と同梱の配布元、3季の更改の実測（12種×全件/無更改）。
+- `tests/new_campaign_screen_tests.gd`（`KADOCALCIO_NEW_CAMPAIGN_SCREEN_TESTS:`）: 初期の表示（初期フォーカス・スクロールなし）、空欄・長さ・制御文字・色の誤りの文言、全角の空白だけの名前の拒否、確認の段階（選手の一覧・種・作成ボタン）、作り直しで種が変わる、二重押しの防止と作成の種の保持（保存した種と確認の種が一致）、Enterの確認、Escの段階の戻り、1280x720の撮影（`KADOCALCIO_NEW_CAMPAIGN_SHOT_INPUT` と `KADOCALCIO_NEW_CAMPAIGN_SHOT_CONFIRM` で保存先を指定した時）。
 
 ### Issueからの置き換え
 
 - 保存先: `user://saves` → `user_data/saves/campaigns/`（既存の設計に合わせた）。
-- 潜在能力: 生成値で上書き（#161の値は移籍の年俸の計算にだけ使う）。
+- 潜在能力: 登録の前に生成値を使う（#161の既定の式は使わない。置き換え）。
 - 年俸: `starting_salary_ratio` 0.4 を導入（標準の年俸では予算に収まらないため）。
+- 更改: 希望額の上限（0.25）を導入（Issueの既定の更改では予算を超えやすかったため。2季目以降の数値は上の実測）。
+- 能力: 57項目の全てを生成（一部が既定の値のままだった問題の修正）。
 - 最下位の入れ替え: 上の規則（ID順で最大のクラブを外す）。
+- 配布チーム: 同梱の `data/teams` だけを読む（利用者の追加に左右されないため）。
 
 ### 未解決
 
 - 作成の後の行き先（#171）: 未実装。画面からは出さず、メニューにも入れていない。
-- 年俸の比率（0.4）と弱さの範囲（0.70〜0.90）は、24種の実測で決めた初期値。ゲームの設計の評価は次の作業で見直す。
+- 年俸の比率（0.4）・更改の上限（0.25）・弱さの範囲（0.70〜0.90）は、実測で決めた初期値。ゲームの設計の評価は次の作業で見直す。
+- 無更改の時は1季で年俸の合計が予算の1%程度（緊急の更改の最低額だけ）になる。これは既存の締めの規則の結果で、行き詰まりの対策（補充など）は範囲外のため別の作業で決める。
 - 最下位の入れ替えで外したクラブは、このキャンペーンでは出場しない（配布版のデータには残る）。

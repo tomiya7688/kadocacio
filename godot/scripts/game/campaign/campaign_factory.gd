@@ -39,10 +39,11 @@ func _init(saves_dir: String, pool: Array = []) -> void:
 #   副作用: [成功した時だけ saves_dir の直下に新しいフォルダを作ります。既存のフォルダには触れません]
 # }
 func create(request: CampaignCreateRequest) -> CampaignCreateResult:
-	var problems: Array[Dictionary] = request.validate()
+	# 前後の空白を除いた値で検査します（全角の空白だけの名前は空として拒否します）。
+	var normalized: CampaignCreateRequest = request.copy_normalized()
+	var problems: Array[Dictionary] = normalized.validate()
 	if not problems.is_empty():
 		return CampaignCreateResult.failed("入力に問題があります", problems)
-	var normalized: CampaignCreateRequest = request.copy_normalized()
 	var env: Dictionary = load_env()
 	if not (env["ok"] as bool):
 		return CampaignCreateResult.failed(str(env["error"]))
@@ -98,18 +99,67 @@ func create(request: CampaignCreateRequest) -> CampaignCreateResult:
 	if not setup.is_empty():
 		return CampaignCreateResult.failed(setup)
 	var salary_ratio: float = template["starting_salary_ratio"]
-	var registered: Dictionary = transfer.register_team_contracts(state, choice, salary_ratio)
+	var registered: Dictionary = transfer.register_team_contracts(state, choice, salary_ratio, _potentials_of(team_id, roster))
 	if not (registered["ok"] as bool):
 		return CampaignCreateResult.failed("選手を登録できません: " + str(registered["error"]))
-	var potential_problem: String = _apply_potentials(state, team_id, roster)
-	if not potential_problem.is_empty():
-		return CampaignCreateResult.failed(potential_problem)
 	var report: Dictionary = _report(state, economy, choice, roster, placement, reference, transfer_rules.overall_max, choices_by_id)
 	var documents: Dictionary = _documents(normalized, template, payload, campaign_id, team_id, placement, roster, league, report)
 	var written: Dictionary = CampaignPackageWriter.write(_saves_dir, state, documents, Callable(self, "_verify"))
 	if not (written["ok"] as bool):
 		return CampaignCreateResult.failed(str(written["error"]))
 	return CampaignCreateResult.succeeded(campaign_id, str(written["directory"]), report)
+
+
+# {
+#   責務: [preview: 入力から作る選手の一覧を、保存せずに作ります（確認の画面で見せるため。作成と同じ手順・同じ種なら同じ選手になります）]
+#   処理: [1: 入力を検査する; 2: 係数と配布チームから所属と基準を求める; 3: 選手を生成し、チームデータにして検査する; 4: 選手ごとの名前・位置・年齢・総合値を並べる]
+#   引数: [request: 新規クラブの入力（未検査でよい）]
+#   戻り値: [Dictionary: ok・players（name・position・number・age・starter・overall）・average（総合値の平均）・error・problems]
+#   副作用: [無し（保存しません）]
+# }
+func preview(request: CampaignCreateRequest) -> Dictionary:
+	var normalized: CampaignCreateRequest = request.copy_normalized()
+	var problems: Array[Dictionary] = normalized.validate()
+	if not problems.is_empty():
+		return {"ok": false, "players": [], "average": 0.0, "error": "入力に問題があります", "problems": problems}
+	var env: Dictionary = load_env()
+	if not (env["ok"] as bool):
+		return {"ok": false, "players": [], "average": 0.0, "error": str(env["error"]), "problems": []}
+	var template: Dictionary = (env["templates"] as CampaignTemplateCatalog).template(str(normalized.campaign_template_id))
+	var pool_result: Dictionary = _pool_choices()
+	if template.is_empty() or not (pool_result["ok"] as bool):
+		return {"ok": false, "players": [], "average": 0.0, "error": "雛形か配布チームを読めません", "problems": []}
+	var choices_by_id: Dictionary = pool_result["choices"] as Dictionary
+	var pool_ids: Array[String] = []
+	for key: Variant in choices_by_id:
+		pool_ids.append(str(key))
+	pool_ids.sort()
+	var team_id: String = "team:" + _uuid_from(TEAM_MATERIAL + "preview|" + str(normalized.seed))
+	var start_tier: int = template["start_tier"]
+	var placement: Dictionary = CampaignLeaguePlacement.plan(env["competition"] as CampaignCompetitionRules, pool_ids, team_id, start_tier)
+	if not (placement["ok"] as bool):
+		return {"ok": false, "players": [], "average": 0.0, "error": str(placement["error"]), "problems": []}
+	var transfer_rules: TransferRules = env["transfer"] as TransferRules
+	var reference: float = _average_overall(placement["bottom_ids"] as Array, choices_by_id, transfer_rules.overall_max)
+	var roster: GeneratedRoster = PlayerGenerator.generate_roster(template, env["names"] as NamePoolCatalog, normalized.seed, reference, transfer_rules.overall_max)
+	if not roster.is_ok():
+		return {"ok": false, "players": [], "average": 0.0, "error": roster.error, "problems": []}
+	var payload: Dictionary = CampaignTeamBuilder.build(normalized, template, (env["templates"] as CampaignTemplateCatalog).team_defaults, roster, team_id)
+	var loaded: TeamLoadResult = TeamJsonRepository.new().load_payload(payload, "preview")
+	if not loaded.is_valid():
+		return {"ok": false, "players": [], "average": 0.0, "error": "生成したチームがチームデータの検査を通りません: " + _diagnostic_text(loaded), "problems": []}
+	var overalls: Dictionary = {}
+	var choice: Dictionary = loaded.team.to_choice()
+	for list_key: String in ["starters", "bench"]:
+		for record: Variant in choice.get(list_key, []) as Array:
+			overalls[TransferPlayerIds.player_id_of(record as Dictionary)] = TransferPricing.overall_of(record as Dictionary, transfer_rules.overall_max)
+	var rows: Array[Dictionary] = []
+	var total: float = 0.0
+	for player: Dictionary in roster.players:
+		var overall: float = overalls.get(str(player["player_id"]), 0.0) as float
+		total += overall
+		rows.append({"name": player["name"], "position": player["position"], "number": player["number"], "age": player["age"], "starter": player["starter"], "overall": roundi(overall)})
+	return {"ok": true, "players": rows, "average": total / float(maxi(1, rows.size())), "error": "", "problems": []}
 
 
 # {
@@ -182,26 +232,16 @@ static func _start_club(state: CampaignState, economy: ClubEconomyService, rules
 
 
 # {
-#   責務: [_apply_potentials: 生成した潜在能力を、各選手のキャリアへ入れます]
-#   処理: [1: 選手ごとのキーを作る（クラブID/元のID）; 2: キャリアを読み、潜在能力だけを生成値にする; 3: 読めない時は理由を返す]
-#   引数: [state: キャンペーンの状態（書き換える）; team_id: クラブのID; roster: 生成した選手]
-#   戻り値: [String: 失敗の理由（成功は空）]
-#   副作用: [state の選手のキャリアの潜在能力を書き換えます]
+#   責務: [_potentials_of: 生成した選手の潜在能力を、登録で使う選手のIDの辞書にします]
+#   処理: [1: 選手ごとに チームID/選手ID（登録の時と同じ形）をキーにする; 2: 潜在能力の値を入れる]
+#   引数: [team_id: クラブのID; roster: 生成した選手]
+#   戻り値: [Dictionary: 選手のID（チーム付き）から潜在能力]
 # }
-static func _apply_potentials(state: CampaignState, team_id: String, roster: GeneratedRoster) -> String:
+static func _potentials_of(team_id: String, roster: GeneratedRoster) -> Dictionary:
+	var result: Dictionary = {}
 	for player: Dictionary in roster.players:
-		var key: String = team_id + TransferPlayerIds.SEPARATOR + str(player["player_id"])
-		var entry: Variant = state.player_campaign_states.get(key, null)
-		if not entry is Dictionary or not (entry as Dictionary).has(PlayerCareerState.DICTIONARY_KEY):
-			return "選手の状態が見つかりません: " + key
-		var read: Dictionary = PlayerCareerState.from_dictionary(key, (entry as Dictionary)[PlayerCareerState.DICTIONARY_KEY])
-		if not (read["ok"] as bool):
-			return "選手のキャリアを読めません: " + str(read["error"])
-		var career: PlayerCareerState = read["career"] as PlayerCareerState
-		var potential: float = player["potential"]
-		career.potential = potential
-		(entry as Dictionary)[PlayerCareerState.DICTIONARY_KEY] = career.to_dictionary()
-	return ""
+		result[team_id + TransferPlayerIds.SEPARATOR + str(player["player_id"])] = player["potential"]
+	return result
 
 
 # {
@@ -304,6 +344,20 @@ static func _verify(folder: String) -> String:
 
 
 # {
+#   責務: [_bundled_roots: 同梱のチームフォルダだけを返します（利用者が追加したチームに左右されないため）]
+#   処理: [1: 同梱のチームフォルダが存在すれば一覧に入れる]
+#   引数: []
+#   戻り値: [PackedStringArray: 同梱のチームフォルダの絶対パス]
+# }
+static func _bundled_roots() -> PackedStringArray:
+	var roots: PackedStringArray = []
+	var bundled: String = MigrationPaths.data_root().path_join("teams")
+	if DirAccess.dir_exists_absolute(bundled):
+		roots.append(bundled)
+	return roots
+
+
+# {
 #   責務: [_pool_choices: 配布チームの選択データを、IDから選択データの辞書として返します]
 #   処理: [1: 注入された配布チームがあればそれを使う; 2: 無ければ配布版のチームを読む; 3: IDの重複と空を確かめる]
 #   引数: []
@@ -312,7 +366,7 @@ static func _verify(folder: String) -> String:
 func _pool_choices() -> Dictionary:
 	var source: Array = _pool
 	if source.is_empty():
-		var catalog: TeamCatalog = TeamJsonRepository.new().discover(MigrationPaths.team_roots())
+		var catalog: TeamCatalog = TeamJsonRepository.new().discover(_bundled_roots())
 		for team: TeamDefinition in catalog.teams:
 			source.append(team.to_choice())
 	var choices: Dictionary = {}

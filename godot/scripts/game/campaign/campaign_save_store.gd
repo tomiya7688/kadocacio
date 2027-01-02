@@ -22,6 +22,26 @@ func _init(saves_dir: String) -> void:
 
 
 # {
+#   責務: [list_campaign_ids: 保存先にあるキャンペーンのIDを昇順で返します（一時フォルダと印の無いフォルダは数えません）]
+#   処理: [1: 保存先の直下のフォルダを見る; 2: 名前が「.」で始まるもの（一時フォルダ）を除く; 3: campaign.json があり、IDの形が正しいものだけを集める]
+#   引数: []
+#   戻り値: [Array[String]: キャンペーンのID（昇順。保存先が無い時は空）]
+# }
+func list_campaign_ids() -> Array[String]:
+	var result: Array[String] = []
+	var directory: DirAccess = DirAccess.open(_saves_dir)
+	if directory == null:
+		return result
+	for child: String in directory.get_directories():
+		if child.begins_with("."):
+			continue
+		if CampaignSaveCodec.is_valid_campaign_id(child) and FileAccess.file_exists(_saves_dir.path_join(child).path_join("campaign.json")):
+			result.append(child)
+	result.sort()
+	return result
+
+
+# {
 #   責務: [default_saves_dir: 利用者データの既定のキャンペーン置き場を返します]
 #   処理: [1: MigrationPaths.user_rootの下の user_data/saves/campaigns を返す]
 #   引数: []
