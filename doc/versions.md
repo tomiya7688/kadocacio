@@ -24,7 +24,7 @@ ver num.num.num
 
 ver 0.7.153
 
-試合中の出来事を構造化して記録し、消化した公式戦から育成の課題を受け取れるようにしました。試合計算も結果を変えずに少し短くしました
+試合中の出来事を構造化して記録し、消化した公式戦から育成の課題を受け取り、1〜3個を組み合わせて選手を特訓できるようにしました（画面はまだありません）。試合計算も結果を変えずに少し短くしました
 
 追加したファイル
 
@@ -60,7 +60,51 @@ ver 0.7.153
 
   試合から課題、週の進行、保存までの接続の検査
 
+- godot/data/game/training_recipes.json
+
+  汎用1〜3個と特別な組み合わせ14種のデータ
+
+- godot/scripts/game/training/training_commit_result.gd
+
+  特訓の確定の結果
+
+- godot/scripts/game/training/training_hooks.gd
+
+  伸びしろ（#161）と疲労（#162）の差し込み口
+
+- godot/scripts/game/training/training_preview.gd
+
+  特訓の予告の内容
+
+- godot/scripts/game/training/training_recipe.gd
+
+  組み合わせメニュー1件
+
+- godot/scripts/game/training/training_recipe_catalog.gd
+
+  組み合わせメニューの読込と検証
+
+- godot/scripts/game/training/training_service.gd
+
+  特訓の予告と確定、試合へ渡すチームデータへの反映
+
+- godot/tests/game/test_training_service.gd
+
+  特訓の検査
+
 変更したファイル
+
+- godot/scripts/match/ball_simulation_system.gd
+
+  ボールが外へ出た時に出来事の記録を区切る
+
+- godot/scripts/match/foul_system.gd
+
+  反則で出来事の記録を区切る
+
+- godot/scripts/match/throw_in_system.gd
+
+  スローインの開始で出来事の記録を区切る
 
 - godot/scripts/match/match_kernel.gd
 
@@ -144,7 +188,7 @@ ver 0.7.153
 
 - scripts/tools/godot_runner.py
 
-  新しい検査2つを登録
+  新しい検査3つを登録
 
 - tests/test_godot_runner.py
 
