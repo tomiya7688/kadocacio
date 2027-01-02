@@ -14,6 +14,10 @@ var _dt: float = 0.05
 var _pair_home: int = -1
 var _pair_away: int = -1
 var _hash_steps: int = 3000
+# 出来事の記録（action log と ReplayRecorder）を付けて計る時は true（--record）。結果は記録なしと一致しなければなりません。
+var _record: bool = false
+# 既存の行動の記録（action log）だけを付けて計る時は true（--record-actions）。ReplayRecorder は付けません。
+var _record_actions: bool = false
 var _owner_names: Dictionary = {}
 var _timing_matches: int = 0
 const TIMING_REPEATS: int = 3
@@ -66,6 +70,12 @@ func _run() -> void:
 			_pair_home = args[index + 1].to_int()
 			_pair_away = args[index + 2].to_int()
 			index += 3
+		elif args[index] == "--record":
+			_record = true
+			index += 1
+		elif args[index] == "--record-actions":
+			_record_actions = true
+			index += 1
 		elif args[index] == "--hash-steps" and index + 1 < args.size():
 			_hash_steps = args[index + 1].to_int()
 			index += 2
@@ -147,11 +157,28 @@ func _create(payload: Dictionary, audit: bool) -> MatchKernel:
 	var kernel: MatchKernel = MatchKernel.from_input(payload, audit)
 	if not kernel.error.is_empty():
 		return kernel
+	if (_record or _record_actions) and not kernel.enable_action_log():
+		return kernel
 	if not kernel.apply({"kind": "START"}):
 		return kernel
 	if not MatchTickSchedule.register(kernel):
 		return kernel
 	return kernel
+
+
+# {
+#   責務: [_recorder_for: --record の時だけ、開始済みの試合核に出来事の記録器を付けます]
+#   処理: [1: --record でなければ null; 2: 記録器を作って試合核に付ける]
+#   引数: [kernel: 開始済みの試合核]
+#   戻り値: [ReplayRecorder: 付けた記録器（記録なしの時は null）]
+# }
+func _recorder_for(kernel: MatchKernel) -> ReplayRecorder:
+	if not _record:
+		return null
+	var recorder: ReplayRecorder = ReplayRecorder.new()
+	if not recorder.attach(kernel, "bench", "bench"):
+		return null
+	return recorder
 
 
 # {
@@ -254,14 +281,25 @@ func _hash_mode(teams: Array) -> Dictionary:
 			continue
 		var checks: Array = row["checks"] as Array
 		checks.append([0, _state_hash(kernel)])
+		var recorder: ReplayRecorder = _recorder_for(kernel)
 		for step: int in range(1, _hash_steps + 1):
 			if not kernel.apply({"kind": "STEP", "dt": _dt}):
 				row["error"] = "step %d: %s" % [step, kernel.error]
 				failures += 1
 				break
+			if recorder != null:
+				recorder.observe_step()
 			if step % CHECK_EVERY == 0:
 				checks.append([step, _state_hash(kernel)])
 		row["final"] = _state_hash(kernel)
+		if recorder != null:
+			# 記録の大きさ（件数と JSON のバイト数）も一緒に出します（結果の一致には含めません）。
+			kernel.finish_actions()
+			var record: MatchReplayRecord = recorder.finish()
+			var frame_total: int = 0
+			for scene: Variant in record.key_snapshots:
+				frame_total += (scene as Array).size()
+			row["record"] = {"events": record.timeline.size(), "dropped": record.dropped, "bytes": record.size_bytes(), "scenes": record.key_snapshots.size(), "frames": frame_total}
 		row["observation"] = kernel.observe(0)
 		row["rng_state"] = kernel.rng.state_payload()
 		row["rng_draws"] = kernel.rng.word_count
@@ -305,11 +343,14 @@ func _time_mode(teams: Array) -> Dictionary:
 			var kernel: MatchKernel = _create(item["payload"] as Dictionary, false)
 			if not kernel.error.is_empty():
 				return {"ok": false, "summary": "create failed: " + kernel.error}
+			var recorder: ReplayRecorder = _recorder_for(kernel)
 			var before_cpu: int = _cpu_ticks()
 			var before_wall: int = Time.get_ticks_usec()
 			for step: int in _timing_steps:
 				if not kernel.apply({"kind": "STEP", "dt": _dt}):
 					return {"ok": false, "summary": "step rejected: " + kernel.error}
+				if recorder != null:
+					recorder.observe_step()
 			wall_us += Time.get_ticks_usec() - before_wall
 			cpu_ticks += _cpu_ticks() - before_cpu
 			ticks += _timing_steps

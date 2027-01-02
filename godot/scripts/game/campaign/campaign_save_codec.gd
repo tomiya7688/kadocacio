@@ -7,7 +7,7 @@ extends RefCounted
 
 const CURRENT_VERSION: int = 1
 const REQUIRED_KEYS: Array[String] = ["format_version", "campaign_id", "seed", "season", "week_index", "club_id", "competition_state_id", "week", "training_inventory", "player_campaign_states", "club_state"]
-const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids", "transfer_market", "campaign_progress"]
+const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids", "transfer_market", "campaign_progress", "practice_history"]
 const WEEK_KEYS: Array[String] = ["official_fixture_id", "practice_fixture_id", "match_completed", "trained_player_ids", "rested_player_ids", "pending_notifications"]
 const RESERVED_NAMES: Array[String] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"]
 const MAX_CAMPAIGN_ID_LENGTH: int = 64
@@ -48,6 +48,9 @@ static func encode(state: CampaignState) -> Dictionary:
 	# 長期の記録も、空の時は項目を書かず、古い保存と同じ形のままにします。
 	if not state.progress.is_default():
 		saved["campaign_progress"] = state.progress.to_dict()
+	# 練習試合の履歴は空の時は項目を書かず、古い保存と同じ形のままにします。
+	if not state.practice_history.is_empty():
+		saved["practice_history"] = PracticeMatchHistory.encode(state.practice_history)
 	return saved
 
 
@@ -151,6 +154,11 @@ static func decode(payload: Variant) -> Dictionary:
 		if not (progress_result["ok"] as bool):
 			return _failure("campaign_progressが不正です: " + str(progress_result["error"]))
 		state.progress = progress_result["progress"] as CampaignProgress
+	if data.has("practice_history"):
+		var history_result: Dictionary = PracticeMatchHistory.decode(data["practice_history"])
+		if not (history_result["ok"] as bool):
+			return _failure(str(history_result["error"]))
+		state.practice_history = history_result["entries"] as Array[Dictionary]
 	return {"ok": true, "state": state, "error": ""}
 
 
@@ -256,7 +264,7 @@ static func _encode_week(week: WeekState) -> Dictionary:
 	var played: Array = []
 	for competition_id: String in week.played_competition_ids:
 		played.append(competition_id)
-	return {
+	var encoded: Dictionary = {
 		"official_fixture_id": week.official_fixture_id,
 		"practice_fixture_id": week.practice_fixture_id,
 		"match_completed": week.match_completed,
@@ -265,6 +273,10 @@ static func _encode_week(week: WeekState) -> Dictionary:
 		"played_competition_ids": played,
 		"pending_notifications": week.pending_notifications.duplicate(true),
 	}
+	# 選んだ練習試合の候補は空の時は項目を書かず、古い保存と同じ形のままにします。
+	if not week.practice_offer.is_empty():
+		encoded["practice_offer"] = week.practice_offer.duplicate(true)
+	return encoded
 
 
 # {
@@ -288,6 +300,15 @@ static func _decode_week(value: Variant) -> Dictionary:
 	week.official_fixture_id = data["official_fixture_id"] as String
 	week.practice_fixture_id = data["practice_fixture_id"] as String
 	week.match_completed = data["match_completed"] as bool
+	# 練習試合の候補は項目が無い古い保存では空として扱います。あるなら練習試合のIDと一致することを確かめます。
+	if data.has("practice_offer") and not (data["practice_offer"] is Dictionary and (data["practice_offer"] as Dictionary).is_empty()):
+		var offer_result: Dictionary = PracticeMatchOffer.from_dictionary(data["practice_offer"])
+		if not (offer_result["ok"] as bool):
+			return {"ok": false, "week": null, "error": "practice_offerが不正です: " + str(offer_result["error"])}
+		var offer: PracticeMatchOffer = offer_result["offer"] as PracticeMatchOffer
+		if offer.offer_id != week.practice_fixture_id:
+			return {"ok": false, "week": null, "error": "practice_offerと練習試合のIDが一致しません"}
+		week.practice_offer = offer.to_dictionary()
 	var trained: Variant = _string_list(data["trained_player_ids"])
 	if trained == null:
 		return {"ok": false, "week": null, "error": "trained_player_idsが文字列の配列ではありません"}

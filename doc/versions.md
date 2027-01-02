@@ -22,6 +22,262 @@ ver num.num.num
 
 ---
 
+ver 0.7.159
+
+監督として観戦する試合の進め方と、試合後の結果・ダイジェストを追加しました（キャンペーンの画面にはまだつないでいません）
+
+追加したファイル
+
+- godot/scenes/game/match/match_hud.tscn
+
+  観戦中の操作の帯
+
+- godot/scenes/game/match/match_result.tscn
+
+  試合結果の画面
+
+- godot/scenes/game/match/replay_view.tscn
+
+  ダイジェストの画面
+
+- godot/scripts/game/match_view/campaign_match_run.gd
+
+  観戦する1試合の作成・開始・進行・終了
+
+- godot/scripts/game/match_view/manager_command_gate.gd
+
+  監督の命令と交代の予約の受付
+
+- godot/scripts/game/match_view/match_hud_bar.gd
+
+  観戦中の帯の表示と操作
+
+- godot/scripts/game/match_view/match_result_view.gd
+
+  結果・数字・時系列の一覧の表示
+
+- godot/scripts/game/match_view/match_view_policy.gd
+
+  試合の局面ごとに許す操作の表
+
+- godot/scripts/game/match_view/recording_playback.gd
+
+  記録しながらの観戦の進行
+
+- godot/scripts/game/match_view/recording_step_driver.gd
+
+  1刻みごとの記録と待ち時間
+
+- godot/scripts/game/match_view/replay_pitch.gd
+
+  振り返りのコートと選手の描画
+
+- godot/scripts/game/match_view/replay_view.gd
+
+  場面の再生・速さ・前後の移動
+
+- godot/scripts/game/replay/match_replay_record.gd
+
+  1試合の記録の保存の形
+
+- godot/scripts/game/replay/match_result_summary.gd
+
+  得点者・支配率などの結果のまとめ
+
+- godot/scripts/game/replay/match_timeline_event.gd
+
+  時系列の出来事1件
+
+- godot/scripts/game/replay/replay_player.gd
+
+  記録だけを使う再生の進行
+
+- godot/scripts/game/replay/replay_recorder.gd
+
+  出来事の前後だけを残す記録
+
+- godot/tests/game/test_match_record_equal.gd
+
+  記録の有無で試合の結果が同じことの検査
+
+- godot/tests/game/test_match_replay.gd
+
+  記録・再生・画面の検査
+
+- godot/tests/game/test_match_replay_full.gd
+
+  1試合を通した記録と観戦の検査
+
+- godot/tests/match_replay_capture.gd
+
+  画面の画像の撮影
+
+- godot/tests/match_replay_pace.gd
+
+  観戦の長さの実測
+
+変更したファイル
+
+- doc/Godot試合表示.md
+
+  観戦の局面・交代の予約・記録・再生の説明
+
+- doc/Godot配布.md
+
+  版番号
+
+- doc/versions.md
+
+  この版の変更履歴
+
+- doc/クラス一覧.md
+
+  新しいクラスの追加
+
+- godot/export_presets.cfg
+
+  版番号
+
+- godot/tests/match_kernel_bench.gd
+
+  記録ありの計測の追加
+
+- scripts/tools/godot_runner.py
+
+  新しい検査の登録
+
+- tests/test_godot_runner.py
+
+  登録の検査
+
+ver 0.7.158
+
+公式戦の無い週に相手を選べる練習試合を追加し、疲労が上限に張り付かないよう回復の決まりを直しました（画面にはまだつないでいません）
+
+追加したファイル
+
+- godot/data/game/practice_match_rules.json
+
+  練習試合の候補・報酬・疲労の係数
+
+- godot/scripts/game/campaign/campaign_standard_phases.gd
+
+  週を進める時の標準の段階の組
+
+- godot/scripts/game/practice/practice_match_history.gd
+
+  最近の練習相手の記録と、同じ相手の繰り返しの逓減
+
+- godot/scripts/game/practice/practice_match_offer.gd
+
+  練習試合の候補1件
+
+- godot/scripts/game/practice/practice_match_pool.gd
+
+  その週の候補の一覧
+
+- godot/scripts/game/practice/practice_match_rules.gd
+
+  練習試合の係数の読み込みと検査
+
+- godot/scripts/game/practice/practice_match_service.gd
+
+  候補の作成・試合の依頼・結果の反映の窓口
+
+- godot/scripts/game/practice/practice_team_strength.gd
+
+  先発の能力と疲労からのチームの強さ
+
+- godot/tests/game/test_fatigue_balance.gd
+
+  疲労が張り付かず落ち着くことの検査
+
+- godot/tests/game/test_practice_balance.gd
+
+  12週の進め方ごとの報酬と疲労の比較
+
+- godot/tests/game/test_practice_match.gd
+
+  練習試合の検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  練習試合、疲労の係数と実測の説明
+
+- doc/Godot配布.md
+
+  版番号
+
+- doc/versions.md
+
+  この版の変更履歴
+
+- doc/クラス一覧.md
+
+  新しいクラスの追加
+
+- godot/data/game/fatigue_rules.json
+
+  試合の疲労・週の回復（比例項を追加）・怪我の確率の係数
+
+- godot/export_presets.cfg
+
+  版番号
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  練習試合の記録の保存と読み直し
+
+- godot/scripts/game/campaign/campaign_service.gd
+
+  練習試合の完了の印を付ける処理
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  練習試合の記録の保存
+
+- godot/scripts/game/campaign/week_state.gd
+
+  今週の練習試合の完了の印
+
+- godot/scripts/game/player/availability_match_service.gd
+
+  練習試合の疲労の倍率の受け取り
+
+- godot/scripts/game/player/fatigue_rules.gd
+
+  比例の回復の係数の読み込み
+
+- godot/scripts/game/player/fatigue_service.gd
+
+  週の回復を「一定＋今の疲労に比例」へ変更
+
+- godot/scripts/game/training/match_task_reward_service.gd
+
+  練習試合の報酬の倍率の受け取り
+
+- godot/scripts/game/training/reward_context.gd
+
+  報酬の倍率の項目
+
+- godot/tests/game/test_match_task_rewards.gd
+
+  報酬の倍率の検査
+
+- godot/tests/game/test_player_availability.gd
+
+  新しい回復の式に合わせた期待値
+
+- scripts/tools/godot_runner.py
+
+  新しい検査の登録
+
+- tests/test_godot_runner.py
+
+  登録の検査
+
 ver 0.7.157
 
 自分のクラブを作って最下位の階層から始める仕組みと、作成画面を追加しました（メニューにはまだ載せていません）

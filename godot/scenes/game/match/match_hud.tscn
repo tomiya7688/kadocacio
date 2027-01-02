@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/game/match_view/match_hud_bar.gd" id="1_script"]
+
+[node name="MatchHudBar" type="HBoxContainer"]
+layout_mode = 3
+anchors_preset = 10
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = 60.0
+grow_horizontal = 1
+script = ExtResource("1_script")

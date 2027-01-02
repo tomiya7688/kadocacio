@@ -299,10 +299,12 @@ func _test_08_practice_factor_and_state_scope() -> void:
 	for index: int in 20:
 		if service.build_rewards(_match("m_off_%d" % index), events, _context(true, 50.0, 50.0)).size() != 3:
 			official_ok = false
-		if service.build_rewards(_match("m_prac_%d" % index), events, _context(false, 50.0, 50.0)).size() != 2:
+		# 練習試合は 3×0.8=2.4 を確率的に丸めるため、2件か3件になり、平均は2.4に近くなります。
+		var practice_count: int = service.build_rewards(_match("m_prac_%d" % index), events, _context(false, 50.0, 50.0)).size()
+		if practice_count != 2 and practice_count != 3:
 			practice_ok = false
 	_expect(official_ok, "同格の公式戦は毎回3件")
-	_expect(practice_ok, "同格の練習試合は毎回2件（3×0.8を丸めた数）")
+	_expect(practice_ok, "同格の練習試合は毎回2件か3件（3×0.8=2.4を確率的に丸めた数）")
 	var state: CampaignState = _state()
 	state.club_state = {"support_rate": 0.55, "official_rank": 3}
 	var before: Dictionary = CampaignSaveCodec.encode(state)
