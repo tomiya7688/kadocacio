@@ -106,6 +106,14 @@ ver 0.7.157
 
 変更したファイル
 
+- .github/workflows/godot-bootstrap.yml
+
+  Godotの検査をOSごとに2台へ分けて同時に流す
+
+- doc/開発者ツール対応表.md
+
+  検査を分けて流す --shard の説明を追加
+
 - doc/Godotキャンペーン.md
 
   新しいクラブの作成と、更改の決まりを追加
@@ -144,7 +152,7 @@ ver 0.7.157
 
 - scripts/tools/godot_runner.py
 
-  新しい検査を登録
+  新しい検査を登録し、検査を分けて流す --shard を追加
 
 - tests/test_godot_runner.py
 
