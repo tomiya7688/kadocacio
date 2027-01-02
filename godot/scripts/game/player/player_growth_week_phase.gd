@@ -41,7 +41,9 @@ func apply(state: CampaignState) -> Error:
 		if not (parsed["ok"] as bool):
 			return ERR_INVALID_DATA
 		var career: PlayerCareerState = parsed["career"] as PlayerCareerState
-		var context: GrowthContext = GrowthContext.new(state.seed, state.season, state.week_index, state.week.trained_player_ids.has(player_id))
+		# 特訓か出場のあった選手は、今週の活動として数えます（出場は試合の反映で記録されます）。
+		var active: bool = state.week.trained_player_ids.has(player_id) or PlayerAvailabilityState.played_this_week(player, state.week_index)
+		var context: GrowthContext = GrowthContext.new(state.seed, state.season, state.week_index, active)
 		var result: GrowthResult = _service.apply_weekly_growth(player, career, context)
 		if not result.ok:
 			return result.error

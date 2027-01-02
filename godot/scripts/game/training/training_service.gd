@@ -255,7 +255,7 @@ static func whole_value(value: Variant) -> int:
 
 # {
 #   責務: [_validate: 特訓の前提（選手・課題の個数・在庫・未特訓）を、この順に確かめて失敗理由の一覧を返します]
-#   処理: [1: 状態・今週の状態・選手の状態の存在と形式を確かめる; 2: 課題が1〜3個か確かめる; 3: 課題が全て存在し、在庫が必要な個数以上か確かめる; 4: 今週まだ特訓していないか確かめる]
+#   処理: [1: 状態・今週の状態・選手の状態の存在と形式を確かめる; 2: 課題が1〜3個か確かめる; 3: 課題が全て存在し、在庫が必要な個数以上か確かめる; 4: 今週まだ特訓していないか確かめる; 5: 差し込み口の特訓の可否（怪我中など）を確かめる]
 #   引数: [state: キャンペーンの状態; player_id: 対象選手ID; task_ids: 選んだ課題ID]
 #   戻り値: [Array[String]: 失敗理由の一覧（空なら実行できる）]
 # }
@@ -288,12 +288,15 @@ func _validate(state: CampaignState, player_id: String, task_ids: Array[StringNa
 			return errors
 	if not _campaign.can_train_player(state, player_id):
 		errors.append("この選手は今週既に特訓済みです: " + player_id)
+	var blocked: String = _hooks.training_blocked(state, player_id)
+	if not blocked.is_empty():
+		errors.append(blocked)
 	return errors
 
 
 # {
 #   責務: [_apply: 作業用の複製へ特訓の全処理を順に行い、結果を返します（失敗時は呼び出し側が複製を捨てます）]
-#   処理: [1: 課題を消費する; 2: 能力の値を保存済みの計算結果へ写す; 3: 技と型の抽選を行う; 4: 疲労の記録を行う; 5: 今週の特訓済みを記録する; 6: 結果を作る]
+#   処理: [1: 課題を消費する; 2: 能力の値を保存済みの計算結果へ写す; 3: 技と型の抽選を行う; 4: 疲労の記録を行う; 5: 特訓の後の判定（怪我など）を行う; 6: 今週の特訓済みを記録する; 7: 結果を作る]
 #   引数: [work: 作業用の複製の状態; fresh: 作り直した予告; recipe: 適用するレシピ]
 #   戻り値: [TrainingCommitResult: 成功の結果、または差し込み口の失敗の結果]
 #   副作用: [work を書き換えます（呼び出し側の元の状態には触れません）]
@@ -333,6 +336,9 @@ func _apply(work: CampaignState, fresh: TrainingPreview, recipe: TrainingRecipe)
 	var fatigue_error: Error = _hooks.apply_fatigue(player, fresh.fatigue_delta)
 	if fatigue_error != OK:
 		return TrainingCommitResult.failed("疲労の記録に失敗したため確定できません: " + error_string(fatigue_error))
+	var after_error: Error = _hooks.after_training(work, player_id)
+	if after_error != OK:
+		return TrainingCommitResult.failed("特訓の後の判定に失敗したため確定できません: " + error_string(after_error))
 	var marked: Error = _campaign.mark_player_trained(work, player_id)
 	if marked != OK:
 		return TrainingCommitResult.failed("特訓の記録に失敗したため確定できません: " + error_string(marked))

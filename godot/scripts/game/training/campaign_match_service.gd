@@ -10,22 +10,24 @@ const MATCH_ACTIONS_KEY: String = "match_actions"
 
 var _campaign: CampaignService = null
 var _rewards: MatchTaskRewardService = null
+var _availability: AvailabilityMatchService = null
 
 
 # {
-#   責務: [_init: 週の進行サービスと課題報酬サービスを受け取って保持します]
-#   処理: [1: 両方のサービスを保持する]
-#   引数: [campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）]
+#   責務: [_init: 週の進行サービス・課題報酬サービス・稼働の反映（省略可）を受け取って保持します]
+#   処理: [1: サービスを保持する]
+#   引数: [campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）; availability: 試合の記録から選手の疲労・怪我・出場停止を反映するサービス（省略時は反映しない）]
 #   戻り値: [void: 窓口を作ります]
 # }
-func _init(campaign: CampaignService, rewards: MatchTaskRewardService) -> void:
+func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availability: AvailabilityMatchService = null) -> void:
 	_campaign = campaign
 	_rewards = rewards
+	_availability = availability
 
 
 # {
 #   責務: [record_official_match: 消化済みの公式戦の結果と試合の記録から課題の報酬を作り、キャンペーンへ同じ試合で一度だけ反映します]
-#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 受け取り済みの試合IDを入れる; 7: 全て成功した時だけ元の状態へ写す]
+#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 稼働の反映（疲労・怪我・出場停止）を行う（窓口がある時）; 7: 受け取り済みの試合IDを入れる; 8: 全て成功した時だけ元の状態へ写す]
 #   引数: [state: キャンペーンの状態; league: リーグ状態（消化の有無を読む）; fixture_id: 公式戦のID; result: 試合の結果の辞書（match_actionsを持つこと）; own_strength: 自クラブの強さ; opponent_strength: 相手の強さ]
 #   戻り値: [Dictionary: ok（成功の真偽）・error（失敗の理由。成功時は空）・token_count（取得した課題の数）]
 #   副作用: [成功した時だけ state の試合の完了・課題の在庫と由来・受け取り済みの試合IDを変えます。失敗した時は何も変えません]
@@ -49,6 +51,14 @@ func record_official_match(state: CampaignState, league: LeagueSeasonState, fixt
 	var context: RewardContext = RewardContext.new(true, own_strength, opponent_strength, work.seed, work.season, work.week_index)
 	var tokens: Array[TrainingTaskToken] = _rewards.build_rewards({"match_id": fixture_id, "own_team_id": work.club_id}, _events_from(result), context)
 	_rewards.apply_rewards(work, tokens)
+	# 稼働の反映も同じ作業用の複製で行い、失敗した時は課題も試合の完了も残しません。
+	if _availability != null:
+		var competition: String = str(fixture.get("league", ""))
+		if competition.is_empty():
+			competition = state.competition_state_id
+		var applied: Error = _availability.apply_match(work, competition, _events_from(result))
+		if applied != OK:
+			return _failure("選手の試合後の状態を記録できません: " + error_string(applied))
 	work.rewarded_match_ids.append(fixture_id)
 	state.assign_from(work)
 	return {"ok": true, "error": "", "token_count": tokens.size()}
