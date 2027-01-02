@@ -34,7 +34,7 @@ static func update(state: MatchState, _dt: float, rng: Object) -> void:
 
 # {
 #   責務: [review_team: 一チームの戦術変更と交代を見直し、必要なら待ちを書きます]
-#   処理: [1: 監督が居なければ何もしない; 2: 戦術の待ちが無く最後の変更から十分経っていれば、得点差・シュート差・保持割合・陣地から目標を作り戦術を選ぶ; 3: 選ばれたら戦術の待ちとイベントを書く; 4: 交代の待ちが無く交代3回未満で控えが居て12%以降なら、疲れた選手と控えの全組合せの効用を作り（組合せごとに乱数）、最大が必要値以上なら交代の待ちとイベントを書く]
+#   処理: [1: 監督が居なければ何もしない; 2: 戦術の待ちが無く最後の変更から十分経っていれば、得点差・シュート差・保持割合・陣地から目標を作り戦術を選ぶ; 3: 選ばれたら戦術の待ちとイベントを書く; 4: AIの交代を切っていないチームで、交代の待ちが無く交代3回未満で控えが居て12%以降なら、疲れた選手と控えの全組合せの効用を作り（組合せごとに乱数）、最大が必要値以上なら交代の待ちとイベントを書く]
 #   引数: [state: 試合状態; team: 見直すチーム; rng: 試合乱数]
 #   戻り値: [void]
 #   副作用: [pending_tactic・pending_substitution・イベント記録を更新し、乱数を消費します]
@@ -58,7 +58,9 @@ static func review_team(state: MatchState, team: TeamState, rng: ObservedMatchRa
 			team.pending_tactic = selected
 			state.events.append("%s監督が戦術変更を準備" % profile.name, state.clock)
 
-	if team.pending_substitution == null and team.substitutions_used < 3 and not team.bench.is_empty() and match_progress >= 0.12:
+	# 監督の試合でAIの交代を動かさない設定のチームは、交代の待ちを書きません（監督の交代だけが入ります）。
+	var ai_substitution_off: bool = team.get_meta(SubstitutionGate.AI_OFF_KEY, false) as bool
+	if not ai_substitution_off and team.pending_substitution == null and team.substitutions_used < 3 and not team.bench.is_empty() and match_progress >= 0.12:
 		var threshold: float = (clampf(0.30 + profile.substitution_aggression * 0.39 + float(match_progress) * 0.12, 0.30, 0.81))  # 展開: substitution_fatigue_threshold
 		var best_utility: float = 0.0
 		var best_outgoing: PlayerState = null

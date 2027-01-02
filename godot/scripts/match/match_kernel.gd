@@ -12,6 +12,10 @@ var _state: MatchState
 var _systems: Dictionary = {}
 var _system_owners: Dictionary = {}
 var _started: bool = false
+# 読込時の入力（再生用に複製して保持する）と、受理した操作の記録（enable_operation_recordの後だけ増えます）。
+var _input_payload: Dictionary = {}
+var _recording: bool = false
+var _recorded: Array = []
 
 
 static func from_input(payload: Variant, audit_rng: bool = false) -> MatchKernel:
@@ -31,6 +35,7 @@ static func from_input(payload: Variant, audit_rng: bool = false) -> MatchKernel
 			return kernel
 	kernel.rng = ObservedMatchRandom.new(settings["seed"] as String)
 	kernel.rng.enabled = audit_rng
+	kernel._input_payload = record.duplicate(true)
 	kernel._state = MatchSetup.create(record, kernel.rng)
 	return kernel
 
@@ -85,6 +90,9 @@ func apply(payload: Variant) -> bool:
 		error = "invalid session/operation"
 		return false
 	error = ""
+	# 監督の変更は開始の前後どちらでも受け付け、受理された時だけ記録します（検査は apply_tactics と同じ道です）。
+	if operation.kind == "TACTICS":
+		return apply_tactics(operation.to_payload()["request"] as Dictionary)["accepted"] as bool
 	if operation.kind == "START":
 		if _started:
 			error = "START may only occur once"
@@ -92,20 +100,73 @@ func apply(payload: Variant) -> bool:
 		rng.purpose = "start"
 		MatchSetup.start(_state, rng)
 		_started = true
+		_record_operation(operation)
 		return true
 	if not _started:
 		error = "START required"
 		return false
+	# 監督の交代は試合が止まっている窓だけ受け付け、受理された時だけ記録します（検査は apply_substitution と同じ道です）。
+	if operation.kind == "SUBSTITUTE":
+		var substituted: Dictionary = apply_substitution(operation.to_payload()["request"] as Dictionary)
+		if not (substituted["accepted"] as bool):
+			error = str(substituted["reason"])
+		return substituted["accepted"] as bool
 	if operation.kind == "SET_SPEED":
 		_state.speed_multiplier = operation.to_payload()["value"] as int
 	elif operation.kind == "PAUSE" or operation.kind == "RESUME":
 		_state.paused = operation.kind == "PAUSE"
+		# 前半終了の案内を止める設定の時、続けるの入力（RESUME）で案内を終えます。
+		if operation.kind == "RESUME" and (_state.clock.get_meta("hold_half_time", false) as bool) and _state.clock.banner == "HALF TIME":
+			_state.clock.banner_timer = 0.0
 	else:
 		var stepped: bool = _step(operation.to_payload()["dt"] as float)
 		# 構造化の記録は試合状態を読むだけで、記録が無効な時は何もしません。
 		MatchActionRecorder.observe_step(_state)
+		if stepped and _recording:
+			_recorded.append(operation.to_payload())
 		return stepped
+	_record_operation(operation)
 	return true
+
+
+# {
+#   責務: [enable_operation_record: 以後に受理した操作を順に記録する設定にします（再生用の入力を作るため）]
+#   処理: [1: 記録の有効フラグを立てる; 2: 既存の記録は残す]
+#   引数: []
+#   戻り値: [bool: 試合状態があり記録を始めたらtrue]
+#   副作用: [_recording を true にします。記録は受理した操作だけを追加し、拒否した操作は入れません]
+# }
+func enable_operation_record() -> bool:
+	if _state == null:
+		return false
+	_recording = true
+	return true
+
+
+# {
+#   責務: [recorded_input: 読込時の入力と、記録した操作の列から、再生に使える入力の辞書を作ります]
+#   処理: [1: 読込時の入力を複製する; 2: operations を記録の列で置き換える]
+#   引数: []
+#   戻り値: [Dictionary: MatchInputRecord で読める入力。入力が無い時は空の辞書]
+# }
+func recorded_input() -> Dictionary:
+	if _input_payload.is_empty():
+		return {}
+	var result: Dictionary = _input_payload.duplicate(true)
+	result["operations"] = _recorded.duplicate(true)
+	return result
+
+
+# {
+#   責務: [_record_operation: 受理した操作を記録の列へ足します（記録が無効な時は何もしません）]
+#   処理: [1: 記録が無効なら戻る; 2: 操作の辞書を複製して足す]
+#   引数: [operation: 受理した操作（MatchOperation）]
+#   戻り値: [void]
+#   副作用: [_recorded を書き換えます（記録が有効な時だけ）]
+# }
+func _record_operation(operation: MatchOperation) -> void:
+	if _recording:
+		_recorded.append(operation.to_payload())
 
 
 # {
@@ -245,3 +306,49 @@ func is_paused() -> bool:
 
 func speed() -> int:
 	return _state.speed_multiplier if _state != null else 1
+
+
+# {
+#   責務: [apply_substitution: 監督の交代の一件を、試合が止まっている窓で受け付け（SubstitutionGate）、受理された時だけ記録します]
+#   処理: [1: 試合状態が無ければ拒否する; 2: 開始の有無と要求を交代の受付へ渡す; 3: 受理された時だけ記録の列へ足す; 4: 受付の結果を返す]
+#   引数: [request: {team_side（home・away）・out_player_id（退く選手の判断ID）・in_player_id（入る選手の判断ID）}]
+#   戻り値: [Dictionary: accepted・changed・reason（拒否の理由）・window（判定した窓）・team_side・out_player_id・in_player_id]
+#   副作用: [受理された時だけ、選手・控え・交代の回数・出場の記録を変え、記録の列へ足します。拒否の時は何も変えません]
+# }
+func apply_substitution(request: Dictionary) -> Dictionary:
+	if _state == null:
+		return {"accepted": false, "changed": false, "reason": "試合状態がありません", "window": "", "team_side": "", "out_player_id": "", "in_player_id": ""}
+	var result: Dictionary = SubstitutionGate.apply(_state, _started, request, rng)
+	if result["accepted"] as bool and _recording:
+		_recorded.append({"kind": "SUBSTITUTE", "request": request.duplicate(true)})
+	return result
+
+
+# {
+#   責務: [tactics_revision: チームの戦術の今の版を返します（監督の予約を渡す時の既定の版に使います）]
+#   処理: [1: 試合状態が無い・側が不正なら0; 2: チームのメタ情報の版を返す]
+#   引数: [team_side: home か away]
+#   戻り値: [int: 今の版（無ければ0）]
+# }
+func tactics_revision(team_side: String) -> int:
+	if _state == null or not ["home", "away"].has(team_side):
+		return 0
+	var team: TeamState = _state.home if team_side == "home" else _state.away
+	return team.get_meta(MatchTacticsTable.REVISION_KEY, 0) as int
+
+
+# {
+#   責務: [apply_tactics: 監督の戦術の変更の一件を、試合の命令の受付（TacticsCommandGate）へ渡します]
+#   処理: [1: 試合状態が無ければ拒否する; 2: 開始の有無と要求を受付へ渡す; 3: 受付の結果（受理・理由・版・窓・記録の番号）を返す]
+#   引数: [request: {team_side（home・away）・command（SET_TACTICS・SET_MARK_TARGET・SET_ROLE）・expected_revision・fields}]
+#   戻り値: [Dictionary: accepted・reason・new_revision・effective_phase・event_id]
+#   副作用: [受理された時だけ、戦術の表・選手の係数・形状のキャッシュ・試合の記録を変えます。拒否の時は何も変えません]
+# }
+func apply_tactics(request: Dictionary) -> Dictionary:
+	if _state == null:
+		return {"accepted": false, "reason": "試合状態がありません", "new_revision": 0, "effective_phase": "", "event_id": 0}
+	var result: Dictionary = TacticsCommandGate.apply(_state, _started, request)
+	# 受理された変更だけを、操作の列へ同じ位置で記録します（拒否した命令は記録しません）。
+	if result["accepted"] as bool and _recording:
+		_recorded.append({"kind": "TACTICS", "request": request.duplicate(true)})
+	return result

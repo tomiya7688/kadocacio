@@ -53,6 +53,8 @@ func submit(command: Dictionary) -> Dictionary:
 		return _reject("未知の監督の命令です: " + kind, phase)
 	if not MatchViewPolicy.manager_allowed(phase, kind):
 		var reason: String = "試合中はメンバーと戦術を変えられません。交代は予約できます" if phase == MatchViewPolicy.PLAYING else "この時間は%sできません" % _label(kind)
+		if phase == MatchViewPolicy.PRE_MATCH and kind == MatchViewPolicy.SUBSTITUTION:
+			reason = "試合前はメンバーの変更で選び直してください（交代は試合の中断で行います）"
 		return _reject(reason, phase)
 	if _validator.is_valid():
 		var checked: Dictionary = _validator.call(command, phase) as Dictionary

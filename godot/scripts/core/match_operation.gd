@@ -27,7 +27,7 @@ static func read(payload: Variant) -> MatchOperation:
 		result.error = "unknown match operation"
 		return result
 	result.kind = data["kind"] as String
-	var field: String = "dt" if result.kind == "STEP" else "value" if result.kind == "SET_SPEED" else ""
+	var field: String = "dt" if result.kind == "STEP" else "value" if result.kind == "SET_SPEED" else "request" if result.kind == "TACTICS" or result.kind == "SUBSTITUTE" else ""
 	if data.size() != (1 if field.is_empty() else 2) or (not field.is_empty() and not data.has(field)):
 		result.error = "unexpected/missing operation fields"
 		return result
@@ -38,6 +38,9 @@ static func read(payload: Variant) -> MatchOperation:
 			return result
 	if result.kind == "SET_SPEED" and (not MatchProtocol.is_integer(data["value"]) or not (MatchProtocol.values()["speeds"] as Array).has(data["value"] as float)):
 		result.error = "unsupported speed"
+		return result
+	if (result.kind == "TACTICS" or result.kind == "SUBSTITUTE") and not data["request"] is Dictionary:
+		result.error = result.kind + " request must be a dictionary"
 		return result
 	result._payload = data.duplicate(true)
 	return result
