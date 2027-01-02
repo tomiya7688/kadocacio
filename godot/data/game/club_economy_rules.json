@@ -1,0 +1,32 @@
+{
+  "format_version": 1,
+  "supporter": {
+    "initial_rating": 50.0,
+    "min_rating": 0.0,
+    "max_rating": 100.0,
+    "base_delta": {"win": 1.0, "draw": 0.1, "loss": -0.8},
+    "opponent_ratio_limit": 0.5,
+    "win_bonus_max": 0.8,
+    "loss_penalty_max": 0.8,
+    "event_multipliers": {"normal": 1.0, "important": 1.5}
+  },
+  "scale": {
+    "min": 1,
+    "max": 5,
+    "initial": 3,
+    "up_rating": 75.0,
+    "down_rating": 20.0,
+    "max_step_per_season": 1
+  },
+  "budget": {
+    "base_by_scale": {"1": 1000, "2": 1600, "3": 2400, "4": 3500, "5": 5000},
+    "multiplier_min": 0.85,
+    "multiplier_max": 1.15
+  },
+  "income": {
+    "per_official_match_by_scale": {"1": 30, "2": 50, "3": 80, "4": 110, "5": 160},
+    "multiplier_min": 0.8,
+    "multiplier_max": 1.2
+  },
+  "target_finish_rank": 8
+}

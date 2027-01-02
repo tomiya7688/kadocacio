@@ -1,6 +1,6 @@
 # {
 #   責務: [CampaignState: キャンペーン1件の進行状態（形式版・ID・乱数の種・年と週・クラブ・現在の週・在庫・選手の状態・クラブの状態）を保持します。更新はCampaignServiceを通します]
-#   フィールド: [format_version: 保存形式の版; campaign_id: キャンペーンのID（保存フォルダ名と同じ）; seed: 乱数の基になる64ビットの値; season: 季（1開始）; week_index: 季の中の週（0開始）; club_id: 利用者のクラブのチームID; competition_state_id: 参照するリーグ状態のID; week: 現在の週の状態; training_inventory: 課題の在庫（名前から個数）; training_tokens: 取得した課題tokenの一覧（由来つき。在庫の個数はここから集計する）; rewarded_match_ids: 課題の報酬を受け取った試合IDの一覧（同じ試合の報酬を二度足さないために使う）; player_campaign_states: 選手IDから後続Issueの状態への辞書; club_state: クラブの状態（#165で型を確定するため今は任意の値）]
+#   フィールド: [format_version: 保存形式の版; campaign_id: キャンペーンのID（保存フォルダ名と同じ）; seed: 乱数の基になる64ビットの値; season: 季（1開始）; week_index: 季の中の週（0開始）; club_id: 利用者のクラブのチームID; competition_state_id: 参照するリーグ状態のID; week: 現在の週の状態; training_inventory: 課題の在庫（名前から個数）; training_tokens: 取得した課題tokenの一覧（由来つき。在庫の個数はここから集計する）; rewarded_match_ids: 課題の報酬を受け取った試合IDの一覧（同じ試合の報酬を二度足さないために使う）; player_campaign_states: 選手IDから後続Issueの状態への辞書; club_state: クラブの状態（辞書。経営の項目は ClubState.SECTION_KEY の鍵の中に置き、他の項目は触らない。無い時はnull）]
 # }
 class_name CampaignState
 extends RefCounted

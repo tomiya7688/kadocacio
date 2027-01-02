@@ -11,18 +11,20 @@ const MATCH_ACTIONS_KEY: String = "match_actions"
 var _campaign: CampaignService = null
 var _rewards: MatchTaskRewardService = null
 var _availability: AvailabilityMatchService = null
+var _club: ClubEconomyService = null
 
 
 # {
 #   責務: [_init: 週の進行サービス・課題報酬サービス・稼働の反映（省略可）を受け取って保持します]
 #   処理: [1: サービスを保持する]
-#   引数: [campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）; availability: 試合の記録から選手の疲労・怪我・出場停止を反映するサービス（省略時は反映しない）]
+#   引数: [campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）; availability: 試合の記録から選手の疲労・怪我・出場停止を反映するサービス（省略時は反映しない）; club: 公式戦の結果で支持率と収入を反映する経営サービス（省略時は反映しない）]
 #   戻り値: [void: 窓口を作ります]
 # }
-func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availability: AvailabilityMatchService = null) -> void:
+func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availability: AvailabilityMatchService = null, club: ClubEconomyService = null) -> void:
 	_campaign = campaign
 	_rewards = rewards
 	_availability = availability
+	_club = club
 
 
 # {
@@ -51,6 +53,11 @@ func record_official_match(state: CampaignState, league: LeagueSeasonState, fixt
 	var context: RewardContext = RewardContext.new(true, own_strength, opponent_strength, work.seed, work.season, work.week_index)
 	var tokens: Array[TrainingTaskToken] = _rewards.build_rewards({"match_id": fixture_id, "own_team_id": work.club_id}, _events_from(result), context)
 	_rewards.apply_rewards(work, tokens)
+	# クラブの支持率と今季の収入も同じ作業用の複製で反映し、失敗した時は何も残しません（同じ試合は受け取り済みの印で一度だけ）。
+	if _club != null:
+		var club_change: Dictionary = _club.apply_official_result_to_campaign(work, fixture, context, str(fixture.get("event_kind", "normal")))
+		if not (club_change["ok"] as bool):
+			return _failure("クラブの経営を記録できません: " + str(club_change["error"]))
 	# 稼働の反映も同じ作業用の複製で行い、失敗した時は課題も試合の完了も残しません。
 	var competition: String = str(fixture.get("league", ""))
 	if competition.is_empty():
