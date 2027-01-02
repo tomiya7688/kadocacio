@@ -154,6 +154,21 @@ static func goal_urgency_for_player(base: Array, at: Array, player: PlayerState)
 
 
 # {
+#   責務: [reuse_cached_decision: 再判断の残り秒が正で前回と同じ保持者なら、前回の判断の複製を返します（判断を呼ばないので乱数も使わず、呼出しの無名関数も作らせません）]
+#   処理: [1: 前回の文脈の保持者（2番目の要素）が同じかを確かめる; 2: 残り秒が正で同じなら前回の行動・目標・移動を返す; 3: それ以外は空の配列を返す]
+#   引数: [player: 選手; context: [種別, 保持者のインスタンスID（選手同士の参照の循環を避けるため）, 付加値]]
+#   戻り値: [Array: [行動, 目標[x,y]（複製）, 移動]。再判断が要る時は空の配列]
+#   副作用: [無し]
+# }
+static func reuse_cached_decision(player: PlayerState, context: Array) -> Array:
+	var previous: Variant = player.ai_decision_context
+	var same_owner: bool = previous != null and (previous as Array).size() > 1 and context.size() > 1 and (previous as Array)[1] == context[1]
+	if player.ai_rethink_timer > 0.0 and same_owner:
+		return [player.ai_cached_action, [player.ai_cached_target.x, player.ai_cached_target.y], player.ai_cached_locomotion]
+	return []
+
+
+# {
 #   責務: [cached_off_ball_decision: 戦術的な再判断を間引き、同じ保持者のうちは前回の判断を使い回します]
 #   処理: [1: 前回の文脈の保持者（2番目の要素）が同じで再判断の残り秒が正なら前回の行動・目標・移動を返す; 2: それ以外は判断を呼び、文脈と結果を保存; 3: 再判断の残り秒を知性が高いほど短く（判断周期倍率を掛けて）設定]
 #   引数: [state: 試合状態; player: 選手; context: [種別, 保持者のインスタンスID（選手同士の参照の循環を避けるため。交代で入れ替わった別の物とは一致しない）, 付加値]; chooser: 判断を返す呼出し（[行動, 目標[x,y], 移動]）]
@@ -161,10 +176,9 @@ static func goal_urgency_for_player(base: Array, at: Array, player: PlayerState)
 #   副作用: [ai_decision_context・ai_cached_*・ai_rethink_timerを更新します。判断を呼んだ時はその乱数消費が起きます]
 # }
 static func cached_off_ball_decision(state: MatchState, player: PlayerState, context: Array, chooser: Callable) -> Array:
-	var previous: Variant = player.ai_decision_context
-	var same_owner: bool = previous != null and (previous as Array).size() > 1 and context.size() > 1 and (previous as Array)[1] == context[1]
-	if player.ai_rethink_timer > 0.0 and same_owner:
-		return [player.ai_cached_action, [player.ai_cached_target.x, player.ai_cached_target.y], player.ai_cached_locomotion]
+	var reused: Array = reuse_cached_decision(player, context)
+	if not reused.is_empty():
+		return reused
 	var decided: Array = chooser.call() as Array
 	var target: Array = decided[1] as Array
 	player.ai_decision_context = context
@@ -219,32 +233,86 @@ static func attacking_support_context(state: MatchState, player: PlayerState, ow
 
 # {
 #   責務: [support_location_value: 提案されたサポート位置へこの選手を加える限界効用と、味方の占有度を返します]
-#   処理: [1: 本人・保持者・退場者を除く味方の現在位置と目標から占有度と最寄り距離を求める（サポート系の行動中は目標の主張を1.18倍）; 2: 位置に近い相手6人の最短距離とパスコースの最短距離を求める; 3: 空き具合・相手との間隔・コースの空きから価値を作り、占有度を知性に応じて引く]
+#   処理: [1: support_location_pairへ同じ候補を二つ渡し、その一つ目の結果を返す]
 #   引数: [state: 試合状態; player: 選手; owner: 保持者; target: 候補位置[x,y]]
 #   戻り値: [Array: [価値(-1.15..0.72), 占有度]]
 # }
 static func support_location_value(state: MatchState, player: PlayerState, owner: PlayerState, target: Array) -> Array:
-	var occupancy: float = 0.0
-	var nearest_friend: float = 240.0
+	var pair: Array = support_location_pair(state, player, owner, target, target)
+	return pair[0] as Array
+
+
+# {
+#   責務: [support_location_pair: 二つの候補位置へこの選手を加える限界効用と占有度を、味方と相手の走査を1回ずつにまとめて返します]
+#   処理: [1: 本人・保持者・退場者を除く味方を一度だけ走査し、両候補の占有度と最寄り距離を同時に求める（サポート系の行動中は目標の主張を1.18倍）; 2: 相手を一度だけ走査し、各候補の近い相手6人を上位選抜で求める; 3: 各候補の近い相手について最短距離とパスコースの最短距離を求める; 4: 空き具合・相手との間隔・コースの空きから価値を作り、占有度を知性に応じて引く]
+#   引数: [state: 試合状態; player: 選手; owner: 保持者; first: 候補位置1[x,y]; second: 候補位置2[x,y]]
+#   戻り値: [Array: [[価値1, 占有度1], [価値2, 占有度2]]]
+#   補足: [同じ式・同じ加算順で、一つずつ求めた結果とビット単位で一致します。味方の目標と位置は読むだけで書き換えません]
+# }
+static func support_location_pair(state: MatchState, player: PlayerState, owner: PlayerState, first: Array, second: Array) -> Array:
+	var first_x: float = first[0] as float
+	var first_y: float = first[1] as float
+	var second_x: float = second[0] as float
+	var second_y: float = second[1] as float
+	var occupancy_first: float = 0.0
+	var occupancy_second: float = 0.0
+	var nearest_first: float = 240.0
+	var nearest_second: float = 240.0
 	for teammate: PlayerState in PassDecisionSystem.team_of(state, player).players:
 		if teammate == player or teammate == owner or teammate.sent_off:
 			continue
-		var current_distance: float = sqrt((teammate.position.x - (target[0] as float)) * (teammate.position.x - (target[0] as float)) + (teammate.position.y - (target[1] as float)) * (teammate.position.y - (target[1] as float)))
-		var target_distance: float = sqrt((teammate.target.x - (target[0] as float)) * (teammate.target.x - (target[0] as float)) + (teammate.target.y - (target[1] as float)) * (teammate.target.y - (target[1] as float)))  # PlaneMath.distance の展開
-		nearest_friend = minf(nearest_friend, minf(current_distance, target_distance))
-		var current_claim: float = (maxf(0.0, minf(1.0, float((100.0 - current_distance) / 70.0))))
-		var moving_claim: float = (maxf(0.0, minf(1.0, float((92.0 - target_distance) / 64.0))))  # 展開: _clamp
-		if teammate.body.action_command in SUPPORT_COMMANDS:
-			moving_claim *= 1.18
-		occupancy += maxf(current_claim, moving_claim * 0.88)
-	var nearby: Array = nearest_opponents(state, player, target, 6)
+		var moving_support: bool = teammate.body.action_command in SUPPORT_COMMANDS
+		var current_first: float = sqrt((teammate.position.x - first_x) * (teammate.position.x - first_x) + (teammate.position.y - first_y) * (teammate.position.y - first_y))
+		var target_first: float = sqrt((teammate.target.x - first_x) * (teammate.target.x - first_x) + (teammate.target.y - first_y) * (teammate.target.y - first_y))  # PlaneMath.distance の展開
+		nearest_first = minf(nearest_first, minf(current_first, target_first))
+		var claim_first: float = (maxf(0.0, minf(1.0, float((100.0 - current_first) / 70.0))))
+		var move_first: float = (maxf(0.0, minf(1.0, float((92.0 - target_first) / 64.0))))  # 展開: _clamp
+		if moving_support:
+			move_first *= 1.18
+		occupancy_first += maxf(claim_first, move_first * 0.88)
+		var current_second: float = sqrt((teammate.position.x - second_x) * (teammate.position.x - second_x) + (teammate.position.y - second_y) * (teammate.position.y - second_y))
+		var target_second: float = sqrt((teammate.target.x - second_x) * (teammate.target.x - second_x) + (teammate.target.y - second_y) * (teammate.target.y - second_y))  # PlaneMath.distance の展開
+		nearest_second = minf(nearest_second, minf(current_second, target_second))
+		var claim_second: float = (maxf(0.0, minf(1.0, float((100.0 - current_second) / 70.0))))
+		var move_second: float = (maxf(0.0, minf(1.0, float((92.0 - target_second) / 64.0))))  # 展開: _clamp
+		if moving_support:
+			move_second *= 1.18
+		occupancy_second += maxf(claim_second, move_second * 0.88)
+	# 相手は一度の走査で、二つの候補それぞれの近い順6人を選ぶ（同値は名簿順の先）
+	var near_first: Array = []
+	var key_first: Array = []
+	var near_second: Array = []
+	var key_second: Array = []
+	for opponent: PlayerState in (state.away if player.identity.begins_with("HOME:") else state.home).players:
+		if opponent.sent_off:
+			continue
+		var dx_first: float = opponent.position.x - first_x
+		var dy_first: float = opponent.position.y - first_y
+		NearestRanking.insert_nearest(near_first, key_first, opponent, dx_first * dx_first + dy_first * dy_first, 6)
+		var dx_second: float = opponent.position.x - second_x
+		var dy_second: float = opponent.position.y - second_y
+		NearestRanking.insert_nearest(near_second, key_second, opponent, dx_second * dx_second + dy_second * dy_second, 6)
+	var owner_x: float = owner.position.x
+	var owner_y: float = owner.position.y
+	var value_first: Array = _support_value(player, nearest_first, near_first, key_first, owner_x, owner_y, first_x, first_y, occupancy_first)
+	var value_second: Array = _support_value(player, nearest_second, near_second, key_second, owner_x, owner_y, second_x, second_y, occupancy_second)
+	return [value_first, value_second]
+
+
+# {
+#   責務: [_support_value: 一つの候補位置について、味方の空き・相手との間隔・パスコースの空きから価値と占有度を作ります]
+#   処理: [1: 近い相手の最短距離とパスコースの最短距離を求める（相手が無ければ既定の180と150）; 2: 空き具合・間隔・コースの空きを足し、占有度を知性に応じて引く; 3: -1.15..0.72へ丸める]
+#   引数: [player: 選手; nearest_friend: 味方との最短距離; nearby: 近い相手; keys: 近い相手の候補位置までの距離の二乗（nearbyと同じ並び）; owner_x・owner_y: 保持者の位置; target_x・target_y: 候補位置; occupancy: 占有度]
+#   戻り値: [Array: [価値(-1.15..0.72), 占有度]]
+# }
+static func _support_value(player: PlayerState, nearest_friend: float, nearby: Array, keys: Array, owner_x: float, owner_y: float, target_x: float, target_y: float, occupancy: float) -> Array:
 	var opponent_clearance: float = 180.0
 	var lane_clearance: float = 150.0
-	var owner_point: Array = PlaneMath.point_of(owner.position)
 	for index: int in nearby.size():
 		var opponent: PlayerState = nearby[index] as PlayerState
-		var gap: float = sqrt((opponent.position.x - (target[0] as float)) * (opponent.position.x - (target[0] as float)) + (opponent.position.y - (target[1] as float)) * (opponent.position.y - (target[1] as float)))  # PlaneMath.distance の展開
-		var lane: float = PlaneMath.lane_distance(PlaneMath.point_of(opponent.position), owner_point, target)
+		# 鍵は同じ式（相手の位置から候補までの差の二乗の和）なので、平方根だけで最短距離と同じ値になります
+		var gap: float = sqrt(keys[index] as float)
+		var lane: float = _lane_gap(opponent.position.x, opponent.position.y, owner_x, owner_y, target_x, target_y)
 		opponent_clearance = gap if index == 0 else minf(opponent_clearance, gap)
 		lane_clearance = lane if index == 0 else minf(lane_clearance, lane)
 	var availability: float = (maxf(0.0, minf(1.0, float((nearest_friend - 42.0) / 115.0))))  # 展開: _clamp
@@ -256,18 +324,44 @@ static func support_location_value(state: MatchState, player: PlayerState, owner
 
 
 # {
+#   責務: [_lane_gap: 点から、始点と終点を結ぶ線分（パスコース）までの距離を返します]
+#   処理: [1: 線分が無い（長さの二乗が0.0001未満）なら始点までの距離; 2: 点の線分上の割合を0..1に丸め、その点までの距離を返す]
+#   引数: [px・py: 点; start_x・start_y: 始点; end_x・end_y: 終点]
+#   戻り値: [float: 距離]
+#   補足: [PlaneMath.lane_distanceと同じ式・同じ演算順の展開で、配列を作りません]
+# }
+static func _lane_gap(px: float, py: float, start_x: float, start_y: float, end_x: float, end_y: float) -> float:
+	var lane_x: float = end_x - start_x
+	var lane_y: float = end_y - start_y
+	var squared: float = lane_x * lane_x + lane_y * lane_y
+	if squared < 0.0001:
+		var from_x: float = px - start_x
+		var from_y: float = py - start_y
+		return sqrt(from_x * from_x + from_y * from_y)
+	var progress: float = clampf(((px - start_x) * lane_x + (py - start_y) * lane_y) / squared, 0.0, 1.0)
+	var close_x: float = px - (start_x + lane_x * progress)
+	var close_y: float = py - (start_y + lane_y * progress)
+	return sqrt(close_x * close_x + close_y * close_y)
+
+
+# {
 #   責務: [nearest_opponents: 点に近い順（距離の二乗、同値は名簿順）に退場していない相手を指定人数まで返します]
-#   処理: [1: 相手を集め; 2: 安定して並べ; 3: 先頭から切り出す]
+#   処理: [1: 相手を一度だけ走査し、距離の二乗の順に上位人数だけを選抜して入れる（同値は名簿順の先）]
 #   引数: [state: 試合状態; player: 基準の選手（その相手を集める）; point: 点[x,y]; count: 人数]
 #   戻り値: [Array: 相手選手]
 # }
 static func nearest_opponents(state: MatchState, player: PlayerState, point: Array, count: int) -> Array:
-	var opponents: Array = []
+	var items: Array = []
 	var keys: Array = []
-	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
-		opponents.append(opponent)
-		keys.append(distance_squared(opponent, point))
-	return stable_sort(opponents, keys).slice(0, count)
+	var px: float = point[0] as float
+	var py: float = point[1] as float
+	for opponent: PlayerState in (state.away if player.identity.begins_with("HOME:") else state.home).players:
+		if opponent.sent_off:
+			continue
+		var dx: float = opponent.position.x - px
+		var dy: float = opponent.position.y - py
+		NearestRanking.insert_nearest(items, keys, opponent, dx * dx + dy * dy, count)
+	return items
 
 
 # {
@@ -279,9 +373,14 @@ static func nearest_opponents(state: MatchState, player: PlayerState, point: Arr
 static func nearest_opponent_to(state: MatchState, player: PlayerState) -> PlayerState:
 	var best: PlayerState = null
 	var best_value: float = 0.0
-	var point: Array = PlaneMath.point_of(player.position)
-	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
-		var value: float = distance_squared(opponent, point)
+	var px: float = player.position.x
+	var py: float = player.position.y
+	for opponent: PlayerState in (state.away if player.identity.begins_with("HOME:") else state.home).players:
+		if opponent.sent_off:
+			continue
+		var dx: float = opponent.position.x - px
+		var dy: float = opponent.position.y - py
+		var value: float = dx * dx + dy * dy
 		if best == null or value < best_value:
 			best = opponent
 			best_value = value
@@ -361,6 +460,20 @@ static func most_alert_opponent(state: MatchState, player: PlayerState, fallback
 
 
 # {
+#   責務: [_quality: TackleSystem.behavior_quality と同じ値を、疲労・会場・知性を呼出しごとに求め直さず一度だけ求めた値から作ります]
+#   処理: [1: 行動の個人値を取り、疲労と会場の倍率を掛けて0..1へ丸める; 2: 専門の能力があれば0.58と0.42で混ぜる（能力も同じ倍率で丸める）; 3: 判断の混合（0.66）で知性と混ぜる]
+#   引数: [player: 選手; behavior_name: 行動名; specialist_key: 専門の能力名（空なら混ぜない）; fatigue: 疲労倍率; venue: 会場倍率; intelligence: 実効知性]
+#   戻り値: [float: 質（0..1）]
+#   補足: [TackleSystem.behavior_quality・PlayerBodySystem.effective_stat と同じ式・同じ演算順で、結果はビット単位で一致します。乱数は使いません]
+# }
+static func _quality(player: PlayerState, behavior_name: String, specialist_key: String, fatigue: float, venue: float, intelligence: float) -> float:
+	var preference: float = clampf(PlayerBodySystem.behavior(player, behavior_name) * fatigue * venue, 0.0, 1.0)
+	if not specialist_key.is_empty():
+		preference = preference * 0.58 + clampf((player.definition.normalized_stats[specialist_key] as float) * fatigue * venue, 0.0, 1.0) * 0.42
+	return IntelligenceRules.blended_judgment(preference, intelligence, 0.66)
+
+
+# {
 #   責務: [choose_attacking_run: 味方が保持している時の、ボールを持たない選手の動き（行動・目標・移動）を選びます]
 #   処理: [1: 進行度・ゴールの切迫度・温存・サポート順位と混雑・停滞を求め、サポートと三角形の候補位置と限界効用を作る; 2: 背後の狩人（FW・MFで進行度0.54以上）を試し、成功なら最寄りの相手の背後へダッシュ; 3: オーバーロードを検討できれば空いた場所の数的優位を数え、1以上なら試して成功なら歩いて向かう; 4: 7つの行動の質と効用を作り、役割・限界効用・重複の再配分・切迫度・ボールとの横ずれ・温存で調整して選ぶ; 5: 行動ごとの目標を作り、質が低いほど徘徊を足して幅と間隔を調整; 6: 激しい行動はダッシュできればDASH、他はWALK]
 #   引数: [state: 試合状態; player: 選手; shape: 陣形の基準位置[x,y]; owner: 保持者; rng: 試合専用乱数]
@@ -388,8 +501,9 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	var support_target: Array = [owner.position.x + -player.direction * support_radius, owner.position.y + side * (54 + mini(3, support_rank) * 18)]
 	var triangle_radius: float = 82.0 if support_rank <= 1 else 116.0 + mini(4, support_rank) * 10
 	var triangle_target: Array = [owner.position.x + -player.direction * triangle_radius, owner.position.y + side * (96 + mini(3, support_rank) * 16)]
-	var support_value: Array = support_location_value(state, player, owner, support_target)
-	var triangle_value: Array = support_location_value(state, player, owner, triangle_target)
+	var location_values: Array = support_location_pair(state, player, owner, support_target, triangle_target)
+	var support_value: Array = location_values[0] as Array
+	var triangle_value: Array = location_values[1] as Array
 	var player_role: String = role(player)
 	if CarrySkillRules.can_consider_skill(player, BACKLINE_HUNTER) and player_role in ["FW", "MF"] and attacking_progress >= 0.54:
 		var marker: PlayerState = nearest_opponent_to(state, player)
@@ -406,7 +520,7 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	var numerical_target: Array = shape
 	var number_edge: int = -1
 	if CarrySkillRules.can_consider_skill(player, OVERLOAD):
-		numerical_target = CarrySkillRules.open_space_target(state, player, shape, 82.0, rng)
+		numerical_target = OpenSpaceSearch.find(state, player, shape, 82.0, rng)
 		var friends: int = 0
 		for teammate: PlayerState in team.players:
 			if teammate != player and not teammate.sent_off and sqrt((teammate.position.x - (numerical_target[0] as float)) * (teammate.position.x - (numerical_target[0] as float)) + (teammate.position.y - (numerical_target[1] as float)) * (teammate.position.y - (numerical_target[1] as float))) < 150.0:  # PlaneMath.distance の展開
@@ -420,14 +534,17 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 		var numerical_execution: float = TackleSystem.behavior_quality(player, "support", "PassingTechnique")
 		if SkillSystem.try_activate(state, player, OVERLOAD, 0.38 + mini(3, number_edge) * 0.16, numerical_execution, rng, 1.05):
 			return ["SKILL_OVERLOAD", numerical_target, "WALK"]
+	var fatigue: float = PlayerBodySystem.fatigue_factor(player)
+	var venue: float = PlayerBodySystem.venue_factor(player)
+	var execution_intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	var qualities: Dictionary = {
-		"SUPPORT": TackleSystem.behavior_quality(player, "support", "PassingTechnique"),
-		"TRIANGLE_SUPPORT": TackleSystem.behavior_quality(player, "triangle", "PassingTechnique"),
-		"LOSE_MARK": TackleSystem.behavior_quality(player, "lose_mark", "DashSpeed"),
-		"OVERLAP": TackleSystem.behavior_quality(player, "overlap", "DashSpeed"),
-		"DIAGONAL_RUN": TackleSystem.behavior_quality(player, "diagonal_run", "DashSpeed"),
-		"RUN_INTO_SPACE": TackleSystem.behavior_quality(player, "run_into_space", "DashSpeed"),
-		"WAIT_IN_FRONT_OF_GOAL": TackleSystem.behavior_quality(player, "goal_poaching", "ShootingTechnique"),
+		"SUPPORT": _quality(player, "support", "PassingTechnique", fatigue, venue, execution_intelligence),
+		"TRIANGLE_SUPPORT": _quality(player, "triangle", "PassingTechnique", fatigue, venue, execution_intelligence),
+		"LOSE_MARK": _quality(player, "lose_mark", "DashSpeed", fatigue, venue, execution_intelligence),
+		"OVERLAP": _quality(player, "overlap", "DashSpeed", fatigue, venue, execution_intelligence),
+		"DIAGONAL_RUN": _quality(player, "diagonal_run", "DashSpeed", fatigue, venue, execution_intelligence),
+		"RUN_INTO_SPACE": _quality(player, "run_into_space", "DashSpeed", fatigue, venue, execution_intelligence),
+		"WAIT_IN_FRONT_OF_GOAL": _quality(player, "goal_poaching", "ShootingTechnique", fatigue, venue, execution_intelligence),
 	}
 	var utilities: Dictionary = {}
 	for command: String in qualities:
@@ -478,7 +595,7 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	elif chosen == "DIAGONAL_RUN":
 		target = [player.position.x + player.direction * 112, player.position.y + side * -104.0]
 	elif chosen == "RUN_INTO_SPACE":
-		target = CarrySkillRules.open_space_target(state, player, shape, 112.0, rng)
+		target = OpenSpaceSearch.find(state, player, shape, 112.0, rng)
 	else:
 		var goal_x: float = (f[2] as float) if player.direction == 1 else (f[0] as float)
 		target = [goal_x - player.direction * (76.0 + (1.0 - quality) * 58.0), (f[5] as float) + side * 72.0]
