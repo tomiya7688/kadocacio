@@ -80,6 +80,13 @@ static func from_payload(payload: Variant) -> Dictionary:
 		if value == null:
 			return _failure("係数が不正です: " + (item[1] as String))
 		rules._values[item[1] as String] = value as float
+	# 比例の回復は任意の項目です。無い古い係数は 0（一定の回復だけ）として読みます。
+	var ratio_value: Variant = 0.0
+	if fatigue.has("weekly_recovery_ratio"):
+		ratio_value = _number_in(fatigue, "weekly_recovery_ratio", 0.0, 1.0)
+		if ratio_value == null:
+			return _failure("係数が不正です: weekly_recovery_ratio")
+	rules._values["weekly_recovery_ratio"] = ratio_value as float
 	var durations: Variant = _durations_from(injury.get("durations"))
 	if durations == null:
 		return _failure("injury.durationsが不正です（id・1以上の週・正の重みが必要です）")

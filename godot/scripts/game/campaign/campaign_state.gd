@@ -22,6 +22,8 @@ var club_state: Variant = null
 var transfer_market: Dictionary = {}
 # 利用者のクラブの長期の記録（昇降格・最高順位・カップの回戦など）。保存では項目が空の時は書きません。
 var progress: CampaignProgress = CampaignProgress.new()
+# 練習試合の履歴（季・週・相手・試合ID）。窓の外の古い件は反映の時に捨てるため、件数は限られます。
+var practice_history: Array[Dictionary] = []
 
 
 # {
@@ -56,6 +58,9 @@ func copy() -> CampaignState:
 	result.club_state = _copy_variant(club_state)
 	result.transfer_market = transfer_market.duplicate(true)
 	result.progress = progress.copy()
+	# 練習試合の履歴は一件ずつ複製して元と共有しないようにします。
+	for entry: Dictionary in practice_history:
+		result.practice_history.append(entry.duplicate(true))
 	return result
 
 
@@ -82,6 +87,7 @@ func assign_from(other: CampaignState) -> void:
 	club_state = other.club_state
 	transfer_market = other.transfer_market
 	progress = other.progress
+	practice_history = other.practice_history
 
 
 # {

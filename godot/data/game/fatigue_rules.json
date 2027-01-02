@@ -1,12 +1,13 @@
 {
   "format_version": 1,
   "fatigue": {
-    "match_base_gain": 30,
+    "match_base_gain": 22,
     "full_match_distance": 37000,
     "full_match_minutes": 90,
     "max_distance_ratio": 1.5,
     "intensity_weight": 0.3,
-    "weekly_recovery": 12,
+    "weekly_recovery": 4,
+    "weekly_recovery_ratio": 0.25,
     "rest_bonus": 8,
     "match_penalty": {
       "start_fatigue": 50,
@@ -14,16 +15,28 @@
     }
   },
   "injury": {
-    "match_base_probability": 0.01,
+    "match_base_probability": 0.003,
     "training_base_probability": 0.002,
-    "fatigue_weight": 0.08,
-    "load_weight": 0.02,
+    "fatigue_weight": 0.05,
+    "load_weight": 0.01,
     "resistance_weight": 0.5,
     "max_probability": 0.3,
     "durations": [
-      {"id": "strain", "weeks": 1, "weight": 3},
-      {"id": "sprain", "weeks": 3, "weight": 2},
-      {"id": "fracture", "weeks": 8, "weight": 1}
+      {
+        "id": "strain",
+        "weeks": 1,
+        "weight": 3
+      },
+      {
+        "id": "sprain",
+        "weeks": 3,
+        "weight": 2
+      },
+      {
+        "id": "fracture",
+        "weeks": 8,
+        "weight": 1
+      }
     ]
   },
   "cards": {
