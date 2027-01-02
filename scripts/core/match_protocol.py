@@ -9,7 +9,7 @@ INPUT_FORMAT = "kadocalcio.match-contract-input"
 TRACE_FORMAT = "kadocalcio.match-contract-trace"
 REPORT_FORMAT = "kadocalcio.match-contract-diff"
 VERSION = 1
-OPERATION_KINDS = ("START", "STEP", "SET_SPEED", "PAUSE", "RESUME", "TACTICS")
+OPERATION_KINDS = ("START", "STEP", "SET_SPEED", "PAUSE", "RESUME", "TACTICS", "SUBSTITUTE")
 EXACT_NUMBERS = ("step", "operation_index", "sequence", "number", "direction",
                  "score", "shots", "home_score", "away_score", "home_shots", "away_shots",
                  "speed_multiplier", "foul_count", "card_count")

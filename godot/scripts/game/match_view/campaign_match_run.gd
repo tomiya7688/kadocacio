@@ -1,6 +1,6 @@
 # {
 #   責務: [CampaignMatchRun: キャンペーンの観戦で1試合を、作成（開始前）・開始・進行・終了の順に、出来事の記録つきの試合核として扱います。監督の窓（ハーフタイム・中断）では続けるまで止めます]
-#   フィールド: [error: 開始・進行の失敗の理由（正常なら空）; gate: 監督の命令の受付口（局面は試合の状態から読む）; _kernel: 試合核; _recorder: 出来事の記録器; _driver: 記録つきの刻み駆動; _record: 作り終えた記録; _started: 開始済みか; _auto_continue: 窓で止めずに続けるか（既定は止める）; _resumed: 今の窓で「続ける」が押されたか; _window: 今の窓の局面（変わると新しい窓）; _handed: 窓の入口で #164 へ引き渡した予約の命令]
+#   フィールド: [error: 開始・進行の失敗の理由（正常なら空）; gate: 監督の命令の受付口（局面は試合の状態から読む）; _kernel: 試合核; _recorder: 出来事の記録器; _driver: 記録つきの刻み駆動; _record: 作り終えた記録; _started: 開始済みか; _auto_continue: 窓で止めずに続けるか（既定は止める）; _resumed: 今の窓で「続ける」が押されたか; _window: 今の窓の局面（変わると新しい窓）; _handed: 窓の入口で #164 へ引き渡した予約の命令; _handover_results: 引き渡した予約の試合核での結果（受理の真偽と理由）; _managed_side: 監督が観戦する自チームの側（home・away）]
 #   補足: [開始は作成と分けます（作成の後、開始の前は局面が試合前になり、試合前の命令を受け付けます）。記録は試合の結果を変えず、読むだけです。窓で止まっても試合の計算は変えず、刻みを送らないだけです]
 # }
 class_name CampaignMatchRun
@@ -24,33 +24,47 @@ var _window_hold: bool = false
 # 監督が「次に止まったら待つ」を選んだかです（次の中断で1回だけ止めて解除します）。
 var _wait_next_stoppage: bool = false
 var _handed: Array[Dictionary] = []
+var _handover_results: Array[Dictionary] = []
+var _managed_side: String = "home"
 
 
 # {
-#   責務: [create: 入力から試合核を作ります（まだ開始しません。出来事の記録は付けます）]
-#   処理: [1: 試合核を入力から作る; 2: 出来事の記録を付ける（START の前に必要）; 3: 命令の受付口を今の局面（この実行の phase）へ結ぶ]
-#   引数: [payload: 試合核の入力の辞書（LeagueMatchSimulator と同じ形）; match_id: 試合のID; seed_text: 試合の種の文字列]
+#   責務: [create: 入力から試合核を作ります（まだ開始しません。出来事の記録と操作の記録を付けます）]
+#   処理: [1: 入力を複製し、前半終了の案内を止める設定を入れる（窓の扱いは試合核の一つの仕組みに統一）; 2: AIの交代を切る時は監督の側に印を入れる; 3: 試合核を入力から作る; 4: 出来事の記録と操作の記録を付ける（START の前に必要）; 5: 命令の受付口を今の局面へ結び、検証を差し込む]
+#   引数: [payload: 試合核の入力の辞書（LeagueMatchSimulator と同じ形）; match_id: 試合のID; seed_text: 試合の種の文字列; managed_side: 監督が観戦する自チームの側（home・away）; ai_substitution: 自チームのAIの交代を動かすか（既定は動かす）]
 #   戻り値: [CampaignMatchRun: 作れた時は開始前の実行（局面は試合前）。失敗時は error に理由が入る]
-#   副作用: [試合核を作ります（まだ START しません）]
+#   副作用: [試合核を作ります（まだ START しません）。入力の複製だけを変え、呼び出し側の辞書は変えません]
 # }
-static func create(payload: Dictionary, match_id: String, seed_text: String) -> CampaignMatchRun:
+static func create(payload: Dictionary, match_id: String, seed_text: String, managed_side: String = "home", ai_substitution: bool = true) -> CampaignMatchRun:
 	var run: CampaignMatchRun = CampaignMatchRun.new()
 	run._match_id = match_id
 	run._seed_text = seed_text
-	run._kernel = MatchKernel.from_input(payload)
+	run._managed_side = managed_side if managed_side in ["home", "away"] else "home"
+	var source: Dictionary = payload.duplicate(true)
+	var repro: Variant = source.get("repro_input")
+	if repro is Dictionary and (repro as Dictionary).get("settings") is Dictionary:
+		var settings: Dictionary = (repro as Dictionary)["settings"] as Dictionary
+		settings["hold_half_time"] = true
+		if not ai_substitution:
+			settings["ai_substitution_off"] = [run._managed_side]
+	run._kernel = MatchKernel.from_input(source)
 	if not run._kernel.error.is_empty():
 		run.error = "試合の作成に失敗: " + run._kernel.error
 		return run
 	if not run._kernel.enable_action_log():
 		run.error = "出来事の記録を付けられません: " + run._kernel.error
 		return run
+	if not run._kernel.enable_operation_record():
+		run.error = "操作の記録を付けられません: " + run._kernel.error
+		return run
 	run.gate.bind_phase(Callable(run, "phase"))
+	run.gate.set_validator(Callable(run, "_check_command"))
 	return run
 
 
 # {
 #   責務: [start: 作った試合を開始し、刻みの登録と記録器を付けます（開始の時に試合前の命令を引き渡します）]
-#   処理: [1: 二重開始と失敗済みを拒否する; 2: START を送る; 3: 刻みの登録をする; 4: 記録器と駆動を付ける; 5: 試合前の予約を #164 へ引き渡す]
+#   処理: [1: 二重開始と失敗済みを拒否する; 2: 試合前の戦術・陣形の予約を開始の前に試合核へ適用する; 3: START を送る; 4: 刻みの登録をする; 5: 記録器と駆動を付ける; 6: 試合前の交代の予約を開始の直後（キックオフの前）に適用する]
 #   引数: []
 #   戻り値: [bool: 開始できたら真。失敗時は error に理由が入る]
 #   副作用: [試合核を開始します。以後、局面は試合の状態から決まります]
@@ -58,6 +72,17 @@ static func create(payload: Dictionary, match_id: String, seed_text: String) -> 
 func start() -> bool:
 	if _started or not error.is_empty() or _kernel == null:
 		return false
+	# 試合前の予約のうち、戦術と陣形は開始の前に渡します（開始の後は試合中の窓として拒否されるため）。交代は開始の直後（キックオフの前）に渡します。
+	var pending: Array[Dictionary] = gate.take_handover()
+	var before_start: Array[Dictionary] = []
+	var after_start: Array[Dictionary] = []
+	for command: Dictionary in pending:
+		if str(command.get("kind", "")) == ManagerHandover.KIND_SUBSTITUTION:
+			after_start.append(command)
+		else:
+			before_start.append(command)
+	_handed.append_array(pending)
+	_handover_results.append_array(ManagerHandover.apply(_kernel, before_start))
 	if not _kernel.apply({"kind": "START"}):
 		error = "開始に失敗: " + _kernel.error
 		return false
@@ -71,7 +96,7 @@ func start() -> bool:
 	_driver = RecordingStepDriver.new(_kernel, _recorder)
 	_driver.hold_check = Callable(self, "_hold_now")
 	_started = true
-	_handed.append_array(gate.take_handover())
+	_handover_results.append_array(ManagerHandover.apply(_kernel, after_start))
 	return true
 
 
@@ -132,11 +157,12 @@ func is_held() -> bool:
 
 
 # {
-#   責務: [_hold_now: 次の刻みの前に、窓で止まるかを判定します（窓の入口で予約を #164 へ引き渡します）]
-#   処理: [1: 局面を読む; 2: 局面が変わった時は新しい窓として印を付け、ハーフタイムと中断の入口で予約を引き渡す。止めるかは窓の入口で決める（ハーフタイムは常に止める。中断は次の中断で待つ選択の時だけ1回止め、選択を解除する）; 3: 止める窓は自動の続けるか「続ける」が押されるまで真、それ以外は偽; 4: それ以外は偽]
+#   責務: [_hold_now: 次の刻みの前に、窓で止まるかを判定します（窓の入口で予約を試合核へ引き渡します）]
+#   処理: [1: 局面を読む; 2: 局面が変わった時は新しい窓として印を付け、ハーフタイムと中断の入口で予約を試合核へ適用する。中断は次の中断で待つ選択の時だけ1回止め、選択を解除する; 3: ハーフタイムは、自動の続ける・「続ける」が押された時だけ試合核の続ける（RESUME）を送って止めずに進める; 4: 止める窓は真、それ以外は偽]
 #   引数: []
 #   戻り値: [bool: 窓で止まるなら真]
-#   副作用: [窓の印と引き渡しの一覧を変えます（試合核は変えません）]
+#   副作用: [窓の印・引き渡しの一覧・試合核の止まり（ハーフタイムの続ける）を変えます]
+#   補足: [ハーフタイムの停止は試合核の hold_half_time の一つの仕組みだけです（続けるは RESUME）。この関数は試合核の停止を読み、止めずに進める時だけ続ける入力を送ります]
 # }
 func _hold_now() -> bool:
 	var current: String = phase()
@@ -144,15 +170,99 @@ func _hold_now() -> bool:
 		_window = current
 		_resumed = false
 		if current == MatchViewPolicy.HALF_TIME or current == MatchViewPolicy.STOPPAGE:
-			_handed.append_array(gate.take_handover())
-		# ハーフタイムは常に止め、中断は「次に止まったら待つ」の時だけ1回止めて選択を解除します。
-		_window_hold = current == MatchViewPolicy.HALF_TIME
+			_apply_pending_handover()
+		# 中断は「次に止まったら待つ」の時だけ1回止めて選択を解除します。
+		_window_hold = false
 		if current == MatchViewPolicy.STOPPAGE:
 			_window_hold = _wait_next_stoppage
 			_wait_next_stoppage = false
-	if current == MatchViewPolicy.HALF_TIME or current == MatchViewPolicy.STOPPAGE:
+	if current == MatchViewPolicy.HALF_TIME:
+		if _auto_continue or _resumed:
+			_release_half_time()
+			return false
+		return true
+	if current == MatchViewPolicy.STOPPAGE:
 		return _window_hold and not (_auto_continue or _resumed)
 	return false
+
+
+# {
+#   責務: [_release_half_time: 試合核のハーフタイムの案内を、続ける入力（RESUME）で終えます]
+#   処理: [1: 案内が出ていて残りの時間があれば RESUME を送る; 2: それ以外は何もしない]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試合核の停止と案内を変えます（RESUME は操作の記録に残ります）]
+# }
+func _release_half_time() -> void:
+	if _kernel == null or _kernel._state == null:
+		return
+	var state: MatchState = _kernel._state
+	if state.clock.banner == "HALF TIME" and state.clock.banner_timer > 0.0:
+		_kernel.apply({"kind": "RESUME"})
+
+
+# {
+#   責務: [_apply_pending_handover: まだ引き渡していない予約を、今の試合核へ適用して結果を残します]
+#   処理: [1: 未引き渡しの予約を取り出す（引き渡し済みとして数える）; 2: 試合核へ順に適用する; 3: 結果を追加する]
+#   引数: []
+#   戻り値: [Array[Dictionary]: 今回の適用の結果（一件ごとに kind・team・accepted・reason）]
+#   副作用: [引き渡しの一覧と結果の一覧を変えます。受理された命令だけ試合核を変えます]
+# }
+func _apply_pending_handover() -> Array[Dictionary]:
+	if _kernel == null:
+		return []
+	var pending: Array[Dictionary] = gate.take_handover()
+	_handed.append_array(pending)
+	var results: Array[Dictionary] = ManagerHandover.apply(_kernel, pending)
+	_handover_results.append_array(results)
+	return results
+
+
+# {
+#   責務: [submit: 監督の命令を受付口へ渡し、中断・ハーフタイムの窓の中なら、その場で試合核へ適用します]
+#   処理: [1: 受付口で局面と検証を通す（拒否ならそのまま返す）; 2: 開始後で窓（ハーフタイム・中断）の中なら未引き渡しを試合核へ適用する; 3: 受付の結果に適用の結果（applied）を添えて返す]
+#   引数: [command: 監督の命令の辞書（kind・team・payload）]
+#   戻り値: [Dictionary: ok・error・phase と、適用した時は applied（一件ごとの結果）]
+#   副作用: [受理で予約を加え、窓の中なら試合核を変えることがあります（受理された命令だけ）]
+# }
+func submit(command: Dictionary) -> Dictionary:
+	var result: Dictionary = gate.submit(command)
+	if not (result["ok"] as bool):
+		return result
+	var current: String = phase()
+	if _started and (current == MatchViewPolicy.HALF_TIME or current == MatchViewPolicy.STOPPAGE):
+		result["applied"] = _apply_pending_handover()
+	else:
+		result["applied"] = []
+	return result
+
+
+# {
+#   責務: [_check_command: 予約の受付の時に、命令の形と交代の決まりを確かめます（局面に関係なく。局面は受付口が確かめます）]
+#   処理: [1: 交代の指定が無い（空の payload）なら通す（引き渡しの時に理由付きで拒否する）; 2: 交代の指定があれば、退く選手・入る選手・回数を交代の検査で確かめる; 3: それ以外は通す]
+#   引数: [command: 監督の命令の辞書; _phase: 受付時の局面（未使用）]
+#   戻り値: [Dictionary: ok（通ったか）・error（理由）]
+#   副作用: [無し]
+# }
+func _check_command(command: Dictionary, _phase: String) -> Dictionary:
+	if str(command.get("kind", "")) != ManagerHandover.KIND_SUBSTITUTION or _kernel == null or _kernel._state == null:
+		return {"ok": true, "error": ""}
+	var payload: Variant = command.get("payload", {})
+	if not payload is Dictionary or (payload as Dictionary).is_empty():
+		return {"ok": true, "error": ""}
+	var request: Dictionary = ManagerHandover.substitution_request(command)
+	var checked: Dictionary = SubstitutionGate.check(_kernel._state, request)
+	return {"ok": checked["ok"] as bool, "error": str(checked.get("reason", ""))}
+
+
+# {
+#   責務: [handover_results: 試合核へ引き渡した予約の結果の一覧を返します（受理の真偽と理由を #169 の画面から読むため）]
+#   処理: [1: 結果の一覧を複製して返す]
+#   引数: []
+#   戻り値: [Array[Dictionary]: 引き渡しの結果（受付順。一件ごとに kind・team・accepted・reason）]
+# }
+func handover_results() -> Array[Dictionary]:
+	return _handover_results.duplicate(true)
 
 
 # {

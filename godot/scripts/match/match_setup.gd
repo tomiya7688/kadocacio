@@ -9,7 +9,7 @@ extends RefCounted
 
 # {
 #   責務: [create: 検証済み入力から未開始の試合状態を構成します]
-#   処理: [1: 設定を独立状態へ保持します; 2: 両チームを順に構成します; 3: ホーム側の初期キックオフ配置を設定します]
+#   処理: [1: 設定を独立状態へ保持します; 2: 両チームを順に構成します; 3: AIの交代を切るチームに印を付けます; 4: ホーム側の初期キックオフ配置を設定します]
 #   引数: [input: 正式な試合入力; rng: 初期状態用の試合乱数]
 #   戻り値: [MatchState: 元入力と座標を共有しない試合状態]
 # }
@@ -26,6 +26,10 @@ static func create(input: Dictionary, rng: ObservedMatchRandom) -> MatchState:
 	state.clock.set_meta("hold_half_time", settings.get("hold_half_time", false) as bool)
 	state.home = TeamState.new(teams["home"] as Dictionary, "HOME", 1, rng)
 	state.away = TeamState.new(teams["away"] as Dictionary, "AWAY", -1, rng)
+	# 任意の設定: AIの交代を動かさないチームに印を付けます（監督が観戦する側の既定は動かす）。
+	for side_value: Variant in settings.get("ai_substitution_off", []) as Array:
+		var off_team: TeamState = state.home if str(side_value) == "home" else state.away
+		off_team.set_meta(SubstitutionGate.AI_OFF_KEY, true)
 	apply_venue_roles(state)
 	reset_positions(state, state.home, rng)
 	return state

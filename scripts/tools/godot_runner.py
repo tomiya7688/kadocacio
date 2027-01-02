@@ -1489,6 +1489,8 @@ CHECK_SECONDS = {
     "run_ball_contact_checks": 48,
     "run_campaign_match_checks": 47,
     "run_match_replay_full_checks": 30,
+    "run_manager_handover_match_checks": 60,
+    "run_manager_handover_checks": 20,
     "run_match_replay_checks": 12,
     "run_match_record_equal_checks": 20,
     "run_loose_ball_checks": 42,
@@ -1895,6 +1897,30 @@ def run_team_cohesion_checks(engine: Path, project: Path, timeout: float) -> int
 #   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
 #   戻り値: [int: 成功0、失敗時は非0]
 # }
+# {
+#   責務: [run_manager_handover_checks: 監督の交代（SUBSTITUTE）の決まり・予約の引き渡しの対応・AIの交代の切り替え・出場の記録を、開始直後の試合の核で検査します]
+#   処理: [1: test_manager_handover.gd を実行する（刻みは進めない）; 2: 完了の印 KADOCALCIO_MANAGER_HANDOVER_TESTS: を確かめる]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_manager_handover_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/game/test_manager_handover.gd",
+    ), timeout, ("KADOCALCIO_MANAGER_HANDOVER_TESTS:",))
+
+
+# {
+#   責務: [run_manager_handover_match_checks: 監督の窓（試合前・ハーフタイム・中断）で予約を試合核へ適用し、その試合を記録から再生して観測が一致することを、1試合の途中まで検査します]
+#   処理: [1: test_manager_handover_match.gd を実行する（一試合を途中まで計算する）; 2: 完了の印 KADOCALCIO_MANAGER_HANDOVER_MATCH_TESTS: を確かめる]
+#   引数: [engine: 固定版実行ファイル; project: Godotプロジェクト; timeout: 一検査の上限秒]
+#   戻り値: [int: 成功0、失敗時は非0]
+# }
+def run_manager_handover_match_checks(engine: Path, project: Path, timeout: float) -> int:
+    return run_checked(engine_command(
+        engine, project, "--headless", "--script", "res://tests/game/test_manager_handover_match.gd",
+    ), timeout, ("KADOCALCIO_MANAGER_HANDOVER_MATCH_TESTS:",))
+
+
 def run_match_tactics_checks(engine: Path, project: Path, timeout: float) -> int:
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/game/test_match_tactics.gd",
@@ -1991,7 +2017,7 @@ def run_match_repro_checks(engine: Path, project: Path, timeout: float) -> int:
 #   戻り値: [tuple: 検査関数の組（順番が依存順）]
 # }
 def check_order() -> tuple[Callable[..., int], ...]:
-    return (run_team_checks, run_match_checks, run_match_tactics_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_league_parallel_checks, run_league_worker_process_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks, run_league_evaluator_checks, run_league_stress_checks, run_campaign_week_checks, run_match_task_reward_checks, run_match_action_checks, run_campaign_match_checks, run_match_replay_checks, run_match_record_equal_checks, run_match_replay_full_checks, run_training_service_checks, run_player_growth_checks, run_player_availability_checks, run_team_cohesion_checks, run_club_economy_checks, run_transfer_market_checks, run_campaign_flow_checks, run_campaign_competition_checks, run_practice_match_checks, run_fatigue_balance_checks, run_practice_balance_checks, run_campaign_factory_checks, run_campaign_renewal_checks, run_new_campaign_screen_checks)
+    return (run_team_checks, run_match_checks, run_match_tactics_checks, run_kernel_checks, run_ball_checks, run_body_checks, run_body_state_checks, run_contact_checks, run_kick_checks, run_slide_checks, run_keeper_contact_checks, run_keeper_save_checks, run_corner_phase_checks, run_positioning_checks, run_set_piece_checks, run_set_piece_kick_checks, run_throw_in_checks, run_boundary_restart_checks, run_aerial_checks, run_ball_contact_checks, run_loose_ball_checks, run_goal_checks, run_foul_checks, run_release_checks, run_pending_kick_checks, run_pass_decision_checks, run_skill_checks, run_tackle_checks, run_owner_decision_checks, run_movement_checks, run_intelligence_checks, run_tick_schedule_checks, run_full_run_checks, run_team_tuner_checks, run_team_tuner_screen_checks, run_league_match_simulator_checks, run_league_start_checks, run_league_progress_checks, run_league_auto_checks, run_league_parallel_checks, run_league_worker_process_checks, run_venue_role_checks, run_legacy_adoption_checks, run_distribution_root_checks, run_manager_ai_checks, run_prediction_checks, run_match_view_checks, run_match_operation_checks, run_match_pose_checks, run_match_release_checks, run_league_editor_screen_checks, run_match_stand_checks, run_match_visual_checks, run_ai_evaluator_checks, run_match_repro_checks, run_league_evaluator_checks, run_league_stress_checks, run_campaign_week_checks, run_match_task_reward_checks, run_match_action_checks, run_campaign_match_checks, run_match_replay_checks, run_match_record_equal_checks, run_match_replay_full_checks, run_manager_handover_checks, run_manager_handover_match_checks, run_training_service_checks, run_player_growth_checks, run_player_availability_checks, run_team_cohesion_checks, run_club_economy_checks, run_transfer_market_checks, run_campaign_flow_checks, run_campaign_competition_checks, run_practice_match_checks, run_fatigue_balance_checks, run_practice_balance_checks, run_campaign_factory_checks, run_campaign_renewal_checks, run_new_campaign_screen_checks)
 
 
 # {
