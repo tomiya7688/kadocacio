@@ -67,7 +67,15 @@ static func shape_position(state: MatchState, player: PlayerState, has_possessio
 	# 監督の守備ラインと役割の係数は、ゾーンの前後のずれへ足します（表が無ければ変えません）。
 	var tactics_table: MatchTacticsTable = MatchTacticsTable.of(team)
 	if tactics_table != null:
-		zone_shift += tactics_table.line_shift + (player.get_meta(MatchTacticsTable.PLAYER_ROLE_KEY, 0.0) as float)
+		# 攻撃の姿勢: 保持中は中盤・前線を前へ、外側の守備は+2の時だけ押し上げ、相手の保持中は中盤・前線の戻りを前後へずらします。
+		var posture_shift: float = 0.0
+		if slot[0] == "MF" or slot[0] == "FW":
+			posture_shift = tactics_table.attack_shift if has_possession else tactics_table.recover_shift
+		elif has_possession and player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY):
+			posture_shift = tactics_table.outside_push
+		# 守備ラインと攻撃の姿勢の合計は上限で抑えます（上限内なら値は変わりません）。
+		var tactic_shift: float = clampf(tactics_table.line_shift + posture_shift, -tactics_table.total_shift_max, tactics_table.total_shift_max)
+		zone_shift += tactic_shift + (player.get_meta(MatchTacticsTable.PLAYER_ROLE_KEY, 0.0) as float)
 	if has_possession:
 		zone_shift += 0.012 * (settings["push"] as float)
 		if (state.counterattack_timer.get(team.side, 0.0) as float) > 0.0:

@@ -204,6 +204,10 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 	var last_side: String = ""
 	var back_sum: float = 0.0
 	var back_samples: int = 0
+	var opp_half_sum: float = 0.0
+	var opp_half_samples: int = 0
+	var behind_sum: float = 0.0
+	var behind_samples: int = 0
 	var role_progress: float = 0.0
 	var stamina_sum: float = 0.0
 	var stamina_samples: int = 0
@@ -266,6 +270,19 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 				for back_player: PlayerState in state.home.players:
 					if not PassDecisionSystem.is_keeper(back_player) and not back_player.sent_off and PassDecisionSystem.team_progress(state.home.direction, back_player.position.x) < 0.35:
 						back_sum += 1.0
+			# 保持中に敵陣（進行0.5以上）にいる自チームの選手数を、保持中の刻みごとに数えます。
+			if state.ball.owner != null and state.home.players.has(state.ball.owner):
+				opp_half_samples += 1
+				for half_player: PlayerState in state.home.players:
+					if not PassDecisionSystem.is_keeper(half_player) and not half_player.sent_off and PassDecisionSystem.team_progress(state.home.direction, half_player.position.x) >= 0.5:
+						opp_half_sum += 1.0
+			# 相手の保持中に、ボールより後ろにいる自チームの守備の選手数を数えます。
+			if state.ball.owner != null and state.away.players.has(state.ball.owner):
+				behind_samples += 1
+				var ball_progress: float = PassDecisionSystem.team_progress(state.home.direction, state.ball.position.x)
+				for behind_player: PlayerState in state.home.players:
+					if behind_player.definition.slot[0] == "DF" and not behind_player.sent_off and PassDecisionSystem.team_progress(state.home.direction, behind_player.position.x) < ball_progress:
+						behind_sum += 1.0
 			var field: Array = (MatchProtocol.values()["kernel"] as Dictionary)["field"] as Array
 			var center: float = (field[1] as float) + (field[3] as float) / 2.0
 			var defenders: int = 0
@@ -303,4 +320,6 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 		"role_progress": role_progress / maxf(1.0, float(stamina_samples)) if role_player != null else -1.0,
 		"home_stamina_mean": stamina_sum / maxf(1.0, float(stamina_samples)), "home_subs": state.home.substitutions_used,
 		"home_attack_progress": attack_progress / maxf(1.0, float(attack_count)),
+		"own_half_players": opp_half_sum / maxf(1.0, float(opp_half_samples)),
+		"defenders_behind_ball": behind_sum / maxf(1.0, float(behind_samples)),
 		"steps": full_steps}

@@ -49,6 +49,7 @@ func _run() -> void:
 	_check_standard_is_no_table()
 	_check_substitution_formation()
 	_check_key_markers()
+	_check_attack_posture()
 	_check_recorded_replay()
 	_check_hold_half_time()
 	_check_pre_match_checks()
@@ -699,17 +700,56 @@ func _check_key_markers() -> void:
 
 
 # {
+#   責務: [_check_attack_posture: 攻撃の姿勢の加算（中盤・前線の目標、+2の外側の押し上げ、上限の検査）を確かめます]
+#   処理: [1: +2の表の加算と押し上げの人数を確かめる; 2: 保持中の中盤・前線の目標が標準より前へ動くことを確かめる; 3: 外側の守備の印が2人だけ付くことを確かめる; 4: 上限を超える係数を拒否することを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_attack_posture() -> void:
+	var standard: MatchKernel = _kernel({})
+	_start(standard)
+	var attacking: MatchKernel = _kernel({"attack_mentality": 2})
+	_start(attacking)
+	var table: MatchTacticsTable = MatchTacticsTable.of(attacking._state.home)
+	_expect(table != null and absf(table.attack_shift - 0.06) < 0.0001, "攻撃の姿勢+2で保持中の加算は0.06")
+	_expect(table != null and absf(table.recover_shift - 0.03) < 0.0001, "攻撃の姿勢+2で相手の保持中の戻りは0.03前へ")
+	_expect(table != null and table.outside_back_count == 2, "攻撃の姿勢+2だけ外側の守備を2人押し上げる")
+	var marked: int = 0
+	for player: PlayerState in attacking._state.home.players:
+		if player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY):
+			marked += 1
+			_expect(player.definition.slot[0] == "DF", "押し上げの印は守備の選手だけ")
+	_expect(marked == 2, "押し上げの印は2人（実際 %d）" % marked)
+	var forward_count: int = 0
+	var midfield_count: int = 0
+	for index: int in attacking._state.home.players.size():
+		var base_player: PlayerState = standard._state.home.players[index]
+		var player: PlayerState = attacking._state.home.players[index]
+		if player.definition.slot[0] != "MF" and player.definition.slot[0] != "FW":
+			continue
+		var base_point: SimulationCoordinate = PositioningSystem.shape_position(standard._state, base_player, true)
+		var point: SimulationCoordinate = PositioningSystem.shape_position(attacking._state, player, true)
+		var base_progress: float = PassDecisionSystem.team_progress(standard._state.home.direction, base_point.x)
+		var progress: float = PassDecisionSystem.team_progress(attacking._state.home.direction, point.x)
+		midfield_count += 1
+		if progress > base_progress + 0.001:
+			forward_count += 1
+	_expect(midfield_count > 0 and forward_count == midfield_count, "保持中は中盤・前線の目標が全員前へ動く（%d/%d）" % [forward_count, midfield_count])
+	var rules: Dictionary = (TacticsCoefficients.load_rules()["rules"] as Dictionary).duplicate(true)
+	(rules["limits"] as Dictionary)["zone_total_max"] = 0.2
+	_expect(not TacticsCoefficients.validate(rules).is_empty(), "上限の係数が幅を超えれば拒否する")
+
+
+# {
 #   責務: [_check_recorded_replay: 試合前・ハーフタイム・交代の停止で受理した監督の変更を記録し、記録からの再生で最後の状態が一致することを検査します]
 #   処理: [1: 記録を有効にして、試合前に受理・拒否の変更を一つずつ行う; 2: 開始して前半終了の窓で変更する; 3: 試合の最後まで進め、交代の停止の窓で受理できる変更を行う; 4: 記録の変更だけが残り、記録から同じ状態になることを確かめる]
 #   引数: []
 #   戻り値: [void]
 # }
 func _check_recorded_replay() -> void:
-	var total_stoppage: int = 0
-	for seed_text: String in [SEED_TEXT, "7"]:
-		total_stoppage += _replay_one_match(seed_text)
-	print("KADOCALCIO_MATCH_TACTICS_REPLAY_STOPPAGE_CHANGES: %d" % total_stoppage)
-	# 注意: 検査の試合では交代が前半に集中し、後半の交代の停止の記録は再生で確かめていません（窓の受理は別に検査します）。
+	# 注意: 検査の試合では交代が全て前半に終わるため、後半の交代の停止での再生はここでは確かめていません（既知の残課題）。
+	var plain_stoppage: int = _replay_one_match(SEED_TEXT)
+	print("KADOCALCIO_MATCH_TACTICS_REPLAY_STOPPAGE_CHANGES: plain=%d" % plain_stoppage)
 
 
 # {

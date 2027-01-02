@@ -65,7 +65,7 @@ static func validate(rules: Dictionary) -> String:
 		return "tactics_rules.json の係数の下限・上限が不正です"
 	# 係数の掛け率（レベル1あたり）: 掛け率は±2で下限と上限の内に必ず入ります。
 	var factors: Array = [["mentality", "shot_per_level", 0.3], ["mentality", "risk_per_level", 0.3],
-		["width", "spacing_per_level", 0.3], ["pressing", "drain_per_level", 0.3], ["tempo", "redecision_per_level", 0.3]]
+		["width", "spacing_per_level", 0.3], ["tempo", "redecision_per_level", 0.3]]
 	for entry: Array in factors:
 		var value: Variant = _group(rules, entry[0] as String).get(entry[1] as String)
 		if not _finite_number(value) or (value as float) < 0.0 or (value as float) > (entry[2] as float):
@@ -78,6 +78,26 @@ static func validate(rules: Dictionary) -> String:
 	var line_value: Variant = _group(rules, "defensive_line").get("progress_per_level")
 	if not _finite_number(line_value) or absf((line_value as float)) > shift_max:
 		return "tactics_rules.json の defensive_line.progress_per_level が幅の外です"
+	# 攻撃の姿勢の加算（保持中の中盤・前線、相手の保持中の戻り位置、外側の守備の押し上げ）は幅の外を拒否します。
+	var attack_rules: Dictionary = _group(rules, "attack")
+	for key: String in ["progress_per_level", "recover_per_level", "outside_back_push"]:
+		var attack_value: Variant = attack_rules.get(key)
+		if not _finite_number(attack_value) or absf((attack_value as float)) > shift_max:
+			return "tactics_rules.json の attack." + key + " が幅の外です"
+	var back_count: Variant = attack_rules.get("outside_back_count")
+	if not _is_integer(back_count) or (back_count as float) < 0.0 or (back_count as float) > 2.0:
+		return "tactics_rules.json の attack.outside_back_count は0から2の整数にしてください"
+	# 守備ラインと攻撃の姿勢を足した加算の上限（守備ラインの上限の2倍を超えない幅）。
+	var total_max: Variant = lim.get("zone_total_max")
+	if not _finite_number(total_max) or (total_max as float) <= 0.0 or (total_max as float) > shift_max:
+		return "tactics_rules.json の limits.zone_total_max が幅の外です"
+	# プレスの疲労の掛け率（上へ・下へ別の係数）は、±2で掛け率の下限と上限の内に必ず入ります。
+	var drain_up: Variant = _group(rules, "pressing").get("drain_up_per_level")
+	var drain_down: Variant = _group(rules, "pressing").get("drain_down_per_level")
+	if not _finite_number(drain_up) or (drain_up as float) < 0.0 or (drain_up as float) > 0.5 or 1.0 + 2.0 * (drain_up as float) > factor_max:
+		return "tactics_rules.json の pressing.drain_up_per_level が幅の外です"
+	if not _finite_number(drain_down) or (drain_down as float) < 0.0 or (drain_down as float) > 0.3 or 1.0 - 2.0 * (drain_down as float) < factor_min:
+		return "tactics_rules.json の pressing.drain_down_per_level が幅の外です"
 	var press_value: Variant = _group(rules, "pressing").get("press_utility_per_level")
 	if not _finite_number(press_value) or absf((press_value as float)) > utility_max * 0.2:
 		return "tactics_rules.json の pressing.press_utility_per_level が幅の外です"

@@ -125,6 +125,9 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 	if tactics != null:
 		for player: PlayerState in players:
 			MatchTacticsTable.attach_player(player, tactics)
+		# 外側の守備の押し上げの印は、選手を作った後でなければ付けられません。
+		if tactics.outside_back_count > 0:
+			MatchTacticsTable.mark_outside_backs(self, tactics)
 
 
 # {

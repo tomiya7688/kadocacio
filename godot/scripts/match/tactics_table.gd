@@ -14,6 +14,7 @@ const SUBSTITUTION_KEY: String = "tactics_substitution_window"
 const PLAYER_DRAIN_KEY: String = "tactics_press_drain"
 const PLAYER_RETHINK_KEY: String = "tactics_rethink"
 const PLAYER_ROLE_KEY: String = "tactics_role_shift"
+const PLAYER_OUTSIDE_KEY: String = "tactics_outside_back"
 const INHERITED_ROLE_KEY: String = "tactics_inherited_roles"
 const DEFAULT_FORMATION: String = ""  # 空は「試合の初めの配置のまま」（陣形を変えない）
 const LEVEL_KEYS: Array[String] = ["attack_mentality", "defensive_line", "width", "pressing", "tempo"]
@@ -30,6 +31,16 @@ var press_bonus: float = 0.0
 var drain_factor: float = 1.0
 var rethink_factor: float = 1.0
 var line_shift: float = 0.0
+# 保持中の中盤・前線の目標の前後のずれ（攻撃の姿勢 × attack.progress_per_level。0なら変えません）。
+var attack_shift: float = 0.0
+# 相手の保持中の中盤・前線の戻り位置のずれ（攻撃の姿勢 × attack.recover_per_level。正は前、0なら変えません）。
+var recover_shift: float = 0.0
+# 保持中に押し上げる外側の守備の人数（攻撃の姿勢が+2の時だけ2。0なら変えません）。
+var outside_back_count: int = 0
+# 押し上げの加算（攻撃の姿勢が+2の時だけ。それ以外は0）。
+var outside_push: float = 0.0
+# 守備ラインと攻撃の姿勢を足した加算の上限（limits.zone_total_max）。
+var total_shift_max: float = 0.08
 var width_factor: float = 1.0
 var key_opponent_id: String = ""
 var key_mark_bonus: float = 0.0
@@ -151,9 +162,18 @@ static func build(payload: Dictionary, starter_roles: Dictionary) -> Dictionary:
 	table.forward_pass_bonus = mentality * (rules["mentality"]["forward_pass_per_level"] as float)
 	table.risk_factor = 1.0 - mentality * (rules["mentality"]["risk_per_level"] as float)
 	table.press_bonus = pressing * (rules["pressing"]["press_utility_per_level"] as float)
-	table.drain_factor = 1.0 + pressing * (rules["pressing"]["drain_per_level"] as float)
+	# 疲労の掛け率: 上げる時と下げる時で別の係数を使います（標準の0では1.0のまま）。
+	var drain_rate: float = rules["pressing"]["drain_up_per_level"] as float if pressing > 0 else rules["pressing"]["drain_down_per_level"] as float
+	table.drain_factor = 1.0 + pressing * drain_rate
 	table.rethink_factor = 1.0 - tempo * (rules["tempo"]["redecision_per_level"] as float)
 	table.line_shift = line * (rules["defensive_line"]["progress_per_level"] as float)
+	var attack_rules: Dictionary = rules["attack"] as Dictionary
+	table.attack_shift = mentality * (attack_rules["progress_per_level"] as float)
+	table.recover_shift = mentality * (attack_rules["recover_per_level"] as float)
+	# 外側の守備の押し上げは攻撃の姿勢が+2の時だけ（人数は定数の上限まで）。
+	table.outside_back_count = int(attack_rules["outside_back_count"] as float) if mentality == 2 else 0
+	table.outside_push = attack_rules["outside_back_push"] as float if mentality == 2 else 0.0
+	table.total_shift_max = rules["limits"]["zone_total_max"] as float
 	table.width_factor = 1.0 + width * (rules["width"]["spacing_per_level"] as float)
 	var mode: String = str(payload.get("marking_mode", "none"))
 	var key_id: String = str(payload.get("key_opponent_player_id", ""))
@@ -181,7 +201,7 @@ static func build(payload: Dictionary, starter_roles: Dictionary) -> Dictionary:
 # }
 func is_neutral() -> bool:
 	return shot_factor == 1.0 and risk_factor == 1.0 and press_bonus == 0.0 and drain_factor == 1.0 \
-		and forward_pass_bonus == 0.0 and rethink_factor == 1.0 and line_shift == 0.0 and width_factor == 1.0 and key_mark_bonus == 0.0 and role_shifts.is_empty()
+		and forward_pass_bonus == 0.0 and rethink_factor == 1.0 and line_shift == 0.0 and attack_shift == 0.0 and recover_shift == 0.0 and outside_back_count == 0 and outside_push == 0.0 and width_factor == 1.0 and key_mark_bonus == 0.0 and role_shifts.is_empty()
 
 
 # {
@@ -209,6 +229,9 @@ static func attach(team: TeamState, table: MatchTacticsTable, payload: Dictionar
 		team.set_meta(META_KEY, table)
 		for player: PlayerState in team.players:
 			attach_player(player, table)
+		# 押し上げの印は、選手が既に居る時（戦術の変更の時）だけ付きます（作成時は空なので何もしません）。
+		if table.outside_back_count > 0:
+			mark_outside_backs(team, table)
 
 
 # {
@@ -251,13 +274,34 @@ static func attach_player(player: PlayerState, table: MatchTacticsTable) -> void
 
 
 # {
+#   責務: [mark_outside_backs: 外側の守備の選手に押し上げの印を付けます（攻撃の姿勢が+2の時だけ）]
+#   処理: [1: 退いていない守備の選手を集める; 2: 横の位置（中央からの離れ）が大きい順、同じなら選手IDの順に並べる; 3: 先頭から外側の人数ぶんに印を付ける（中央の二人は外れる）]
+#   引数: [team: 試合のチーム; table: チームの表（押し上げの人数が1以上）]
+#   戻り値: [void]
+#   副作用: [選手のメタ情報へ押し上げの印を書き込みます]
+#   補足: [交代で入る選手には印を付けません（開始時と戦術の変更が有効になった時だけ付けます）。]
+# }
+static func mark_outside_backs(team: TeamState, table: MatchTacticsTable) -> void:
+	var backs: Array[PlayerState] = []
+	for player: PlayerState in team.players:
+		if player.definition.slot[0] == "DF" and not player.sent_off:
+			backs.append(player)
+	backs.sort_custom(func(a: PlayerState, b: PlayerState) -> bool:
+		var wa: float = absf(a.definition.slot[2] as float)
+		var wb: float = absf(b.definition.slot[2] as float)
+		return wa > wb or (wa == wb and a.identity < b.identity))
+	for index: int in mini(table.outside_back_count, backs.size()):
+		backs[index].set_meta(PLAYER_OUTSIDE_KEY, true)
+
+
+# {
 #   責務: [_clear_player: 選手から戦術の係数を外します]
 #   引数: [player: 試合の選手]
 #   戻り値: [void]
 #   副作用: [選手のメタ情報から戦術の係数を消します]
 # }
 static func _clear_player(player: PlayerState) -> void:
-	for key: String in [PLAYER_DRAIN_KEY, PLAYER_RETHINK_KEY, PLAYER_ROLE_KEY]:
+	for key: String in [PLAYER_DRAIN_KEY, PLAYER_RETHINK_KEY, PLAYER_ROLE_KEY, PLAYER_OUTSIDE_KEY]:
 		if player.has_meta(key):
 			player.remove_meta(key)
 

@@ -6,9 +6,10 @@
   },
   "limits": {
     "factor_min": 0.5,
-    "factor_max": 1.5,
+    "factor_max": 2.0,
     "shift_max": 0.1,
-    "utility_max": 0.5
+    "utility_max": 0.5,
+    "zone_total_max": 0.08
   },
   "mentality": {
     "shot_per_level": 0.1,
@@ -18,12 +19,19 @@
   "defensive_line": {
     "progress_per_level": 0.02
   },
+  "attack": {
+    "progress_per_level": 0.03,
+    "recover_per_level": 0.015,
+    "outside_back_push": 0.04,
+    "outside_back_count": 2
+  },
   "width": {
     "spacing_per_level": 0.07
   },
   "pressing": {
     "press_utility_per_level": 0.05,
-    "drain_per_level": 0.12
+    "drain_up_per_level": 0.5,
+    "drain_down_per_level": 0.25
   },
   "tempo": {
     "redecision_per_level": 0.2
