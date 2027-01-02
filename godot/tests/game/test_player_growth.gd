@@ -48,6 +48,7 @@ func _run() -> void:
 		_check_training(catalog)
 		_check_team_registration(catalog)
 		_check_review_fixes(catalog)
+		_check_ensure_atomic(catalog)
 	print("KADOCALCIO_PLAYER_GROWTH_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -413,6 +414,27 @@ func _career_of(player: Dictionary) -> PlayerCareerState:
 	if parsed["ok"] as bool:
 		return parsed["career"] as PlayerCareerState
 	return PlayerCareerState.new()
+
+
+# {
+#   責務: [_check_ensure_atomic: キャリアの補完は全員を検査してから書き、途中で失敗したら1人分も書き換えないことを確かめます]
+#   処理: [1: 曲線の名前が無い選手・壊れたキャリアの選手・キャリアの無い選手を作る; 2: 補完を呼んで拒否されることを確かめる; 3: 曲線の名前もキャリアの無い選手も書き換えられていないことを確かめる]
+#   引数: [catalog: 成長データ]
+#   戻り値: [void: 条件を _expect で記録します]
+# }
+func _check_ensure_atomic(catalog: GrowthCurveCatalog) -> void:
+	var service: PlayerGrowthService = PlayerGrowthService.new(catalog)
+	var state: CampaignState = _state(CAMPAIGN_SEED + 13)
+	_add_player(state, "p_a", "early", 0.5, 20.0, BASE_STAT, catalog)
+	_add_player(state, "p_b", "standard", 0.5, 20.0, BASE_STAT, catalog)
+	_add_player(state, "p_c", "late", 0.5, 20.0, BASE_STAT, catalog)
+	((state.player_campaign_states["p_a"] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"] = "gone"
+	((state.player_campaign_states["p_b"] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["age_weeks"] = "x"
+	(state.player_campaign_states["p_c"] as Dictionary).erase(PlayerCareerState.DICTIONARY_KEY)
+	_expect(service.ensure_careers(state) == ERR_INVALID_DATA, "壊れたキャリアがあれば補完を拒否する")
+	var curve_a: String = str(((state.player_campaign_states["p_a"] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"])
+	_expect(curve_a == "gone", "拒否された補完では、先に並ぶ選手の曲線の読み替えも書かない")
+	_expect(not (state.player_campaign_states["p_c"] as Dictionary).has(PlayerCareerState.DICTIONARY_KEY), "拒否された補完では、キャリアの無い選手へも書かない")
 
 
 # {

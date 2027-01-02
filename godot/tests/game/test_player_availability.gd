@@ -61,6 +61,7 @@ func _run() -> void:
 		_check_old_save(rules)
 		_check_match_record(rules)
 		_check_penalty_and_team(rules)
+		_check_match_team_shape_with_fatigue(rules)
 		_check_hook_chain(rules)
 	print("KADOCALCIO_PLAYER_AVAILABILITY_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
@@ -474,6 +475,48 @@ func _check_penalty_and_team(rules: FatigueRules) -> void:
 	_expect(tired_max < normal_max, "疲労の高い選手は試合用の最大体力が下がる: %d→%d" % [normal_max, tired_max])
 	_expect(TrainingService.canonical_text((state.player_campaign_states[pid] as Dictionary)["stats"]) == stats_before, "保存している能力は変わらない")
 	_expect(TrainingService.canonical_text(choice) == choice_before, "元のチームデータは書き換えない")
+
+
+# {
+#   責務: [_match_raw: チームデータの中の選手IDの記録から、正準名の生の値を読みます（試験用）]
+#   処理: [1: 先発と控えの記録を順に見る; 2: 選手IDが一致する記録の正準名の値を返す]
+#   引数: [team: チームデータ; pid: 選手ID; key: 正準名の能力キー]
+#   戻り値: [Variant: 生の値（見つからなければ null）]
+# }
+func _match_raw(team: Dictionary, pid: String, key: String) -> Variant:
+	for list_key: String in ["starters", "bench"]:
+		for record: Variant in team.get(list_key, []) as Array:
+			var raw: Dictionary = (record as Dictionary).get("raw", {}) as Dictionary
+			var canonical: Dictionary = TeamPayloadDecoder.canonical_keys(raw, true)
+			if str(canonical.get("ID", "")) == pid:
+				return canonical.get(key)
+	return null
+
+
+# {
+#   責務: [_check_match_team_shape_with_fatigue: 疲労の下げ幅を掛ける時も、形が不正な選手は0を渡さず元のチームデータの値で渡すことを確かめます]
+#   処理: [1: 能力を文字列にし疲労を高くした選手の状態を作る; 2: 疲労で下げた試合用のチームを作る; 3: その選手の値が元のチームデータと同じか確かめる]
+#   引数: [rules: 検証済みの係数]
+#   戻り値: [void: 条件を _expect で記録します]
+# }
+func _check_match_team_shape_with_fatigue(rules: FatigueRules) -> void:
+	var tasks: TrainingTaskCatalog = TrainingTaskCatalog.load_from_path(TrainingTaskCatalog.DEFAULT_PATH)["catalog"] as TrainingTaskCatalog
+	var recipes: TrainingRecipeCatalog = TrainingRecipeCatalog.load_from_path(TrainingRecipeCatalog.DEFAULT_PATH, tasks)["catalog"] as TrainingRecipeCatalog
+	var choice: Dictionary = (AiEvaluatorTeams.team_choices() as Array)[0] as Dictionary
+	var campaign: CampaignService = CampaignService.new(null)
+	var service: TrainingService = TrainingService.new(campaign, recipes, FatigueTrainingHooks.new(rules))
+	var created: Dictionary = campaign.create_campaign(CAMPAIGN_ID, CAMPAIGN_SEED, 1, str(choice.get("id", "")), LEAGUE_ID)
+	var state: CampaignState = created["state"] as CampaignState
+	service.register_team(state, choice)
+	var pid: String = _first_player_id(choice)
+	((state.player_campaign_states[pid] as Dictionary)["stats"] as Dictionary)["Mental"] = "abc"
+	var tired: PlayerAvailabilityState = _availability_of(state, pid)
+	tired.fatigue = 90.0
+	tired.write(state.player_campaign_states[pid] as Dictionary)
+	var original: Variant = _match_raw(choice, pid, "Mental")
+	var built: Dictionary = AvailabilityService.new(rules).build_match_team(state, choice, service)
+	var same_value: bool = str(_match_raw(built, pid, "Mental")) == str(original)
+	_expect(original != null and same_value, "疲労で下げる時も、能力が数でない選手は0を渡さず元の値で渡す")
 
 
 # {

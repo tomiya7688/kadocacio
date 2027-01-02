@@ -61,10 +61,10 @@ func register_team(state: CampaignState, team_choice: Dictionary) -> Error:
 
 # {
 #   責務: [build_match_team: キャンペーンの選手の状態と元のチームデータから、試合へ渡すチームデータの複製を作ります（試合の入力を作る時に使う唯一の反映関数）]
-#   処理: [1: チームデータを深く複製する; 2: 先発と控えの各選手について、選手IDで状態を探す; 3: 状態がある選手の能力・型・技を複製の生の値へ書き込む]
+#   処理: [1: チームデータを深く複製する; 2: 先発と控えの各選手について、選手IDで状態を探す; 3: 状態の形が不正な選手は元の値のまま残し、選手IDを警告する; 4: 状態が正しい選手の能力・型・技を複製の生の値へ書き込む]
 #   引数: [state: キャンペーンの状態; team_choice: 元のチームデータ（書き換えない）]
 #   戻り値: [Dictionary: 特訓の結果を反映したチームデータの複製（試合核の TeamState へそのまま渡せる形）]
-#   補足: [能力キーは正準名だけを書きます（別名は同じ値へ揃えます）。状態が無い選手は元の値のままです]
+#   補足: [能力キーは正準名だけを書きます（別名は同じ値へ揃えます）。状態が無い選手と形が不正な選手は元の値のままです（0を渡しません）]
 # }
 func build_match_team(state: CampaignState, team_choice: Dictionary) -> Dictionary:
 	var result: Dictionary = team_choice.duplicate(true)
@@ -84,7 +84,12 @@ func build_match_team(state: CampaignState, team_choice: Dictionary) -> Dictiona
 			var player_id: String = str(canonical.get("ID", ""))
 			if player_id.is_empty() or not state.player_campaign_states.has(player_id):
 				continue
-			_write_player_state(raw as Dictionary, state.player_campaign_states[player_id] as Dictionary)
+			var player: Dictionary = state.player_campaign_states[player_id] as Dictionary
+			# 形が不正な選手は 0 で上書きせず、元のチームデータの値のまま試合へ渡します。
+			if not _player_shape_ok(player):
+				push_warning("選手の状態の形が不正なため、元のチームデータの値で試合へ渡します: " + player_id)
+				continue
+			_write_player_state(raw as Dictionary, player)
 	return result
 
 

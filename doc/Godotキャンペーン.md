@@ -283,6 +283,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 - 特訓の結果は `CampaignState.player_campaign_states` に保存し、元のチームデータ（`TeamDefinition.to_choice` の形）は書き換えません。
 - 試合の入力を作る時は `TrainingService.build_match_team(state, team_choice)` を使います。元のチームデータを深く複製し、状態がある選手の能力・型・技を正準名の生の値へ書き込んだ複製を返します。この複製を `TeamState` へ渡すと、試合核の選手の正規化した能力が変わります（`test_training_service.gd` で確かめています）。
+- 形が不正な選手（能力が数でない等）は、0 で上書きせず元のチームデータの値のまま渡し、選手IDを `push_warning` で警告します。疲労の下げ幅（`AvailabilityService.build_match_team`）も、能力が数の選手だけに掛けます。戻り値の形は変わりません（`test_training_service.gd` と `test_player_availability.gd` で確かめています）。
 - 選手の状態は `TrainingService.register_team(state, team_choice)` で初期値を作ります（登録済みの選手は変えません）。画面の接続（#171）で、キャンペーンの開始時か最初の特訓の前に呼びます。
 
 ### 保存する項目
@@ -360,6 +361,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 年齢: チームデータの `age`（無ければ `年齢`）を年として読みます。数でない・範囲（`age_years.min`〜`max`、既定 1〜99）外・欠落は、既定の年齢（`age_years.default`、既定 22 歳）にします。週へは年 × 52 で直します。
 - チームの登録: `PlayerGrowthService.register_team(state, team_choice)` が、キャリアの無い選手へチームの年齢から作ったキャリアを入れます。`TrainingService.register_team` の後に呼びます（選手の辞書が必要なため）。既にあるキャリアは変えません。
 - 古い保存の補完: `PlayerGrowthService.ensure_careers(state)`（段階の先頭で呼ばれます）が、キャリアの無い選手へ種と選手IDから同じ潜在能力・曲線を作り、年齢は既定の年齢にします。読み直しても同じ値です。
+- 補完は二段階です。全員を検査して書く内容を集めてから、最後にまとめて書きます。途中で壊れた選手（キャリアが読めない・選手の辞書が無い）が一人でもいれば `ERR_INVALID_DATA` を返し、一人分も書き換えません（`test_player_growth.gd` の `_check_ensure_atomic` で確かめています）。
 - 衰えの初期値: データの `decline.enabled_by_default`。選手ごとの `decline_enabled` で切り替えられます（既存の保存の選手も切り替えられます）。
 
 ### データの書き方（growth_curves.json）
