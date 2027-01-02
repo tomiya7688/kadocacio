@@ -22,6 +22,80 @@ ver num.num.num
 
 ---
 
+ver 0.7.150
+
+初回に2つ同時に起動しても準備が壊れないようにし、負荷試験で描画とスクリプトの時間を分けて測れるようにしました
+
+追加したファイル
+
+- .claude/cloud-rules/TOKEN_RULES.md
+
+  トークン使用量の減らし方と、その根拠・実測
+
+変更したファイル
+
+- .claude/cloud-rules/HANDOFF.md
+
+  引き継ぎの上限を300kトークンへ上げました
+
+- CLAUDE.md
+
+  引き継ぎの上限を300kトークンへ上げました
+
+- .claude/skills/start-finish-checklist/SKILL.md
+
+  引き継ぎの上限を300kトークンへ上げました
+
+- .claude/hooks/prompt_cloud.py
+
+  引き継ぎを促す上限を300kトークンにしました
+
+- .claude/settings.json
+
+  使わないプラグインの停止、スキル一覧の短縮、長い出力のファイル保存を設定しました
+
+- .github/workflows/windows-smoke.yml
+
+  準備中の別の起動を待つことを確かめます
+
+- doc/Godot移行.md
+
+  #142 の進み具合を更新しました
+
+- doc/Godot裏試合.md
+
+  描画の内訳と、描画なしの90試合の実測を追記しました
+
+- doc/Godot配布.md
+
+  同時に起動した時の待ち合わせを追記しました
+
+- godot/export_presets.cfg
+
+  版番号を更新しました
+
+- godot/scripts/evaluator/league_stress_run.gd
+
+  1コマの時間を描画とスクリプトに分けて測ります
+
+- godot/tests/run_league_stress_checks.gd
+
+  時間の内訳の検査を足しました
+
+- scripts/tools/start_godot_game.ps1
+
+  取得と素材の取り込みが、別の起動と重ならないようにしました
+
+- tests/test_godot_game_entry.py
+
+  待ち合わせの順序の試験を足しました
+
+- tests/test_prompt_cloud_hook.py
+
+  新しい上限に合わせました
+
+---
+
 ver 0.7.149
 
 裏試合・AI評価・チームチューナーを別プロセスで計算し、AI評価・再現確認・リーグ長時間評価のCLIをGodotで使えるようにしました。通常の入口（run_game.bat）をGodot版へ切り替え、アイコンを付けました

@@ -16,10 +16,10 @@ ALWAYS_TEXT = (
     "待つだけの逐次実行をしない。"
 )
 # 文脈の大きさ(トークン)の上限。これを超えたら引き継ぎを促す。
-CONTEXT_LIMIT_TOKENS = 150_000
-# 引き継ぎ案内の文。{n} には文脈の大きさをk単位で入れる。
+CONTEXT_LIMIT_TOKENS = 300_000
+# 引き継ぎ案内の文。{n} には文脈の大きさを、{limit} には上限をk単位で入れる。
 HANDOFF_TEMPLATE = (
-    "[引き継ぎ] 1回の応答で約{n}kトークンを読み直しています（上限150k）。"
+    "[引き継ぎ] 1回の応答で約{n}kトークンを読み直しています（上限{limit}k）。"
     "新しい作業を始めず、区切りの良い所で .claude/cloud-rules/HANDOFF.md に従い、"
     "確認なしで新しい会話（題は「リポジトリ名 Cloud 連番」、ローカルは Local）へ引き継いでください。"
 )
@@ -46,7 +46,7 @@ def main():
         context = ALWAYS_TEXT
     tokens = context_tokens(data.get("transcript_path"))
     if tokens is not None and tokens > CONTEXT_LIMIT_TOKENS:
-        context += HANDOFF_TEMPLATE.format(n=tokens // 1000)
+        context += HANDOFF_TEMPLATE.format(n=tokens // 1000, limit=CONTEXT_LIMIT_TOKENS // 1000)
     out = {
         "hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit",
