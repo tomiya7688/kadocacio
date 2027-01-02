@@ -8,6 +8,7 @@ extends SceneTree
 const SEED_TEXT: String = "20260101"
 const DT: float = 0.05
 const HALF_STEPS_LIMIT: int = 7000
+const FULL_STEPS_LIMIT: int = 10800
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -38,6 +39,11 @@ func _run() -> void:
 	_check_width_spacing()
 	_check_defensive_line()
 	_check_pressing_table()
+	_check_formation()
+	_check_substitute_roles()
+	_check_key_opponent_leaves()
+	_check_tempo_interval()
+	_check_press_fatigue()
 	_check_service_split()
 	_check_command_adapter()
 	_check_standard_is_no_table()
@@ -338,6 +344,194 @@ func _check_pressing_table() -> void:
 	_start(kernel)
 	var player: PlayerState = kernel._state.home.players[1]
 	_expect(is_equal_approx(player.get_meta(MatchTacticsTable.PLAYER_DRAIN_KEY, 1.0) as float, table.drain_factor), "選手にプレスの疲労の掛け率が付く")
+
+
+# {
+#   責務: [_count_rows: 配置（position_y）が範囲に入る選手定義の人数を数えます]
+#   引数: [definitions: PlayerDefinition の並び; low: 下限; high: 上限]
+#   戻り値: [int: 人数]
+# }
+func _count_rows(definitions: Array, low: int, high: int) -> int:
+	var count: int = 0
+	for value: Variant in definitions:
+		var definition: PlayerDefinition = value as PlayerDefinition
+		if definition.position_y >= low and definition.position_y <= high:
+			count += 1
+	return count
+
+
+# {
+#   責務: [_template_rows: 既存の陣形の雛形で、配置（y）が範囲に入るマスの数を返します]
+#   引数: [formation: 陣形名; low: 下限; high: 上限]
+#   戻り値: [int: マスの数]
+# }
+func _template_rows(formation: String, low: int, high: int) -> int:
+	var count: int = 0
+	for cell: Variant in (TeamEditorContract.values()["formation_templates"][formation] as Array):
+		if int((cell as Array)[1] as float) >= low and int((cell as Array)[1] as float) <= high:
+			count += 1
+	return count
+
+
+# {
+#   責務: [_check_formation: 陣形（formation_id）が試合前と前半終了の案内の間に先発の並びを変え、不正な陣形と交代の停止では変えないことを検査します]
+#   処理: [1: 不正な陣形を拒否し配置を変えない; 2: 試合前に3-5-2へ変え、DFの人数が雛形と一致することを確かめる; 3: 開始後も選手へ反映される; 4: 前半終了の案内の間に5-4-1へ変え、交代の停止では陣形を拒否する]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試合の核を進めます（検査用の試合）]
+# }
+func _check_formation() -> void:
+	var kernel: MatchKernel = _kernel({})
+	var home: TeamState = kernel._state.home
+	var before: int = _count_rows(home.definitions, 8, 10)
+	var bad: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"formation_id": "9-9-9"}))
+	_expect(not (bad["accepted"] as bool) and _count_rows(home.definitions, 8, 10) == before, "既存にない陣形は拒否し、配置は変えない")
+	var changed: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"formation_id": "3-5-2"}))
+	_expect(changed["accepted"] as bool, "試合前に陣形を変えられる: " + str(changed))
+	_expect(_count_rows(home.definitions, 8, 10) == _template_rows("3-5-2", 8, 10), "試合前に3-5-2のDFの人数（3）へ変わる")
+	_expect(_count_rows(home.definitions, 11, 11) == 1, "GKは一人のまま")
+	_expect(_start(kernel), "陣形を変えた後も試合を開始できる")
+	var on_pitch: Array = []
+	for player: PlayerState in home.players:
+		on_pitch.append(player.definition)
+	_expect(_count_rows(on_pitch, 8, 10) == _template_rows("3-5-2", 8, 10), "開始後の選手にも3-5-2の配置が反映される")
+	var state: MatchState = kernel._state
+	var steps: int = 0
+	# 陣形を変えた試合は止まり（案内・交代）が増えるため、前半終了は全時間（10800刻み）の中で待ちます。
+	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < FULL_STEPS_LIMIT:
+		kernel.apply({"kind": "STEP", "dt": DT})
+		steps += 1
+	var half: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"formation_id": "5-4-1"}))
+	_expect(half["accepted"] as bool and half["effective_phase"] == "HALF_TIME", "前半終了の案内の間に陣形を変えられる")
+	var on_pitch_after: Array = []
+	for player: PlayerState in home.players:
+		on_pitch_after.append(player.definition)
+	_expect(_count_rows(on_pitch_after, 8, 10) == _template_rows("5-4-1", 8, 10), "前半終了の後は選手の配置が5-4-1のDFの人数（5）へ変わる")
+	state.clock.banner_timer = 0.0
+	state.clock.banner = ""
+	state.restart = {"type": "THROW_IN"}
+	home.set_meta(MatchTacticsTable.SUBSTITUTION_KEY, true)
+	var in_stoppage: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"formation_id": "4-4-2"}))
+	_expect(not (in_stoppage["accepted"] as bool), "交代の停止の間は陣形を拒否する")
+	state.restart = {}
+	home.remove_meta(MatchTacticsTable.SUBSTITUTION_KEY)
+
+
+# {
+#   責務: [_check_substitute_roles: 退く選手の役割の加算が、入る選手へ引き継がれ、表を作り直しても残ることを検査します]
+#   処理: [1: 先発のDFにFWの役割を指定する; 2: 開始後、退く選手の役割の加算を入る選手へ引き継ぐ; 3: 引き継ぎの後に表を作り直しても残る]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_substitute_roles() -> void:
+	var kernel: MatchKernel = _kernel({})
+	var home: TeamState = kernel._state.home
+	var outgoing: PlayerState = null
+	for player: PlayerState in home.players:
+		if player.definition.position_y >= 8 and player.definition.position_y <= 10:
+			outgoing = player
+			break
+	var outgoing_id: String = outgoing.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+	var role: Dictionary = kernel.apply_tactics(_request("home", "SET_ROLE", 0, {"role_overrides": {outgoing_id: "FW"}}))
+	_expect(role["accepted"] as bool, "先発のDFにFWの役割を指定できる")
+	_start(kernel)
+	var incoming: PlayerState = null
+	for player: PlayerState in home.players:
+		if player != outgoing and player.definition.position_y == outgoing.definition.position_y:
+			incoming = player
+			break
+	var table: MatchTacticsTable = MatchTacticsTable.of(home)
+	var shift: float = table.role_shifts[outgoing_id] as float
+	_expect(shift > 0.0, "DFからFWへの役割の加算は正（%.3f）" % shift)
+	var replacement: String = "incoming-test-id"
+	incoming.set_meta(JudgementTable.PLAYER_META_KEY, replacement)
+	MatchTacticsTable.inherit_role(home, outgoing, incoming)
+	MatchTacticsTable.attach_player(incoming, MatchTacticsTable.of(home))
+	_expect(is_equal_approx(incoming.get_meta(MatchTacticsTable.PLAYER_ROLE_KEY, 0.0) as float, shift), "入る選手は退く選手の役割の加算を引き継ぐ")
+	# 標準の戦術へ戻す作り直しでも、引き継いだ役割は表に残ることを確かめます。
+	MatchTacticsTable.attach(home, null, home.get_meta(MatchTacticsTable.PAYLOAD_KEY, {}) as Dictionary, 9)
+	var after: MatchTacticsTable = MatchTacticsTable.of(home)
+	_expect(after != null and is_equal_approx(after.role_shifts.get(replacement, 0.0) as float, shift), "表を作り直しても引き継いだ役割は残る")
+
+
+# {
+#   責務: [_check_key_opponent_leaves: 要注意選手が退場した時、マークの特別扱いが外れて通常の守備に戻ることを検査します]
+#   処理: [1: 相手の先発を要注意選手に指定し、見つかることを確かめる; 2: 退場にすると見つからなくなる（null）]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_key_opponent_leaves() -> void:
+	var kernel: MatchKernel = _kernel({})
+	var away: TeamState = kernel._state.away
+	var home: TeamState = kernel._state.home
+	var key: PlayerState = away.players[0]
+	var key_id: String = key.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+	var marker: PlayerState = home.players[1]
+	_expect(DefensiveActionSystem._key_opponent(kernel._state, marker, key_id) == key, "要注意選手が出場中なら見つかる")
+	key.sent_off = true
+	_expect(DefensiveActionSystem._key_opponent(kernel._state, marker, key_id) == null, "要注意選手が退場したら見つからず、通常の守備に戻る")
+
+
+# {
+#   責務: [_check_tempo_interval: テンポの係数が判断の間隔の掛け率を -2..+2 で単調に変え、判断の回数が平均で増減することを検査します]
+#   処理: [1: 各水準の掛け率（1 - 水準 × 係数）を確かめる; 2: 二つの種で -2・0・+2 の判断の回数の平均を比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_tempo_interval() -> void:
+	var table_fast: MatchTacticsTable = MatchTacticsTable.build(_payload_of({"tempo": 2}), {})["table"] as MatchTacticsTable
+	var table_slow: MatchTacticsTable = MatchTacticsTable.build(_payload_of({"tempo": -2}), {})["table"] as MatchTacticsTable
+	_expect(table_fast.rethink_factor < 1.0 and table_slow.rethink_factor > 1.0, "テンポ +2 は判断の間隔を短くし、-2 は長くする")
+	var totals: Dictionary = {-2: 0, 0: 0, 2: 0}
+	for seed_text: String in ["20260101", "7"]:
+		for level: int in [-2, 0, 2]:
+			var home_input: Dictionary = _team(1, {"tempo": level} if level != 0 else {})
+			var payload: Dictionary = AiEvaluatorJob._payload(home_input, _team(2, {}), seed_text)
+			var kernel: MatchKernel = MatchKernel.from_input(payload)
+			if not _start(kernel):
+				_expect(false, "テンポの検査の試合を開始できる")
+				return
+			var last: Dictionary = {}
+			for step: int in 1200:
+				kernel.apply({"kind": "STEP", "dt": DT})
+				for player: PlayerState in kernel._state.home.players:
+					var timer: float = player.ai_rethink_timer
+					if last.has(player.identity) and timer > (last[player.identity] as float) + 0.0001:
+						totals[level] = (totals[level] as int) + 1
+					last[player.identity] = timer
+	print("KADOCALCIO_MATCH_TACTICS_DECISIONS: -2=%d 0=%d +2=%d (2 seeds, 1200 steps)" % [totals[-2], totals[0], totals[2]])
+	_expect((totals[-2] as int) < (totals[0] as int) and (totals[0] as int) < (totals[2] as int), "テンポは判断の回数を増減させる（-2=%d, 0=%d, +2=%d）" % [totals[-2], totals[0], totals[2]])
+
+
+# {
+#   責務: [_check_press_fatigue: プレス +2 は、プレスの行動の一刻みあたりの疲労の減りを -2 より大きくすることを検査します]
+#   処理: [1: 水準 -2 と +2 で同じ種の試合を進める; 2: プレスの行動の刻みごとに、前の刻みからの体力の減りを集める; 3: 一刻みあたりの減りを比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_press_fatigue() -> void:
+	var loss_per_press: Dictionary = {}
+	for level: int in [-2, 2]:
+		var home_input: Dictionary = _team(1, {"pressing": level})
+		var kernel: MatchKernel = MatchKernel.from_input(AiEvaluatorJob._payload(home_input, _team(2, {}), SEED_TEXT))
+		if not _start(kernel):
+			_expect(false, "プレスの検査の試合を開始できる")
+			return
+		var state: MatchState = kernel._state
+		var previous: Dictionary = {}
+		var loss: float = 0.0
+		var presses: int = 0
+		for step: int in 1200:
+			kernel.apply({"kind": "STEP", "dt": DT})
+			for player: PlayerState in state.home.players:
+				var before: float = previous.get(player.identity, player.stamina) as float
+				if player.body.action_command == "PRESS":
+					presses += 1
+					loss += maxf(0.0, before - player.stamina)
+				previous[player.identity] = player.stamina
+		loss_per_press[level] = loss / maxf(1.0, float(presses))
+	print("KADOCALCIO_MATCH_TACTICS_PRESS_LOSS: -2=%.5f +2=%.5f" % [loss_per_press[-2], loss_per_press[2]])
+	_expect((loss_per_press[2] as float) > (loss_per_press[-2] as float), "プレス +2 は一刻みあたりの体力の減りを大きくする（-2=%.5f, +2=%.5f）" % [loss_per_press[-2], loss_per_press[2]])
 
 
 # {

@@ -113,9 +113,21 @@ static func _validate_tactics_roster(teams: Dictionary, side: String) -> String:
 	var roles: Dictionary = {}
 	var starter_ids: Array = _player_ids(team, "starters")
 	var starters: Array = team.get("starters", []) as Array
+	# 陣形を変える時は、変更後の配置（計画）の役割で確かめます（変えない時は入力の配置のままです）。
+	var cells: Array = []
+	for starter: Variant in starters:
+		var raw: Dictionary = (starter as Dictionary).get("raw", {}) as Dictionary
+		cells.append(Vector2i(int(raw.get("PositionX", 0) as float), int(raw.get("PositionY", 0) as float)))
+	var formation_id: String = str((tactics["payload"] as Dictionary).get("formation_id", ""))
+	var planned: Dictionary = TacticsFormation.plan(cells, formation_id)
+	if not (planned["ok"] as bool):
+		return str(planned["error"])
+	if not formation_id.is_empty():
+		for index: int in mini(starter_ids.size(), starters.size()):
+			roles[str(starter_ids[index])] = TeamPayloadDecoder.role((planned["cells"][index] as Vector2i).y)
 	for index: int in mini(starter_ids.size(), starters.size()):
 		var slot: Array = (starters[index] as Dictionary).get("slot", []) as Array
-		if not slot.is_empty():
+		if formation_id.is_empty() and not slot.is_empty():
 			roles[str(starter_ids[index])] = str(slot[0])
 	return MatchTacticsTable.check_roster(tactics["payload"] as Dictionary, _player_ids(team, "starters") + _player_ids(team, "bench"),
 		_player_ids(opponent, "starters") + _player_ids(opponent, "bench"), roles)

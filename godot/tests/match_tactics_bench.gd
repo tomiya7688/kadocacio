@@ -10,7 +10,8 @@ extends SceneTree
 const SEEDS: Array[String] = ["20260101", "7", "424242"]
 const SAMPLE_EVERY: int = 50
 const DT: float = 0.05
-const ITEMS: Array[String] = ["attack_mentality", "defensive_line", "width", "pressing", "tempo", "marking", "role"]
+const ITEMS: Array[String] = ["attack_mentality", "defensive_line", "width", "pressing", "tempo", "marking", "role", "formation"]
+const FORMATION_VARIANTS: Array[String] = ["5-4-1", "4-3-3"]
 
 var _output: String = ""
 var _only_item: String = ""
@@ -45,11 +46,17 @@ func _run() -> void:
 	for item: String in ITEMS:
 		if not _only_item.is_empty() and _only_item != item:
 			continue
+		if item == "formation":
+			for formation: String in FORMATION_VARIANTS:
+				for seed_text: String in SEEDS:
+					rows.append(_measure("formation=%s" % formation, seed_text, {"formation_id": formation}, {}))
+			continue
 		for level: int in [-2, 2]:
 			if item == "role" and level == -2:
 				continue
 			for seed_text: String in SEEDS:
 				rows.append(_measure("%s=%d" % [item, level], seed_text, _home_tactics(item, level), {}))
+
 	if _only_item.is_empty():
 		for level: int in [-2, 2]:
 			for seed_text: String in SEEDS:
@@ -178,9 +185,24 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 	var home_stamina: float = 0.0
 	var last_timers: Dictionary = {}
 	var passes_open: bool = false
+	var home_entries: int = 0
+	var away_entries: int = 0
+	var attack_progress: float = 0.0
+	var attack_count: int = 0
+	var previous_home: float = 0.0
+	var previous_away: float = 0.0
 	for step: int in full_steps:
 		if not kernel.apply({"kind": "STEP", "dt": DT}):
 			return {"label": label, "seed": seed_text, "error": "step failed: " + kernel.error, "step": step}
+		# 敵陣（進行の0.7以上）へ入った回数を、ボールの保持側ごとに数えます（保持が無い間は数えません）。
+		var home_progress: float = PassDecisionSystem.team_progress(state.home.direction, state.ball.position.x)
+		var away_progress: float = PassDecisionSystem.team_progress(state.away.direction, state.ball.position.x)
+		if state.ball.owner != null and state.home.players.has(state.ball.owner) and previous_home < 0.7 and home_progress >= 0.7:
+			home_entries += 1
+		if state.ball.owner != null and state.away.players.has(state.ball.owner) and previous_away < 0.7 and away_progress >= 0.7:
+			away_entries += 1
+		previous_home = home_progress
+		previous_away = away_progress
 		var now_open: bool = not log.pending_pass.is_empty()
 		if now_open and not passes_open:
 			attempts += 1
@@ -212,6 +234,10 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 					def_progress += PassDecisionSystem.team_progress(state.home.direction, point.x)
 					defenders += 1
 			spacing += spread / maxf(1.0, float(outfield))
+			for outfield_player: PlayerState in state.home.players:
+				if not PassDecisionSystem.is_keeper(outfield_player) and not outfield_player.sent_off:
+					attack_progress += PassDecisionSystem.team_progress(state.home.direction, outfield_player.position.x)
+					attack_count += 1
 			def_count += defenders
 	for player: PlayerState in state.home.players:
 		home_stamina += player.stamina / maxf(0.001, player.stamina_max)
@@ -224,4 +250,6 @@ func _measure(label: String, seed_text: String, home_tactics: Dictionary, away_t
 		"def_line_progress": def_progress / maxf(1.0, float(def_count)), "width_spacing": spacing / maxf(1.0, float(samples)),
 		"press_steps": press_steps, "mark_steps": mark_steps, "decisions": decisions,
 		"home_stamina_ratio": home_stamina / maxf(1.0, float(state.home.players.size())),
+		"home_entries": home_entries, "away_entries": away_entries,
+		"home_attack_progress": attack_progress / maxf(1.0, float(attack_count)),
 		"steps": full_steps}

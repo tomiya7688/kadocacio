@@ -1,12 +1,12 @@
 # {
 #   責務: [MatchTactics: 監督の戦術の型付きの値（陣形・攻撃の姿勢・守備ライン・横幅・プレス・テンポ・重点の相手・マーク・役割）を持ちます]
-#   フィールド: [formation_id: 陣形名（既存の名前）; attack_mentality: 攻撃の姿勢（-2..2）; defensive_line: 守備ライン（-2..2）; width: 横幅（-2..2）; pressing: プレス（-2..2）; tempo: テンポ（-2..2）; key_opponent_player_id: 重点の相手の選手ID（空は無し）; marking_mode: マークの仕方（none・close・deny_space）; role_overrides: 選手ID→役割（FW・MF・DF）]
+#   フィールド: [formation_id: 陣形名（既存の名前。空は試合の初めの配置のまま）; attack_mentality: 攻撃の姿勢（-2..2）; defensive_line: 守備ライン（-2..2）; width: 横幅（-2..2）; pressing: プレス（-2..2）; tempo: テンポ（-2..2）; key_opponent_player_id: 重点の相手の選手ID（空は無し）; marking_mode: マークの仕方（none・close・deny_space）; role_overrides: 選手ID→役割（FW・MF・DF）]
 #   補足: [試合の入力の辞書（MatchTacticsTable.PAYLOAD_KEYと同じ項目）へ変換します。検査は試合側の検査をそのまま使い、同じ検査を二重に作りません]
 # }
 class_name MatchTactics
 extends RefCounted
 
-var formation_id: StringName = &"4-4-2"
+var formation_id: StringName = &""
 var attack_mentality: int = 0
 var defensive_line: int = 0
 var width: int = 0
@@ -55,10 +55,10 @@ func to_payload() -> Dictionary:
 
 # {
 #   責務: [is_standard: 全部が標準（渡さない試合と同じ）かを返します]
-#   処理: [1: 水準が0・重点とマークが無し・役割の変更が無いかを確かめる; 2: 陣形は既定の4-4-2かを確かめる]
+#   処理: [1: 水準が0・重点とマークが無し・役割の変更が無いかを確かめる; 2: 陣形は空（試合の初めの配置のまま）かを確かめる]
 #   引数: []
 #   戻り値: [bool: 標準ならtrue]
 # }
 func is_standard() -> bool:
 	return attack_mentality == 0 and defensive_line == 0 and width == 0 and pressing == 0 and tempo == 0 \
-		and key_opponent_player_id.is_empty() and marking_mode == &"none" and role_overrides.is_empty() and formation_id == &"4-4-2"
+		and key_opponent_player_id.is_empty() and marking_mode == &"none" and role_overrides.is_empty() and formation_id == &""

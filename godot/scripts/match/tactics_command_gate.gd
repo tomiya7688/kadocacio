@@ -50,18 +50,27 @@ static func apply(state: MatchState, started: bool, request: Dictionary) -> Dict
 	if not (normalized["ok"] as bool):
 		return _reject(str(normalized["error"]), current_revision, phase)
 	var payload: Dictionary = normalized["payload"] as Dictionary
-	var starter_roles: Dictionary = team.starter_roles()
+	# 陣形が変わる時だけ、先発の配置を計画します（書き換えは受理が決まってから）。役割は配置後の値で確かめます。
+	var old_payload: Dictionary = team.get_meta(MatchTacticsTable.PAYLOAD_KEY, {}) as Dictionary
+	var formation_changed: bool = str(payload.get("formation_id", "")) != str(old_payload.get("formation_id", ""))
+	var planned: Dictionary = TacticsFormation.plan(TacticsFormation.cells_of(team.definitions), str(payload.get("formation_id", "")) if formation_changed else "")
+	if not (planned["ok"] as bool):
+		return _reject(str(planned["error"]), current_revision, phase)
+	var starter_roles: Dictionary = team.starter_roles_for_cells(planned["cells"] as Array)
 	var roster_error: String = MatchTacticsTable.check_roster(payload, team.roster_ids(), opponent.roster_ids(), starter_roles)
 	if not roster_error.is_empty():
 		return _reject(roster_error, current_revision, phase)
 	var built: Dictionary = MatchTacticsTable.build(payload, starter_roles)
 	if not (built["ok"] as bool):
 		return _reject(str(built["error"]), current_revision, phase)
-	var old_payload: Dictionary = team.get_meta(MatchTacticsTable.PAYLOAD_KEY, {}) as Dictionary
 	if payload == old_payload:
 		return {"accepted": true, "changed": false, "reason": "", "new_revision": current_revision, "effective_phase": phase, "event_id": 0}
 	# ここから先は受理です。表・版・選手の係数・形状のキャッシュをまとめて付け替えます。
 	MatchTacticsTable.attach(team, built["table"] as MatchTacticsTable, payload, current_revision + 1)
+	# 陣形が変わった時だけ、先発の定義の配置を書き換え、ゾーンの順番を作り直します（試合の選手は定義を参照します）。
+	if formation_changed:
+		TacticsFormation.apply_plan(team.definitions, planned["cells"] as Array)
+		team.assign_zone_ranks()
 	if state.shape_position_cache != null:
 		(state.shape_position_cache as Dictionary).clear()
 	var event_id: int = 0

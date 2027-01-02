@@ -35,6 +35,10 @@ func _run() -> void:
 	var mode: String = ""
 	var output: String = ""
 	var judgement_mode: bool = false
+	# --standard-tactics: 全チームに標準の戦術（全部0）を渡し、渡さない試合と同じ結果かを確かめます。
+	var standard_tactics_mode: bool = false
+	# --active-tactics: 全チームに標準でない戦術を渡し、戦術ありの試合の速さを測ります（時間の計測用）。
+	var active_tactics_mode: bool = false
 	var index: int = 0
 	while index < args.size():
 		if args[index] == "--mode" and index + 1 < args.size():
@@ -42,6 +46,12 @@ func _run() -> void:
 			index += 2
 		elif args[index] == "--judgement":
 			judgement_mode = true
+			index += 1
+		elif args[index] == "--standard-tactics":
+			standard_tactics_mode = true
+			index += 1
+		elif args[index] == "--active-tactics":
+			active_tactics_mode = true
 			index += 1
 		elif args[index] == "--output" and index + 1 < args.size():
 			output = args[index + 1]
@@ -64,6 +74,16 @@ func _run() -> void:
 			quit(2)
 			return
 	var teams: Array = AiEvaluatorTeams.team_choices()
+	if active_tactics_mode:
+		for team_index: int in teams.size():
+			var active_team: Dictionary = (teams[team_index] as Dictionary).duplicate(true)
+			active_team["tactics"] = {"attack_mentality": 2, "defensive_line": 1, "width": -1, "pressing": 2, "tempo": -1}
+			teams[team_index] = active_team
+	if standard_tactics_mode:
+		for team_index: int in teams.size():
+			var standard_team: Dictionary = (teams[team_index] as Dictionary).duplicate(true)
+			standard_team["tactics"] = {"formation_id": "", "attack_mentality": 0, "defensive_line": 0, "width": 0, "pressing": 0, "tempo": 0}
+			teams[team_index] = standard_team
 	# --judgement: 全チームに判断の係数（パス0.95・サポートとカバー1.05）を入れて、入力ありの速さを測ります。
 	if judgement_mode:
 		for team_index: int in teams.size():

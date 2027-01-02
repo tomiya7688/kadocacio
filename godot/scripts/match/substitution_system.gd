@@ -50,6 +50,8 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	var incoming: PlayerState = PlayerState.new(definition, team.side, seat, team.direction, rng, team.tactic)
 	TeamState.bind_judgement_id(incoming, reserve)
 	# 交代で入る選手も、チームの監督の戦術の係数（プレス・判断の間隔）を受けます（標準の時は何もしません）。
+	# 退く選手の役割の加算は、席の役割として入る選手へ引き継ぎ、そのあとに係数を付けます。
+	MatchTacticsTable.inherit_role(team, outgoing, incoming)
 	MatchTacticsTable.attach_player(incoming, MatchTacticsTable.of(team))
 	# 入る選手の会場役割は退場者ではなくチームの値を写します（Pythonのincoming.venue_role = team.venue_roleと同じ）。
 	incoming.body.venue_role = team.venue_role

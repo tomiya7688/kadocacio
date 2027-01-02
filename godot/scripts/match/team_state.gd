@@ -54,6 +54,9 @@ var manager_tactic_changes: int = 0
 
 func _init(source: Dictionary, team_side: String, team_direction: int, rng: ObservedMatchRandom) -> void:
 	choice = source.duplicate(true)
+	# 標準の戦術（全部0）の入力は状態に残しません（渡さない試合と同じ状態・同じハッシュになります）。
+	if MatchTacticsTable.is_standard_input(choice):
+		choice.erase(MatchTacticsTable.INPUT_KEY)
 	side = team_side
 	direction = team_direction
 	tactic = choice.get("tactic", "BALANCE") as String
@@ -66,6 +69,8 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 	var judgement: Dictionary = JudgementMultipliers.read(choice)
 	if (judgement["ok"] as bool) and judgement["table"] != null:
 		set_meta(JudgementTable.META_KEY, judgement["table"])
+	# 監督の陣形は、選手を作る前に先発の配置へ反映します（空なら初めの配置のまま）。
+	_apply_initial_formation()
 	reset_roster(rng)
 	# 監督の戦術の入力も試合の開始時に一度だけ検査し、表と版をメタ情報に付けます（入力が無ければ何も付けません）。
 	_attach_tactics_input()
@@ -165,6 +170,38 @@ func starter_roles() -> Dictionary:
 	for index: int in mini(starter_ids.size(), definitions.size()):
 		roles[str(starter_ids[index])] = definitions[index].slot[0] as String
 	return roles
+
+
+# {
+#   責務: [starter_roles_for_cells: 先発の選手IDと、指定の配置（陣形の変更の計画）から、役割の辞書を作ります]
+#   処理: [1: 先発の選手IDと配置を先頭から組にする; 2: 配置のYから役割（TeamPayloadDecoder.role）を入れる]
+#   引数: [cells: 先発の順番の配置（Vector2i）の並び]
+#   戻り値: [Dictionary: 選手ID → 配置後の役割]
+#   補足: [陣形を変える前に役割を確かめるため、定義を書き換えずに使います]
+# }
+func starter_roles_for_cells(cells: Array) -> Dictionary:
+	var roles: Dictionary = {}
+	var starter_ids: Array = _player_id_list("starters")
+	for index: int in mini(starter_ids.size(), cells.size()):
+		roles[str(starter_ids[index])] = TeamPayloadDecoder.role((cells[index] as Vector2i).y)
+	return roles
+
+
+# {
+#   責務: [_apply_initial_formation: 入力の陣形（formation_id）があれば、試合の初めの先発の配置へ反映します]
+#   処理: [1: 入力の戦術から陣形名を読む; 2: 空なら何もしない; 3: 計画を作り、成功した時だけ定義へ書き込む]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [定義の配置・先発の配置を書き換えます（入力の検査は呼出し側で済んでいる前提です）]
+# }
+func _apply_initial_formation() -> void:
+	var formation_id: String = str((MatchTacticsTable.read(choice)["payload"] as Dictionary).get("formation_id", ""))
+	if formation_id.is_empty():
+		return
+	var planned: Dictionary = TacticsFormation.plan(TacticsFormation.cells_of(definitions), formation_id)
+	if not (planned["ok"] as bool):
+		return
+	TacticsFormation.apply_plan(definitions, planned["cells"] as Array)
 
 
 # {

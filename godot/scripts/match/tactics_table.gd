@@ -14,7 +14,8 @@ const SUBSTITUTION_KEY: String = "tactics_substitution_window"
 const PLAYER_DRAIN_KEY: String = "tactics_press_drain"
 const PLAYER_RETHINK_KEY: String = "tactics_rethink"
 const PLAYER_ROLE_KEY: String = "tactics_role_shift"
-const DEFAULT_FORMATION: String = "4-4-2"
+const INHERITED_ROLE_KEY: String = "tactics_inherited_roles"
+const DEFAULT_FORMATION: String = ""  # 空は「試合の初めの配置のまま」（陣形を変えない）
 const LEVEL_KEYS: Array[String] = ["attack_mentality", "defensive_line", "width", "pressing", "tempo"]
 const PAYLOAD_KEYS: Array[String] = ["formation_id", "attack_mentality", "defensive_line", "width", "pressing", "tempo",
 	"key_opponent_player_id", "marking_mode", "role_overrides"]
@@ -185,6 +186,13 @@ func is_neutral() -> bool:
 #   副作用: [チームと選手のメタ情報を書き換えます（試合の保存項目は変えません）。形状のキャッシュは呼出し側が空にします]
 # }
 static func attach(team: TeamState, table: MatchTacticsTable, payload: Dictionary, revision: int) -> void:
+	# 交代で引き継いだ役割は、表を作り直しても残します（引き継ぎがあるのに表が無い時は、加算だけの表を作ります）。
+	var inherited: Dictionary = team.get_meta(INHERITED_ROLE_KEY, {}) as Dictionary
+	if table == null and not inherited.is_empty():
+		table = MatchTacticsTable.new()
+	if table != null:
+		for player_id: Variant in inherited.keys():
+			table.role_shifts[str(player_id)] = inherited[player_id] as float
 	team.set_meta(PAYLOAD_KEY, payload.duplicate(true))
 	team.set_meta(REVISION_KEY, revision)
 	if team.has_meta(META_KEY):
@@ -195,6 +203,28 @@ static func attach(team: TeamState, table: MatchTacticsTable, payload: Dictionar
 		team.set_meta(META_KEY, table)
 		for player: PlayerState in team.players:
 			attach_player(player, table)
+
+
+# {
+#   責務: [inherit_role: 交代で入る選手が、退く選手の役割の加算を引き継ぎます]
+#   処理: [1: 表が無いか、退く選手に役割の加算が無ければ何もしない; 2: 入る選手の加算として同じ値を表とチームの引き継ぎの記録へ入れる]
+#   引数: [team: 試合のチーム; outgoing: 退く選手; incoming: 入る選手（判断の選手IDを付けた後に呼びます）]
+#   戻り値: [void]
+#   副作用: [表の役割の加算とチームの引き継ぎの記録を書き換えます]
+#   補足: [陣形の役割は席（記録の配置）で決まるため、入る選手は退く選手と同じ役割になります。指定の役割は先発だけに効きます。]
+# }
+static func inherit_role(team: TeamState, outgoing: PlayerState, incoming: PlayerState) -> void:
+	var table: MatchTacticsTable = of(team)
+	if table == null:
+		return
+	var outgoing_id: String = outgoing.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+	var incoming_id: String = incoming.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+	if not table.role_shifts.has(outgoing_id) or incoming_id.is_empty():
+		return
+	var inherited: Dictionary = (team.get_meta(INHERITED_ROLE_KEY, {}) as Dictionary).duplicate()
+	inherited[incoming_id] = table.role_shifts[outgoing_id] as float
+	team.set_meta(INHERITED_ROLE_KEY, inherited)
+	table.role_shifts[incoming_id] = inherited[incoming_id] as float
 
 
 # {
@@ -238,7 +268,7 @@ static func _check_field(name: String, value: Variant) -> String:
 			return "tacticsの水準は-2..2の整数にしてください: " + name
 		return ""
 	if name == "formation_id":
-		if not value is String or not TacticsCoefficients.formation_names().has(value as String):
+		if not value is String or ((value as String) != "" and not TacticsCoefficients.formation_names().has(value as String)):
 			return "陣形が既存の名前にありません: " + str(value)
 		return ""
 	if name == "marking_mode":
@@ -257,6 +287,20 @@ static func _check_field(name: String, value: Variant) -> String:
 				return "role_overridesの役割が既存の名前ではありません: " + str(player_id)
 		return ""
 	return "tacticsに未知の名前があります: " + name
+
+
+# {
+#   責務: [is_standard_input: 試合の入力の戦術が標準（全部0・陣形は変えない）かを返します]
+#   処理: [1: 入力に戦術の項目が無ければ偽; 2: 検査済みの辞書が既定値と一致すれば真]
+#   引数: [choice: 一チームの試合の入力]
+#   戻り値: [bool: 戦術の項目があり、標準と同じ値なら真]
+#   補足: [真の入力は試合の状態に残さないため、戦術を渡さない試合と同じ状態（ハッシュ）になります]
+# }
+static func is_standard_input(choice: Dictionary) -> bool:
+	if not choice.has(INPUT_KEY):
+		return false
+	var read_result: Dictionary = read(choice)
+	return (read_result["ok"] as bool) and (read_result["payload"] as Dictionary) == _default_payload()
 
 
 # {

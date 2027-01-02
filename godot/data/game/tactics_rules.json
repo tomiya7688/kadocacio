@@ -25,7 +25,7 @@
     "drain_per_level": 0.12
   },
   "tempo": {
-    "redecision_per_level": 0.08
+    "redecision_per_level": 0.2
   },
   "marking": {
     "key_utility": {

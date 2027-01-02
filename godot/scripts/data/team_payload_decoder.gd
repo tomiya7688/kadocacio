@@ -212,12 +212,26 @@ static func _build_player(raw: Dictionary, team_loyalty: float, default_number: 
 	player.position_x = JsonValue.integer(player.raw.get("PositionX", 0))
 	player.position_y = JsonValue.integer(player.raw.get("PositionY", 0))
 	if player.position_y != 0:
-		player.slot = [role(player.position_y), 0.055, 0.5] if player.position_y == 11 else [role(player.position_y), 0.10 + (10 - player.position_y + 0.5) / 10.0 * 0.40, (player.position_x - 0.5) / 15.0]
+		player.slot = slot_for_position(player.position_x, player.position_y)
 	player.player_type = _resolve_player_type(player.raw.get("PlayerType", ""), role(player.position_y))
 	player.skills = _normalize_skills(player.raw.get("Skills", []))
 	player.tactical_discipline = StatScale.percentage(player.raw.get("TacticalDiscipline", team_loyalty * 100.0), team_loyalty * 100.0)
 	player.normalized_stats = _normalize_player_stats(player.raw, player.player_type)
 	return player
+
+
+
+# {
+#   責務: [slot_for_position: 配置（JSONのX・Y）から試合の先発の配置（役割・縦の比率・横の比率）を作ります]
+#   処理: [1: Y=11はGKの固定の配置にする; 2: それ以外は役割と縦（自陣からの比率）と横（0..1）を計算する]
+#   引数: [position_x: 左右の配置（1..15）; position_y: 前後の配置（1..11）]
+#   戻り値: [Array: [役割, 縦の比率, 横の比率]の新しい配列]
+#   補足: [試合の読込と陣形の変更で同じ式を使うため、ここに一つだけ置きます]
+# }
+static func slot_for_position(position_x: int, position_y: int) -> Array:
+	if position_y == 11:
+		return [role(position_y), 0.055, 0.5]
+	return [role(position_y), 0.10 + (10 - position_y + 0.5) / 10.0 * 0.40, (position_x - 0.5) / 15.0]
 
 
 # {
