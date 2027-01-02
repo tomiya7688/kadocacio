@@ -76,7 +76,8 @@ func _test_gate_accepts_and_rejects_by_phase() -> void:
 	var tactic: Dictionary = {"kind": "TACTIC", "team": "HOME", "payload": {"tactic": "ATTACK"}}
 	var swap: Dictionary = {"kind": "SUBSTITUTION", "team": "HOME", "payload": {}}
 	_expect(not (gate.submit(tactic)["ok"] as bool), "試合中の戦術変更は拒否する")
-	_expect(not (gate.submit(swap)["ok"] as bool), "試合中の交代は拒否する")
+	_expect((gate.submit(swap)["ok"] as bool), "試合中の交代は予約として受け付ける")
+	_expect(not (gate.submit({"kind": "LINEUP", "team": "HOME", "payload": {}})["ok"] as bool), "試合中のメンバー変更は拒否する")
 	box[0] = MatchViewPolicy.FULL_TIME
 	_expect(not (gate.submit(swap)["ok"] as bool), "試合終了後の交代は拒否する")
 	box[0] = MatchViewPolicy.HALF_TIME
@@ -90,9 +91,9 @@ func _test_gate_accepts_and_rejects_by_phase() -> void:
 	_expect(not (gate.submit(tactic)["ok"] as bool), "中断の戦術変更は拒否する")
 	box[0] = MatchViewPolicy.PRE_MATCH
 	_expect(not (gate.submit({"kind": "KICK", "team": "HOME", "payload": {}})["ok"] as bool), "未知の命令は拒否する")
-	_expect(gate.accepted_commands().size() == 5, "受け付けた命令は5件")
+	_expect(gate.accepted_commands().size() == 6, "受け付けた命令は6件")
 	_expect(gate.rejected_count() == 5, "拒否した命令は5件")
-	_expect(gate.take_handover().size() == 5 and gate.take_handover().is_empty(), "予約は一度だけ引き渡される")
+	_expect(gate.take_handover().size() == 6 and gate.take_handover().is_empty(), "予約は一度だけ引き渡される")
 
 
 # {

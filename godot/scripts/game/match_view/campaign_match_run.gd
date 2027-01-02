@@ -19,6 +19,10 @@ var _started: bool = false
 var _auto_continue: bool = false
 var _resumed: bool = false
 var _window: String = ""
+# 今の窓を止めるかを、窓に入った時に決めた結果です（中断は選択された時だけ止まります）。
+var _window_hold: bool = false
+# 監督が「次に止まったら待つ」を選んだかです（次の中断で1回だけ止めて解除します）。
+var _wait_next_stoppage: bool = false
 var _handed: Array[Dictionary] = []
 
 
@@ -82,6 +86,27 @@ func set_auto_continue(on: bool) -> void:
 
 
 # {
+#   責務: [set_wait_at_next_stoppage: 次の中断で試合を1回止めて監督の「続ける」を待つかを決めます（既定は止めない）]
+#   処理: [1: 真偽を保持する]
+#   引数: [on: 真なら次の中断で1回止める（止めた後は自動で解除）; 偽なら待たない]
+#   戻り値: [void: 次の中断の扱いを変えます]
+#   副作用: [次の中断の判定に使われます（試合核は変えません）]
+# }
+func set_wait_at_next_stoppage(on: bool) -> void:
+	_wait_next_stoppage = on
+
+
+# {
+#   責務: [waits_at_next_stoppage: 次の中断で待つ選択が有効かを返します（帯のボタンの表示に使います）]
+#   処理: [1: 選択の有無を返す]
+#   引数: []
+#   戻り値: [bool: 次の中断で待つ選択が有効なら真]
+# }
+func waits_at_next_stoppage() -> bool:
+	return _wait_next_stoppage
+
+
+# {
 #   責務: [continue_window: 今の窓（ハーフタイム・中断）を続けます（「続ける」ボタンの入口）]
 #   処理: [1: 窓の局面でなければ偽; 2: 今の窓を続ける印を付ける]
 #   引数: []
@@ -108,7 +133,7 @@ func is_held() -> bool:
 
 # {
 #   責務: [_hold_now: 次の刻みの前に、窓で止まるかを判定します（窓の入口で予約を #164 へ引き渡します）]
-#   処理: [1: 局面を読む; 2: 局面が変わった時は新しい窓として印を付け、ハーフタイムと中断の入口で予約を引き渡す; 3: ハーフタイムと中断は続けるが押されるまで真、自動の続けるなら偽; 4: それ以外は偽]
+#   処理: [1: 局面を読む; 2: 局面が変わった時は新しい窓として印を付け、ハーフタイムと中断の入口で予約を引き渡す。止めるかは窓の入口で決める（ハーフタイムは常に止める。中断は次の中断で待つ選択の時だけ1回止め、選択を解除する）; 3: 止める窓は自動の続けるか「続ける」が押されるまで真、それ以外は偽; 4: それ以外は偽]
 #   引数: []
 #   戻り値: [bool: 窓で止まるなら真]
 #   副作用: [窓の印と引き渡しの一覧を変えます（試合核は変えません）]
@@ -120,8 +145,13 @@ func _hold_now() -> bool:
 		_resumed = false
 		if current == MatchViewPolicy.HALF_TIME or current == MatchViewPolicy.STOPPAGE:
 			_handed.append_array(gate.take_handover())
+		# ハーフタイムは常に止め、中断は「次に止まったら待つ」の時だけ1回止めて選択を解除します。
+		_window_hold = current == MatchViewPolicy.HALF_TIME
+		if current == MatchViewPolicy.STOPPAGE:
+			_window_hold = _wait_next_stoppage
+			_wait_next_stoppage = false
 	if current == MatchViewPolicy.HALF_TIME or current == MatchViewPolicy.STOPPAGE:
-		return not (_auto_continue or _resumed)
+		return _window_hold and not (_auto_continue or _resumed)
 	return false
 
 

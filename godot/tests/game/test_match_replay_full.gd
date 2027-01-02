@@ -35,30 +35,32 @@ func _initialize() -> void:
 	var taken: int = 0
 	var holds: int = 0
 	var half_checked: bool = false
-	var stop_checked: bool = false
+	var stop_holds: int = 0
 	var playing_checked: bool = false
-	# 監督の窓（ハーフタイム・中断）では、続けるまで刻みが進まないことを確かめながら最後まで進めます。
+	# 試合中は交代の予約だけ受け付け、メンバーと戦術は拒否します。中断は予約があっても止めません（ハーフタイムだけ止めます）。
 	while not run.is_finished() and run.error.is_empty() and taken < MAX_STEPS:
 		if run.is_held():
 			holds += 1
 			var now: String = run.phase()
+			if now == MatchViewPolicy.STOPPAGE:
+				stop_holds += 1
 			if now == MatchViewPolicy.HALF_TIME and not half_checked:
 				half_checked = true
 				_expect(run.advance_steps(10) == 0, "ハーフタイムは続けるまで進まない")
 				_expect((run.gate.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {}})["ok"] as bool), "ハーフタイムの交代を予約できる")
-			if now == MatchViewPolicy.STOPPAGE and not stop_checked:
-				stop_checked = true
-				_expect(run.advance_steps(10) == 0, "中断は続けるまで進まない")
-				_expect((run.gate.submit({"kind": "SUBSTITUTION", "team": "AWAY", "payload": {}})["ok"] as bool), "中断の交代を予約できる")
 			_expect(run.continue_window(), "窓を続けられる")
 			continue
 		if not playing_checked and run.phase() == MatchViewPolicy.PLAYING:
 			playing_checked = true
-			_expect(not (run.gate.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {}})["ok"] as bool), "試合中の交代は受け付けない（見るだけ）")
+			_expect((run.gate.submit({"kind": "SUBSTITUTION", "team": "AWAY", "payload": {}})["ok"] as bool), "試合中の交代は予約できる")
+			_expect(not (run.gate.submit({"kind": "LINEUP", "team": "HOME", "payload": {}})["ok"] as bool), "試合中のメンバー変更は拒否する")
+			_expect(not (run.gate.submit({"kind": "TACTIC", "team": "HOME", "payload": {"tactic": "ATTACK"}})["ok"] as bool), "試合中の戦術変更は拒否する")
 		taken += run.advance_steps(500)
 	print("KADOCALCIO_MATCH_REPLAY_FULL_HOLDS: %d" % holds)
-	_expect(half_checked and stop_checked, "ハーフタイムと中断の窓が開いて止まる")
-	_expect(run.handed_over().size() >= 2, "予約が次の窓で #164 へ引き渡される（%d件）" % run.handed_over().size())
+	_expect(half_checked, "ハーフタイムで止まって続けるを待つ")
+	_expect(holds == 1, "予約が有っても中断では止まらず、止まるのはハーフタイムの1回だけ（%d回）" % holds)
+	_expect(stop_holds == 0 and playing_checked, "中断の止まりは0回（待つ選択が無い時）")
+	_expect(run.handed_over().size() >= 3, "予約が次の窓で #164 へ引き渡される（%d件）" % run.handed_over().size())
 	_expect(run.error.is_empty(), "刻みが拒否されずに終わる: " + run.error)
 	_expect(run.is_finished(), "試合が終了まで進む")
 	var result: Dictionary = run.result()
@@ -72,7 +74,65 @@ func _initialize() -> void:
 	_check_scenes(record, result)
 	_check_scorers_and_numbers(record)
 	_check_substitutions(record)
+	_check_wait_and_cancel()
 	_finish()
+
+
+# {
+#   責務: [_check_wait_and_cancel: 次の中断で待つ選択が1回だけ効くこと、予約が次の中断で引き渡されること、予約の取り消しを短い走行で検査します]
+#   処理: [1: 試合中に交代を予約して次の中断で待つ選択を有効にし、最初の中断で止まって引き渡し済みを確かめて続ける; 2: 以後の中断では止まらないことを確かめる; 3: 別の試合で予約を2件入れて1件取り消す]
+#   引数: []
+#   戻り値: [void: 検査の結果を数えます]
+#   副作用: [試合を2つ作って短く進めます（記録は作りません）]
+# }
+func _check_wait_and_cancel() -> void:
+	var teams: Array = AiEvaluatorTeams.team_choices()
+	var payload: Dictionary = AiEvaluatorJob._payload(teams[1] as Dictionary, teams[2] as Dictionary, SEED_TEXT)
+	var wait: CampaignMatchRun = CampaignMatchRun.create(payload, "fixture_wait", SEED_TEXT)
+	_expect(wait.error.is_empty() and wait.start(), "待つ検査の試合を開始できる: " + wait.error)
+	var steps: int = 0
+	while wait.phase() != MatchViewPolicy.PLAYING and steps < MAX_STEPS and wait.error.is_empty():
+		var moved: int = wait.advance_steps(100)
+		steps += moved
+		if moved == 0:
+			break
+	_expect((wait.gate.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {}})["ok"] as bool), "試合中の交代を予約できる")
+	wait.set_wait_at_next_stoppage(true)
+	_expect(wait.waits_at_next_stoppage(), "次の中断で待つ選択が有効になる")
+	steps = 0
+	while not wait.is_finished() and wait.error.is_empty() and steps < MAX_STEPS and not wait.is_held():
+		steps += wait.advance_steps(200)
+	_expect(wait.is_held() and wait.phase() == MatchViewPolicy.STOPPAGE, "次の中断で1回止まる（%d刻み後）" % steps)
+	_expect(wait.handed_over().size() == 1, "止まった時点で予約が #164 へ引き渡し済み")
+	_expect(not wait.waits_at_next_stoppage(), "1回止めると選択は解除される")
+	_expect(wait.continue_window(), "中断の窓を続けられる")
+	var later_stoppage_holds: int = 0
+	var extra: int = 0
+	while not wait.is_finished() and wait.error.is_empty() and extra < 4000:
+		if wait.is_held():
+			if wait.phase() == MatchViewPolicy.STOPPAGE:
+				later_stoppage_holds += 1
+			wait.continue_window()
+			continue
+		var got: int = wait.advance_steps(200)
+		if got == 0:
+			break
+		extra += got
+	_expect(later_stoppage_holds == 0, "選択は1回だけ効き、以後の中断では止まらない（%d回）" % later_stoppage_holds)
+	var cancel: CampaignMatchRun = CampaignMatchRun.create(payload, "fixture_cancel", SEED_TEXT)
+	_expect(cancel.error.is_empty() and cancel.start(), "取り消しの検査の試合を開始できる: " + cancel.error)
+	steps = 0
+	while cancel.phase() != MatchViewPolicy.PLAYING and steps < MAX_STEPS and cancel.error.is_empty():
+		var moved_c: int = cancel.advance_steps(100)
+		steps += moved_c
+		if moved_c == 0:
+			break
+	_expect((cancel.gate.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {}})["ok"] as bool), "取り消す予約の1件目を受け付ける")
+	_expect((cancel.gate.submit({"kind": "SUBSTITUTION", "team": "AWAY", "payload": {}})["ok"] as bool), "取り消す予約の2件目を受け付ける")
+	_expect(cancel.gate.pending_commands().size() == 2, "未引き渡しの予約は2件")
+	_expect(cancel.gate.cancel_pending(0), "未引き渡しの予約を1件取り消せる")
+	_expect(cancel.gate.pending_commands().size() == 1 and str(cancel.gate.pending_commands()[0]["team"]) == "AWAY", "取り消したのは先頭で、残りはAWAYの予約")
+	_expect(not cancel.gate.cancel_pending(5), "範囲外の取り消しは拒否する")
 
 
 # {

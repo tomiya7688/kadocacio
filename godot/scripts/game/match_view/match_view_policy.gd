@@ -1,7 +1,7 @@
 # {
 #   責務: [MatchViewPolicy: キャンペーンの観戦で許す操作（入力の一覧・監督の命令の局面ごとの可否・既定の速度・一時停止の扱い）を決めます]
 #   フィールド: [PHASES: 局面の名前（試合前・試合中・中断・ハーフタイム・試合終了）; MANAGER_ACTIONS: 監督の命令の種類（LINEUP・TACTIC・SUBSTITUTION）; ALLOWED: 局面ごとに許す監督の命令; INPUT_ACTIONS: キャンペーンの観戦の入力の一覧（選手の直接操作は含まない）]
-#   補足: [選手を直接動かす入力は登録しません。試合の演算は変えず、ここは許可の表だけを持ちます。試合中（PLAYING）は見るだけで、監督の命令は受け付けません]
+#   補足: [選手を直接動かす入力は登録しません。試合の演算は変えず、ここは許可の表だけを持ちます。試合中（PLAYING）は交代の予約だけ許し、監督の命令は受け付けません]
 # }
 class_name MatchViewPolicy
 extends RefCounted
@@ -20,7 +20,7 @@ const ALLOWED: Dictionary = {
 	PRE_MATCH: [LINEUP, TACTIC],
 	HALF_TIME: [TACTIC, SUBSTITUTION],
 	STOPPAGE: [SUBSTITUTION],
-	PLAYING: [],
+	PLAYING: [SUBSTITUTION],
 	FULL_TIME: [],
 }
 # キャンペーンの観戦で使う入力の一覧です（選手の直接操作は無い）。

@@ -9,9 +9,11 @@ extends HBoxContainer
 signal command_pressed(kind: String)
 # 窓（ハーフタイム・中断）で止まっている時に「続ける」が押された時に出す信号です。
 signal continue_pressed
+# 「次の中断で待つ」の切り替えが押された時に、選んだ状態（真偽）を出す信号です。
+signal wait_next_stoppage_toggled(on: bool)
 
 const PHASE_LABELS: Dictionary = {
-	"PRE_MATCH": "試合前", "PLAYING": "試合中（見るだけ）", "STOPPAGE": "中断（交代のみ）",
+	"PRE_MATCH": "試合前", "PLAYING": "試合中（交代を予約）", "STOPPAGE": "中断（交代のみ）",
 	"HALF_TIME": "ハーフタイム", "FULL_TIME": "試合終了",
 }
 const COMMAND_LABELS: Dictionary = {"LINEUP": "メンバー", "TACTIC": "戦術", "SUBSTITUTION": "交代"}
@@ -21,6 +23,7 @@ var _score_label: Label = null
 var _note: Label = null
 var _buttons: Dictionary = {}
 var _continue: Button = null
+var _wait_toggle: Button = null
 
 
 # {
@@ -54,6 +57,12 @@ func _ready() -> void:
 	_continue.visible = false
 	_continue.pressed.connect(continue_pressed.emit)
 	add_child(_continue)
+	# 次の中断で1回止めて待つかを切り替えるボタンです（押すと選択が変わり、止まる時は「続ける」で進めます）。
+	_wait_toggle = UiLayout.button("次の中断で待つ")
+	_wait_toggle.toggle_mode = true
+	_wait_toggle.custom_minimum_size = Vector2(150, 40)
+	_wait_toggle.toggled.connect(wait_next_stoppage_toggled.emit)
+	add_child(_wait_toggle)
 	_note = UiLayout.label("選手は直接動かせません。監督の命令だけ使えます。", 16)
 	_note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	add_child(_note)
@@ -90,7 +99,7 @@ func set_phase(phase: String) -> void:
 # }
 func _reason_text(phase: String) -> String:
 	if phase == MatchViewPolicy.PLAYING:
-		return "試合中は見るだけです"
+		return "試合中は交代の予約のみ"
 	if phase == MatchViewPolicy.FULL_TIME:
 		return "試合は終了しました"
 	return "この局面では使えません"
@@ -149,3 +158,15 @@ func set_score_shown(shown: bool) -> void:
 func set_window_held(held: bool) -> void:
 	if _continue != null:
 		_continue.visible = held
+
+
+# {
+#   責務: [set_wait_selected: 「次の中断で待つ」の表示を今の選択に合わせます（押した時の信号とは別に、試合側の状態を映します）]
+#   処理: [1: ボタンが無ければ何もしない; 2: 押下の状態を選択に合わせる（信号は出さない）]
+#   引数: [on: 次の中断で待つ選択が有効か]
+#   戻り値: [void: 表示を更新します]
+#   副作用: [ボタンの押下の状態だけを変えます（信号は出しません）]
+# }
+func set_wait_selected(on: bool) -> void:
+	if _wait_toggle != null:
+		_wait_toggle.set_pressed_no_signal(on)

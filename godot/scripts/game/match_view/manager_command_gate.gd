@@ -42,7 +42,7 @@ func set_validator(validator: Callable) -> void:
 #   引数: [command: 命令の辞書（kind は LINEUP・TACTIC・SUBSTITUTION、team は HOME か AWAY、payload は内容）]
 #   戻り値: [Dictionary: ok（受け付けたか）・error（拒否の理由。受け付けた時は空）・phase（判定に使った局面）]
 #   副作用: [受け付けた時は予約の一覧へ加え、拒否の時は件数を増やします。試合核は変えません]
-#   エラー: [局面の取得元が無い; 未知の命令; 局面で許されない命令（試合中は見るだけ）; 差し込みの検証の拒否]
+#   エラー: [局面の取得元が無い; 未知の命令; 局面で許されない命令（試合中のメンバー・戦術など）; 差し込みの検証の拒否]
 # }
 func submit(command: Dictionary) -> Dictionary:
 	if not _phase_source.is_valid():
@@ -52,7 +52,8 @@ func submit(command: Dictionary) -> Dictionary:
 	if not MatchViewPolicy.MANAGER_ACTIONS.has(kind):
 		return _reject("未知の監督の命令です: " + kind, phase)
 	if not MatchViewPolicy.manager_allowed(phase, kind):
-		return _reject("この時間は%sできません（試合中は見るだけです）" % _label(kind) if phase == MatchViewPolicy.PLAYING else "この時間は%sできません" % _label(kind), phase)
+		var reason: String = "試合中はメンバーと戦術を変えられません。交代は予約できます" if phase == MatchViewPolicy.PLAYING else "この時間は%sできません" % _label(kind)
+		return _reject(reason, phase)
 	if _validator.is_valid():
 		var checked: Dictionary = _validator.call(command, phase) as Dictionary
 		if not (checked.get("ok", false) as bool):
@@ -75,6 +76,36 @@ func take_handover() -> Array[Dictionary]:
 		pending.append(_accepted[index].duplicate(true))
 	_handed = _accepted.size()
 	return pending
+
+
+# {
+#   責務: [pending_commands: まだ #164 へ引き渡していない予約（取り消せるもの）の一覧の複製を返します]
+#   処理: [1: 引き渡し済みの件数より後ろを複製して返す]
+#   引数: []
+#   戻り値: [Array[Dictionary]: 未引き渡しの予約（受付順。添字は cancel_pending に使う）]
+# }
+func pending_commands() -> Array[Dictionary]:
+	var pending: Array[Dictionary] = []
+	for index: int in range(_handed, _accepted.size()):
+		pending.append(_accepted[index].duplicate(true))
+	return pending
+
+
+# {
+#   責務: [cancel_pending: 未引き渡しの予約を1件取り消します（引き渡し後の命令は取り消せません）]
+#   処理: [1: 添字が未引き渡しの範囲か確かめる; 2: その予約を一覧から外す]
+#   引数: [index: pending_commands が返した一覧の添字]
+#   戻り値: [bool: 取り消せたら真。範囲外や引き渡し済みなら偽]
+#   副作用: [予約の一覧を変えます（試合核は変えません）]
+# }
+func cancel_pending(index: int) -> bool:
+	var position: int = _handed + index
+	if index < 0 or position >= _accepted.size():
+		error = "取り消せる予約がありません"
+		return false
+	_accepted.remove_at(position)
+	error = ""
+	return true
 
 
 # {
