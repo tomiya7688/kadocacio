@@ -1,7 +1,7 @@
 # {
 #   責務: [SuspensionService: 大会ごとのカード（黄色の累積・赤）を集計して出場停止を付け、週ごとに消化します]
 #   フィールド: [_rules: 係数（大会ごとのカードの規則）]
-#   補足: [カードは試合の記録（card の出来事）から来ます。出場停止は、付いた週の次の週から数えます（付いた週の終わりには減らしません）。1週1試合の前提で、週の終わりに残り試合数を1減らします]
+#   補足: [カードは試合の記録（card の出来事）から来ます。出場停止は大会ごとに、付いた週を持ちます。その大会の自クラブの公式戦が今週消化された時だけ、週の終わりに残り試合数を1減らします（付いた週には減らしません）]
 # }
 class_name SuspensionService
 extends RefCounted
@@ -44,17 +44,21 @@ func apply_card(availability: PlayerAvailabilityState, competition_id: String, c
 
 
 # {
-#   責務: [tick_week: 週の終わりに、出場停止の残り試合数を1つ消化します]
-#   処理: [1: 今週がカードの出た週以下なら何もしない; 2: 残りが1以上の大会を1減らし、0になった大会は外す]
-#   引数: [availability: 稼働の状態（書き換える）; week_index: 今週の番号]
+#   責務: [tick_week: 今週その大会の公式戦が消化された時だけ、出場停止の残り試合数を1つ消化します]
+#   処理: [1: 今週消化していない大会は飛ばす; 2: 出場停止の付いた週以下の大会は飛ばす（その試合で受けた停止は減らさない）; 3: 残りを1減らし、0になった大会は週の記録も外す]
+#   引数: [availability: 稼働の状態（書き換える）; week_index: 今週の番号; played_competition_ids: 今週自クラブの公式戦を消化した大会IDの一覧]
 #   戻り値: [void: 稼働の状態を書き換えます]
 # }
-func tick_week(availability: PlayerAvailabilityState, week_index: int) -> void:
-	if week_index <= availability.suspension_week:
-		return
+func tick_week(availability: PlayerAvailabilityState, week_index: int, played_competition_ids: Array[String]) -> void:
 	for competition_id: Variant in availability.suspended_matches_by_competition.keys():
 		var key: String = str(competition_id)
+		if not played_competition_ids.has(key):
+			continue
+		if week_index <= availability.suspension_week_in(key):
+			continue
 		_set_count(availability.suspended_matches_by_competition, key, availability.suspended_in(key) - 1)
+		if availability.suspended_in(key) == 0:
+			availability.suspension_weeks_by_competition.erase(key)
 
 
 # {
@@ -72,14 +76,14 @@ func reset_for_season_end(availability: PlayerAvailabilityState) -> void:
 
 
 # {
-#   責務: [_add_suspension: 大会の出場停止の残りを加え、付いた週を記録します]
-#   処理: [1: 残りに加算する; 2: 出場停止の付いた週を今週にする]
+#   責務: [_add_suspension: 大会の出場停止の残りを加え、その大会で付いた週を記録します]
+#   処理: [1: 残りに加算する; 2: 大会の出場停止が付いた週を今週にする]
 #   引数: [availability: 稼働の状態（書き換える）; competition_id: 大会ID; added: 加える試合数; week_index: 付いた週]
 #   戻り値: [void: 稼働の状態を書き換えます]
 # }
 func _add_suspension(availability: PlayerAvailabilityState, competition_id: String, added: int, week_index: int) -> void:
 	_set_count(availability.suspended_matches_by_competition, competition_id, availability.suspended_in(competition_id) + added)
-	availability.suspension_week = week_index
+	availability.suspension_weeks_by_competition[competition_id] = week_index
 
 
 # {

@@ -27,7 +27,7 @@ func _init(campaign: CampaignService, rewards: MatchTaskRewardService, availabil
 
 # {
 #   責務: [record_official_match: 消化済みの公式戦の結果と試合の記録から課題の報酬を作り、キャンペーンへ同じ試合で一度だけ反映します]
-#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 稼働の反映（疲労・怪我・出場停止）を行う（窓口がある時）; 7: 受け取り済みの試合IDを入れる; 8: 全て成功した時だけ元の状態へ写す]
+#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 稼働の反映（疲労・怪我・出場停止）を行う（窓口がある時）; 7: 今週消化した大会と受け取り済みの試合IDを入れる; 8: 全て成功した時だけ元の状態へ写す]
 #   引数: [state: キャンペーンの状態; league: リーグ状態（消化の有無を読む）; fixture_id: 公式戦のID; result: 試合の結果の辞書（match_actionsを持つこと）; own_strength: 自クラブの強さ; opponent_strength: 相手の強さ]
 #   戻り値: [Dictionary: ok（成功の真偽）・error（失敗の理由。成功時は空）・token_count（取得した課題の数）]
 #   副作用: [成功した時だけ state の試合の完了・課題の在庫と由来・受け取り済みの試合IDを変えます。失敗した時は何も変えません]
@@ -52,13 +52,16 @@ func record_official_match(state: CampaignState, league: LeagueSeasonState, fixt
 	var tokens: Array[TrainingTaskToken] = _rewards.build_rewards({"match_id": fixture_id, "own_team_id": work.club_id}, _events_from(result), context)
 	_rewards.apply_rewards(work, tokens)
 	# 稼働の反映も同じ作業用の複製で行い、失敗した時は課題も試合の完了も残しません。
+	var competition: String = str(fixture.get("league", ""))
+	if competition.is_empty():
+		competition = state.competition_state_id
 	if _availability != null:
-		var competition: String = str(fixture.get("league", ""))
-		if competition.is_empty():
-			competition = state.competition_state_id
 		var applied: Error = _availability.apply_match(work, competition, _events_from(result))
 		if applied != OK:
 			return _failure("選手の試合後の状態を記録できません: " + error_string(applied))
+	# 今週この大会の公式戦を消化したことを記録します（週の終わりの出場停止の消化に使う）。
+	if not competition.is_empty() and not work.week.played_competition_ids.has(competition):
+		work.week.played_competition_ids.append(competition)
 	work.rewarded_match_ids.append(fixture_id)
 	state.assign_from(work)
 	return {"ok": true, "error": "", "token_count": tokens.size()}

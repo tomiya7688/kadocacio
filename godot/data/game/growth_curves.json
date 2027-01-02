@@ -1,13 +1,16 @@
 {
   "format_version": 1,
   "training_range": [0.55, 1.45],
+  "training_floor": 0.15,
+  "default_curve_id": "standard",
   "age_years": {"default": 22, "min": 1, "max": 99},
   "weekly": {
     "base_points_per_week": 0.9,
     "points_unit": 40,
     "max_points_per_week": 2,
     "inactive_decay_per_week": 0.02,
-    "inactive_min_factor": 0.6
+    "inactive_min_factor": 0.6,
+    "max_stored_points": 4
   },
   "decline": {
     "enabled_by_default": true,

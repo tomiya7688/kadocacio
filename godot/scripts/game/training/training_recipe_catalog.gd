@@ -261,7 +261,7 @@ func _read_skill_chances(value: Variant, path: String) -> Dictionary:
 
 # {
 #   責務: [_read_type_shifts: 型の抽選の辞書を検証します]
-#   処理: [1: 辞書であることを確かめる; 2: 型名が契約の型一覧にあるか確かめる; 3: 確率が0〜1の数かを確かめる]
+#   処理: [1: 辞書であることを確かめる; 2: 型名が契約の型一覧にあるか確かめる; 3: 確率が0〜1の数かを確かめる; 4: 確率の合計が1以下か確かめる]
 #   引数: [value: JSONの type_shift の値; path: エラー表示用の場所]
 #   戻り値: [Dictionary: ok・shifts（成功時の型名から確率の辞書）・error]
 # }
@@ -270,6 +270,7 @@ func _read_type_shifts(value: Variant, path: String) -> Dictionary:
 		return _failure(path + ".type_shift は辞書で書いてください")
 	var types: Array = TeamContract.values()["player_types"] as Array
 	var shifts: Dictionary = {}
+	var total: float = 0.0
 	for type_name: Variant in value as Dictionary:
 		var name: String = str(type_name)
 		if not types.has(name):
@@ -278,6 +279,10 @@ func _read_type_shifts(value: Variant, path: String) -> Dictionary:
 		if chance == null:
 			return _failure(path + ".type_shift の確率は0〜1の数で書いてください")
 		shifts[name] = chance as float
+		total += chance as float
+	# 型の抽選は一回の乱数で選ぶため、確率の合計は1以下でなければなりません。
+	if total > 1.0 + 0.000001:
+		return _failure(path + ".type_shift の確率の合計は1以下で書いてください")
 	return {"ok": true, "shifts": shifts, "error": ""}
 
 

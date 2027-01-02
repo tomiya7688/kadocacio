@@ -47,6 +47,7 @@ func _run() -> void:
 		_check_atomic(catalog)
 		_check_training(catalog)
 		_check_team_registration(catalog)
+		_check_review_fixes(catalog)
 	print("KADOCALCIO_PLAYER_GROWTH_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -339,6 +340,79 @@ func _peak_season(values: Array) -> int:
 		if (values[index] as int) > (values[best] as int):
 			best = index
 	return best
+
+
+# {
+#   責務: [_check_review_fixes: 曲線が無い選手の読み替え、特訓の下限、動かせない点の端数と上限を確かめます]
+#   処理: [1: 曲線の名前が無い選手でも週の進行が止まらず、既定の曲線へ書き戻されることを確かめる; 2: 読込（ensure_careers）でも同じ読み替えになることを確かめる; 3: 曲線の終わりが0でも特訓の倍率が下限で効くことを確かめる; 4: 全能力が上限で動かせない時は点を貯め、上限で丸めることを確かめる; 5: 動かせる能力が一つだけある時は、点をその能力へ使うことを確かめる]
+#   引数: [catalog: 成長データ]
+#   戻り値: [void: 条件を _expect で記録します]
+# }
+func _check_review_fixes(catalog: GrowthCurveCatalog) -> void:
+	var service: PlayerGrowthService = PlayerGrowthService.new(catalog)
+	var state: CampaignState = _state(CAMPAIGN_SEED + 9)
+	_add_player(state, "p_missing", "standard", 0.5, 20.0, BASE_STAT, catalog)
+	((state.player_campaign_states["p_missing"] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"] = "no_such_curve"
+	var advanced: CampaignAdvanceResult = _campaign(service).advance_week(state)
+	_expect(advanced.ok, "曲線の名前が無い選手がいても週の進行が止まらない")
+	var stored: Dictionary = state.player_campaign_states["p_missing"] as Dictionary
+	_expect(str((stored[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"]) == "standard", "曲線の名前は既定の曲線へ書き戻される")
+	var loaded_state: CampaignState = _state(CAMPAIGN_SEED + 10)
+	_add_player(loaded_state, "p_old", "early", 0.5, 20.0, BASE_STAT, catalog)
+	((loaded_state.player_campaign_states["p_old"] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"] = "gone"
+	_expect(service.ensure_careers(loaded_state) == OK, "読込で曲線の名前が無くても拒否しない")
+	_expect(str(((loaded_state.player_campaign_states["p_old"] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"]) == "standard", "読込で曲線の名前を既定の曲線へ書き戻す")
+	var wps: int = CampaignCalendar.weeks_per_season()
+	var late_career: PlayerCareerState = PlayerCareerState.new()
+	late_career.curve_id = &"late"
+	late_career.potential = 0.5
+	late_career.age_weeks = 34 * wps
+	var expected: float = lerpf(catalog.training_low(), catalog.training_high(), 0.5) * catalog.training_floor()
+	_expect(is_equal_approx(service.training_multiplier(late_career), expected), "曲線の終わりが0でも特訓の倍率は下限で効く")
+	var unknown_career: PlayerCareerState = late_career.copy()
+	unknown_career.curve_id = &"no_such_curve"
+	unknown_career.age_weeks = 20 * wps
+	var standard_career: PlayerCareerState = unknown_career.copy()
+	standard_career.curve_id = &"standard"
+	_expect(is_equal_approx(service.training_multiplier(unknown_career), service.training_multiplier(standard_career)), "曲線が無い時の特訓の倍率は既定の曲線と同じ")
+	var bounds: Array[float] = StatScale.current_bounds()
+	var maxed_state: CampaignState = _state(CAMPAIGN_SEED + 11)
+	_add_player(maxed_state, "p_max", "early", 0.5, 16.0, roundi(bounds[1]), catalog)
+	var maxed_player: Dictionary = maxed_state.player_campaign_states["p_max"] as Dictionary
+	var maxed_career: PlayerCareerState = _career_of(maxed_player)
+	maxed_career.development_points = 1.2
+	maxed_player[PlayerCareerState.DICTIONARY_KEY] = maxed_career.to_dictionary()
+	var before_stats: Dictionary = (maxed_player["stats"] as Dictionary).duplicate(true)
+	var held: GrowthResult = service.apply_weekly_growth(maxed_player, maxed_career, GrowthContext.new(CAMPAIGN_SEED + 11, 1, 0, false))
+	_expect(held.ok and (maxed_player["stats"] as Dictionary) == before_stats, "動かせる能力が無い時は能力を変えない")
+	_expect(maxed_career.development_points >= 1.2, "動かせる能力が無い時は点を貯めたままにする")
+	maxed_career.development_points = 100.0
+	maxed_player[PlayerCareerState.DICTIONARY_KEY] = maxed_career.to_dictionary()
+	service.apply_weekly_growth(maxed_player, maxed_career, GrowthContext.new(CAMPAIGN_SEED + 11, 1, 1, false))
+	_expect(absf(maxed_career.development_points) <= catalog.max_stored_points() + 0.000001, "貯める点は上限で丸める")
+	var one_state: CampaignState = _state(CAMPAIGN_SEED + 12)
+	_add_player(one_state, "p_one", "early", 0.5, 16.0, roundi(bounds[1]), catalog)
+	var one_player: Dictionary = one_state.player_campaign_states["p_one"] as Dictionary
+	(one_player["stats"] as Dictionary)["ShotPower"] = BASE_STAT
+	var one_career: PlayerCareerState = _career_of(one_player)
+	one_career.development_points = 1.2
+	one_player[PlayerCareerState.DICTIONARY_KEY] = one_career.to_dictionary()
+	service.apply_weekly_growth(one_player, one_career, GrowthContext.new(CAMPAIGN_SEED + 12, 1, 0, false))
+	var raised: float = JsonValue.number((one_player["stats"] as Dictionary)["ShotPower"], 0.0) - float(BASE_STAT)
+	_expect(raised >= float(catalog.points_unit()), "動かせる能力が一つだけあれば点をその能力へ使う")
+
+
+# {
+#   責務: [_career_of: 選手の辞書から キャリアを読みます（試験用）]
+#   処理: [1: career の項目を読む; 2: 読めたキャリアを返す]
+#   引数: [player: 選手の辞書]
+#   戻り値: [PlayerCareerState: キャリア（読めない時は新しい既定のキャリア）]
+# }
+func _career_of(player: Dictionary) -> PlayerCareerState:
+	var parsed: Dictionary = PlayerCareerState.from_dictionary("", player[PlayerCareerState.DICTIONARY_KEY])
+	if parsed["ok"] as bool:
+		return parsed["career"] as PlayerCareerState
+	return PlayerCareerState.new()
 
 
 # {

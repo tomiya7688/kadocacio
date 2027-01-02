@@ -52,6 +52,7 @@ func _run() -> void:
 		_check_catalog()
 		_check_flow(teams[0] as Dictionary)
 		_check_custom_rules(teams[0] as Dictionary)
+		_check_review_fixes(teams[0] as Dictionary)
 	print("KADOCALCIO_TRAINING_SERVICE_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -220,6 +221,65 @@ func _check_clamp(choice: Dictionary, tasks: TrainingTaskCatalog) -> void:
 	_expect(_int(pv.after_stats.get("ShotAccuracy", 0)) == 5500, "上限は5500に収まる: %s" % str(pv.after_stats.get("ShotAccuracy")))
 	_expect(service.commit(state, pv).ok, "上限付近の確定が成功する")
 	_expect(_stat(state, pid, "ShotAccuracy") == 5500, "上限の確定後の値は5500")
+
+
+# {
+#   責務: [_check_review_fixes: 登録の全員検査、能力値が数であること、上限で切った後の増減、型の抽選の確率、型の確率の合計の検証を確かめます]
+#   処理: [1: ID の無い選手を含む登録が1人も加えないことを確かめる; 2: 能力値が文字列の選手の予告が不正になり確定できないことを確かめる; 3: 上限で切った後の増減が能力の差と一致することを確かめる; 4: 型の抽選が確率の累積どおりに一つだけ選ぶことを確かめる; 5: 型の確率の合計が1を超えるレシピを拒否することを確かめる]
+#   引数: [choice: 配布版のチームの選択データ]
+#   戻り値: [void: 条件を _expect で記録します]
+# }
+func _check_review_fixes(choice: Dictionary) -> void:
+	var tasks: TrainingTaskCatalog = _tasks()
+	var recipes: TrainingRecipeCatalog = _recipes(tasks)
+	if recipes == null:
+		_expect(false, "レシピが読める")
+		return
+	var campaign: CampaignService = _campaign()
+	var service: TrainingService = TrainingService.new(campaign, recipes)
+	var players: Array[String] = _player_ids(choice)
+
+	var fresh: CampaignState = (campaign.create_campaign(CAMPAIGN_ID + "_atomic", CAMPAIGN_SEED + 1, 1, str(choice.get("id", "")), "league_main")["state"] as CampaignState)
+	var bad: Dictionary = choice.duplicate(true)
+	var starters: Array = (bad["starters"] as Array).duplicate(true)
+	# 実在する記録の選手IDだけを空にして、最後に入れます（登録の途中で失敗する形）。
+	var blank_id: Dictionary = (starters[0] as Dictionary).duplicate(true)
+	((blank_id["raw"] as Dictionary))["ID"] = ""
+	starters.append(blank_id)
+	bad["starters"] = starters
+	var before_count: int = fresh.player_campaign_states.size()
+	_expect(service.register_team(fresh, bad) != OK, "ID の無い選手がいれば登録を拒否する")
+	_expect(fresh.player_campaign_states.size() == before_count, "拒否された登録では1人も追加しない")
+
+	var text_state: CampaignState = _state(campaign, choice, service)
+	var pid: String = players[0]
+	_grant(text_state, "finishing_basic", 1)
+	((text_state.player_campaign_states[pid] as Dictionary)["stats"] as Dictionary)["Mental"] = "abc"
+	var text_preview: TrainingPreview = service.preview(text_state, pid, _ids(["finishing_basic"]))
+	_expect(not text_preview.is_valid(), "能力値が数でない選手は予告が不正になる")
+	_expect(not service.commit(text_state, text_preview).ok, "能力値が数でない選手は確定できない")
+
+	var capped: CampaignState = _state(campaign, choice, service)
+	_set_stat(capped, pid, "ShotAccuracy", 5480)
+	_grant(capped, "finishing_basic", 1)
+	_grant(capped, "passing_clean", 1)
+	var capped_preview: TrainingPreview = service.preview(capped, pid, _ids(["finishing_basic", "passing_clean"]))
+	var consistent: bool = true
+	for key: Variant in capped_preview.stat_deltas:
+		var gap: int = _int(capped_preview.after_stats[key]) - _int(capped_preview.before_stats[key])
+		consistent = consistent and (capped_preview.stat_deltas[key] as int) == gap
+	_expect(consistent and _int(capped_preview.stat_deltas.get("ShotAccuracy", 0)) == 20, "表示の増減は上限で切った後の増減（after - before）と一致する")
+
+	var chosen: Dictionary = {"A": 0, "B": 0, "none": 0}
+	for index: int in 1000:
+		var picked: String = TrainingService.pick_type_shift({"B": 0.3, "A": 0.2}, float(index) / 1000.0)
+		var label: String = picked if not picked.is_empty() else "none"
+		chosen[label] = (chosen[label] as int) + 1
+	var counted: bool = (chosen["A"] as int) == 200 and (chosen["B"] as int) == 300 and (chosen["none"] as int) == 500
+	_expect(counted, "型の抽選は確率の累積どおりに一つだけ選ぶ: %s" % str(chosen))
+	var over: String = CUSTOM_TEXT.replace("{\"ストライカー\":0.5}", "{\"ストライカー\":0.6,\"アタッカー\":0.6}")
+	var over_result: Dictionary = TrainingRecipeCatalog.parse(over, tasks)
+	_expect(not (over_result["ok"] as bool) and str(over_result["error"]).contains("合計"), "型の確率の合計が1を超えるレシピを拒否する")
 
 
 # {

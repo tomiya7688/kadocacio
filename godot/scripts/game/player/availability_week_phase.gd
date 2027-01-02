@@ -24,7 +24,7 @@ func _init(rules: FatigueRules) -> void:
 
 # {
 #   責務: [apply: 全選手の怪我の残り週と出場停止の残りを今週の分だけ消化します]
-#   処理: [1: 選手IDを昇順に並べる; 2: 選手ごとに稼働の状態を読み、怪我と出場停止を消化して書き戻す（壊れた状態は失敗）]
+#   処理: [1: 選手IDを昇順に並べる; 2: 選手ごとに稼働の状態を読み、怪我を消化し、今週消化した大会の出場停止を消化して書き戻す（壊れた状態は失敗）]
 #   引数: [state: advance_week が作る作業用の複製（この中で書き換えます）]
 #   戻り値: [Error: 全員成功ならOK。壊れた選手の状態は ERR_INVALID_DATA]
 #   副作用: [作業用の複製の選手の辞書（availability・fatigue）を書き換えます]
@@ -39,6 +39,6 @@ func apply(state: CampaignState) -> Error:
 			return ERR_INVALID_DATA
 		var availability: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
 		_injury.tick(availability, state.week_index)
-		_suspension.tick_week(availability, state.week_index)
+		_suspension.tick_week(availability, state.week_index, state.week.played_competition_ids)
 		availability.write(entry as Dictionary)
 	return OK

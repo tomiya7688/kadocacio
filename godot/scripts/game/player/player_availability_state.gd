@@ -1,6 +1,6 @@
 # {
 #   責務: [PlayerAvailabilityState: 選手の稼働の状態（疲労・怪我・カードと出場停止・直近の出場）を保持し、キャンペーンの選手の辞書（availability の項目）と相互に変換します]
-#   フィールド: [fatigue: 疲労（0〜100、小数第3位まで）; injury_id: 怪我の種類（無しは空）; injury_weeks_remaining: 怪我の残り週; injury_week: 怪我が起きた週（その週の終わりには減らさない）; yellow_cards_by_competition: 大会IDから黄色カードの数; suspended_matches_by_competition: 大会IDから出場停止の残り試合数; suspension_week: 出場停止が付いた週; last_match_week: 直近に出場した週（無しは-1）; last_match_distance: 直近の出場の走行距離（出場量の代用）]
+#   フィールド: [fatigue: 疲労（0〜100、小数第3位まで）; injury_id: 怪我の種類（無しは空）; injury_weeks_remaining: 怪我の残り週; injury_week: 怪我が起きた週（その週の終わりには減らさない）; yellow_cards_by_competition: 大会IDから黄色カードの数; suspended_matches_by_competition: 大会IDから出場停止の残り試合数; suspension_weeks_by_competition: 大会IDから出場停止が付いた週（その週の終わりには減らさない）; last_match_week: 直近に出場した週（無しは-1）; last_match_distance: 直近の出場の走行距離（出場量の代用）]
 #   補足: [疲労の正本はこの状態です。#160 の互換のため、選手の辞書の fatigue にも同じ値を写します。項目の無い古い保存は既定値で読みます。読み直しで整数が実数になっても同じ値として扱います]
 # }
 class_name PlayerAvailabilityState
@@ -11,7 +11,7 @@ const MIRROR_KEY: String = "fatigue"
 const FATIGUE_MAX: float = 100.0
 const QUANTUM: float = 1000.0
 const NO_WEEK: int = -1
-const KEYS: Array[String] = ["fatigue", "injury_id", "injury_weeks_remaining", "injury_week", "yellow_cards_by_competition", "suspended_matches_by_competition", "suspension_week", "last_match_week", "last_match_distance"]
+const KEYS: Array[String] = ["fatigue", "injury_id", "injury_weeks_remaining", "injury_week", "yellow_cards_by_competition", "suspended_matches_by_competition", "suspension_weeks_by_competition", "last_match_week", "last_match_distance"]
 
 var fatigue: float = 0.0
 var injury_id: String = ""
@@ -19,7 +19,7 @@ var injury_weeks_remaining: int = 0
 var injury_week: int = NO_WEEK
 var yellow_cards_by_competition: Dictionary = {}
 var suspended_matches_by_competition: Dictionary = {}
-var suspension_week: int = NO_WEEK
+var suspension_weeks_by_competition: Dictionary = {}
 var last_match_week: int = NO_WEEK
 var last_match_distance: float = 0.0
 
@@ -83,10 +83,10 @@ static func from_dictionary(data: Dictionary, fallback: float) -> Dictionary:
 	if suspended == null:
 		return _failure("availability.suspended_matches_by_competitionが不正です")
 	state.suspended_matches_by_competition = suspended as Dictionary
-	var suspension: Variant = _whole_or_null(data.get("suspension_week", NO_WEEK))
-	if suspension == null or (suspension as int) < NO_WEEK:
-		return _failure("availability.suspension_weekが不正です")
-	state.suspension_week = suspension as int
+	var suspension_weeks: Variant = _week_map(data.get("suspension_weeks_by_competition", {}))
+	if suspension_weeks == null:
+		return _failure("availability.suspension_weeks_by_competitionが不正です")
+	state.suspension_weeks_by_competition = suspension_weeks as Dictionary
 	var last_week: Variant = _whole_or_null(data.get("last_match_week", NO_WEEK))
 	if last_week == null or (last_week as int) < NO_WEEK:
 		return _failure("availability.last_match_weekが不正です")
@@ -124,7 +124,7 @@ func to_dictionary() -> Dictionary:
 		"injury_week": injury_week,
 		"yellow_cards_by_competition": yellow_cards_by_competition.duplicate(true),
 		"suspended_matches_by_competition": suspended_matches_by_competition.duplicate(true),
-		"suspension_week": suspension_week,
+		"suspension_weeks_by_competition": suspension_weeks_by_competition.duplicate(true),
 		"last_match_week": last_match_week,
 		"last_match_distance": last_match_distance,
 	}
@@ -166,6 +166,16 @@ func suspended_in(competition_id: String) -> int:
 #   引数: [competition_id: 大会ID]
 #   戻り値: [int: 黄色カードの数]
 # }
+# {
+#   責務: [suspension_week_in: 大会の出場停止が付いた週を返します（付いていなければ NO_WEEK）]
+#   処理: [1: 大会IDの週を辞書から読む; 2: 無ければ NO_WEEK を返す]
+#   引数: [competition_id: 大会ID]
+#   戻り値: [int: 出場停止が付いた週（無しは -1）]
+# }
+func suspension_week_in(competition_id: String) -> int:
+	return suspension_weeks_by_competition.get(competition_id, NO_WEEK) as int
+
+
 func yellow_in(competition_id: String) -> int:
 	return yellow_cards_by_competition.get(competition_id, 0) as int
 
@@ -230,6 +240,26 @@ static func _count_map(value: Variant) -> Variant:
 #   引数: [message: 失敗の理由]
 #   戻り値: [Dictionary: ok（偽）・state（null）・error（理由）]
 # }
+# {
+#   責務: [_week_map: 大会IDから週の番号の辞書を検証して複製します（番号は -1 以上の整数）]
+#   処理: [1: 辞書であることを確かめる; 2: 鍵が文字列で、値が -1 以上の整数か確かめる; 3: 検証した辞書を返す]
+#   引数: [value: 保存の値]
+#   戻り値: [Variant: 検証した辞書（不正なら null）]
+# }
+static func _week_map(value: Variant) -> Variant:
+	if not value is Dictionary:
+		return null
+	var result: Dictionary = {}
+	for key: Variant in value as Dictionary:
+		if not key is String:
+			return null
+		var week: Variant = _whole_or_null((value as Dictionary)[key])
+		if week == null or (week as int) < NO_WEEK:
+			return null
+		result[key as String] = week as int
+	return result
+
+
 static func _failure(message: String) -> Dictionary:
 	return {"ok": false, "state": null, "error": message}
 

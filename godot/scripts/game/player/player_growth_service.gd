@@ -92,11 +92,11 @@ func register_team(state: CampaignState, team_choice: Dictionary) -> Error:
 
 # {
 #   責務: [ensure_careers: キャリアの無い古い保存の選手へ、種と選手IDから同じ値のキャリア（既定の年齢）を補います]
-#   処理: [1: 選手の鍵を昇順に並べる; 2: 既存のキャリアを読めるか確かめる（読めなければ書く前に拒否）; 3: キャリアの無い選手へ既定の年齢で create_career の結果を入れる]
+#   処理: [1: 選手の鍵を昇順に並べる; 2: 既存のキャリアを読めるか確かめ、データに無い曲線は既定の曲線へ書き戻す（読めなければ書く前に拒否）; 3: キャリアの無い選手へ既定の年齢で create_career の結果を入れる]
 #   引数: [state: キャンペーンの状態]
 #   戻り値: [Error: 成功はOK。選手の辞書が無い・キャリアが不正は ERR_INVALID_DATA]
 #   副作用: [成功時だけ、キャリアの無い選手の辞書へ career の項目を加えます]
-#   補足: [何度呼んでも結果は同じです（既にあるキャリアは変えません）]
+#   補足: [何度呼んでも結果は同じです（既にあるキャリアは、曲線の読み替えを除いて変えません）]
 # }
 func ensure_careers(state: CampaignState) -> Error:
 	var keys: Array[String] = []
@@ -115,6 +115,10 @@ func ensure_careers(state: CampaignState) -> Error:
 		var parsed: Dictionary = PlayerCareerState.from_dictionary(player_id, data[PlayerCareerState.DICTIONARY_KEY])
 		if not (parsed["ok"] as bool):
 			return ERR_INVALID_DATA
+		# データに無い曲線の名前は既定の曲線へ読み替え、保存の辞書へ書き戻します（毎週の成長が止まらないようにするため）。
+		var parsed_career: PlayerCareerState = parsed["career"] as PlayerCareerState
+		if _catalog.curve(String(parsed_career.curve_id)) == null:
+			(data[PlayerCareerState.DICTIONARY_KEY] as Dictionary)["curve_id"] = _catalog.default_curve_id()
 	for player_id: String in missing:
 		var career: PlayerCareerState = create_career(state.seed, player_id, _catalog.default_age_years())
 		(state.player_campaign_states[player_id] as Dictionary)[PlayerCareerState.DICTIONARY_KEY] = career.to_dictionary()
@@ -122,17 +126,53 @@ func ensure_careers(state: CampaignState) -> Error:
 
 
 # {
-#   責務: [training_multiplier: 特訓の上がり幅に掛ける倍率を返します（伸びしろの係数 × 成長曲線の伸び率）]
-#   処理: [1: 潜在能力を範囲の下限と上限の間へ線形に写す; 2: 年齢（年）から曲線の伸び率を求める; 3: 二つを掛ける]
+#   責務: [training_multiplier: 特訓の上がり幅に掛ける倍率を返します（潜在能力の係数 × 曲線の倍率。曲線の終わりが0でも下限で効きます）]
+#   処理: [1: キャリアの曲線を選ぶ（データに無ければ既定の曲線）; 2: 潜在能力の係数を範囲から作る; 3: 曲線の倍率と特訓の下限の大きい方を掛ける]
 #   引数: [career: 選手のキャリア]
-#   戻り値: [float: 倍率。曲線が無い時は1.0]
+#   戻り値: [float: 特訓の倍率]
+#   補足: [自主練と衰えには下限を使いません（週の成長は曲線の倍率のまま）]
 # }
 func training_multiplier(career: PlayerCareerState) -> float:
-	var curve: GrowthCurve = _catalog.curve(String(career.curve_id))
+	var curve: GrowthCurve = curve_for(career)
 	if curve == null:
 		return 1.0
-	var potential_factor: float = lerpf(_catalog.training_low(), _catalog.training_high(), clampf(career.potential, 0.0, 1.0))
-	return potential_factor * curve.multiplier_at(_age_years(career))
+	return _potential_factor(career) * maxf(curve.multiplier_at(_age_years(career)), _catalog.training_floor())
+
+
+# {
+#   責務: [_growth_multiplier: 週の自主練の倍率（潜在能力の係数 × 曲線の倍率）を返します。特訓の下限は使いません]
+#   処理: [1: キャリアの曲線を選ぶ; 2: 潜在能力の係数に曲線の倍率を掛ける]
+#   引数: [career: 選手のキャリア]
+#   戻り値: [float: 週の自主練の倍率（曲線が無い時は 0）]
+# }
+func _growth_multiplier(career: PlayerCareerState) -> float:
+	var curve: GrowthCurve = curve_for(career)
+	if curve == null:
+		return 0.0
+	return _potential_factor(career) * curve.multiplier_at(_age_years(career))
+
+
+# {
+#   責務: [curve_for: キャリアの成長曲線を返します。データに無い名前は既定の曲線に読み替えます]
+#   処理: [1: 名前で曲線を探す; 2: 無ければ既定の曲線を返す]
+#   引数: [career: 選手のキャリア]
+#   戻り値: [GrowthCurve: 使う曲線（既定の曲線も無い時は null）]
+# }
+func curve_for(career: PlayerCareerState) -> GrowthCurve:
+	var found: GrowthCurve = _catalog.curve(String(career.curve_id))
+	if found != null:
+		return found
+	return _catalog.curve(_catalog.default_curve_id())
+
+
+# {
+#   責務: [_potential_factor: 潜在能力（0〜1）を特訓の倍率の範囲へ写します]
+#   処理: [1: 潜在能力を0〜1に収める; 2: 範囲の下限と上限の間を線形に補間する]
+#   引数: [career: 選手のキャリア]
+#   戻り値: [float: 潜在能力の係数]
+# }
+func _potential_factor(career: PlayerCareerState) -> float:
+	return lerpf(_catalog.training_low(), _catalog.training_high(), clampf(career.potential, 0.0, 1.0))
 
 
 # {
@@ -165,51 +205,55 @@ func advance_age(career: PlayerCareerState) -> void:
 
 # {
 #   責務: [apply_weekly_growth: 選手の週の自主練と衰えを一回だけ計算して、能力の辞書とキャリアへ反映します]
-#   処理: [1: 能力と曲線を検査し、作業用の複製を作る（失敗は何も変えず返す）; 2: 年齢を1週進める; 3: 活動の有無で空白の週数を更新する; 4: 成長の率（伸びしろの係数 × 曲線 × 活動の減衰）と、ピーク後で衰えが有効なら衰えの率を端数に足す; 5: 点数を上限内で整数に切り出し、残りを端数に貯める; 6: 点ごとに乱数で能力を選び、上限内で増減する; 7: 能力の辞書とキャリアへ写す]
-#   引数: [player: 選手の辞書（stats を持つ。能力の値を書き換えます）; career: 選手のキャリア（書き換えます）; context: 週の入力]
-#   戻り値: [GrowthResult: 成否・点数・能力の変化量・端数・ピークの印]
-#   エラー: [能力が不正・曲線が無い時は ERR_INVALID_DATA を返し、何も変えません]
-#   副作用: [成功時だけ player の stats と career の辞書（career）を書き換えます]
-#   補足: [同じ入力なら同じ結果になります。選手の処理順に依存しないよう、乱数の流れは選手IDごとに作ります]
+#   処理: [1: 能力の形式を確かめる; 2: 年齢と活動の週を進める; 3: 自主練と衰えの点を端数に加え、1週の上限まで能力を動かす; 4: 動かせなかった点は端数として貯め、上限で丸める; 5: 能力とキャリアを書き戻す]
+#   引数: [player: 選手の状態（stats を書き換える）; career: キャリア（成功時に書き換える）; context: 週の情報]
+#   戻り値: [GrowthResult: 動かした点・能力の増減・貯めた端数・衰えの有無]
+#   補足: [曲線が無い時は既定の曲線に読み替え、その値をキャリアへ書き戻します]
 # }
 func apply_weekly_growth(player: Dictionary, career: PlayerCareerState, context: GrowthContext) -> GrowthResult:
 	var stats: Variant = _copy_stats(player.get(STATS_KEY))
 	if stats == null:
 		return GrowthResult.failed(ERR_INVALID_DATA, "能力の形式が不正なため週の成長を計算できません: " + career.player_id)
-	if _catalog.curve(String(career.curve_id)) == null:
-		return GrowthResult.failed(ERR_INVALID_DATA, "成長曲線が見つかりません: " + String(career.curve_id))
+	var curve: GrowthCurve = curve_for(career)
+	if curve == null:
+		return GrowthResult.failed(ERR_INVALID_DATA, "成長曲線が見つからず既定の曲線も無いため週の成長を計算できません: " + String(career.curve_id))
 	var work: PlayerCareerState = career.copy()
+	work.curve_id = curve.id
 	advance_age(work)
 	if context.trained_this_week:
 		work.weeks_since_last_match = 0
 	else:
 		work.weeks_since_last_match += 1
 	var activity: float = maxf(_catalog.inactive_min(), 1.0 - _catalog.inactive_decay() * float(work.weeks_since_last_match))
-	var growth_rate: float = _catalog.base_points() * training_multiplier(work) * activity
+	var growth_rate: float = _catalog.base_points() * _growth_multiplier(work) * activity
 	var decline_rate: float = _catalog.decline_total_rate() if work.peak_reached and work.decline_enabled else 0.0
 	var accumulated: float = _quantize(work.development_points + growth_rate - decline_rate)
 	var limit: int = _catalog.max_points()
 	var moved: int = clampi(floori(accumulated), -limit, limit)
-	work.development_points = _quantize(accumulated - float(moved))
-	var deltas: Dictionary = _move_points(stats as Dictionary, moved, work.player_id, context)
+	var outcome: Dictionary = _move_points(stats as Dictionary, moved, work.player_id, context)
+	var applied: int = outcome["applied"] as int
+	# 動かせなかった点は端数として貯めます。貯める量は上限で丸めます。
+	var stored: float = _catalog.max_stored_points()
+	work.development_points = _quantize(clampf(accumulated - float(applied), -stored, stored))
+	var deltas: Dictionary = outcome["deltas"] as Dictionary
 	var player_stats: Dictionary = stats as Dictionary
 	player[STATS_KEY] = player_stats
 	player[PlayerCareerState.DICTIONARY_KEY] = work.to_dictionary()
 	career.assign_from(work)
-	return GrowthResult.succeeded(moved, deltas, work.development_points, work.peak_reached)
+	return GrowthResult.succeeded(applied, deltas, work.development_points, work.peak_reached)
 
 
 # {
-#   責務: [_move_points: 点数の分だけ能力を一つずつ動かします（正は増える、負は減る）]
-#   処理: [1: 点数の絶対値だけ繰り返す; 2: 増えは自主練の対象から、減りは衰えの対象から率に比例して乱数で一つ選ぶ; 3: 一点の変化量を上限と下限の内側に収めて足す; 4: 能力キーごとの変化量を集める]
-#   引数: [stats: 能力キーから整数の値の辞書（書き換えます）; moved: 動かす点数（符号つき）; player_id: 選手ID（乱数の流れを分ける）; context: 週の入力]
-#   戻り値: [Dictionary: 能力キーから変化量（整数）。変化の無い能力は含みません]
-#   副作用: [stats の値を書き換えます]
+#   責務: [_move_points: 点数の分だけ能力を一つずつ動かします（正は増える、負は減る）。動かせる能力が無い所で止めます]
+#   処理: [1: 点が0なら何もしない; 2: 一歩ごとに、その向きへ動かせる能力（上限・下限に届いていないもの）から一つ選ぶ; 3: 選べなければ止める; 4: 選んだ能力を動かし、動いた歩数を数える]
+#   引数: [stats: 能力の辞書（書き換える）; moved: 動かす点数（正は増える、負は減る）; player_id: 選手ID; context: 週の情報（乱数の流れに使う）]
+#   戻り値: [Dictionary: deltas（能力ごとの増減）・applied（実際に動いた歩数。符号は moved と同じ）]
+#   補足: [動かせなかった分は呼び出し側が端数として貯めます]
 # }
 func _move_points(stats: Dictionary, moved: int, player_id: String, context: GrowthContext) -> Dictionary:
 	var deltas: Dictionary = {}
 	if moved == 0:
-		return deltas
+		return {"deltas": deltas, "applied": 0}
 	var bounds: Array[float] = StatScale.current_bounds()
 	var low: int = roundi(bounds[0])
 	var high: int = roundi(bounds[1])
@@ -218,21 +262,43 @@ func _move_points(stats: Dictionary, moved: int, player_id: String, context: Gro
 	var decline_pool: Array[Dictionary] = _catalog.decline_pool()
 	var gain_rng: RandomNumberGenerator = CampaignRandomStream.create(context.campaign_seed, context.season, context.week_index, StringName(SUBSYSTEM_GAIN + player_id))
 	var decline_rng: RandomNumberGenerator = CampaignRandomStream.create(context.campaign_seed, context.season, context.week_index, StringName(SUBSYSTEM_DECLINE + player_id))
+	var direction: int = 1 if moved > 0 else -1
+	var applied: int = 0
 	for _step: int in range(absi(moved)):
-		var key: String = ""
-		var direction: int = 1
-		if moved > 0:
-			key = growth_pool[gain_rng.randi_range(0, growth_pool.size() - 1)]
-		else:
-			if decline_pool.is_empty():
-				break
-			key = _pick_by_rate(decline_pool, decline_rng)
-			direction = -1
+		var key: String = _pick_movable(stats, direction, low, high, growth_pool, decline_pool, gain_rng if direction > 0 else decline_rng)
+		if key.is_empty():
+			break
 		var before: int = roundi(JsonValue.number(stats[key], 0.0))
 		var after: int = clampi(before + direction * unit, low, high)
 		stats[key] = after
 		deltas[key] = (deltas.get(key, 0) as int) + (after - before)
-	return deltas
+		applied += direction
+	return {"deltas": deltas, "applied": applied}
+
+
+# {
+#   責務: [_pick_movable: 今の向きへ動かせる能力を一つ選びます（上限・下限に届いている能力は除きます）]
+#   処理: [1: 増やす向きなら上限に届いていない自主練の能力を昇順に集めて一様に選ぶ; 2: 減らす向きなら下限より上の衰えの能力を率に比例して選ぶ; 3: 無ければ空を返す]
+#   引数: [stats: 能力の辞書; direction: 1 は増やす、-1 は減らす; low・high: 能力の下限と上限; growth_pool: 自主練の能力の昇順の一覧; decline_pool: 衰えの能力と率の一覧; rng: この向きの乱数]
+#   戻り値: [String: 選んだ能力のキー（選べなければ空）]
+# }
+func _pick_movable(stats: Dictionary, direction: int, low: int, high: int, growth_pool: Array[String], decline_pool: Array[Dictionary], rng: RandomNumberGenerator) -> String:
+	if direction > 0:
+		var growable: Array[String] = []
+		for key: String in growth_pool:
+			if roundi(JsonValue.number(stats[key], 0.0)) < high:
+				growable.append(key)
+		if growable.is_empty():
+			return ""
+		return growable[rng.randi_range(0, growable.size() - 1)]
+	var shrinkable: Array[Dictionary] = []
+	for item: Dictionary in decline_pool:
+		var key: String = item["stat"] as String
+		if roundi(JsonValue.number(stats[key], 0.0)) > low:
+			shrinkable.append(item)
+	if shrinkable.is_empty():
+		return ""
+	return _pick_by_rate(shrinkable, rng)
 
 
 # {

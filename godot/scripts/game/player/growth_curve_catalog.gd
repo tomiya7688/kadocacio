@@ -1,6 +1,6 @@
 # {
 #   責務: [GrowthCurveCatalog: 成長の係数のデータ（成長曲線・伸びしろの範囲・自主練・衰え）を読み、検証して保持します。係数はコードに書きません]
-#   フィールド: [DEFAULT_PATH: 配布版の成長データの場所; FORMAT_VERSION: 対応するデータの版; _curves: 曲線の名前から GrowthCurve への辞書; _curve_ids: 曲線の名前の昇順の配列; _training_low・_training_high: 伸びしろの倍率の範囲; _base_points: 週の基本の端数（点）; _points_unit: 1点の能力の変化量; _max_points: 1週に動かせる点の上限; _inactive_decay・_inactive_min: 活動の減衰と下限; _default_age・_age_min・_age_max: 年齢（年）の既定と範囲; _decline_default: 新しい選手の衰えの初期値; _growth_stats: 自主練の対象の能力（昇順）; _decline_pool: 衰えの対象の能力と週の率（能力の昇順）]
+#   フィールド: [DEFAULT_PATH: 配布版の成長データの場所; FORMAT_VERSION: 対応するデータの版; _curves: 曲線の名前から GrowthCurve への辞書; _curve_ids: 曲線の名前の昇順の配列; _training_low・_training_high: 伸びしろの倍率の範囲; _training_floor: 特訓の倍率の下限（曲線の終わりが0でも特訓が効くための値）; _default_curve_id: 曲線が見つからない時に使う曲線の名前; _max_stored_points: 端数として貯める点の上限（絶対値）; _base_points: 週の基本の端数（点）; _points_unit: 1点の能力の変化量; _max_points: 1週に動かせる点の上限; _inactive_decay・_inactive_min: 活動の減衰と下限; _default_age・_age_min・_age_max: 年齢（年）の既定と範囲; _decline_default: 新しい選手の衰えの初期値; _growth_stats: 自主練の対象の能力（昇順）; _decline_pool: 衰えの対象の能力と週の率（能力の昇順）]
 #   補足: [読込は失敗時に何も保持しません（ok が偽の時の catalog は null です）。能力キーは team_contract.json の stat_keys と一致する必要があります]
 # }
 class_name GrowthCurveCatalog
@@ -14,6 +14,9 @@ var _curves: Dictionary = {}
 var _curve_ids: Array[String] = []
 var _training_low: float = 0.55
 var _training_high: float = 1.45
+var _training_floor: float = 0.0
+var _default_curve_id: String = ""
+var _max_stored_points: float = 0.0
 var _base_points: float = 0.0
 var _points_unit: int = 1
 var _max_points: int = 1
@@ -63,6 +66,14 @@ static func from_payload(payload: Variant) -> Dictionary:
 		return _failure("training_rangeは0以上の2数で、低い値が高い値より小さい必要があります")
 	catalog._training_low = (training as Array)[0]
 	catalog._training_high = (training as Array)[1]
+	var floor_value: Variant = _finite_or_null(data.get("training_floor"))
+	if floor_value == null or (floor_value as float) < 0.0 or (floor_value as float) > 1.0:
+		return _failure("training_floorは0以上1以下の数で書く必要があります")
+	catalog._training_floor = floor_value as float
+	var default_curve: Variant = data.get("default_curve_id")
+	if not default_curve is String or (default_curve as String).is_empty():
+		return _failure("default_curve_idは曲線の名前で書く必要があります")
+	catalog._default_curve_id = default_curve as String
 	var ages: Variant = data.get("age_years")
 	if not ages is Dictionary:
 		return _failure("age_yearsがオブジェクトではありません")
@@ -90,6 +101,8 @@ static func from_payload(payload: Variant) -> Dictionary:
 	var curve_error: String = catalog._read_curves(data.get("curves"))
 	if not curve_error.is_empty():
 		return _failure(curve_error)
+	if not catalog._curves.has(catalog._default_curve_id):
+		return _failure("default_curve_idが曲線にありません: " + catalog._default_curve_id)
 	return {"ok": true, "catalog": catalog, "error": ""}
 
 
@@ -111,6 +124,42 @@ func curve(curve_id: String) -> GrowthCurve:
 # }
 func curve_ids() -> Array[String]:
 	return _curve_ids.duplicate()
+
+
+# {
+#   責務: [training_low: 伸びしろの倍率の下限（潜在能力0のときの係数）を返します]
+#   処理: [1: 保持している下限を返す]
+#   引数: []
+#   戻り値: [float: 下限]
+# }
+# {
+#   責務: [training_floor: 特訓の倍率の下限（曲線の終わりが0でも特訓が効くための値）を返します]
+#   処理: [1: 保持している下限を返す]
+#   引数: []
+#   戻り値: [float: 特訓の倍率の下限（0以上1以下）]
+# }
+func training_floor() -> float:
+	return _training_floor
+
+
+# {
+#   責務: [default_curve_id: 曲線が見つからない時に使う既定の曲線の名前を返します]
+#   処理: [1: 保持している名前を返す]
+#   引数: []
+#   戻り値: [String: 既定の曲線の名前（データにある名前）]
+# }
+func default_curve_id() -> String:
+	return _default_curve_id
+
+
+# {
+#   責務: [max_stored_points: 端数として貯める点の上限（絶対値）を返します]
+#   処理: [1: 保持している上限を返す]
+#   引数: []
+#   戻り値: [float: 上限]
+# }
+func max_stored_points() -> float:
+	return _max_stored_points
 
 
 # {
@@ -264,8 +313,11 @@ func _read_weekly(value: Variant) -> String:
 	var limit: Variant = _whole_or_null(data.get("max_points_per_week"))
 	var decay: Variant = _finite_or_null(data.get("inactive_decay_per_week"))
 	var floor_value: Variant = _finite_or_null(data.get("inactive_min_factor"))
-	if base == null or unit == null or limit == null or decay == null or floor_value == null:
+	var stored: Variant = _finite_or_null(data.get("max_stored_points"))
+	if base == null or unit == null or limit == null or decay == null or floor_value == null or stored == null:
 		return "weeklyの項目が数で書かれていません"
+	if (stored as float) < 0.0:
+		return "weekly.max_stored_pointsは0以上で書く必要があります"
 	var base_points: float = base as float
 	var decay_rate: float = decay as float
 	var min_factor: float = floor_value as float
@@ -276,6 +328,7 @@ func _read_weekly(value: Variant) -> String:
 	_max_points = limit as int
 	_inactive_decay = decay_rate
 	_inactive_min = min_factor
+	_max_stored_points = stored as float
 	return ""
 
 

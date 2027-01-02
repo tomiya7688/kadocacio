@@ -55,6 +55,7 @@ func _run() -> void:
 		_check_injury_block(rules)
 		_check_injury_save(rules)
 		_check_cards(rules)
+		_check_suspension_by_competition(rules)
 		_check_week_flow(rules)
 		_check_atomic(rules)
 		_check_old_save(rules)
@@ -216,7 +217,7 @@ func _check_injury_save(rules: FatigueRules) -> void:
 	availability.injury_weeks_remaining = 3
 	availability.injury_week = 0
 	availability.suspended_matches_by_competition = {LEAGUE_ID: 1}
-	availability.suspension_week = 0
+	availability.suspension_weeks_by_competition = {LEAGUE_ID: 0}
 	availability.write(state.player_campaign_states["p_inj"] as Dictionary)
 	var reloaded: CampaignState = _round_trip(state)
 	_expect(reloaded != null, "怪我の入った状態を保存して読み直せる")
@@ -226,12 +227,16 @@ func _check_injury_save(rules: FatigueRules) -> void:
 	_expect(restored.injury_weeks_remaining == 3 and restored.injury_id == "sprain", "怪我の残り週と種類が読み直しで保たれる")
 	_expect(is_equal_approx(restored.fatigue, 42.5) and restored.suspended_in(LEAGUE_ID) == 1, "疲労と出場停止が読み直しで保たれる")
 	var campaign: CampaignService = _campaign(rules)
+	state.week.played_competition_ids = [LEAGUE_ID]
 	var first: CampaignAdvanceResult = campaign.advance_week(state)
 	_expect(first.ok and _availability_of(state, "p_inj").injury_weeks_remaining == 3, "怪我を付けた週の終わりは残り週を減らさない")
-	_expect(_availability_of(state, "p_inj").suspended_in(LEAGUE_ID) == 1, "出場停止を付けた週の終わりは消化しない")
+	_expect(_availability_of(state, "p_inj").suspended_in(LEAGUE_ID) == 1, "出場停止を付けた週（同じ大会の試合がある週）は消化しない")
 	var second: CampaignAdvanceResult = campaign.advance_week(state)
 	_expect(second.ok and _availability_of(state, "p_inj").injury_weeks_remaining == 2, "翌週の終わりに怪我の残り週が1減る")
-	_expect(_availability_of(state, "p_inj").suspended_in(LEAGUE_ID) == 0, "翌週の終わりに出場停止が1消化される")
+	_expect(_availability_of(state, "p_inj").suspended_in(LEAGUE_ID) == 1, "大会の試合の無い週は出場停止を消化しない")
+	state.week.played_competition_ids = [LEAGUE_ID]
+	var third: CampaignAdvanceResult = campaign.advance_week(state)
+	_expect(third.ok and _availability_of(state, "p_inj").suspended_in(LEAGUE_ID) == 0, "大会の試合がある翌週の終わりに出場停止が1消化される")
 
 
 # {
@@ -248,7 +253,7 @@ func _check_cards(rules: FatigueRules) -> void:
 	_expect(availability.suspended_in(LEAGUE_ID) == 0 and availability.yellow_in(LEAGUE_ID) == 4, "黄色4枚では出場停止にならない")
 	suspension.apply_card(availability, LEAGUE_ID, "YELLOW", 3)
 	_expect(availability.suspended_in(LEAGUE_ID) == 1 and availability.yellow_in(LEAGUE_ID) == 0, "黄色5枚で1試合の出場停止になり累積が0に戻る")
-	_expect(availability.suspension_week == 3, "出場停止の付いた週を記録する")
+	_expect(availability.suspension_week_in(LEAGUE_ID) == 3, "出場停止の付いた週を大会ごとに記録する")
 	suspension.apply_card(availability, CUP_ID, "RED", 3)
 	_expect(availability.suspended_in(CUP_ID) == 1 and availability.suspended_in(LEAGUE_ID) == 1, "赤は出場停止になり、別の大会の残りと混ざらない")
 	var split: PlayerAvailabilityState = PlayerAvailabilityState.new()
@@ -258,9 +263,10 @@ func _check_cards(rules: FatigueRules) -> void:
 	_expect(split.suspended_in(LEAGUE_ID) == 0 and split.suspended_in(CUP_ID) == 0, "大会ごとの黄色は別々に数える")
 	suspension.apply_card(split, LEAGUE_ID, "YELLOW", 1)
 	_expect(split.suspended_in(LEAGUE_ID) == 1 and split.suspended_in(CUP_ID) == 0, "一方の大会の閾値で他方の大会は停止しない")
-	suspension.tick_week(availability, 3)
+	var both_played: Array[String] = [LEAGUE_ID, CUP_ID]
+	suspension.tick_week(availability, 3, both_played)
 	_expect(availability.suspended_in(LEAGUE_ID) == 1, "出場停止の付いた週の終わりは消化しない")
-	suspension.tick_week(availability, 4)
+	suspension.tick_week(availability, 4, both_played)
 	_expect(availability.suspended_in(LEAGUE_ID) == 0 and availability.suspended_in(CUP_ID) == 0, "翌週の終わりに出場停止が消化される")
 	availability.yellow_cards_by_competition[LEAGUE_ID] = 3
 	suspension.reset_for_season_end(availability)
@@ -274,6 +280,40 @@ func _check_cards(rules: FatigueRules) -> void:
 	custom_service.apply_card(custom_state, CUP_ID, "YELLOW", 0)
 	_expect(custom_state.suspended_in(CUP_ID) == 1, "大会ごとの規則の閾値が効く")
 	_expect(custom_state.suspended_in(LEAGUE_ID) == 0, "上書きしていない大会は既定の規則のまま")
+
+
+# {
+#   責務: [_check_suspension_by_competition: 出場停止の消化が大会ごとに、その大会の試合がその週にあった時だけ行われることを確かめます]
+#   処理: [1: 試合の無い週と別の大会の試合では減らないことを確かめる; 2: 同じ週に受けた停止は減らさないことを確かめる; 3: 別の大会のカードが他の大会の消化を止めないことを確かめる; 4: 保存の読み直しと、0になった時の週の記録の削除を確かめる]
+#   引数: [rules: 検証済みの係数]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_suspension_by_competition(rules: FatigueRules) -> void:
+	var suspension: SuspensionService = SuspensionService.new(rules)
+	var availability: PlayerAvailabilityState = PlayerAvailabilityState.new()
+	var league_played: Array[String] = [LEAGUE_ID]
+	var cup_played: Array[String] = [CUP_ID]
+	var none: Array[String] = []
+	suspension.apply_card(availability, LEAGUE_ID, "RED", 1)
+	suspension.apply_card(availability, LEAGUE_ID, "RED", 1)
+	suspension.apply_card(availability, CUP_ID, "RED", 3)
+	suspension.tick_week(availability, 4, cup_played)
+	_expect(availability.suspended_in(CUP_ID) == 0 and availability.suspended_in(LEAGUE_ID) == 2, "消化していない大会の出場停止は減らない")
+	suspension.tick_week(availability, 5, none)
+	_expect(availability.suspended_in(LEAGUE_ID) == 2, "試合の無い週は出場停止を減らさない")
+	suspension.apply_card(availability, LEAGUE_ID, "RED", 5)
+	suspension.tick_week(availability, 5, league_played)
+	_expect(availability.suspended_in(LEAGUE_ID) == 3, "同じ週に受けた停止は、その週の消化で減らない")
+	suspension.tick_week(availability, 6, league_played)
+	_expect(availability.suspended_in(LEAGUE_ID) == 2, "翌週の試合で1消化される")
+	suspension.apply_card(availability, CUP_ID, "RED", 6)
+	suspension.tick_week(availability, 7, league_played)
+	_expect(availability.suspended_in(LEAGUE_ID) == 1 and availability.suspended_in(CUP_ID) == 1, "別の大会のカードはリーグの消化を止めない")
+	var restored: PlayerAvailabilityState = PlayerAvailabilityState.from_dictionary(availability.to_dictionary(), 0.0)["state"] as PlayerAvailabilityState
+	_expect(restored.suspension_week_in(CUP_ID) == 6 and restored.suspension_week_in(LEAGUE_ID) == 5, "大会ごとの出場停止の週は保存の読み直しで保たれる")
+	suspension.tick_week(availability, 8, league_played)
+	_expect(availability.suspended_in(LEAGUE_ID) == 0 and availability.suspension_week_in(LEAGUE_ID) == PlayerAvailabilityState.NO_WEEK, "残りが0になった大会は週の記録も外す")
+	_expect(availability.suspended_in(CUP_ID) == 1, "残りが0になっていない大会は消化されない")
 
 
 # {
@@ -497,7 +537,7 @@ func _busy_state(seed_value: int, player_ids: Array) -> CampaignState:
 	first.injury_weeks_remaining = 2
 	first.injury_week = -1
 	first.suspended_matches_by_competition = {LEAGUE_ID: 1}
-	first.suspension_week = -1
+	first.suspension_weeks_by_competition = {LEAGUE_ID: -1}
 	first.write(state.player_campaign_states["p_a"] as Dictionary)
 	var second: PlayerAvailabilityState = _availability_of(state, "p_b")
 	second.fatigue = 20.0

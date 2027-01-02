@@ -27,16 +27,18 @@ func _init(campaign: CampaignService, recipes: TrainingRecipeCatalog, hooks: Tra
 
 
 # {
-#   責務: [register_team: チームの選手を、キャンペーンの選手の状態へ初期値として登録します（登録済みの選手は変えません）]
-#   処理: [1: 先発と控えの選手の定義を読む; 2: 選手IDを取り出す; 3: 未登録の選手だけ、能力・型・技・疲労の初期値を作る]
+#   責務: [register_team: チームの選手を、キャンペーンの選手の状態へ初期値として登録します（登録済みの選手は変えません）。全員を検査してから、まとめて登録します]
+#   処理: [1: 先発と控えの選手の定義を読み、選手IDと登録の要否を集める（ここで失敗したら何も書かない）; 2: 集めた未登録の選手だけを初期値で登録する]
 #   引数: [state: キャンペーンの状態; team_choice: チームの選択データ（TeamDefinition.to_choice と同じ形）]
-#   戻り値: [Error: 成功はOK。選手IDが空の選手があれば ERR_INVALID_DATA]
-#   副作用: [state.player_campaign_states へ未登録の選手を追加します。元のチームデータは変えません]
+#   戻り値: [Error: 成功はOK。選手IDが空の選手があれば ERR_INVALID_DATA（1人も登録しません）]
+#   副作用: [成功した時だけ state.player_campaign_states へ未登録の選手を追加します。元のチームデータは変えません]
 # }
 func register_team(state: CampaignState, team_choice: Dictionary) -> Error:
 	if state == null:
 		return ERR_INVALID_PARAMETER
 	var loyalty: float = team_choice.get("tactical_discipline", 0.5) as float
+	var pending: Array[Dictionary] = []
+	var seen: Dictionary = {}
 	for list_key: String in ["starters", "bench"]:
 		var records: Variant = team_choice.get(list_key, [])
 		if not records is Array:
@@ -48,9 +50,12 @@ func register_team(state: CampaignState, team_choice: Dictionary) -> Error:
 			var player_id: String = str(definition.raw.get("ID", ""))
 			if player_id.is_empty():
 				return ERR_INVALID_DATA
-			if state.player_campaign_states.has(player_id):
+			if state.player_campaign_states.has(player_id) or seen.has(player_id):
 				continue
-			state.player_campaign_states[player_id] = _initial_player_state(definition)
+			seen[player_id] = true
+			pending.append({"id": player_id, "definition": definition})
+	for item: Dictionary in pending:
+		state.player_campaign_states[item["id"] as String] = _initial_player_state(item["definition"] as PlayerDefinition)
 	return OK
 
 
@@ -118,9 +123,11 @@ func preview(state: CampaignState, player_id: String, task_ids: Array[StringName
 	for key: String in recipe.stat_deltas:
 		var base_delta: float = float(recipe.stat_deltas[key] as int)
 		var delta: int = roundi(base_delta * _hooks.growth_multiplier(player_id, key))
-		result.stat_deltas[key] = delta
 		var before: int = whole_value(result.before_stats.get(key, 0))
-		result.after_stats[key] = clampi(before + delta, low, high)
+		var after: int = clampi(before + delta, low, high)
+		result.after_stats[key] = after
+		# 表示の増減は、上限・下限で切った後の実際の増減（after_stats - before_stats）と同じにします。
+		result.stat_deltas[key] = after - before
 	for chance: Dictionary in recipe.skill_chances:
 		result.possible_skills.append(chance.duplicate(true))
 	result.possible_type_shift = recipe.type_shifts.duplicate(true)
@@ -238,6 +245,23 @@ static func canonical_text(value: Variant) -> String:
 
 
 # {
+#   責務: [pick_type_shift: 型の抽選の一回の乱数から、候補を一つ選びます（候補は型名の昇順に並べ、確率の累積で選ぶ）]
+#   処理: [1: 型名を昇順に並べる; 2: 確率を順に足し、乱数が累積未満になった最初の型を返す; 3: どれにも当たらなければ空を返す]
+#   引数: [shifts: 型名から確率の辞書（確率の合計は1以下）; roll: 0以上1未満の乱数]
+#   戻り値: [String: 選ばれた型名（当たらなければ空）]
+# }
+static func pick_type_shift(shifts: Dictionary, roll: float) -> String:
+	var names: Array = shifts.keys()
+	names.sort()
+	var running: float = 0.0
+	for type_name: Variant in names:
+		running += shifts[type_name] as float
+		if roll < running:
+			return str(type_name)
+	return ""
+
+
+# {
 #   責務: [whole_value: 保存の読み直しで実数になった能力値などを整数へ戻します]
 #   処理: [1: 整数ならそのまま返す; 2: 有限な実数は四捨五入する; 3: 整数表記の文字列は数に直す; 4: それ以外は0]
 #   引数: [value: 値]
@@ -325,13 +349,10 @@ func _apply(work: CampaignState, fresh: TrainingPreview, recipe: TrainingRecipe)
 		if roll < (chance["chance"] as float) and not skills.has(skill_name):
 			skills.append(skill_name)
 			applied.append(skill_name)
-	var shift_names: Array = recipe.type_shifts.keys()
-	shift_names.sort()
-	var type_after: String = type_before
-	for type_name: Variant in shift_names:
-		var shift_roll: float = rng.randf()
-		if shift_roll < (recipe.type_shifts[type_name] as float):
-			type_after = str(type_name)
+	# 型の抽選は乱数を一回だけ引き、候補の確率の累積で一つを選びます（後ろの候補が前の当たりを上書きしないため）。
+	var shift_roll: float = rng.randf()
+	var chosen_type: String = pick_type_shift(recipe.type_shifts, shift_roll)
+	var type_after: String = chosen_type if not chosen_type.is_empty() else type_before
 	player["player_type"] = type_after
 	var fatigue_error: Error = _hooks.apply_fatigue(player, fresh.fatigue_delta)
 	if fatigue_error != OK:
@@ -446,6 +467,12 @@ func _player_shape_ok(player: Dictionary) -> bool:
 	var stats: Dictionary = player["stats"] as Dictionary
 	for key: Variant in TeamContract.values()["stat_keys"] as Array:
 		if not stats.has(str(key)):
+			return false
+		# 能力値は整数か有限の実数でなければ不正です（文字列や欠けた値を0として扱わない）。
+		var value: Variant = stats[str(key)]
+		if not (value is int or value is float):
+			return false
+		if value is float and not is_finite(JsonValue.number(value, NAN)):
 			return false
 	return true
 
