@@ -22,7 +22,7 @@ ver num.num.num
 
 ---
 
-ver 0.7.151
+ver 0.7.152
 
 描画品質の設定と、週単位のキャンペーン進行・試合の出来事から育成の課題を作る仕組み（土台）を追加しました
 
@@ -257,6 +257,32 @@ ver 0.7.151
 - tests/test_godot_runner.py
 
   新しい検査の登録を確かめます
+
+---
+
+ver 0.7.151
+
+選手と審判の頭（肌・髪・目の箱）を1つのメッシュにまとめ、試合画面の描画呼出しを減らしました（22人と審判の画面で472回から348回。頭の分は164回から42回）
+
+追加したファイル
+
+- godot/scripts/app/match_view/match_head_mesh.gd
+
+  選手と審判の頭の箱を頂点色つきの1メッシュにまとめ、同じ色の組み合わせでは面と材質を共有します
+
+- godot/scripts/app/match_view/match_head_mesh.gd.uid
+
+  上のスクリプトの識別子
+
+変更したファイル
+
+- godot/scripts/app/match_view/match_player_node.gd
+- godot/scripts/app/match_view/match_referee_node.gd
+- godot/tests/match_visual_tests.gd
+- doc/Godot試合表示.md
+- doc/クラス一覧.md
+- doc/versions.md
+- godot/export_presets.cfg
 
 ---
 

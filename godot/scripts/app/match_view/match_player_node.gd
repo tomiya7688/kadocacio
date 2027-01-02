@@ -82,11 +82,7 @@ func setup(primary: Color, secondary: Color, number_color: Color, materials: Dic
 	trail.visible = false
 	head = Node3D.new()
 	add_child(head)
-	MatchMeshes.box(head, Vector3.ONE * HEAD_SIZE, Vector3.ZERO, MatchMeshes.material(SKIN))
-	MatchMeshes.box(head, Vector3(HEAD_SIZE + 0.4, 2.4, HEAD_SIZE + 0.4), Vector3(0, 4.0, 0), MatchMeshes.material(HAIR))
-	var eye: Material = MatchMeshes.material(EYE, true)
-	for side: float in [-1.0, 1.0]:
-		MatchMeshes.box(head, Vector3(1.2, 3.6, 0.6), Vector3(side * 2.2, -0.5, HEAD_SIZE / 2.0 + 0.2), eye)
+	head.add_child(MatchHeadMesh.build(SKIN, HAIR, EYE, true))
 	number_label = Label3D.new()
 	number_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	number_label.no_depth_test = true
