@@ -714,6 +714,10 @@ func _check_attack_posture() -> void:
 	_expect(table != null and absf(table.attack_shift - 0.06) < 0.0001, "攻撃の姿勢+2で保持中の加算は0.06")
 	_expect(table != null and absf(table.recover_shift - 0.03) < 0.0001, "攻撃の姿勢+2で相手の保持中の戻りは0.03前へ")
 	_expect(table != null and table.outside_back_count == 2, "攻撃の姿勢+2だけ外側の守備を2人押し上げる")
+	var retreat: MatchKernel = _kernel({"attack_mentality": -2})
+	_start(retreat)
+	var retreat_table: MatchTacticsTable = MatchTacticsTable.of(retreat._state.home)
+	_expect(retreat_table != null and retreat_table.outside_back_count == 2 and absf(retreat_table.outside_push + 0.04) < 0.0001, "攻撃の姿勢-2は外側の守備を2人引き下げる（両方の局面）")
 	var marked: int = 0
 	for player: PlayerState in attacking._state.home.players:
 		if player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY):

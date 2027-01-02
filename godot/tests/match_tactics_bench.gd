@@ -15,6 +15,8 @@ const FORMATION_VARIANTS: Array[String] = ["5-4-1", "4-3-3"]
 
 var _output: String = ""
 var _only_item: String = ""
+# 一つの種ごとに流す試合の数（1なら従来どおり。2以上は種を別の整数にした試合を足します）。
+var _repeat: int = 1
 
 
 # {
@@ -30,7 +32,23 @@ func _initialize() -> void:
 			_output = args[index + 1]
 		if args[index] == "--item" and index + 1 < args.size():
 			_only_item = args[index + 1]
+		if args[index] == "--repeat" and index + 1 < args.size():
+			_repeat = maxi(1, int(args[index + 1]))
 	_run.call_deferred()
+
+
+# {
+#   責務: [_seed_list: 計測に使う種の並びを返します（種ごとに _repeat 回の試合。2回目以降は種を別の整数にします）]
+#   処理: [1: 各種の最初の試合はそのままの種; 2: 2回目以降は種に 1000003 の倍数を足して別の試合にする（種は10進の整数のまま）]
+#   引数: []
+#   戻り値: [Array: 種の文字列の並び]
+# }
+func _seed_list() -> Array:
+	var seeds: Array = []
+	for seed_text: String in SEEDS:
+		for repeat_index: int in _repeat:
+			seeds.append(seed_text if repeat_index == 0 else str(int(seed_text) + repeat_index * 1000003))
+	return seeds
 
 
 # {
@@ -43,23 +61,23 @@ func _run() -> void:
 	var rows: Array = []
 	# 基準（戦術なし）は baseline の項目と全体の実行のときだけ計測し、項目ごとの実行では重ねません。
 	if _only_item.is_empty() or _only_item == "baseline":
-		for seed_text: String in SEEDS:
+		for seed_text: String in _seed_list():
 			rows.append(_measure("baseline", seed_text, {}, {}))
 	for item: String in ITEMS:
 		if _only_item == "baseline" or (not _only_item.is_empty() and _only_item != item):
 			continue
 		if item == "formation":
 			for formation: String in FORMATION_VARIANTS:
-				for seed_text: String in SEEDS:
+				for seed_text: String in _seed_list():
 					rows.append(_measure("formation=%s" % formation, seed_text, {"formation_id": formation}, {}))
 			continue
 		for level: int in [-2, 2]:
-			for seed_text: String in SEEDS:
+			for seed_text: String in _seed_list():
 				rows.append(_measure("%s=%d" % [item, level], seed_text, _home_tactics(item, level), {}))
 
 	if _only_item.is_empty():
 		for level: int in [-2, 2]:
-			for seed_text: String in SEEDS:
+			for seed_text: String in _seed_list():
 				rows.append(_measure("all=%d/both" % level, seed_text, _all_tactics(level), _all_tactics(level)))
 	var text: String = JSON.stringify({"rows": rows}, "  ")
 	if not _output.is_empty():
