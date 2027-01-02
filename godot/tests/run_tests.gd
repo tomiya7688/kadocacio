@@ -106,6 +106,8 @@ func _run() -> void:
 	_app.settings.modes.select(3)
 	_app.settings.modes.item_selected.emit(3)
 	_app.settings.gpu.button_pressed = false
+	_app.settings.render_quality.select(2)
+	_app.settings.render_quality.item_selected.emit(2)
 	_app.settings.modes.grab_focus()
 	await _key(KEY_ENTER)
 	_expect(_app.settings.modes.get_popup().visible, "native mode popup")
@@ -114,7 +116,7 @@ func _run() -> void:
 	await _key(KEY_ESCAPE)
 	_expect(not _app.settings.visible and match_view.home.search.has_focus(), "Esc returns original focus")
 	var restored: UiPreferences = UiPreferencesRepository.new().load_preferences(MigrationPaths.preferences_path())
-	_expect(restored.cpu_limit == 55 and restored.simulation_mode == "LIGHT" and not restored.gpu_rendering, "committed keyboard setting persisted")
+	_expect(restored.cpu_limit == 55 and restored.simulation_mode == "LIGHT" and not restored.gpu_rendering and restored.render_quality == "light", "committed keyboard setting persisted")
 	await _key(KEY_ESCAPE)
 	await _click(_app.settings.close_button)
 	_expect(not _app.settings.visible, "mouse close restores page")
@@ -178,6 +180,18 @@ func _test_preferences() -> void:
 	_expect(preferences.cpu_limit == 100 and preferences.window_size_index == 1 and preferences.gpu_rendering and not preferences.fullscreen, "malformed preferences safe")
 	_expect(UiPreferences.from_payload({"CPU使用率上限": -10, "ウィンドウサイズ": -1}).cpu_limit == 10, "CPU lower clamp")
 	_expect(UiPreferences.from_payload({"CPU使用率上限": 9999, "ウィンドウサイズ": 999}).window_size_index == 3, "display upper clamp")
+	# 描画品質: 欠けた値・未知の値・古い設定ファイルは高として読み、保存値は同じ名前で往復します。
+	_expect(UiPreferences.from_payload({}).render_quality == "high" and UiPreferences.from_payload({"CPU使用率上限": 25}).render_quality == "high", "missing or old render quality is high")
+	_expect(UiPreferences.from_payload({"描画品質": "ultra"}).render_quality == "high" and UiPreferences.from_payload({"描画品質": 3}).render_quality == "high", "unknown render quality is high")
+	for quality: String in ["standard", "light"]:
+		preferences = UiPreferences.from_payload({"描画品質": quality})
+		_expect(repository.save_preferences(path, preferences) == OK, "render quality %s saves" % quality)
+		var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var stored: bool = saved is Dictionary and (saved as Dictionary).get("描画品質") == quality
+		var reloaded: UiPreferences = repository.load_preferences(path)
+		_expect(stored and reloaded.render_quality == quality, "render quality %s round-trips" % quality)
+	_expect(MatchRenderQuality.shadows_enabled("high") and MatchRenderQuality.shadows_enabled("standard") and not MatchRenderQuality.shadows_enabled("light"), "render quality shadows by tier")
+	_expect(MatchRenderQuality.msaa_mode("high") == Viewport.MSAA_2X and MatchRenderQuality.msaa_mode("standard") == Viewport.MSAA_DISABLED and MatchRenderQuality.msaa_mode("light") == Viewport.MSAA_DISABLED, "render quality MSAA by tier")
 
 
 func _test_window() -> void:
@@ -187,6 +201,21 @@ func _test_window() -> void:
 	_expect(root.size == Vector2i(960, 540), "native 960x540")
 	_check_bounds(_app.page)
 	await _capture("match-960.png")
+	# 設定画面は960×540でも操作できるように、描画品質の選択欄を見える位置に置きます。
+	_app.open_settings()
+	await _settle()
+	_check_bounds(_app.settings)
+	await _capture("settings-960x540.png")
+	_app.close_settings()
+	await _settle()
+	root.size = Vector2i(1280, 720)
+	await _settle()
+	_app.open_settings()
+	await _settle()
+	_check_bounds(_app.settings)
+	await _capture("settings-1280x720.png")
+	_app.close_settings()
+	await _settle()
 	root.size = Vector2i(1280, 800)
 	await _settle()
 	_check_bounds(_app.page)

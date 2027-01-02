@@ -14,7 +14,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 版 | `doc/versions.md` の最新の版（0.7.150）。zipの名前とEXEの版情報に使います |
+| 版 | `doc/versions.md` の最新の版（0.7.152）。zipの名前とEXEの版情報に使います |
 | Godot | `godot/engine_version.txt` の 4.7.2（固定） |
 | 書き出しの設定 | `godot/export_presets.cfg`（`Windows Desktop`、CI試験用の `Linux (CI smoke)`） |
 | 作者表記 | Tomiya（EXEの会社名・著作権の表記） |
@@ -39,7 +39,7 @@ python -m scripts.tools.godot_distribution build --target windows --out dist
 python -m scripts.tools.godot_distribution smoke dist/Kadocacio-windows
 ```
 
-- 出力: `dist/Kadocacio-windows/`（展開後の配布フォルダ）と `dist/Kadocacio-0.7.150-windows.zip`（zipの中は `Kadocacio/` の一つの階層）です。
+- 出力: `dist/Kadocacio-windows/`（展開後の配布フォルダ）と `dist/Kadocacio-0.7.152-windows.zip`（zipの中は `Kadocacio/` の一つの階層）です。
 - 検査で問題が一つでもあれば、zipは作らず終了コード1で止まります。
 - `--out`・`--cache`・`smoke` の配布フォルダは、今のフォルダを基準に絶対パスへ直してから使います（Godotは `--path` の下を基準に読むため）。表示と `--help` は、標準出力の文字コードが cp1252 でも日本語で落ちません（Windows の CI も同じです）。
 
@@ -75,6 +75,7 @@ Kadocacio/
 - リーグのセーブ: Python版のセーブを読んで形式を変える時は、移行の前に `<枠名>.json.v<旧版>.bak` の控えを作ります。控えは同じ版の間は1度だけ作り、既にある控えは上書きしません（`godot/tests/run_league_save_checks.gd` で確かめています）。
 - チーム: 起動時の読込は読み取りだけで、ファイルを書き換えません。チームエディタで保存した時は、従来どおり一時ファイルで置き換えます。
 - 表示設定: Godot版の独自ファイルだけを読みます。Python版の `performance_settings.json` は読みません。
+- 表示設定の「描画品質」は `godot_ui_settings.json` の項目（保存値 high・standard・light）です。欠けた値や未知の値、古い設定ファイルは high として読みます。
 - 旧版の単独セーブ（`league_state.json`）: リーグの開始画面を開いた時、自動セーブがまだ無ければ、自動セーブの枠へ複製します（`league_start_session.gd` の `_adopt_legacy`）。元のファイルは変えません。
 
 ## 更新の手順

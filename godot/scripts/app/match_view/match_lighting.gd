@@ -31,16 +31,16 @@ static func environment() -> Environment:
 
 
 # {
-#   責務: [sun: 影を落とす太陽の平行光を作ります]
-#   処理: [1: 向きと強さを決めます; 2: 影の有効化と近い範囲の影を設定します]
-#   引数: []
+#   責務: [sun: 太陽の平行光を作ります（影の有無は描画品質で決めます）]
+#   処理: [1: 向きと強さを決めます; 2: 影の有無と近い範囲の影を設定します]
+#   引数: [shadows_enabled: 影を落とすか（既定は影あり）]
 #   戻り値: [DirectionalLight3D: 新しい平行光]
 # }
-static func sun() -> DirectionalLight3D:
+static func sun(shadows_enabled: bool = true) -> DirectionalLight3D:
 	var light: DirectionalLight3D = DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-55, 25, 0)
 	light.light_energy = 0.55
-	light.shadow_enabled = true
+	light.shadow_enabled = shadows_enabled
 	light.directional_shadow_max_distance = 60.0
 	light.shadow_bias = 0.05
 	light.name = "Sun"

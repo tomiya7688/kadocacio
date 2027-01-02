@@ -1,6 +1,6 @@
 # {
 #   責務: [MatchStage: 3Dの試合場（空・光・ピッチ・選手・ボール・カメラ）を持ち、読み取り値とカメラ追従を反映します]
-#   フィールド: [camera: 観戦カメラ; crowd: 観客の表示（歓声の時間を毎フレーム合わせます）; follow: 追従の計算; players: HOME・AWAY順の選手ノード; referee: 審判; ball: ボール; ball_shadow: ボールの影; _colors: チーム色; _patterns: 側ごとの部位の模様の材質（胸・左腕・右腕・左脚・右脚。同じチームの選手で共有し、模様が無い部位は辞書に無い）]
+#   フィールド: [camera: 観戦カメラ; sun: 太陽の平行光（描画品質で影の有無を切り替えます）; crowd: 観客の表示（歓声の時間を毎フレーム合わせます）; follow: 追従の計算; players: HOME・AWAY順の選手ノード; referee: 審判; ball: ボール; ball_shadow: ボールの影; _colors: チーム色; _patterns: 側ごとの部位の模様の材質（胸・左腕・右腕・左脚・右脚。同じチームの選手で共有し、模様が無い部位は辞書に無い）]
 # }
 class_name MatchStage
 extends Node3D
@@ -8,6 +8,7 @@ extends Node3D
 const BALL_COLOR: Color = Color(1.0, 0.98, 0.91)
 
 var camera: Camera3D
+var sun: DirectionalLight3D
 var follow: MatchCameraFollow = MatchCameraFollow.new()
 var players: Array[MatchPlayerNode] = []
 var ball: Node3D
@@ -29,7 +30,8 @@ func setup(colors: MatchTeamColors) -> void:
 	var world: WorldEnvironment = WorldEnvironment.new()
 	world.environment = MatchLighting.environment()
 	add_child(world)
-	add_child(MatchLighting.sun())
+	sun = MatchLighting.sun()
+	add_child(sun)
 	add_child(MatchLighting.floodlights())
 	add_child(MatchPitchBuilder.build())
 	add_child(MatchStandBuilder.build())

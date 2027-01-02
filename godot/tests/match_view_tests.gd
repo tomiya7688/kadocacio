@@ -64,6 +64,7 @@ func _run() -> void:
 		await _test_full_match()
 	else:
 		await _test_flow()
+		await _test_render_quality()
 	_app.queue_free()
 	await _settle()
 	_finish()
@@ -251,6 +252,43 @@ func _test_full_match() -> void:
 	_check_layout(view, "full time")
 	await _capture("fulltime.png")
 	print("full match: steps=%d score=%d-%d" % [view.playback.steps, view.frame.home_score, view.frame.away_score])
+
+
+# {
+#   責務: [_test_render_quality: 描画品質の3段階を観戦中の表示へ反映し、設定を変えて観戦へ戻った時も反映することを確かめます]
+#   処理: [1: 未知の値を高として3段階の表示面と太陽光を確かめます; 2: 観戦を始めて設定から軽量へ変えて閉じ、影とアンチエイリアスが変わることを見ます; 3: 高へ戻して同じ変化を確かめ、足元の丸い影が変わらないことを見ます]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_render_quality() -> void:
+	_app.start_match(_session())
+	await _settle()
+	var view: GodotMatchView = _app.page as GodotMatchView
+	_expect(view != null and view.stage != null and view.stage.sun != null, "watching view has a sun")
+	if view == null or view.stage == null or view.stage.sun == null:
+		return
+	var viewport: SubViewport = view.find_children("*", "SubViewport", true, false)[0] as SubViewport
+	var blob: MeshInstance3D = view.stage.players[0].shadow
+	var blob_visible: bool = blob.visible
+	for case: Array in [["high", true, Viewport.MSAA_2X], ["standard", true, Viewport.MSAA_DISABLED], ["light", false, Viewport.MSAA_DISABLED], ["unknown", true, Viewport.MSAA_2X]]:
+		var quality: String = case[0] as String
+		var shadows: bool = case[1] as bool
+		var antialias: Viewport.MSAA = case[2] as Viewport.MSAA
+		view.apply_render_quality(quality)
+		_expect(view.stage.sun.shadow_enabled == shadows and viewport.msaa_3d == antialias, "render quality %s applies to the sun and MSAA" % quality)
+		_expect(blob.visible == blob_visible, "render quality %s keeps the round foot shadow" % quality)
+	_app.open_settings()
+	_app.settings.render_quality.select(2)
+	_app.settings.render_quality.item_selected.emit(2)
+	_app.close_settings()
+	_expect(not view.stage.sun.shadow_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED, "light applies after returning from settings")
+	var saved: UiPreferences = UiPreferencesRepository.new().load_preferences(MigrationPaths.preferences_path())
+	_expect(saved.render_quality == "light", "light is saved")
+	_app.open_settings()
+	_app.settings.render_quality.select(0)
+	_app.settings.render_quality.item_selected.emit(0)
+	_app.close_settings()
+	_expect(view.stage.sun.shadow_enabled and viewport.msaa_3d == Viewport.MSAA_2X, "high applies after returning from settings")
 
 
 # {

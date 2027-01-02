@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotSettingsOverlay: 表示と希望値の設定欄を出し、オート進行中は停止の操作も出します]
-#   フィールド: [preferences: 保存する設定; cpu・modes・dimensions・fullscreen・gpu: 設定の部品; close_button: 閉じる; auto_stop_button: オート進行の停止; status: 案内]
+#   フィールド: [preferences: 保存する設定; cpu・modes・dimensions・render_quality・fullscreen・gpu: 設定の部品（render_qualityは描画品質の選択欄）; close_button: 閉じる; auto_stop_button: オート進行の停止; status: 案内]
 # }
 class_name GodotSettingsOverlay
 extends Control
@@ -16,6 +16,7 @@ var preferences: UiPreferences
 var cpu: SpinBox
 var modes: OptionButton
 var dimensions: OptionButton
+var render_quality: OptionButton
 var fullscreen: CheckButton
 var gpu: CheckButton
 var close_button: Button
@@ -71,6 +72,15 @@ func _ready() -> void:
 	dimensions.selected = preferences.window_size_index
 	dimensions.item_selected.connect(_change_dimensions)
 	form.add_child(dimensions)
+	form.add_child(UiLayout.label("描画品質（観戦画面の影とアンチエイリアス。弱いGPUでは軽量）", 18))
+	render_quality = OptionButton.new()
+	for index: int in MatchRenderQuality.VALUES.size():
+		render_quality.add_item(MatchRenderQuality.LABELS[index])
+		render_quality.set_item_tooltip(index, MatchRenderQuality.TOOLTIPS[index])
+		if MatchRenderQuality.VALUES[index] == preferences.render_quality:
+			render_quality.selected = index
+	render_quality.item_selected.connect(_change_render_quality)
+	form.add_child(render_quality)
 	fullscreen = CheckButton.new()
 	fullscreen.text = "全画面表示 / F11"
 	fullscreen.button_pressed = preferences.fullscreen
@@ -114,6 +124,17 @@ func _change_mode(index: int) -> void:
 func _change_dimensions(index: int) -> void:
 	preferences.window_size_index = index
 	display_changed.emit()
+
+
+# {
+#   責務: [_change_render_quality: 描画品質の選択を希望値へ写します]
+#   処理: [1: 選んだ項目の保存値を設定へ入れます（画面への反映は設定を閉じた時に行います）]
+#   引数: [index: 選んだ項目の番号]
+#   戻り値: [void]
+#   副作用: [設定の描画品質を書き換えます。保存は設定を閉じる時です]
+# }
+func _change_render_quality(index: int) -> void:
+	preferences.render_quality = MatchRenderQuality.VALUES[index]
 
 
 func _change_fullscreen(value: bool) -> void:

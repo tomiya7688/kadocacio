@@ -1,6 +1,6 @@
 # {
 #   責務: [GodotMatchView: 3Dの観戦画面を組み立て、進行の操作を中継し、毎フレーム状態を読んで表示します（演算はしません）]
-#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧; _forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番; league_watch: リーグの観戦かどうか（戻り先と案内の文に使います）; _abort_dialog: 途中でやめる前の確認欄; dialog_open: 確認欄を出している間（試合を止めます）; skip: スキップの進行役（動いていない時はnull）]
+#   フィールド: [session: 開始済みの試合（画面をツリーへ入れる前に設定）; playback: 実時間からSTEPを決める進行役; stage: 3Dの試合場; hud: 表示と操作; frame: 直近の読み取り値; prediction・side・player_list: 予想・右側の観戦欄・選手一覧; _forecast: 開始前に一度だけ求めた予想; _log_sequence: 表示済みの最後のイベント連番; league_watch: リーグの観戦かどうか（戻り先と案内の文に使います）; _abort_dialog: 途中でやめる前の確認欄; dialog_open: 確認欄を出している間（試合を止めます）; skip: スキップの進行役（動いていない時はnull）; render_quality: 描画品質の保存値（高・標準・軽量。既定は高）; _viewport: 試合場を描く表示面（画面を作る前はnull）]
 # }
 class_name GodotMatchView
 extends Control
@@ -29,6 +29,8 @@ var other_matches: MatchOtherMatches = null
 var _abort_dialog: MatchAbortDialog
 var dialog_open: bool = false
 var skip: MatchSkipRunner = null
+var render_quality: String = MatchRenderQuality.DEFAULT
+var _viewport: SubViewport = null
 # スキップ中に時計の表示を更新する間隔（フレーム数）。
 const SKIP_REFRESH_EVERY: int = 6
 
@@ -38,7 +40,7 @@ var _keys: MatchKeyRouter = null
 
 # {
 #   責務: [_ready: 試合場と表示を作り、最初の状態を映します]
-#   処理: [1: 試合が無ければ理由を表示します; 2: 3Dの画面と進行役を作ります; 3: 操作を接続します]
+#   処理: [1: 試合が無ければ理由を表示します; 2: 3Dの画面と進行役を作り、描画品質を反映します; 3: 操作を接続します]
 #   引数: []
 #   戻り値: [void]
 # }
@@ -58,11 +60,12 @@ func _ready() -> void:
 	container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var viewport: SubViewport = SubViewport.new()
 	viewport.own_world_3d = true
-	viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport = viewport
 	container.add_child(viewport)
 	stage = MatchStage.new()
 	viewport.add_child(stage)
 	stage.setup(MatchTeamColors.from_choices(session.home_choice, session.away_choice))
+	apply_render_quality(render_quality)
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.set_names(session.home_choice["name"] as String, session.away_choice["name"] as String)
@@ -91,6 +94,18 @@ func _ready() -> void:
 	_abort_dialog.abort_pressed.connect(_on_abort_pressed)
 	playback = MatchPlayback.new(session.kernel)
 	refresh(0.0)
+
+
+# {
+#   責務: [apply_render_quality: 描画品質を観戦中の表示へ反映します（設定を変えて観戦へ戻った時にも呼びます）]
+#   処理: [1: 保存値を高・標準・軽量のいずれかに直して控えます; 2: 表示面のアンチエイリアスと太陽光の影へ反映します（試合場が無い時は控えるだけです）]
+#   引数: [quality: 描画品質の保存値（未知の値や欠けた値は高）]
+#   戻り値: [void]
+#   副作用: [表示面のMSAAと太陽光の影を書き換えます。足元の丸い影は変えません]
+# }
+func apply_render_quality(quality: String) -> void:
+	render_quality = MatchRenderQuality.normalize(quality)
+	MatchRenderQuality.apply(_viewport, stage.sun if stage != null else null, render_quality)
 
 
 # {
