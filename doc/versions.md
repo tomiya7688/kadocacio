@@ -172,6 +172,14 @@ ver 0.7.151
 
   Godotのファイル識別子
 
+- godot/tests/match_kernel_bench.gd
+
+  試合核の結果のハッシュとCPU時間を測る道具（高速化の時に使います）
+
+- godot/tests/match_kernel_bench.gd.uid
+
+  Godotのファイル識別子
+
 - godot/tests/game/test_campaign_week.gd
 
   キャンペーンの週進行（公式戦・特訓の記録、advance_weekの拒否と固定順、乱数の流れ、保存と読込、未来の版と不正なIDの拒否、headlessでの実行）を10件の試験で確かめます
