@@ -1825,7 +1825,7 @@ def run_practice_match_checks(engine: Path, project: Path, timeout: float) -> in
 def run_practice_balance_checks(engine: Path, project: Path, timeout: float) -> int:
     return run_checked(engine_command(
         engine, project, "--headless", "--script", "res://tests/game/test_practice_balance.gd",
-        "--", "--seeds=1", "--scenarios=strong",
+        "--", "--seeds=3", "--samples=1", "--scenarios=strong",
     ), timeout, ("KADOCALCIO_PRACTICE_BALANCE_TESTS:",))
 
 
