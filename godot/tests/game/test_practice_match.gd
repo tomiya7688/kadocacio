@@ -40,6 +40,7 @@ func _run() -> void:
 	if teams.size() >= 4 and not env.is_empty():
 		_check_rules(env["practice"] as PracticeMatchRules)
 		_check_flow(teams, env)
+		_check_after_official(teams, env)
 	print("KADOCALCIO_PRACTICE_MATCH_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -144,7 +145,7 @@ func _check_flow(teams: Array, env: Dictionary) -> void:
 
 	var rules: PracticeMatchRules = env["practice"] as PracticeMatchRules
 	var roster: Array = _roster(teams)
-	var service: PracticeMatchService = PracticeMatchService.new(rules, MatchTaskRewardService.new(env["tasks"] as TrainingTaskCatalog), AvailabilityMatchService.new(env["fatigue"] as FatigueRules), CohesionMatchService.new(env["cohesion"] as CohesionRules))
+	var service: PracticeMatchService = PracticeMatchService.new(rules, MatchTaskRewardService.new(env["tasks"] as TrainingTaskCatalog), AvailabilityMatchService.new(env["fatigue"] as FatigueRules), CohesionMatchService.new(env["cohesion"] as CohesionRules), CampaignService.new(null))
 	var offers: Array[PracticeMatchOffer] = service.build_offers(state, roster)
 	_expect(not offers.is_empty() and offers.size() <= 5, "第1週に練習試合の候補が出る（%d件）" % offers.size())
 	if offers.size() < 2:
@@ -167,7 +168,7 @@ func _check_flow(teams: Array, env: Dictionary) -> void:
 	var opponent: Dictionary = TransferPlayerIds.scope_choice(chosen.opponent_team_id, opponent_raw)
 	_expect(service.select_offer(state, offers, chosen.offer_id) == OK, "候補を一つ選べる")
 	_expect(service.select_offer(state, offers, offers[1].offer_id) == ERR_ALREADY_IN_USE, "同じ週に二つ目の練習試合は選べない")
-	var request: Dictionary = service.build_match_request(state, chosen)
+	var request: Dictionary = service.build_match_request(state, chosen, {"starters": club["starters"]})
 	_expect(request["ok"] as bool and (request["step_limit"] as int) == 9000, "45分の依頼は刻み上限が公式戦の半分（9000）")
 	var before: Dictionary = _snapshot(state, league)
 	var result: Dictionary = LeagueMatchSimulator.play_match(request["fixture"] as Dictionary, club, opponent, (request["step_limit"] as int), 1.0, Callable(), true)
@@ -443,7 +444,7 @@ func _check_small_pool(base: CampaignState, service: PracticeMatchService, roste
 	var long_state: CampaignState = state.copy()
 	if not long_offers.is_empty():
 		_expect(service.select_offer(long_state, long_offers, long_offers[0].offer_id) == OK, "90分の候補を選べる")
-		var long_request: Dictionary = service.build_match_request(long_state, long_offers[0])
+		var long_request: Dictionary = service.build_match_request(long_state, long_offers[0], {})
 		_expect(long_request["ok"] as bool and (long_request["step_limit"] as int) == 18000, "90分の依頼は刻み上限が公式戦と同じ（18000）")
 	var own_only: Array = [roster[0]]
 	_expect(service.build_offers(state, own_only).is_empty(), "自クラブだけの候補は空で壊れない")
@@ -489,6 +490,167 @@ func _load_of(events: Array[Dictionary], club_id: String) -> float:
 		if metadata is Dictionary and (metadata as Dictionary).get("distance") is float:
 			total += (metadata as Dictionary)["distance"] as float
 	return total
+
+
+# {
+#   責務: [_check_after_official: 公式戦を一度記録して週を進めた後で、練習試合の疲労の倍率・丸め・怪我・取り消しを確かめます（#168）]
+#   処理: [1: 実際のチーム2つで公式戦を一試合計算して記録し、advance_week で次の週へ進める（公式戦の無い週）; 2: 格上の相手（強さ80・自クラブ50）の候補を作り選ぶ; 3: 怪我・取り消し・週の進行の確認を複製で行う; 4: 同じ試合の記録を負荷の倍率1.15と1.0で反映して比べる; 5: 課題の数の丸めを確かめる]
+#   引数: [teams: 配布版のチームの選択データ（2つ以上）; env: 係数]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_after_official(teams: Array, env: Dictionary) -> void:
+	var club_raw: Dictionary = teams[0] as Dictionary
+	var rival_raw: Dictionary = teams[1] as Dictionary
+	var club_id: String = str(club_raw.get("id", ""))
+	var rival_id: String = str(rival_raw.get("id", ""))
+	var club: Dictionary = TransferPlayerIds.scope_choice(club_id, club_raw)
+	var rival: Dictionary = TransferPlayerIds.scope_choice(rival_id, rival_raw)
+	var league: LeagueSeasonState = LeagueSeasonState.new()
+	league.year = 1
+	league.day = 1
+	league.choices_by_id = {club_id: club, rival_id: rival}
+	var fixture: Dictionary = {"id": "fx_after", "year": 1, "day": 3, "home_id": club_id, "away_id": rival_id, "played": false}
+	league.fixtures = [fixture]
+	var economy: ClubEconomyService = ClubEconomyService.new(env["club_rules"] as ClubEconomyRules)
+	var training: TrainingService = TrainingService.new(CampaignService.new(null), env["recipes"] as TrainingRecipeCatalog)
+	var growth: PlayerGrowthService = PlayerGrowthService.new(env["growth"] as GrowthCurveCatalog)
+	var transfer: TransferService = TransferService.new(env["transfer_rules"] as TransferRules, economy, training, growth)
+	var campaign: CampaignService = CampaignService.new(CampaignCalendar.new(league))
+	var created: Dictionary = campaign.create_campaign(CAMPAIGN_ID, CAMPAIGN_SEED, 1, club_id, LEAGUE_NAME)
+	_expect(created["ok"] as bool, "週の試験の新しいキャンペーンを作れる: " + str(created["error"]))
+	if not (created["ok"] as bool):
+		return
+	var state: CampaignState = created["state"] as CampaignState
+	var registered: Dictionary = transfer.register_team_contracts(state, club)
+	_expect(registered["ok"] as bool, "週の試験で実際のチームを登録できる: " + str(registered["error"]))
+	var rewards: MatchTaskRewardService = MatchTaskRewardService.new(env["tasks"] as TrainingTaskCatalog)
+	var availability: AvailabilityMatchService = AvailabilityMatchService.new(env["fatigue"] as FatigueRules)
+	var cohesion: CohesionMatchService = CohesionMatchService.new(env["cohesion"] as CohesionRules)
+	var matches: CampaignMatchService = CampaignMatchService.new(campaign, rewards, availability, economy, cohesion)
+	var played: Dictionary = LeagueMatchSimulator.play_match(fixture, club, rival, LeagueMatchSimulator.DEFAULT_STEP_LIMIT, 1.0, Callable(), true)
+	LeagueSeasonProgress.apply_headless_results(league, [played])
+	var accepted: Dictionary = matches.record_official_match(state, league, "fx_after", played, 50.0, 50.0)
+	_expect(accepted["ok"] as bool, "週の試験の公式戦を記録できる: " + str(accepted["error"]))
+	var advanced: CampaignAdvanceResult = campaign.advance_week(state)
+	_expect(advanced.ok, "公式戦の後に次の週へ進める: " + advanced.reason)
+	if not advanced.ok or not state.week.official_fixture_id.is_empty():
+		_expect(false, "次の週は公式戦が無く練習試合を選べる")
+		return
+	var rules: PracticeMatchRules = (PracticeMatchRules.load_from_path(PracticeMatchRules.DEFAULT_PATH)["rules"]) as PracticeMatchRules
+	var service: PracticeMatchService = PracticeMatchService.new(rules, rewards, availability, cohesion, campaign)
+	var roster: Array = [{"team_id": club_id, "tier": 2, "strength": 50.0}, {"team_id": rival_id, "tier": 2, "strength": 80.0}]
+	var offers: Array[PracticeMatchOffer] = service.build_offers(state, roster)
+	_expect(offers.size() == 1 and offers[0].opponent_team_id == rival_id, "格上の相手（強さ80）の候補が一件出る")
+	if offers.size() != 1:
+		return
+	var offer: PracticeMatchOffer = offers[0]
+	_expect(is_equal_approx(offer.fatigue_multiplier, 1.15) and is_equal_approx(offer.reward_multiplier, 1.5), "格上（比1.6）の疲労の倍率は1.15、報酬の倍率は1.5（%.2f・%.2f）" % [offer.fatigue_multiplier, offer.reward_multiplier])
+	_expect(service.select_offer(state, offers, offer.offer_id) == OK, "格上の相手の候補を選べる")
+	_check_eligibility(state, service, club, campaign)
+
+	# 同じ試合の記録を、負荷の倍率1.15（本体）と1.0（比較）で反映して比べます。
+	# 公式戦の後に怪我をした選手は練習試合に出せないため、出られる選手だけで依頼を作ります。
+	var fit: Array = []
+	var eligible: Array[String] = service.eligible_player_ids(state, club["starters"] as Array)
+	for record: Variant in club["starters"] as Array:
+		if eligible.has(TransferPlayerIds.player_id_of(record as Dictionary)):
+			fit.append(record)
+	var request: Dictionary = service.build_match_request(state, offer, {"starters": fit})
+	_expect(request["ok"] as bool, "出られる先発だけなら依頼を作れる: " + str(request["error"]))
+	if not (request["ok"] as bool):
+		return
+	var match_result: Dictionary = LeagueMatchSimulator.play_match(request["fixture"] as Dictionary, club, rival, request["step_limit"] as int, 1.0, Callable(), true)
+	var events: Array[Dictionary] = _events(match_result)
+	var scaled: CampaignState = state.copy()
+	var plain: CampaignState = state.copy()
+	plain.week.practice_offer["fatigue_multiplier"] = 1.0
+	var before: Dictionary = _levels(state, club["starters"] as Array)
+	var applied_scaled: Dictionary = service.apply_result(scaled, match_result, events)
+	var applied_plain: Dictionary = service.apply_result(plain, match_result, events)
+	_expect(applied_scaled["ok"] as bool and applied_plain["ok"] as bool, "同じ試合を二通りの倍率で反映できる: %s / %s" % [applied_scaled["error"], applied_plain["error"]])
+	if applied_scaled["ok"] as bool and applied_plain["ok"] as bool:
+		var scaled_levels: Dictionary = _levels(scaled, club["starters"] as Array)
+		var plain_levels: Dictionary = _levels(plain, club["starters"] as Array)
+		var ratios: Array[float] = []
+		for player_id: Variant in before:
+			var gain_plain: float = (plain_levels[player_id] as float) - (before[player_id] as float)
+			var gain_scaled: float = (scaled_levels[player_id] as float) - (before[player_id] as float)
+			if gain_plain > 0.001 and (scaled_levels[player_id] as float) < 100.0:
+				ratios.append(gain_scaled / gain_plain)
+		_expect(not ratios.is_empty(), "疲労が上限に張り付かない選手がいて比を確かめられる")
+		var all_close: bool = true
+		for value: float in ratios:
+			all_close = all_close and absf(value - 1.15) < 0.001
+		_expect(all_close, "格上の相手では疲労と怪我の負荷が1.15倍（%d人で確認）" % ratios.size())
+		_expect((applied_scaled["token_count"] as int) == (applied_plain["token_count"] as int), "疲労の倍率は課題の数に効かない")
+		print("  疲労の倍率の確認: 比1.6の試合で疲労の増え方の比 = %s" % str(ratios.slice(0, 3)))
+	_check_rounding(events, env, rewards, club_id)
+
+
+# {
+#   責務: [_check_eligibility: 怪我の選手の拒否・選手の一覧・取り消し・週の進行による選択の消去を、複製の状態で確かめます（#168）]
+#   処理: [1: 先発の一人に怪我を入れ、依頼が理由つきで拒否されることを見る; 2: 出られる選手の一覧から怪我の選手が外れることを見る; 3: 選択を取り消し、二度目は拒否され、選び直せることを見る; 4: 選んだまま advance_week で進めると選択が消え、報酬と履歴が増えないことを見る]
+#   引数: [state: 選んだ後のキャンペーンの状態（書き換えない）; service: 練習試合の窓口; club: 自クラブの選択データ; campaign: 週を進める窓口]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_eligibility(state: CampaignState, service: PracticeMatchService, club: Dictionary, campaign: CampaignService) -> void:
+	var copy: CampaignState = state.copy()
+	var starters: Array = club["starters"] as Array
+	var player_id: String = TransferPlayerIds.player_id_of(starters[0] as Dictionary)
+	var entry: Dictionary = copy.player_campaign_states[player_id] as Dictionary
+	var parsed: Dictionary = PlayerAvailabilityState.read(entry)
+	var injured: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
+	injured.injury_id = "strain"
+	injured.injury_weeks_remaining = 1
+	injured.write(entry)
+	var offer: PracticeMatchOffer = PracticeMatchOffer.from_dictionary(copy.week.practice_offer)["offer"] as PracticeMatchOffer
+	var blocked: Dictionary = service.build_match_request(copy, offer, {"starters": starters})
+	_expect(not (blocked["ok"] as bool) and str(blocked["error"]).find(player_id) >= 0, "怪我の選手を先発に入れた依頼は理由つきで拒否される: " + str(blocked["error"]))
+	_expect(not service.eligible_player_ids(copy, starters).has(player_id), "出られる選手の一覧から怪我の選手が外れる")
+	_expect(service.cancel_offer(copy) == OK and copy.week.practice_fixture_id.is_empty(), "試合の前に選んだ練習試合を取り消せる")
+	_expect(service.cancel_offer(copy) == ERR_DOES_NOT_EXIST, "取り消した後の二度目の取り消しは拒否される")
+	var again: Array[PracticeMatchOffer] = [offer]
+	_expect(service.select_offer(copy, again, offer.offer_id) == OK, "取り消した後に選び直せる")
+	var tokens_before: int = copy.training_tokens.size()
+	var history_before: int = copy.practice_history.size()
+	var advanced: CampaignAdvanceResult = campaign.advance_week(copy)
+	_expect(advanced.ok and copy.week.practice_fixture_id.is_empty(), "選んだまま週を進めると選択は消える")
+	_expect(copy.training_tokens.size() == tokens_before and copy.practice_history.size() == history_before, "選んだまま進めた週は報酬も履歴も増えない")
+
+
+# {
+#   責務: [_check_rounding: 練習試合の課題の数の平均が、倍率どおりになることを確かめます（端数の抽選の確認）]
+#   処理: [1: 倍率ごとに試合IDを変えて400回の反映を作り、課題の数の平均を出す; 2: 基準の数と練習試合の係数と倍率の積との差を見る]
+#   引数: [events: 実際の試合の出来事; env: 係数; rewards: 課題の報酬の窓口; club_id: 自クラブのID]
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_rounding(events: Array[Dictionary], env: Dictionary, rewards: MatchTaskRewardService, club_id: String) -> void:
+	for multiplier: float in [1.0, 0.8, 0.6, 0.5]:
+		var total: int = 0
+		for index: int in 400:
+			var context: RewardContext = RewardContext.new(false, 50.0, 50.0, CAMPAIGN_SEED, 1, 1)
+			context.reward_multiplier = multiplier
+			var tokens: Array[TrainingTaskToken] = rewards.build_rewards({"match_id": "round-%d" % index, "own_team_id": club_id}, events, context)
+			total += tokens.size()
+		var average: float = float(total) / 400.0
+		var expected: float = float(MatchTaskRewardService.BASE_COUNT) * MatchTaskRewardService.PRACTICE_FACTOR * multiplier
+		_expect(absf(average - expected) < 0.12, "倍率%.1fの練習試合の課題の数の平均が倍率どおり（平均%.3f・期待%.3f）" % [multiplier, average, expected])
+		print("  丸めの確認: 倍率%.1f 平均%.3f 期待%.3f" % [multiplier, average, expected])
+
+
+# {
+#   責務: [_levels: 先発の選手の疲労を、選手IDから疲労の辞書にします]
+#   処理: [1: 先発を順に読む; 2: 選手の状態を読み、疲労を辞書へ入れる]
+#   引数: [state: キャンペーンの状態（読むだけ）; starters: 先発の選手の記録の配列]
+#   戻り値: [Dictionary: 選手IDから疲労への辞書]
+# }
+func _levels(state: CampaignState, starters: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for record: Variant in starters:
+		var player_id: String = TransferPlayerIds.player_id_of(record as Dictionary)
+		var parsed: Dictionary = PlayerAvailabilityState.read(state.player_campaign_states[player_id])
+		result[player_id] = (parsed["state"] as PlayerAvailabilityState).fatigue
+	return result
 
 
 # {

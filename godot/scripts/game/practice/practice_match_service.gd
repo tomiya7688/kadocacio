@@ -13,19 +13,22 @@ var _rules: PracticeMatchRules = null
 var _rewards: MatchTaskRewardService = null
 var _availability: AvailabilityMatchService = null
 var _cohesion: CohesionMatchService = null
+# 今週の練習試合の完了の印を、公式戦と同じ窓口（CampaignService）で立てます。
+var _campaign: CampaignService = null
 
 
 # {
-#   責務: [_init: 係数と、公式戦と同じ反映の部品を受け取って保持します]
-#   処理: [1: 係数・課題報酬・稼働・連携を保持する]
-#   引数: [rules: 練習試合の係数; rewards: 課題報酬サービス; availability: 稼働の反映サービス; cohesion: 連携の反映サービス]
-#   戻り値: [void: 窓口を作ります]
+#   責務: [_init: 練習試合の係数・課題の報酬・稼働・連携・キャンペーンの窓口を受け取り、練習試合の窓口を作ります]
+#   処理: [1: 係数・報酬・稼働・連携・キャンペーンの窓口を保持する]
+#   引数: [rules: 練習試合の係数; rewards: 課題の報酬; availability: 稼働の反映; cohesion: 連携の反映; campaign: キャンペーンの窓口（今週の練習試合の完了の印に使う）]
+#   戻り値: [void: 何も返しません]
 # }
-func _init(rules: PracticeMatchRules, rewards: MatchTaskRewardService, availability: AvailabilityMatchService, cohesion: CohesionMatchService) -> void:
+func _init(rules: PracticeMatchRules, rewards: MatchTaskRewardService, availability: AvailabilityMatchService, cohesion: CohesionMatchService, campaign: CampaignService) -> void:
 	_rules = rules
 	_rewards = rewards
 	_availability = availability
 	_cohesion = cohesion
+	_campaign = campaign
 
 
 # {
@@ -92,15 +95,18 @@ func select_offer(state: CampaignState, offers: Array[PracticeMatchOffer], offer
 
 
 # {
-#   責務: [build_match_request: 選んだ練習試合の試合の依頼（試合の辞書・刻み上限・記録の有無）を作ります]
-#   処理: [1: 選んだ候補と候補の一致を確かめる; 2: 自クラブをホーム、相手をアウェイにした試合の辞書を作る; 3: 試合時間を公式戦の分数に対する割合で刻み上限へ換算する; 4: 構造化された記録を有効にした依頼を返す]
-#   引数: [state: キャンペーンの状態; offer: 選んだ候補]
-#   戻り値: [Dictionary: ok・error・fixture（試合の辞書）・step_limit（刻み上限）・record_actions（常に真）・duration_minutes]
-#   副作用: [状態は変えません]
+#   責務: [build_match_request: 選んだ練習試合の依頼（試合の辞書・刻み上限・記録の有無・試合時間）を作ります]
+#   処理: [1: 今週選んだ候補と一致するか確かめる; 2: 先発と控えに怪我の選手がいれば理由つきで拒否する（出場停止は大会ごとのため拒否しない）; 3: 試合時間に比例した刻み上限を作る（公式戦の上限に対する割合）; 4: 依頼の辞書を返す]
+#   引数: [state: キャンペーンの状態（読むだけ）; offer: 選んだ候補; lineup: 自クラブの出場の選手（starters・bench の選手の記録の配列を持つ辞書）]
+#   戻り値: [Dictionary: ok・error・fixture・step_limit・record_actions・duration_minutes]
+#   エラー: [ok=false: 候補が今週のものと一致しない、または怪我の選手が先発か控えに入っている（errorに理由と選手IDを入れる）]
 # }
-func build_match_request(state: CampaignState, offer: PracticeMatchOffer) -> Dictionary:
+func build_match_request(state: CampaignState, offer: PracticeMatchOffer, lineup: Dictionary) -> Dictionary:
 	if offer == null or state.week.practice_fixture_id != offer.offer_id:
 		return _request_failure("選んだ練習試合と候補が一致しません")
+	var injured: Array[String] = _injured_ids(state, _lineup_records(lineup))
+	if not injured.is_empty():
+		return _request_failure("怪我の選手は練習試合に出せません: " + ", ".join(injured))
 	var full: float = PracticeMatchRules.real_of(_rules.full_match_minutes())
 	var steps: int = maxi(1, roundi(PracticeMatchRules.real_of(LeagueMatchSimulator.DEFAULT_STEP_LIMIT) * PracticeMatchRules.real_of(offer.duration_minutes) / full))
 	return {
@@ -138,18 +144,21 @@ func apply_result(state: CampaignState, result: Dictionary, events: Array[Dictio
 	# 途中で失敗しても元の状態を変えないよう、作業用の複製で全ての処理を行います。
 	var work: CampaignState = state.copy()
 	var cleaned: Array[Dictionary] = _without_cards(events)
-	var context: RewardContext = RewardContext.new(false, offer.own_strength, offer.opponent_strength, work.seed, work.season, work.week_index)
+	# 強さの比は練習試合では1.0として渡し、効きは報酬の倍率（Issueの0.75〜1.5）だけにします。
+	var context: RewardContext = RewardContext.new(false, offer.own_strength, offer.own_strength, work.seed, work.season, work.week_index)
 	context.reward_multiplier = offer.reward_multiplier
 	var tokens: Array[TrainingTaskToken] = _rewards.build_rewards({"match_id": offer.offer_id, "own_team_id": work.club_id}, cleaned, context)
 	_rewards.apply_rewards(work, tokens)
-	var applied: Error = _availability.apply_match(work, "", _scaled_for_fatigue(cleaned, work.club_id, offer.fatigue_multiplier), -1)
+	var applied: Error = _availability.apply_match(work, "", cleaned, -1, offer.fatigue_multiplier)
 	if applied != OK:
 		return _failure("選手の試合後の状態を記録できません: " + error_string(applied))
 	var cohesion_applied: Error = _cohesion.apply_match(work, cleaned)
 	if cohesion_applied != OK:
 		return _failure("クラブの連携を記録できません: " + error_string(cohesion_applied))
 	work.practice_history = PracticeMatchHistory.with_new_entry(work.practice_history, work.season, work.week_index, offer.opponent_team_id, offer.offer_id, _rules.window_weeks())
-	work.week.match_completed = true
+	var marked: Error = _campaign.mark_practice_completed(work, offer.offer_id)
+	if marked != OK:
+		return _failure("週の試合完了を記録できません: " + error_string(marked))
 	work.rewarded_match_ids.append(offer.offer_id)
 	state.assign_from(work)
 	return {"ok": true, "error": "", "token_count": tokens.size()}
@@ -189,6 +198,83 @@ func _own_entry(club_id: String, teams: Array) -> Dictionary:
 
 
 # {
+#   責務: [eligible_player_ids: 画面が使う、練習試合に出られる選手の一覧（怪我の選手を除く）を返します]
+#   処理: [1: 記録の選手を順に読む; 2: 怪我の選手（injury_id が空でない）を除く; 3: 順序を保ち重複を除いて返す]
+#   引数: [state: キャンペーンの状態（読むだけ）; records: 選手の記録の配列（raw を持つ辞書）]
+#   戻り値: [Array[String]: 出られる選手のIDの一覧]
+#   補足: [出場停止は大会ごとのものなので、練習試合では除きません。怪我の判定は build_match_request と同じです]
+# }
+func eligible_player_ids(state: CampaignState, records: Array) -> Array[String]:
+	var injured: Array[String] = _injured_ids(state, records)
+	var result: Array[String] = []
+	for record: Variant in records:
+		if not record is Dictionary:
+			continue
+		var player_id: String = TransferPlayerIds.player_id_of(record as Dictionary)
+		if not injured.has(player_id) and not result.has(player_id):
+			result.append(player_id)
+	return result
+
+
+# {
+#   責務: [cancel_offer: 試合をする前に、今週選んだ練習試合を取り消します（報酬も履歴も変わりません）]
+#   処理: [1: 今週に公式戦があれば拒否する; 2: 今週の試合が済んでいれば拒否する; 3: 選んだ練習試合が無ければ拒否する; 4: 選んだ練習試合のIDと候補の辞書を空にする]
+#   引数: [state: キャンペーンの状態（書き換える）]
+#   戻り値: [Error: 取り消せたらOK。拒否の理由はエラーの種類で返す]
+#   副作用: [成功時だけ、今週の練習試合の選択を消します]
+#   エラー: [ERR_UNAVAILABLE: 今週に公式戦がある; ERR_ALREADY_IN_USE: 今週の試合が既に済んでいる; ERR_DOES_NOT_EXIST: 選んだ練習試合が無い]
+# }
+func cancel_offer(state: CampaignState) -> Error:
+	if not state.week.official_fixture_id.is_empty():
+		return ERR_UNAVAILABLE
+	if state.week.match_completed:
+		return ERR_ALREADY_IN_USE
+	if state.week.practice_fixture_id.is_empty():
+		return ERR_DOES_NOT_EXIST
+	state.week.practice_fixture_id = ""
+	state.week.practice_offer = {}
+	return OK
+
+
+# {
+#   責務: [_lineup_records: 出場の一覧（starters と bench）を一つの選手の記録の配列にします]
+#   処理: [1: starters と bench の値を順に読む; 2: 配列の値だけを連結する]
+#   引数: [lineup: 出場の一覧の辞書]
+#   戻り値: [Array: 選手の記録の配列（無ければ空）]
+# }
+static func _lineup_records(lineup: Dictionary) -> Array:
+	var records: Array = []
+	for key: String in ["starters", "bench"]:
+		var value: Variant = lineup.get(key, [])
+		if value is Array:
+			records.append_array(value as Array)
+	return records
+
+
+# {
+#   責務: [_injured_ids: 選手の記録のうち、怪我の選手のIDを順序を保って返します]
+#   処理: [1: 記録を順に読む; 2: 選手の状態を読み、怪我の種類が空でなければ一覧へ入れる（重複は入れない）]
+#   引数: [state: キャンペーンの状態（読むだけ）; records: 選手の記録の配列]
+#   戻り値: [Array[String]: 怪我の選手のIDの一覧]
+# }
+static func _injured_ids(state: CampaignState, records: Array) -> Array[String]:
+	var result: Array[String] = []
+	for record: Variant in records:
+		if not record is Dictionary:
+			continue
+		var player_id: String = TransferPlayerIds.player_id_of(record as Dictionary)
+		var entry: Variant = state.player_campaign_states.get(player_id)
+		if entry == null:
+			continue
+		var parsed: Dictionary = PlayerAvailabilityState.read(entry)
+		if not (parsed.get("ok", false) as bool):
+			continue
+		if not (parsed["state"] as PlayerAvailabilityState).injury_id.is_empty() and not result.has(player_id):
+			result.append(player_id)
+	return result
+
+
+# {
 #   責務: [_without_cards: 出来事から警告の元になるカードを除いた複製を作ります（練習試合では警告と出場停止を変えないため）]
 #   処理: [1: 辞書の要素だけを複製する; 2: カードの出来事（AvailabilityMatchService.CARD_EVENT）を除く]
 #   引数: [events: 試合の出来事の辞書の配列]
@@ -200,24 +286,6 @@ static func _without_cards(events: Array[Dictionary]) -> Array[Dictionary]:
 		if str(event.get("event_type", "")) == AvailabilityMatchService.CARD_EVENT:
 			continue
 		result.append(event.duplicate(true))
-	return result
-
-
-# {
-#   責務: [_scaled_for_fatigue: 自クラブの体力の記録の走行距離に疲労の倍率を掛けた複製を作ります]
-#   処理: [1: 出来事を複製する; 2: 自クラブの体力の出来事で走行距離がある時だけ、距離に倍率を掛ける]
-#   引数: [events: カードを除いた出来事; club_id: 自クラブのID; multiplier: 疲労の倍率（1以上の実数）]
-#   戻り値: [Array[Dictionary]: 倍率を掛けた複製（元の出来事は変えない）]
-# }
-static func _scaled_for_fatigue(events: Array[Dictionary], club_id: String, multiplier: float) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for event: Dictionary in events:
-		var copy: Dictionary = event.duplicate(true)
-		if str(copy.get("team_id", "")) == club_id and str(copy.get("event_type", "")) == AvailabilityMatchService.STAMINA_EVENT and copy.get("metadata") is Dictionary:
-			var metadata: Dictionary = copy["metadata"] as Dictionary
-			if metadata.get("distance") is float or metadata.get("distance") is int:
-				metadata["distance"] = PracticeMatchRules.real_of(metadata["distance"]) * multiplier
-		result.append(copy)
 	return result
 
 

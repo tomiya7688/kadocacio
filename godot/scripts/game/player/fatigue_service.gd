@@ -45,14 +45,16 @@ func match_gain_by_minutes(minutes: float, stamina_ratio: float) -> float:
 
 # {
 #   責務: [apply_match_load: 出場の分の疲労を稼働の状態へ加え、出場量を記録します]
-#   処理: [1: 出場で増える疲労を計算する; 2: 0〜100に収めて加える; 3: 直近の出場の走行距離を入れる]
-#   引数: [state: 稼働の状態（書き換える）; distance: 走行距離; stamina_ratio: 試合終了時の体力の比; minutes: 出場の分数（取れない時は負の値。既定-1）]
+#   処理: [1: 出場で増える疲労を計算し、負荷の倍率を掛ける; 2: 0〜100に収めて加える; 3: 直近の出場の走行距離を入れる]
+#   引数: [state: 稼働の状態（書き換える）; distance: 走行距離; stamina_ratio: 試合終了時の体力の比; minutes: 出場の分数（取れない時は負の値。既定-1）; load_multiplier: 負荷の倍率（既定1.0。練習試合の強さの比に応じた係数。0以上）]
 #   戻り値: [void: 稼働の状態を書き換えます]
 #   補足: [分数が無い時は直近の出場の分数を0にします（分数が取れない古い記録）]
 # }
-func apply_match_load(state: PlayerAvailabilityState, distance: float, stamina_ratio: float, minutes: float = -1.0) -> void:
+func apply_match_load(state: PlayerAvailabilityState, distance: float, stamina_ratio: float, minutes: float = -1.0, load_multiplier: float = 1.0) -> void:
 	# 分数が取れた時は分数で出場量を測り、取れない時は従来どおり走行距離で測ります。
 	var gain: float = match_gain(distance, stamina_ratio) if minutes < 0.0 else match_gain_by_minutes(minutes, stamina_ratio)
+	# 負荷の倍率は疲労の増える量にだけ一回掛けます（出場の分数や記録は変えません）。
+	gain *= maxf(0.0, load_multiplier)
 	state.fatigue = PlayerAvailabilityState.clamp_fatigue(state.fatigue + gain)
 	state.last_match_distance = distance
 	state.last_match_minutes = maxf(0.0, minutes)

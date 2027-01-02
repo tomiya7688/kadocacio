@@ -67,6 +67,26 @@ func can_play_match(state: CampaignState) -> bool:
 
 
 # {
+#   責務: [mark_practice_completed: 今週の練習試合を完了として記録します（公式戦の印と同じ規則の練習試合版。#168）]
+#   処理: [1: 今週に公式戦があれば拒否する; 2: 今週が既に試合済みなら拒否する; 3: 選んだ練習試合のIDと一致するか確かめる; 4: 完了を記録する]
+#   引数: [state: キャンペーンの状態（作業用の複製を渡す）; fixture_id: 完了した練習試合のID]
+#   戻り値: [Error: 記録できたらOK。拒否の理由はエラーの種類で返す]
+#   副作用: [成功時だけ、今週の試合完了の印を立てます]
+#   エラー: [ERR_UNAVAILABLE: 今週に公式戦がある; ERR_ALREADY_IN_USE: 今週の試合が既に済んでいる; ERR_INVALID_PARAMETER: IDが今週選んだ練習試合と一致しない]
+# }
+func mark_practice_completed(state: CampaignState, fixture_id: String) -> Error:
+	var week: WeekState = state.week
+	if not week.official_fixture_id.is_empty():
+		return ERR_UNAVAILABLE
+	if week.match_completed:
+		return ERR_ALREADY_IN_USE
+	if week.practice_fixture_id.is_empty() or week.practice_fixture_id != fixture_id:
+		return ERR_INVALID_PARAMETER
+	week.match_completed = true
+	return OK
+
+
+# {
 #   責務: [mark_match_completed: 今週の公式戦を完了として記録します]
 #   処理: [1: 今週が既に試合済みか練習試合済みなら拒否する; 2: IDが今週の公式戦と一致するか確かめる; 3: 完了を記録する]
 #   引数: [state: キャンペーンの状態; fixture_id: 完了した試合のID]

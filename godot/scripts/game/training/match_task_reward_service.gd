@@ -29,7 +29,7 @@ func _init(catalog: TrainingTaskCatalog) -> void:
 
 # {
 #   責務: [build_rewards: 試合の結果とイベントから、自クラブの課題tokenを決定論的に作ります]
-#   処理: [1: match_idかown_team_idが空なら空を返す; 2: 自クラブの選手が関わったイベントだけを入力の順に抜き出す; 3: イベントから候補を集計し、一致したイベントが無ければ空を返す; 4: 相手の強さの比を0.75〜1.75に収める; 5: 基準の数に比と公式戦か練習試合かの係数と報酬の倍率（公式戦は1.0。#168）を掛け、1〜6に収めてから一致したイベント数で上限を抑える; 6: 候補の重みに、レア度の段階だけ強さの比を掛ける（重みが0以下か有限でない候補は除き、残りが無ければ空を返す）; 7: 試合と週に対応する乱数の流れで、重みに応じて候補を選ぶ; 8: 選んだ候補からtokenを作る]
+#   処理: [1: match_idかown_team_idが空なら空を返す; 2: 自クラブの選手が関わったイベントだけを入力の順に抜き出す; 3: イベントから候補を集計し、一致したイベントが無ければ空を返す; 4: 相手の強さの比を0.75〜1.75に収める; 5: 基準の数に比と公式戦か練習試合かの係数と報酬の倍率（公式戦は1.0。#168）を掛けた数を作る（公式戦は1〜6に収める。練習試合は端数を試合IDの抽選で丸め、下限を置かない）。どちらも一致したイベント数で上限を抑える; 6: 候補の重みに、レア度の段階だけ強さの比を掛ける（重みが0以下か有限でない候補は除き、残りが無ければ空を返す）; 7: 試合と週に対応する乱数の流れで、重みに応じて候補を選ぶ; 8: 選んだ候補からtokenを作る]
 #   引数: [result: 試合の辞書（match_id・own_team_id）; events: 試合のイベントの辞書の配列（発生順。team_id・player_id・event_type・metadataを持つ）; context: 報酬の条件]
 #   戻り値: [Array[TrainingTaskToken]: 取得したtokenの一覧（取得が無ければ空）]
 #   補足: [相手だけのイベントや選手の無いイベントからは、自クラブのtokenを作りません。表示用の文章は読みません]
@@ -48,8 +48,7 @@ func build_rewards(result: Dictionary, events: Array[Dictionary], context: Rewar
 	var ratio: float = _strength_ratio(context)
 	var type_factor: float = 1.0 if context.is_official else PRACTICE_FACTOR
 	# 強い相手ほど、練習試合ほど取得数が変わります。一致したイベントより多くは取れません。
-	var count: int = clampi(roundi(float(BASE_COUNT) * ratio * type_factor * context.reward_multiplier), MIN_COUNT, MAX_COUNT)
-	count = mini(count, matched)
+	var count: int = _count_for(context, match_id, matched, ratio, type_factor)
 	var usable: Array[TrainingRewardCandidate] = []
 	var weights: Array[float] = []
 	var total: float = 0.0
@@ -110,6 +109,24 @@ func _own_events(events: Array[Dictionary], own_team_id: String) -> Array[Dictio
 #   引数: [context: 報酬の条件]
 #   戻り値: [float: 強さの比（0.75〜1.75）]
 # }
+# {
+#   責務: [_count_for: 取得する課題の数を決めます。公式戦は従来どおり四捨五入して下限と上限に収め、練習試合は端数を試合IDから決まる抽選で切り上げ・切り捨てします（平均が倍率どおりになるように、下限は置きません）]
+#   処理: [1: 基準の数に比・係数・報酬の倍率を掛けた実数を作る; 2: 公式戦なら四捨五入して下限と上限に収める; 3: 練習試合なら整数部分を取り、端数の分だけ抽選で一つ増やす（種・季・週・試合IDから決まる乱数）; 4: 上限に収め、一致したイベント数より多くしない]
+#   引数: [context: 報酬の条件; match_id: 試合ID（抽選の名前に使う）; matched: 一致したイベントの数; ratio: 強さの比（0.75〜1.75）; type_factor: 公式戦と練習試合の係数]
+#   戻り値: [int: 取得する課題の数（0以上、上限以下）]
+#   補足: [練習試合の抽選は課題の種類の抽選とは別の乱数の流れを使うため、種類の選び方は変わりません]
+# }
+func _count_for(context: RewardContext, match_id: String, matched: int, ratio: float, type_factor: float) -> int:
+	var raw: float = maxf(0.0, float(BASE_COUNT) * ratio * type_factor * context.reward_multiplier)
+	if context.is_official:
+		return mini(clampi(roundi(raw), MIN_COUNT, MAX_COUNT), matched)
+	var whole: int = floori(raw)
+	var rng: RandomNumberGenerator = CampaignRandomStream.create(context.campaign_seed, context.season, context.week_index, StringName(SUBSYSTEM_PREFIX + "count:" + match_id))
+	if rng.randf() < raw - float(whole):
+		whole += 1
+	return mini(clampi(whole, 0, MAX_COUNT), matched)
+
+
 func _strength_ratio(context: RewardContext) -> float:
 	if context.own_team_strength <= 0.0:
 		return 1.0
