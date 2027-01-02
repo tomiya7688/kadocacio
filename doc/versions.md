@@ -22,6 +22,168 @@ ver num.num.num
 
 ---
 
+ver 0.7.154
+
+選手の伸びしろ・成長・衰えと、疲労・怪我・出場停止の仕組みを追加しました（画面はまだありません）
+
+追加したファイル
+
+- godot/data/game/fatigue_rules.json
+
+  疲労・怪我・カードの係数
+
+- godot/data/game/growth_curves.json
+
+  成長の型と衰えの係数
+
+- godot/scripts/game/competition/suspension_service.gd
+
+  カードの集計と、大会ごとの出場停止
+
+- godot/scripts/game/player/availability_match_service.gd
+
+  消化した試合の疲労・怪我・カードを選手へ反映する
+
+- godot/scripts/game/player/availability_service.gd
+
+  出場と特訓ができるかの判定、疲労を反映したチームデータの作成
+
+- godot/scripts/game/player/availability_week_phase.gd
+
+  週の進行で怪我と出場停止を減らす
+
+- godot/scripts/game/player/fatigue_rules.gd
+
+  疲労の係数の読込と検証
+
+- godot/scripts/game/player/fatigue_service.gd
+
+  疲労の加算・回復と能力の下げ幅
+
+- godot/scripts/game/player/fatigue_training_hooks.gd
+
+  特訓に疲労と怪我を効かせる
+
+- godot/scripts/game/player/fatigue_week_phase.gd
+
+  週の進行で疲労を回復する
+
+- godot/scripts/game/player/growth_context.gd
+
+  週の成長の条件
+
+- godot/scripts/game/player/growth_curve.gd
+
+  年齢ごとの成長の倍率1本
+
+- godot/scripts/game/player/growth_curve_catalog.gd
+
+  成長の型の読込と検証
+
+- godot/scripts/game/player/growth_result.gd
+
+  週の成長の結果
+
+- godot/scripts/game/player/injury_service.gd
+
+  怪我の抽選
+
+- godot/scripts/game/player/player_availability_state.gd
+
+  選手の疲労・怪我・停止の状態
+
+- godot/scripts/game/player/player_career_state.gd
+
+  選手の年齢・伸びしろ・成長の型
+
+- godot/scripts/game/player/player_growth_service.gd
+
+  伸びしろの生成、特訓の倍率、週の成長と衰え
+
+- godot/scripts/game/player/player_growth_training_hooks.gd
+
+  特訓に伸びしろの倍率を効かせる
+
+- godot/scripts/game/player/player_growth_week_phase.gd
+
+  週の進行で自主練と衰えを効かせる
+
+- godot/tests/game/test_player_availability.gd
+
+  疲労・怪我・出場停止の検査
+
+- godot/tests/game/test_player_growth.gd
+
+  成長と衰えの検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  成長と、疲労・怪我・出場停止の節を追加
+
+- doc/Godot配布.md
+
+  版を 0.7.154 へ更新
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+- godot/export_presets.cfg
+
+  版を 0.7.154 へ更新
+
+- godot/scripts/game/campaign/campaign_calendar.gd
+
+  1シーズンの週数を返す関数を追加
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  今週消化した大会を保存・復元
+
+- godot/scripts/game/campaign/week_state.gd
+
+  今週消化した大会を保持
+
+- godot/scripts/game/training/campaign_match_service.gd
+
+  試合の疲労・怪我・カードの反映を呼ぶ
+
+- godot/scripts/game/training/training_hooks.gd
+
+  特訓の可否と、特訓の後の差し込み口を追加
+
+- godot/scripts/game/training/training_preview.gd
+
+  上限で切った後の増減を予告に出す
+
+- godot/scripts/game/training/training_recipe_catalog.gd
+
+  型の変化の確率の合計を検査
+
+- godot/scripts/game/training/training_service.gd
+
+  不正な能力値の拒否、一括の登録、型の抽選を表示の確率どおりに修正
+
+- godot/scripts/match/foul_system.gd
+
+  カードを出来事として記録
+
+- godot/tests/game/test_training_service.gd
+
+  特訓の直しの検査を追加
+
+- scripts/tools/godot_runner.py
+
+  新しい検査2つを登録
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+---
+
 ver 0.7.153
 
 試合中の出来事を構造化して記録し、消化した公式戦から育成の課題を受け取り、1〜3個を組み合わせて選手を特訓できるようにしました（画面はまだありません）。試合計算も結果を変えずに少し短くしました
