@@ -253,6 +253,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_league_auto_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_week_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_factory_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_campaign_renewal_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_new_campaign_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_task_reward_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_action_checks", return_value=0))
@@ -516,6 +517,13 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/game/test_campaign_factory.gd", command)
         self.assertEqual(("KADOCALCIO_CAMPAIGN_FACTORY_TESTS:",), markers)
+
+    def test_campaign_renewal_checks_run_the_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_campaign_renewal_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_campaign_renewal.gd", command)
+        self.assertEqual(("KADOCALCIO_CAMPAIGN_RENEWAL_TESTS:",), markers)
 
     def test_new_campaign_screen_checks_run_the_script(self):
         with patch.object(runner, "run_checked", return_value=0) as checked:

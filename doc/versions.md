@@ -96,6 +96,10 @@ ver 0.7.157
 
   クラブの作成と選手の生成の検査
 
+- godot/tests/game/test_campaign_renewal.gd
+
+  新しいクラブの3季の更改の比較・予算0の増額の拒否・次の季の短い試合の検査（作成の検査から分けた。1ファイル60秒以内）
+
 - godot/tests/new_campaign_screen_tests.gd
 
   作成画面の検査
