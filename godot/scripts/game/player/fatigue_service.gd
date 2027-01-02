@@ -72,13 +72,15 @@ func apply_training_load(state: PlayerAvailabilityState, delta: float) -> void:
 
 # {
 #   責務: [apply_week_recovery: 週の回復を稼働の状態へ一回だけ行います]
-#   処理: [1: 基本の回復を計算する; 2: 休養の選手は休養の上乗せを足す; 3: 0〜100に収めて引く]
+#   処理: [1: 一定の回復（weekly_recovery）を計算する; 2: 今の疲労に比例する回復（weekly_recovery_ratio × 今の疲労）を足す; 3: 休養の選手は休養の上乗せを足す; 4: 0〜100に収めて引く]
 #   引数: [state: 稼働の状態（書き換える）; rested: 今週休養を選んだか]
 #   戻り値: [void: 稼働の状態を書き換えます]
+#   補足: [比例の回復は、疲労が高いほど多く戻るため、上限か0のどちらかに張り付くのを防ぎます。weekly_recovery_ratio が無い古い係数は 0 として読まれます（FatigueRules）]
 # }
 func apply_week_recovery(state: PlayerAvailabilityState, rested: bool) -> void:
-	var amount: float = _rules.number("weekly_recovery") + (_rules.number("rest_bonus") if rested else 0.0)
-	state.fatigue = PlayerAvailabilityState.clamp_fatigue(state.fatigue - amount)
+	var current: float = state.fatigue
+	var amount: float = _rules.number("weekly_recovery") + _rules.number("weekly_recovery_ratio") * current + (_rules.number("rest_bonus") if rested else 0.0)
+	state.fatigue = PlayerAvailabilityState.clamp_fatigue(current - amount)
 
 
 # {
