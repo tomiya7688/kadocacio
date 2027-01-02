@@ -1079,6 +1079,8 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 ### 試験
 
 - `tests/game/test_campaign_factory.gd`（`KADOCALCIO_CAMPAIGN_FACTORY_TESTS:`）: 入力の検査、既定の作成（18人・GK2・先発11・能力0〜5500・キャリアの有無）、同じ種で同じ文書・種で変わる、既存の非上書き、原子的な失敗（一時フォルダも残らない）、配布版の不変、作成→最初の週→公式戦（18000ステップ）→反映→保存→読み直しの通し、24種の数値、潜在能力の一貫性、能力の全項目、全角の空白の拒否、一覧が一時フォルダを数えないこと、古い一時フォルダの掃除、CLI（成功・引数の不足・色の誤り）、階層のクラブ数の検査と同梱の配布元、3季の更改の実測（12種×全件/無更改）。
+- `tests/game/test_campaign_renewal.gd`（`KADOCALCIO_CAMPAIGN_RENEWAL_TESTS:`、約45秒）: 3季の更改の比較（全件・優先順・無更改。上限0.10と0.00）、予算0での増額の拒否、GKの補い（先発11人・GK1人以上）、次の季の最初の公式戦（方針ごとに種0の1件＋予算0で1件）。
+- 試験の分け方: 作成の検査は `test_campaign_factory.gd`（約31秒）、更改の比較は `test_campaign_renewal.gd` へ分けた（1ファイル60秒以内）。短い試合は1件約6秒と重いため、種ごとではなく方針ごとに1件へ絞った（36件から4件）。上限0.10の比較は優先順の結果を使い回し、同じ確認を二度回さない。同梱のチームは作成のたびに読まず、プロセス内で一度だけ読む（作成1回は約470msから約155msへ）。
 - `tests/new_campaign_screen_tests.gd`（`KADOCALCIO_NEW_CAMPAIGN_SCREEN_TESTS:`）: 初期の表示（初期フォーカス・スクロールなし）、空欄・長さ・制御文字・色の誤りの文言、全角の空白だけの名前の拒否、確認の段階（選手の一覧・種・作成ボタン）、作り直しで種が変わる、二重押しの防止と作成の種の保持（保存した種と確認の種が一致）、Enterの確認、Escの段階の戻り、1280x720の撮影（`KADOCALCIO_NEW_CAMPAIGN_SHOT_INPUT` と `KADOCALCIO_NEW_CAMPAIGN_SHOT_CONFIRM` で保存先を指定した時）。
 
 ### Issueからの置き換え

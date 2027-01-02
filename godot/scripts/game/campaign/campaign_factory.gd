@@ -1,6 +1,6 @@
 # {
 #   責務: [CampaignFactory: 新規クラブの入力から、選手・チーム・最初の季のリーグ・キャンペーンの状態を作り、フォルダ一式を一度に保存します（画面とheadlessの両方が使う唯一の作成口）]
-#   フィールド: [_saves_dir: キャンペーンの保存先（絶対パス）; _pool: 配布チームの選択データ（空なら配布版を読む）; SEASON: 最初の季; COMPETITION_STATE_ID: 参照するリーグ状態の名前; ID_MATERIAL: キャンペーンIDの材料の接頭辞; MAX_ID_TRIES: 同じIDを避ける試行の上限]
+#   フィールド: [_saves_dir: キャンペーンの保存先（絶対パス）; _pool: 配布チームの選択データ（空なら配布版を読む）; _bundled_cache: 同梱チームの読込済みの選択データ（静的・一度だけ読む）; SEASON: 最初の季; COMPETITION_STATE_ID: 参照するリーグ状態の名前; ID_MATERIAL: キャンペーンIDの材料の接頭辞; MAX_ID_TRIES: 同じIDを避ける試行の上限]
 #   補足: [作成は all-or-nothing です。検査・生成・登録のどこかで失敗したら、保存先には何も残しません。既存のキャンペーンのIDは使わず、別のIDを作ります]
 # }
 class_name CampaignFactory
@@ -18,6 +18,8 @@ const DOCUMENT_VERSION: int = 1
 
 var _saves_dir: String = ""
 var _pool: Array = []
+# 同梱のチームの選択データを一度だけ読んだもの（プロセス内で使い回す。中身は読むだけで書き換えない）
+static var _bundled_cache: Array = []
 
 
 # {
@@ -366,9 +368,12 @@ static func _bundled_roots() -> PackedStringArray:
 func _pool_choices() -> Dictionary:
 	var source: Array = _pool
 	if source.is_empty():
-		var catalog: TeamCatalog = TeamJsonRepository.new().discover(_bundled_roots())
-		for team: TeamDefinition in catalog.teams:
-			source.append(team.to_choice())
+		# 同梱のチームは配布の中で変わらないため、最初の一度だけ読んで以後は複製を使います（作成の待ち時間を減らすため）。
+		if _bundled_cache.is_empty():
+			var catalog: TeamCatalog = TeamJsonRepository.new().discover(_bundled_roots())
+			for team: TeamDefinition in catalog.teams:
+				_bundled_cache.append(team.to_choice())
+		source = _bundled_cache.duplicate(true)
 	var choices: Dictionary = {}
 	for raw: Variant in source:
 		var choice: Dictionary = raw as Dictionary
