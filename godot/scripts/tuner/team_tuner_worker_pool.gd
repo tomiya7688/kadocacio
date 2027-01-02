@@ -1,6 +1,6 @@
 # {
 #   責務: [TeamTunerWorkerPool: 探索の評価の仕事を、計算用の子プロセス（WorkerJobPool）で同時に計算し、子を使えない時は裏のスレッドで計算します。主スレッドのpollで結果を受け取ります]
-#   フィールド: [_concurrency: 同時に動かす本数の上限（子プロセスの本数・スレッドの数。1以上）; use_processes: 子プロセスで計算するか（偽なら最初から裏のスレッドだけで計算します。結果の比較の試験に使います）; engine_path: 子を起動する実行ファイル（既定は今の実行ファイル。試験で差し替えます）; _mutex: 中止の印を排他して読み書きする鍵; _stop: 裏のスレッドへ中止が要求されたか; _process: 子プロセスの仕事（WorkerJobPool。使っていなければnull。後始末の後も起動した番号を確かめるために残します）; _process_active: 今の仕事を子プロセスで計算しているか（偽なら裏のスレッドの経路）; _notice: 子を使えず裏のスレッドへ落ちた時の説明（無ければ空文字）; _jobs: 今回の仕事の配列（複製）; _results: 仕事の順に並べた結果（裏のスレッドの経路で使う。未完了はnull）; _pending: まだ起動していない仕事の番号（子から落ちた分を含む）; _running: 動いているスレッドと仕事の番号]
+#   フィールド: [_concurrency: 同時に動かす本数の上限（子プロセスの本数・スレッドの数。1以上）; use_processes: 子プロセスで計算するか（偽なら最初から裏のスレッドだけで計算します。結果の比較の試験に使います）; engine_path: 子を起動する実行ファイル（既定は今の実行ファイル。試験で差し替えます）; _mutex: 中止の印を排他して読み書きする鍵; _stop: 裏のスレッドへ中止が要求されたか; _process: 子プロセスの仕事（WorkerJobPool。使っていなければnull。後始末の後も起動した番号を確かめるために残します）; _process_active: 今の仕事を子プロセスで計算しているか（偽なら裏のスレッドの経路）; _notice: 子を使えず裏のスレッドへ落ちた時の説明（無ければ空文字）; _jobs: 今回の仕事の配列（複製）; _results: 仕事の順に並べた結果（裏のスレッドの経路で使う。未完了はnull）; _pending: まだ起動していない仕事の番号（子から落ちた分を含む）; _running: 動いているスレッドと仕事の番号; _warmed: 裏のスレッドの前に主スレッドで先行計算を済ませたか]
 #   処理: [1: begin で子プロセスへ仕事を渡し、子を起動できなければ裏のスレッドへ落とす; 2: poll で子の結果を受け取り、子が使えなくなったら完了分を残して残りを裏のスレッドへ移す; 3: 裏のスレッドは同時実行数まで起動し、終わったものを結果の枠へ入れる; 4: cancel と dispose で子とスレッドを全て待ち合わせて片付ける]
 #   補足: [結果は仕事の順に並べ直すので、同時実行数が変わっても集計の順は変わりません。子と裏のスレッドは同じ計算を行うため、どちらの経路でも結果は同じです。主スレッドでは試合を計算しません。中止は子を即座に強制終了します（試合の途中では止まれないため）]
 # }
@@ -9,12 +9,18 @@ extends RefCounted
 
 const CONCURRENCY_DEFAULT: int = 1
 const THREAD_START_ERROR: String = "スレッドを起動できません"
+# 子プロセスを使えない時の裏のスレッドは、同時に1本だけ動かします（試合の関数の初回実行が同時に起きるのを防ぐため）。
+const THREAD_LIMIT: int = 1
+# 主スレッドで先に1試合を通す時の刻み上限（短く抑え、100ms以内を目安にします）。
+const WARM_STEP_LIMIT: int = 200
 const UNFINISHED_ERROR: String = "未完了"
 
 var use_processes: bool = true
 var engine_path: String = OS.get_executable_path()
 
 var _concurrency: int = CONCURRENCY_DEFAULT
+# 主スレッドで先行計算を済ませたかを表す（裏のスレッドを始める前に1回だけ行います）。
+var _warmed: bool = false
 var _mutex: Mutex = Mutex.new()
 var _stop: bool = false
 var _process: WorkerJobPool = null
@@ -59,19 +65,13 @@ func _notification(what: int) -> void:
 
 # {
 #   責務: [prewarm: 子プロセスと裏のスレッドより前に主スレッドで、静的な契約と共有の対象の遅延読込みを済ませます]
-#   処理: [1: 共有の対象と各契約を一度読む; 2: 厳密JSON解析の入口を一度通す]
+#   処理: [1: 共有の遅延読込みを MatchSharedData.prepare へ任せる]
 #   引数: []
 #   戻り値: [void]
 #   副作用: [静的な既定値を初期化します（主スレッドでだけ行います）]
 # }
 static func prewarm() -> void:
-	LooseBallSystem.shared()
-	MatchProtocol.values()
-	TeamContract.values()
-	UiContract.values()
-	TeamEditorContract.values()
-	StatScale.current_bounds()
-	StrictJsonReader.parse("{}")
+	MatchSharedData.prepare()
 
 
 # {
@@ -266,19 +266,41 @@ func _queue_threads() -> void:
 
 # {
 #   責務: [_fill: 同時実行数まで、待ち行列の仕事を裏のスレッドで起動します]
-#   処理: [1: 空きがあり仕事が残る間、仕事ごとにスレッドを作って起動する; 2: 起動できなかった仕事は error の結果にする]
+#   処理: [1: 同時に1本まで（THREAD_LIMIT）、空きがあり仕事が残る間、起動の前に共有の遅延読込みを主スレッドで済ませる; 2: 共有データが用意できない時は起動せず error の結果にする; 3: 最初の1回は主スレッドで短い試合を1件通す; 4: 仕事ごとにスレッドを作って起動する; 5: 起動できなかった仕事は error の結果にする]
 #   引数: []
 #   戻り値: [void]
+#   副作用: [共有の遅延読込みと先行計算を主スレッドで行います（スレッドの起動より前）]
 # }
 func _fill() -> void:
-	while _running.size() < _concurrency and not _pending.is_empty():
+	while _running.size() < THREAD_LIMIT and not _pending.is_empty():
 		var index: int = _pending.pop_front() as int
+		# スレッドの中で初回の読込みを競合させないため、起動の前に主スレッドで用意します。
+		if not MatchSharedData.prepare():
+			_results[index] = {"error": THREAD_START_ERROR}
+			continue
+		# 関数の初回実行を同時に起こさないため、最初の1件だけ主スレッドで短く計算します（結果は捨てます）。
+		if not _warmed:
+			_warm_match(_jobs[index] as Dictionary)
+			_warmed = true
 		var thread: Thread = Thread.new()
 		var status: Error = thread.start(_run_job.bind(index, _jobs[index] as Dictionary))
 		if status != OK:
 			_results[index] = {"error": THREAD_START_ERROR}
 		else:
 			_running.append({"thread": thread, "index": index})
+
+
+# {
+#   責務: [_warm_match: 裏のスレッドを始める前に、主スレッドで短い試合を1件計算して試合の関数の初回実行を済ませます]
+#   処理: [1: 仕事を複製し刻み上限を WARM_STEP_LIMIT に抑える; 2: 試合を1件評価し、結果は使わず捨てる]
+#   引数: [job: 先頭の仕事（入力は書き換えません）]
+#   戻り値: [void: 結果は返さない]
+#   副作用: [主スレッドで短い試合を1件計算します（共有の状態は残しません）]
+# }
+func _warm_match(job: Dictionary) -> void:
+	var warm_job: Dictionary = job.duplicate(true)
+	warm_job["step_limit"] = WARM_STEP_LIMIT
+	TeamTunerMatchRunner.evaluate_job(warm_job)
 
 
 # {

@@ -24,9 +24,13 @@ ver num.num.num
 
 ver 0.7.154
 
-選手の伸びしろ・成長・衰えと、疲労・怪我・出場停止の仕組みを追加しました（画面はまだありません）
+選手の伸びしろ・成長・衰えと、疲労・怪我・出場停止の仕組みを追加しました（画面はまだありません）。予備の計算経路がまれに異常終了する不具合も直しました
 
 追加したファイル
+
+- godot/scripts/match/match_shared_data.gd
+
+  スレッドを動かす前に、試合計算の共有データを用意する
 
 - godot/data/game/fatigue_rules.json
 
@@ -117,6 +121,30 @@ ver 0.7.154
   成長と衰えの検査
 
 変更したファイル
+
+- godot/scripts/tuner/team_tuner_worker_pool.gd
+
+  予備の経路の計算スレッドを同時1本にし、起動前に短い試合を1回通す
+
+- godot/scripts/app/league_progress/league_match_fallback.gd
+
+  予備の経路の起動前に共有データを用意し、短い試合を1回通す
+
+- godot/scripts/league/league_thread_warmup.gd
+
+  共有データの用意を1か所にまとめた
+
+- godot/tests/run_team_tuner_runtime_checks.gd
+
+  共有データが用意済みであることの検査を追加
+
+- doc/Godotチームチューナー.md
+
+  予備の経路の異常終了の原因と対策を追記
+
+- doc/Godot裏試合.md
+
+  予備の経路の起動前の用意を追記
 
 - doc/Godotキャンペーン.md
 
