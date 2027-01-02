@@ -525,6 +525,67 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 既存の検査（`run_player_growth_checks`・`run_training_service_checks`・`run_campaign_week_checks`・`run_campaign_match_checks`・`run_match_action_checks`）も通ることを確かめます。
 
 
+## 連携・戦術理解・プレイパターン成長（#163）
+
+### 要約
+
+公式戦の出場を記録し、クラブの連携（チーム全体と選手の組）と選手の戦術の慣れ（役割・ゾーン・戦術）を育てます。育った値は試合の判断（パスの受け手、サポートの動き、守備のカバー）へ係数として掛けられます。能力値は書き換えません。係数は試合を始める時の任意の入力で、入力が無い試合は今までと1ビットも変わりません。
+
+### 式
+
+- 係数の変換: `factor(v, s) = clamp(1 + s × (clamp(v, 0, 100) − 50) / 50, 1 − s, 1 + s)`。`v = 50` は必ず 1.0。
+- 判断の係数: 成分（組・役割・戦術・チーム）の加重平均 `v` に上の変換を掛けます。幅 `s` は判断ごとに決まります（下表）。
+
+| 判断 | 幅 | 成分と重み |
+| --- | --- | --- |
+| パスの受け手（`pass_receive`） | ±8% | 組 0.5・役割 0.25・戦術 0.25 |
+| サポートの動き（`support_move`） | ±10% | チーム 0.5・役割 0.25・戦術 0.25 |
+| 守備のカバー（`defensive_cover`） | ±10% | チーム 0.5・役割 0.5 |
+
+- 連携の上がり（1試合）: 直近の先発の並びと共通する先発の割合を `continuity` とすると、チームの値 += `team_gain_per_match × continuity`。同じ先発の並びが続くと `continuity_bonus` を加えます。初回は直近の並びが無いので上がりは 0 です。
+- 組の上がり: 同時に出た分数 `overlap`（分）で、組の値 += `pair_gain_per_match × overlap / full_match_minutes`。
+- 役割・ゾーンの慣れ: 出た分数で `familiarity_gain_per_match × 分数 / full_match_minutes` を増やします（上限 100）。
+- 週の低下（`cohesion_decay` 段階、1週1回）: 出場の週を1進めます。全選手の在籍週と未出場週を 1 増やします。両方が `idle_weeks` 以上出ていない組は、値 × (1 − `weekly_rate`)。クラブの未試合週が `idle_weeks` 以上の時、チームの値も同じ率で下がります。
+
+### データの書き方（cohesion_rules.json）
+
+- `format_version`: 1 固定。
+- `initial`: 初期値（`team_value`・`pair_value`・`role_value`・`zone_value`・`tactic_value`）と、新加入の初期値（`new_member_pair_value`・`new_member_role_value`・`new_member_zone_value`）。新加入の組は 0、役割とゾーンは 10 で始まります。
+- `limits`: 値の下限・上限（0〜100）。
+- `match`: `full_match_minutes`（90）・`pair_gain_per_match`・`team_gain_per_match`・`continuity_bonus`・`familiarity_gain_per_match`。
+- `decay`: `idle_weeks`（4）・`weekly_rate`（0.005）。
+- `judgement`: 上の表の判断ごとに `strength` と `weights`（成分の重み）。
+- 係数の読込は `CohesionRules`（`load_from_path`・`from_payload`）で行い、版・範囲・成分名を検査します。
+
+### 保存する項目
+
+- `club_state` の `team_cohesion`: `team_id`・`team_value`・`pair_values`（キーは `選手A:選手B` の並び順に正規化）・`tactic_values`・`last_lineup_signature`・`weeks_since_match`。
+- 選手の辞書の `tactical_familiarity`: `established`（既存の選手か）・`role_values`・`zone_values`・`weeks_at_club`・`weeks_since_played`。
+- 古い保存（項目が無い）は、上の初期値で読みます。週の数値は保存時に実数（`float`）へそろえるため、保存の前後で同じ内容になります。
+
+### 試合への渡し方
+
+- 入力: チーム選択の辞書の `judgement_multipliers`（例: `{"pass_receive": 1.04, "support_move": 0.95}`）。キーが無い時は係数 1。両チームに別々に渡せます（裏試合の計算用プロセスも同じ項目を受けます）。
+- 範囲外の係数や未知の判断名は、試合の入力の検査で拒否します。
+- 試合側の掛け方: `PassDecisionSystem`（受け手の自信の評価）・`OffBallSystem`（サポートの評価）・`DefensiveActionSystem`（カバーの評価）で、入力に係数がある時だけ掛けます。係数が 1 のときは掛け算を通しません。能力値は変わりません。
+- 出場の区間: `MatchActionRecorder` が先発（入った時刻 0）・交代（`record_substitution`）・退場（赤）を記録し、`stamina` の metadata に `entry`・`exit`・`minutes`・`role`・`zone`・`tactic` を入れます。
+- 出場の分数は疲労にも使います。`last_match_minutes` を選手の稼働の状態へ保存し、分数が取れた時は `last_match_distance` の代わりに分数で疲労を計算します（90分出場 > 30分出場）。
+
+### Issueからの置き換え
+
+- 状態の置き場所: Issueの独立した状態の型ではなく、`club_state` と `player_campaign_states` の辞書（`TeamCohesionState`・`PlayerTacticalFamiliarity` が読み書きする形）にしました。
+- 役割の名前: 既存の `GK`・`DF`・`MF`・`FW` をそのまま使います。
+- ゾーンの名前: 既存の `zone_near`・`zone_far` を使います。DF・GKは `zone_near`、MF・FWは `zone_far` としました（試合側に細かいゾーン定義が無いため）。
+- 戦術の名前: チームデータの `tactic`（無ければ `BALANCE`）をそのまま使います。
+- 組の判断: 判断の係数は選手ごとではなく、先発の組の平均を1つの係数にします（選手ごとの係数は #164 の対象）。
+- 分数: 出場の分数は試合の記録（区間）から取ります。`last_match_distance` は分数が取れた時に置き換えます。
+
+### 試験
+
+`godot/tests/game/test_team_cohesion.gd`（`run_team_cohesion_checks`）で、係数の変換、判断の掛け方、入力の検査、出場の記録の増減と上限、並びの順による変化の無さ、週の低下（1週1回・4週以上）、保存の往復、古い保存の既定値、失敗時の状態の不変、試合の区間からの分数、分数による疲労、入力なしの試合と係数ありの試合の違い（同じ種で再現）、裏試合の実試合での先発の分数を確かめます。
+
+性能の確認: `tests/match_kernel_bench.gd` の `--mode time`（交互に3回、最小値）で、変更前 1803.33、変更後 1786.67 µs/tick（−0.9%）。ハッシュ（`--mode hash --pair 1 2 --matches 2 --hash-steps 3000`）は変更前後で一致しました。
+
 ## 未解決
 
 - 位置取り（`positioning`）は出来事が無いため、候補を作っていません。

@@ -258,7 +258,8 @@ static func support_location_pair(state: MatchState, player: PlayerState, owner:
 	var occupancy_second: float = 0.0
 	var nearest_first: float = 240.0
 	var nearest_second: float = 240.0
-	for teammate: PlayerState in PassDecisionSystem.team_of(state, player).players:
+	var player_team: TeamState = PassDecisionSystem.team_of(state, player)
+	for teammate: PlayerState in player_team.players:
 		if teammate == player or teammate == owner or teammate.sent_off:
 			continue
 		var moving_support: bool = teammate.body.action_command in SUPPORT_COMMANDS
@@ -296,6 +297,12 @@ static func support_location_pair(state: MatchState, player: PlayerState, owner:
 	var owner_y: float = owner.position.y
 	var value_first: Array = _support_value(player, nearest_first, near_first, key_first, owner_x, owner_y, first_x, first_y, occupancy_first)
 	var value_second: Array = _support_value(player, nearest_second, near_second, key_second, owner_x, owner_y, second_x, second_y, occupancy_second)
+	# 判断の係数（サポートの動き）を価値へ掛けます（係数が1.0なら変えません。占有度は変えません）。
+	# 入力に係数が無い時は読まずに1.0として扱います（試合の入力が無い時の計算を増やさないため）。
+	var support_factor: float = JudgementMultipliers.factor_of(player_team.choice, "support_move") if player_team.choice.has(JudgementMultipliers.INPUT_KEY) else 1.0
+	if support_factor != 1.0:
+		value_first[0] = JudgementMultipliers.apply(value_first[0] as float, support_factor)
+		value_second[0] = JudgementMultipliers.apply(value_second[0] as float, support_factor)
 	return [value_first, value_second]
 
 

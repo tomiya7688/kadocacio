@@ -1,0 +1,27 @@
+{
+  "format_version": 1,
+  "initial": {
+    "team_value": 20,
+    "pair_value": 10,
+    "role_value": 20,
+    "zone_value": 20,
+    "tactic_value": 20,
+    "new_member_pair_value": 0,
+    "new_member_role_value": 10,
+    "new_member_zone_value": 10
+  },
+  "limits": {"min": 0, "max": 100},
+  "match": {
+    "full_match_minutes": 90,
+    "pair_gain_per_match": 4,
+    "team_gain_per_match": 2,
+    "continuity_bonus": 1,
+    "familiarity_gain_per_match": 3
+  },
+  "decay": {"idle_weeks": 4, "weekly_rate": 0.005},
+  "judgement": {
+    "pass_receive": {"strength": 0.08, "weights": {"pair": 0.5, "role": 0.25, "tactic": 0.25}},
+    "support_move": {"strength": 0.1, "weights": {"team": 0.5, "role": 0.25, "tactic": 0.25}},
+    "defensive_cover": {"strength": 0.1, "weights": {"team": 0.5, "role": 0.5}}
+  }
+}

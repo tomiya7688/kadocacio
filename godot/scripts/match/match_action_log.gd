@@ -16,6 +16,9 @@ var distance_tracks: Array = []
 var distance_index: Dictionary = {}
 # 届くのを待っているパス（蹴った選手・チーム・outcome・時刻）。無ければ空の辞書です。
 var pending_pass: Dictionary = {}
+# 出場の区間（選手の実体から、入った時刻と出た時刻（秒））。交代で入った選手は入った時刻を、退場・交代で出た選手は出た時刻を持ちます。無ければ先発は0から、試合の終わりまでです。
+var entry_time: Dictionary = {}
+var exit_time: Dictionary = {}
 
 
 # {

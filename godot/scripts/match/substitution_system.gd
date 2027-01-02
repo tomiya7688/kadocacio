@@ -57,6 +57,8 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	team.bench.remove_at(bench_index)
 	team.substituted_out.append(outgoing)
 	team.substitutions_used += 1
+	# 出場の区間を記録します（記録が無効な時は何もせず、試合の結果は変えません）。
+	MatchActionRecorder.record_substitution(state, team, outgoing, incoming)
 	team.assign_zone_ranks()
 	# 退く選手への警戒度を取り出し、相手側の選手だけが入る選手へ引き継ぐ（識別名は席ごとで同じ）。
 	for player_team: TeamState in [state.home, state.away]:

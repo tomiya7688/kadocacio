@@ -14,6 +14,8 @@ const PROGRESS_QUALITY_DISTANCE: float = 400.0
 const MAX_STEP_DISTANCE: float = 60.0
 const DISTANCE_QUALITY_UNITS: float = 90000.0
 const MAX_QUALITY: float = 2.0
+# 役割（FW・MF・DF・GK）からゾーン名へ対応させる表（既存のゾーン名 zone_near・zone_far を使います。自陣側はDF・GK、敵陣側はMF・FW）。
+const ZONE_BY_ROLE: Dictionary = {"GK": "zone_near", "DF": "zone_near", "MF": "zone_far", "FW": "zone_far"}
 
 
 # {
@@ -52,6 +54,9 @@ static func record(state: MatchState, kind: StringName, team: TeamState, player:
 		return
 	var event: MatchActionEvent = MatchActionEvent.new(kind, state.clock.game_time, _team_id(team), _player_id(player), _player_id(secondary), data)
 	log.append(event)
+	# 赤いカードで退場した選手は、その時刻で出場の区間を閉じます（記録の中だけで、試合の結果は変えません）。
+	if kind == &"card" and str(data.get("card", "")) == "RED" and player != null:
+		log.exit_time[player] = state.clock.game_time
 
 
 # {
@@ -162,9 +167,58 @@ static func finish(state: MatchState) -> void:
 		var team: TeamState = track["team"] as TeamState
 		var distance: float = track["distance"] as float
 		var ratio: float = player.stamina / player.stamina_max if player.stamina_max > 0.0 else 0.0
+		var span: Dictionary = appearance_of(state, log, player)
 		record(state, &"stamina", team, player, null, {"distance": distance, "stamina_ratio": clampf(ratio, 0.0, 1.0),
-			"quality": clampf(distance / DISTANCE_QUALITY_UNITS, 0.0, MAX_QUALITY)})
+			"quality": clampf(distance / DISTANCE_QUALITY_UNITS, 0.0, MAX_QUALITY),
+			"entry": span["entry"], "exit": span["exit"], "minutes": MatchActionRecorder.minutes_between(span["entry"] as float, span["exit"] as float),
+			"role": _role_of(player), "zone": ZONE_BY_ROLE.get(_role_of(player), "zone_near"), "tactic": str(team.choice.get("tactic", "BALANCE"))})
 	log.finished = true
+
+
+# {
+#   責務: [record_substitution: 交代を出場の区間へ反映します（退いた選手は出た時刻、入った選手は入った時刻を記録します）]
+#   処理: [1: 記録が無効か主体チームが無ければ何もしない; 2: 退いた選手の出た時刻を今の時刻にする; 3: 入った選手の入った時刻を今の時刻にする]
+#   引数: [state: 試合状態（時計を読む）; team: 交代したチーム; outgoing: 退いた選手; incoming: 入った選手]
+#   戻り値: [void: 記録の区間を更新します]
+#   副作用: [記録の出場の区間（entry_time・exit_time）だけを変えます。試合の状態は変えません]
+# }
+static func record_substitution(state: MatchState, team: TeamState, outgoing: PlayerState, incoming: PlayerState) -> void:
+	var log: MatchActionLog = log_of(state)
+	if log == null or team == null or outgoing == null or incoming == null:
+		return
+	log.exit_time[outgoing] = state.clock.game_time
+	log.entry_time[incoming] = state.clock.game_time
+
+
+# {
+#   責務: [appearance_of: 選手の出場の区間（入った時刻と出た時刻、秒）を返します]
+#   処理: [1: 入った時刻は記録が無ければ0; 2: 出た時刻は記録が無ければ試合の今の時刻]
+#   引数: [state: 試合状態（時計を読む）; log: 記録; player: 選手]
+#   戻り値: [Dictionary: entry・exit（秒）]
+# }
+static func appearance_of(state: MatchState, log: MatchActionLog, player: PlayerState) -> Dictionary:
+	return {"entry": log.entry_time.get(player, 0.0) as float, "exit": log.exit_time.get(player, state.clock.game_time) as float}
+
+
+# {
+#   責務: [minutes_between: 出場の区間（秒）から分数を返します]
+#   処理: [1: 終わりから始まりを引き、負なら0にする; 2: 60で割る]
+#   引数: [entry: 入った時刻（秒）; exit: 出た時刻（秒）]
+#   戻り値: [float: 分数（0以上）]
+# }
+static func minutes_between(entry: float, exit: float) -> float:
+	return maxf(0.0, exit - entry) / 60.0
+
+
+# {
+#   責務: [_role_of: 選手の役割（FW・MF・DF・GK）を返します]
+#   処理: [1: 定義の配置の先頭を返す（無ければ空）]
+#   引数: [player: 選手]
+#   戻り値: [String: 役割]
+# }
+static func _role_of(player: PlayerState) -> String:
+	var slot: Array = player.definition.slot as Array
+	return str(slot[0]) if not slot.is_empty() else ""
 
 
 # {

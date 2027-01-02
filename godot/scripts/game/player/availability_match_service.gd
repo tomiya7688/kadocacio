@@ -84,7 +84,7 @@ func _apply_card(work: CampaignState, competition_id: String, card_record: Dicti
 
 # {
 #   責務: [_apply_appearance: 一人の選手の出場を反映します（走行距離が無い選手は出場していないので何もしない）]
-#   処理: [1: 稼働の状態を読む; 2: 走行距離が0より大きければ疲労を加え、直近の出場の週を今週にする; 3: 怪我の判定を一回行う; 4: キャリアの活動の空白を0にする; 5: 選手の辞書へ書き戻す]
+#   処理: [1: 稼働の状態を読む; 2: 走行距離か分数が0より大きければ疲労を加え（分数があれば分数で）、直近の出場の週を今週にする; 3: 怪我の判定を一回行う; 4: キャリアの活動の空白を0にする; 5: 選手の辞書へ書き戻す]
 #   引数: [work: 作業用の状態; player_id: 選手ID; metadata: 体力の記録の metadata（distance・stamina_ratio を持つ）]
 #   戻り値: [Error: 成功はOK、壊れた選手の状態は ERR_INVALID_DATA]
 # }
@@ -95,11 +95,15 @@ func _apply_appearance(work: CampaignState, player_id: String, metadata: Diction
 		return ERR_INVALID_DATA
 	var availability: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
 	var distance: float = JsonValue.number(metadata.get("distance", 0.0), 0.0)
-	if distance > 0.0:
+	# 出場の分数が記録にあれば分数で出場量を測り、無ければ従来どおり走行距離で測ります（負は無し）。
+	var minutes: float = JsonValue.number(metadata.get("minutes", -1.0), -1.0)
+	if distance > 0.0 or minutes > 0.0:
 		var ratio: float = JsonValue.number(metadata.get("stamina_ratio", 1.0), 1.0)
-		_fatigue.apply_match_load(availability, distance, ratio)
+		_fatigue.apply_match_load(availability, distance, ratio, minutes)
 		availability.last_match_week = work.week_index
 		var load_ratio: float = clampf(distance / _rules.number("full_match_distance"), 0.0, _rules.number("max_distance_ratio"))
+		if minutes >= 0.0:
+			load_ratio = clampf(minutes / _rules.number("full_match_minutes"), 0.0, _rules.number("max_distance_ratio"))
 		_injury.roll(work, player_id, availability, "match", _rules.number("match_base_probability"), load_ratio, AvailabilityService.resistance_of(entry))
 		var career_error: Error = _reset_career(entry, player_id)
 		if career_error != OK:
