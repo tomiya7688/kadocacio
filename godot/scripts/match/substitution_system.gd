@@ -49,12 +49,20 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	var definition: PlayerDefinition = TeamPayloadDecoder.decode_record(record, team.tactical_discipline)
 	var incoming: PlayerState = PlayerState.new(definition, team.side, seat, team.direction, rng, team.tactic)
 	TeamState.bind_judgement_id(incoming, reserve)
+	# 交代で入る選手も、チームの監督の戦術の係数（プレス・判断の間隔）を受けます（標準の時は何もしません）。
+	# 退く選手の役割の加算は、席の役割として入る選手へ引き継ぎ、そのあとに係数を付けます。
+	MatchTacticsTable.inherit_role(team, outgoing, incoming)
+	MatchTacticsTable.attach_player(incoming, MatchTacticsTable.of(team))
 	# 入る選手の会場役割は退場者ではなくチームの値を写します（Pythonのincoming.venue_role = team.venue_roleと同じ）。
 	incoming.body.venue_role = team.venue_role
 	incoming.position.set_values(outgoing.position.x, outgoing.position.y)
 	incoming.target.set_values(outgoing.target.x, outgoing.target.y)
 	incoming.body.command_target.set_values(outgoing.body.command_target.x, outgoing.body.command_target.y)
 	team.players[seat] = incoming
+	# 陣形を変えた試合では、入る選手も退く選手の席の配置と役割を受け継ぎます（陣形を変えない試合は何もしません）。
+	var seat_cells: Array = team.seat_cell_list()
+	if not seat_cells.is_empty():
+		TacticsFormation.apply_plan([incoming.definition], [seat_cells[seat]])
 	team.bench.remove_at(bench_index)
 	team.substituted_out.append(outgoing)
 	team.substitutions_used += 1
@@ -77,6 +85,8 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 		state.ball.intended = incoming
 	# Pythonと同じく、陣形・サポート・プレス順の共有キャッシュを空にします（#130）。
 	MovementSystem.clear_shared_caches(state)
+	# 交代が成立した再開待ちの間だけ、監督は交代と同時に変えてよい戦術の項目を変えられます。
+	team.set_meta(MatchTacticsTable.SUBSTITUTION_KEY, true)
 	state.events.append("%s交代 %s→%s" % [team.choice["short"], outgoing.definition.name, definition.name], state.clock)
 	return true
 
@@ -90,6 +100,9 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 # }
 static func apply_pending_manager_changes(state: MatchState, trigger: String, rng: ObservedMatchRandom) -> void:
 	for team: TeamState in [state.home, state.away]:
+		# 交代の停止の窓は、この再開で交代が成立した時だけ開きます（戦術の変更の窓の記録）。
+		if team.has_meta(MatchTacticsTable.SUBSTITUTION_KEY):
+			team.remove_meta(MatchTacticsTable.SUBSTITUTION_KEY)
 		if team.pending_tactic != null:
 			var old_tactic: String = team.tactic
 			team.tactic = team.pending_tactic as String

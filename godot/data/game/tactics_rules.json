@@ -1,0 +1,54 @@
+{
+  "format_version": 1,
+  "levels": {
+    "min": -2,
+    "max": 2
+  },
+  "limits": {
+    "factor_min": 0.5,
+    "factor_max": 2.0,
+    "shift_max": 0.1,
+    "utility_max": 0.5,
+    "zone_total_max": 0.08
+  },
+  "mentality": {
+    "shot_per_level": 0.1,
+    "risk_per_level": 0.12,
+    "forward_pass_per_level": 0.05
+  },
+  "defensive_line": {
+    "progress_per_level": 0.02
+  },
+  "attack": {
+    "progress_per_level": 0.03,
+    "recover_per_level": 0.015,
+    "outside_back_push": 0.04,
+    "outside_back_count": 2
+  },
+  "width": {
+    "spacing_per_level": 0.07
+  },
+  "pressing": {
+    "press_utility_per_level": 0.05,
+    "drain_up_per_level": 0.5,
+    "drain_down_per_level": 0.25
+  },
+  "tempo": {
+    "redecision_per_level": 0.2
+  },
+  "marking": {
+    "key_utility": {
+      "none": 0.0,
+      "close": 0.18,
+      "deny_space": 0.08
+    },
+    "max_markers": 2
+  },
+  "role": {
+    "progress_per_role": {
+      "FW": 0.03,
+      "MF": 0.0,
+      "DF": -0.03
+    }
+  }
+}

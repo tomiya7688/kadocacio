@@ -185,7 +185,9 @@ static func cached_off_ball_decision(state: MatchState, player: PlayerState, con
 	player.ai_cached_action = decided[0] as String
 	player.ai_cached_target.set_values(target[0] as float, target[1] as float)
 	player.ai_cached_locomotion = decided[2] as String
-	player.ai_rethink_timer = (0.12 + (1.0 - PlayerBodySystem.effective_intelligence(player)) * 0.16) * state.ai_rethink_multiplier
+	# 監督のテンポの係数は、次の判断までの間隔へ掛けます（選手に係数が無ければ1.0で変わりません）。
+	player.ai_rethink_timer = (0.12 + (1.0 - PlayerBodySystem.effective_intelligence(player)) * 0.16) * state.ai_rethink_multiplier \
+		* (player.get_meta(MatchTacticsTable.PLAYER_RETHINK_KEY, 1.0) as float)
 	return [decided[0], [target[0], target[1]], decided[2]]
 
 

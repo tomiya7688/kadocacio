@@ -43,6 +43,9 @@ class MatchSession:
             self._match.start_new()
             self._started = True
             return
+        if operation.kind == "TACTICS":
+            # 監督の戦術はGodot側の試合だけが扱います。参照実装は受け付けないので、黙って無視しません。
+            raise ValueError("TACTICS is not modelled by the reference session")
         if not self._started:
             raise ValueError("START is required before operations")
         if operation.kind == "SET_SPEED":

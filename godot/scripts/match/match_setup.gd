@@ -22,6 +22,8 @@ static func create(input: Dictionary, rng: ObservedMatchRandom) -> MatchState:
 	state.max_steps = settings["max_steps"] as int
 	state.venue_mode = settings["venue_mode"] as String
 	state.ai_rethink_multiplier = settings["ai_rethink_multiplier"] as float
+	# 任意の設定: 前半終了の案内を、利用者が続ける（RESUME）まで止めます（無い時は従来どおり2.4秒で自動再開）。
+	state.clock.set_meta("hold_half_time", settings.get("hold_half_time", false) as bool)
 	state.home = TeamState.new(teams["home"] as Dictionary, "HOME", 1, rng)
 	state.away = TeamState.new(teams["away"] as Dictionary, "AWAY", -1, rng)
 	apply_venue_roles(state)

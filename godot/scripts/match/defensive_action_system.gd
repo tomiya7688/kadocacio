@@ -75,6 +75,44 @@ static func defensive_intercept_target(state: MatchState, player: PlayerState, o
 
 
 # {
+#   責務: [key_markers: 重点の相手に寄る味方を、相手に近い順に人数まで選びます]
+#   処理: [1: 相手と同じ側のGK以外・退場していない選手を、相手との距離の二乗で並べる; 2: 先頭から人数分を返す]
+#   引数: [state: 試合状態; key_player: 重点の相手の選手; count: 寄る人数（1以上）]
+#   戻り値: [Array: 寄る味方の選手（PlayerState）の並び]
+#   副作用: [無し（並べ替えは複製した配列で行います）]
+# }
+static func key_markers(state: MatchState, key_player: PlayerState, count: int) -> Array:
+	var marker_team: TeamState = state.away if state.home.players.has(key_player) else state.home
+	var ranked: Array = []
+	for mate: PlayerState in marker_team.players:
+		if mate.sent_off or PassDecisionSystem.is_keeper(mate):
+			continue
+		var dx: float = mate.position.x - key_player.position.x
+		var dy: float = mate.position.y - key_player.position.y
+		ranked.append([dx * dx + dy * dy, mate])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as float) < (b[0] as float))
+	var result: Array = []
+	for index: int in mini(count, ranked.size()):
+		result.append((ranked[index] as Array)[1])
+	return result
+
+
+# {
+#   責務: [_key_opponent: 防ぐ側の選手から見て、監督が重点に選んだ相手の選手を返します]
+#   処理: [1: 相手の選手を順に見る; 2: 選手IDのメタ情報が重点のIDと同じ選手を返す; 3: 無ければnull]
+#   引数: [state: 試合状態; player: 守る選手; key_id: 重点の相手の選手ID（空なら探さない）]
+#   戻り値: [PlayerState: 重点の相手。居なければnull]
+# }
+static func _key_opponent(state: MatchState, player: PlayerState, key_id: String) -> PlayerState:
+	if key_id.is_empty():
+		return null
+	for opponent: PlayerState in PassDecisionSystem.opponents_of(state, player):
+		if (opponent.get_meta(JudgementTable.PLAYER_META_KEY, "") as String) == key_id and not opponent.sent_off:
+			return opponent
+	return null
+
+
+# {
 #   責務: [choose_defensive_action: 守備側の選手の行動・目標・移動を選びます]
 #   処理: [1: 5つの守備の質・マークする相手・危険度・距離・直接のゴール危険を求める; 2: 空白カバー（DF・MF）で、持ち場から180超離れた味方の陣形位置が220以内にあれば試す; 3: リカバリーチェイス（保持者に抜かれ145未満）を試す; 4: 片道封鎖（プレス役で112未満）を試す; 5: 5行動の効用を危険度・距離・温存で調整して選び、プレスなら猛追プレスを試す; 6: 行動ごとの目標と移動を作り、ダッシュできなければWALK、目標を場内へ丸める]
 #   引数: [state: 試合状態; player: 選手; shape: 陣形の基準位置[x,y]; owner: 保持者; is_presser: プレス役か; press_allowed: プレスしてよいか; pressure_rank: 識別名から距離順位（nullなら都度並べる）; rng: 試合専用乱数]
@@ -86,6 +124,8 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 	var f: Array = OffBallSystem.field()
 	var team: TeamState = PassDecisionSystem.team_of(state, player)
 	var owner_team: TeamState = PassDecisionSystem.team_of(state, owner)
+	# 監督の戦術（プレス・重点のマーク）の表は、無い試合では使いません。
+	var tactics_table: MatchTacticsTable = MatchTacticsTable.of(team)
 	var intelligence: float = PlayerBodySystem.effective_intelligence(player)
 	var zone: float = TackleSystem.behavior_quality(player, "zone_marking", "PhysicalPlayQuality")
 	var man: float = TackleSystem.behavior_quality(player, "man_marking", "StealTechnique")
@@ -93,6 +133,14 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 	var block: float = TackleSystem.behavior_quality(player, "shot_blocking", "PassInterception")
 	var intercept: float = TackleSystem.behavior_quality(player, "interception", "PassInterception")
 	var marked_opponent: PlayerState = OffBallSystem.most_alert_opponent(state, player, owner)
+	# 重点の相手が居て、マークの係数があれば、その選手を見る相手にします（居なければ従来どおり）。
+	var key_marked: bool = false
+	if tactics_table != null and tactics_table.key_mark_bonus > 0.0:
+		var key_player: PlayerState = _key_opponent(state, player, tactics_table.key_opponent_id)
+		# 重点の相手には、近い数人（data の marking.max_markers）だけが寄ります。残りは従来どおりの見方です。
+		if key_player != null and key_markers(state, key_player, tactics_table.key_marker_count).has(player):
+			marked_opponent = key_player
+			key_marked = true
 	var alertness: float = player.alertness.get(marked_opponent.identity, 0.50) as float
 	var danger: float = OffBallSystem._clamp((0.58 - PassDecisionSystem.team_progress(team.direction, owner.position.x)) / 0.45, 0.0, 1.0)
 	var owner_point: Array = PlaneMath.point_of(owner.position)
@@ -145,6 +193,11 @@ static func choose_defensive_action(state: MatchState, player: PlayerState, shap
 		utilities["COVER"] -= goal_emergency * 0.16
 		utilities["MARK"] -= goal_emergency * 0.08
 	utilities["PRESS"] -= (maxf(0.0, minf(0.28, float(distance / 520.0))))  # 展開: _clamp
+	if tactics_table != null:
+		# 監督のプレスの係数と重点のマークの係数を、効用へ足します（表が無ければ足しません）。
+		utilities["PRESS"] += tactics_table.press_bonus
+		if key_marked:
+			utilities["MARK"] += tactics_table.key_mark_bonus
 	var stamina_conservation: float = PlayerBodySystem.conservation(player)
 	if stamina_conservation > 0.0:
 		var conservation: float = stamina_conservation * (1.0 - goal_emergency * 0.94)

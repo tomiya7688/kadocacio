@@ -12,6 +12,7 @@ var simulation_elapsed: float = 0.0
 var halftime_done: bool = false
 var banner: String = ""
 var banner_timer: float = 0.0
+# 前半終了の案内を利用者が続けるまで止めるかは、メタ情報 hold_half_time（入力の任意設定）に置きます。無い時は従来どおり2.4秒で自動再開します。
 
 
 # {
@@ -23,6 +24,9 @@ var banner_timer: float = 0.0
 func advance(dt: float, restart_waiting: bool) -> String:
 	# セットプレー準備中も物理と案内は進め、止めるのはこの試合の時計だけ。
 	simulation_elapsed += dt
+	# 前半終了の案内を止める設定の時は、利用者が続けるまで時計も案内も進めません（RESUMEで案内を終えます）。
+	if banner_timer > 0.0 and halftime_done and banner == "HALF TIME" and (get_meta("hold_half_time", false) as bool):
+		return ""
 	var banner_active: bool = banner_timer > 0
 	if banner_active:
 		banner_timer = maxf(0.0, banner_timer - dt)
