@@ -22,7 +22,7 @@ ver num.num.num
 
 ---
 
-ver 0.7.150
+ver 0.7.151
 
 選手と審判の頭（肌・髪・目の箱）を1つのメッシュにまとめ、試合画面の描画呼出しを減らしました（22人と審判の画面で472回から348回。頭の分は164回から42回）
 
@@ -45,6 +45,80 @@ ver 0.7.150
 - doc/クラス一覧.md
 - doc/versions.md
 - godot/export_presets.cfg
+
+---
+
+ver 0.7.150
+
+初回に2つ同時に起動しても準備が壊れないようにし、負荷試験で描画とスクリプトの時間を分けて測れるようにしました
+
+追加したファイル
+
+- .claude/cloud-rules/TOKEN_RULES.md
+
+  トークン使用量の減らし方と、その根拠・実測
+
+変更したファイル
+
+- .claude/cloud-rules/HANDOFF.md
+
+  引き継ぎの上限を300kトークンへ上げました
+
+- CLAUDE.md
+
+  引き継ぎの上限を300kトークンへ上げました
+
+- .claude/skills/start-finish-checklist/SKILL.md
+
+  引き継ぎの上限を300kトークンへ上げました
+
+- .claude/hooks/prompt_cloud.py
+
+  引き継ぎを促す上限を300kトークンにしました
+
+- .claude/settings.json
+
+  使わないプラグインの停止、スキル一覧の短縮、長い出力のファイル保存を設定しました
+
+- .github/workflows/windows-smoke.yml
+
+  準備中の別の起動を待つことを確かめます
+
+- doc/Godot移行.md
+
+  #142 の進み具合を更新しました
+
+- doc/Godot裏試合.md
+
+  描画の内訳と、描画なしの90試合の実測を追記しました
+
+- doc/Godot配布.md
+
+  同時に起動した時の待ち合わせを追記しました
+
+- godot/export_presets.cfg
+
+  版番号を更新しました
+
+- godot/scripts/evaluator/league_stress_run.gd
+
+  1コマの時間を描画とスクリプトに分けて測ります
+
+- godot/tests/run_league_stress_checks.gd
+
+  時間の内訳の検査を足しました
+
+- scripts/tools/start_godot_game.ps1
+
+  取得と素材の取り込みが、別の起動と重ならないようにしました
+
+- tests/test_godot_game_entry.py
+
+  待ち合わせの順序の試験を足しました
+
+- tests/test_prompt_cloud_hook.py
+
+  新しい上限に合わせました
 
 ---
 
@@ -671,7 +745,6 @@ ver 0.7.149
   試合の評価を子プロセスで行う設計へ更新
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.149の変更内容を追加
 
@@ -1248,7 +1321,6 @@ Godotでチームチューナー・観客席と審判・試合中の操作を使
   #135・#140・#142の進捗を追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   本バージョンの記録を追加
 
@@ -1533,7 +1605,6 @@ ver 0.7.144
   オート進行の設計、Python版との違い、検査の内容と件数を追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この版の変更履歴を追加
 
@@ -1608,7 +1679,6 @@ ver 0.7.143
 変更したファイル
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更の記録
 
@@ -1683,7 +1753,6 @@ Godot版の3D試合で、選手が走る・蹴る・倒れるなどの動きを�
   選手の姿勢の設計、Pythonとの照合、描画時間の測定
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更の記録
 
@@ -1774,7 +1843,6 @@ Godot版のリーグ進行画面で、チーム別の戦績（年度ごとの順
   チーム別の戦績の設計、Pythonとの違い、測定の結果
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更の記録
 
@@ -1847,7 +1915,6 @@ Godot版のユニフォームの色見本を、Python版の設定から作る契
   #138 の進捗と残件
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更の記録
 
@@ -1894,7 +1961,6 @@ Godot版で、選手の能力をランクでも見られるようにし、新し
   選手一覧の能力ランクと観戦欄の扱い
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更履歴
 
@@ -1973,7 +2039,6 @@ Godot版で、途中でやめた試合のデータの一部がメモリに残る
   連携相手の参照の持ち方
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更履歴
 
@@ -2036,7 +2101,6 @@ ver 0.7.137
 変更したファイル
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この項目を足しました
 
@@ -2097,7 +2161,6 @@ Godot版のリーグ進行に、観戦予約と3D観戦の結果記録を追加�
   第八段（観戦予約と3D観戦）の設計とPythonとの違い
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更履歴
 
@@ -2172,7 +2235,6 @@ Godot版の試合表示に、ボール保持者の名前・行動・体力バー
 変更したファイル
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更履歴
 
@@ -2203,7 +2265,6 @@ ver 0.7.134
 変更したファイル
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更履歴
 
@@ -2254,7 +2315,6 @@ Godot版のチームエディタに、試合での見え方の表示・色の抽
   追加した操作と残りの作業を更新
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この版の記録
 
@@ -2301,7 +2361,6 @@ ver 0.7.132
 変更したファイル
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この版の記録
 
@@ -2424,7 +2483,6 @@ Godot版で、リーグ戦の日付を進め、試合の計算・順位表・日
   進行画面の設計・操作・残件を記載
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   本版の履歴を追加
 
@@ -2555,7 +2613,6 @@ Godot版の試合表示に、勝敗予想・試合統計・試合ログ・選手
   第二段の設計・操作・残件を記載
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   本版の履歴を追加
 
@@ -2670,7 +2727,6 @@ Godot版の「リーグ戦を開始」で、セーブの一覧・新規開始・
   移行表と画面の説明を更新
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   この変更を記録
 
@@ -2704,7 +2760,6 @@ Godot版のチームエディタで、選手の配置とユニフォームを画
 
 - doc/Godotチームエディタ.md
 - doc/versions.md
-- godot/export_presets.cfg
 - doc/クラス一覧.md
 - godot/README.md
 - godot/scripts/app/team_editor/team_editor_draft.gd
@@ -2761,7 +2816,6 @@ Godot版の試合テストで、2チームの試合を3Dで観戦できるよう
 - AGENTS.md
 - doc/Godot移行.md
 - doc/versions.md
-- godot/export_presets.cfg
 - doc/クラス一覧.md
 - godot/README.md
 - godot/scripts/app/bootstrap.gd
@@ -2787,7 +2841,6 @@ ver 0.7.126
 変更したファイル
 
 - doc/versions.md
-- godot/export_presets.cfg
 - doc/クラス一覧.md
 - doc/開発者CLI契約.md
 - doc/開発者ツール対応表.md
@@ -2830,7 +2883,6 @@ Godot版で、リーグの1試合を描画なしで計算し、結果を記録�
 - doc/Godotリーグ進行.md
 - doc/Godot移行.md
 - doc/versions.md
-- godot/export_presets.cfg
 
 ---
 
@@ -2857,7 +2909,6 @@ ver 0.7.124
 - tests/test_cli_console_encoding.py
 - tests/test_context_docs.py
 - doc/versions.md
-- godot/export_presets.cfg
 
 ---
 
@@ -2912,7 +2963,6 @@ Godot版のチームエディタで、チームの一覧・新規作成・編集
 - scripts/tools/godot_team_editor_contract.py
 - tests/test_godot_runner.py
 - doc/versions.md
-- godot/export_presets.cfg
 - tests/test_godot_team_editor.py
 
 ---
@@ -2941,7 +2991,6 @@ Godot版に、リーグと大会の編集とテンプレートの読み書きを
 - doc/Godotリーグ進行.md
 - doc/Godot移行.md
 - doc/versions.md
-- godot/export_presets.cfg
 
 ---
 
@@ -2962,7 +3011,6 @@ ver 0.7.121
 - doc/Godotリーグ進行.md
 - godot/README.md
 - doc/versions.md
-- godot/export_presets.cfg
 
 ---
 
@@ -3215,7 +3263,6 @@ ver 0.7.118
   新しいクラスを加える。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.118 の記録を加える。
 
@@ -3824,7 +3871,6 @@ PR #102で失われた回帰テストを main のAPIに合わせて回収し、s
 - tests/test_league_simulation_session.py
 - tests/test_match_event_history.py
 - doc/versions.md
-- godot/export_presets.cfg
 
 ---
 
@@ -4177,7 +4223,6 @@ Godot移行（#130の付随）: 会場役割（venue_role）をPythonと一致�
   #130の進捗を追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   0.7.95を追加（会場役割の一致を含む）
 
@@ -4248,7 +4293,6 @@ Godot移行（#128）: ルーズボール更新（update_loose_ball）の毎刻�
   #128のルーズボール配線の進捗を追記
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.94を追記
 
@@ -4291,7 +4335,6 @@ Godot移行（#128・#129）: 予約キックの適用とオフサイドのフ�
   #128の進捗と配線の未了の記述を更新
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.93を追記
 
@@ -4330,7 +4373,6 @@ Godot移行（#128の配線）: Pythonのupdate_stepの順で、移植済みの�
   #128の進捗へ配線の状態を追記
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.92を追記
 
@@ -5103,7 +5145,6 @@ Godot移行（#129の第一段）: 陣形の基準位置（shape_position）と�
   context_docsで再生成
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.81 の記録を追加
 
@@ -5146,7 +5187,6 @@ Godot移行（#128の第四段）: コーナー局面の生成（arrange_corner_
   context_docsで再生成
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.80 の記録を追加
 
@@ -5185,7 +5225,6 @@ Godot移行（#128の第三段）: 飛来球へのキーパー反応（keeper_sa
   keeper_save検査を登録
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.79 の記録を追加
 
@@ -5236,7 +5275,6 @@ Godot移行（#128の第二段）: キーパーの接触（足元への飛び込
   keeper_contact検査を登録
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.78 の記録を追加
 
@@ -5287,7 +5325,6 @@ ver 0.7.77
   運用文書へのリンクを1行追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.77 の記録を追加
 
@@ -5310,7 +5347,6 @@ ver 0.7.76
   署名方針へのリンクを追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.76 の記録を追加
 
@@ -5351,7 +5387,6 @@ Godot移行（#151の差し戻し解消）: 乱数・固定更新・時計の6�
   乱数監査ツールに宣言コメントを追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.75 の記録を追加
 
@@ -5372,7 +5407,6 @@ Issueを閉じる条件を優先度方針に追記
   Issueを閉じる条件（受入条件・mainへの取り込み・検証の成功）と、閉じる時の記録、未達時の扱いを追加
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   ver 0.7.74 の記録を追加
 
@@ -6551,7 +6585,6 @@ ver 0.7.18
   開発者ツールの入口、実行方法、比較対象と残作業を記録。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   Issue #36の描画あり・なし比較を記録。
 
@@ -6616,7 +6649,6 @@ ver 0.7.16
   新しい状態クラスの役割と境界移行の残作業を記録。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   Issue #22の段階的なSnapshot導入を記録。
 
@@ -6651,7 +6683,6 @@ ver 0.7.15
   新しい結果クラスの役割と未完了の外部契約を記録。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   Issue #23のResult契約を記録。
 
@@ -6686,7 +6717,6 @@ ver 0.7.14
   新しい依存境界ルールの適用を確認。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   Issue #23の段階的な境界整理を記録。
 
@@ -6715,7 +6745,6 @@ Codex向け5項目の作業指示と現在状態の入口を追加
   現行構成と最新状態の参照先、生成される作業指示の使い分けを記載。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   Issue #5の段階的な改善を記録。
 
@@ -6740,7 +6769,6 @@ ver 0.7.12
   全員GKの試合開始・再開始・交代と、通常編成のゾーン順位を検証。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   Issue #69の修正内容を記録。
 
@@ -6765,7 +6793,6 @@ Issue #70のTask Capsule試合ルート誤検出を修正
   main/maintainの誤検出、AI表記と日本語の正しい検出を確認。
 
 - doc/versions.md
-- godot/export_presets.cfg
 
   修正内容と回帰テストを記録。
 

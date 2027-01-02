@@ -15,7 +15,7 @@
 - **検証の分担（効率）**: 実装担当は変更に関係するGodotスイートだけを実行する。全体テスト（約10分）はPRのCI（godot-bootstrap）が行うため、ローカルで重ねて回さない。ローカルで全体を回すのは、CIが使えない時か、全体に効く変更を入れた時だけ。godot-bootstrap のパスフィルター外（例: requirements.txt だけの変更）では CI が起動しないため、その時は全体テストをローカルで必ず回す（AGENTS.md の「完了前に全テスト」を満たすため）。
 - **手順の見直し（効率）**: 手順が実際に効かなかった時（空振り・待ちだけで結果が変わらない・記録されない項目）は、その作業の中で手順を直し、同じ作業で CLAUDE.md かスキルに反映する。
 - **個人情報**: メールアドレス・氏名・認証情報を、URL・コミット・PR・Issue・外部サービスへ含めない。
-- **使用量**: 検索対象と出力を絞り、同じファイルの再読込・巨大出力の貼り込みをしない。1回の応答で読み直す文脈（キャッシュ読み込み）が約150kを超えたら、区切りの良い所で `.claude/cloud-rules/HANDOFF.md` に従い、確認なしで新しい会話へ引き継ぐ。会話の題は「リポジトリ名 Cloud 連番」（ローカルは「リポジトリ名 Local 連番」。例: Kadocacio Cloud 2）。入力フックが超過を知らせる。
+- **使用量**: 往復の回数を減らすことを最優先にする（調査・修正・検証を1つのコマンドや並列呼び出しにまとめ、確認だけの往復をしない）。次に出力を絞る（長い結果はファイルへ保存し、件数と失敗行だけ読む。同じファイルを読み直さない）。根拠と実測は `.claude/cloud-rules/TOKEN_RULES.md`（使用量を見直す時だけ読む）。1回の応答で読み直す文脈（キャッシュ読み込み）が約300kを超えたら、区切りの良い所で `.claude/cloud-rules/HANDOFF.md` に従い、確認なしで新しい会話へ引き継ぐ。会話の題は「リポジトリ名 Cloud 連番」（ローカルは「リポジトリ名 Local 連番」。例: Kadocacio Cloud 2）。入力フックが超過を知らせる。
 - **main反映（確認不要）**: main に無い成果は未実装と同じ。作業単位ごとに main 向けPR（ドラフトにしない）を作り、必須CIが全て成功したら、確認なしでマージ（merge commit）まで行う。マージ後は取り込み済みの旧PRをクローズし、開発ブランチは次の作業のため main へ更新して続ける。CI失敗・競合・必須レビュー未承認・ブランチ保護は迂回せず、その時だけ原因と対処を報告する。強制push・他者のブランチ削除は従来どおり確認する。
 - **レビュー（クラウド）**: PR前に skill `cloud-review`（組み込み `/code-review` → agent `code-reviewer` → PR後のCodeRabbit結果確認）を実行し、証跡表をPR本文の末尾に書く。Copilotへの依頼は停止方針。ローカルの複数AIレビュー起動口は使わない。
 - **探索（クラウド）**: CodeGraph が無い環境では rg（Grep/Glob）と Explore で探索し、必要な範囲だけ Read する。
@@ -23,7 +23,7 @@
 - **実装はサブエージェント**: ソースコードの作成・変更は1行でも、`implementer`（haiku、基本）、`implementer-sonnet`（複数ファイル・込み入った不具合）、`implementer-opus`（設計をまたぐ難所。指定を許可済み）に、対象ファイル・変更内容・検証コマンドを渡して行う。主担当は調査・設計・依頼文・結果の確認・commit/PR を受け持ち、文書・データは直接編集してよい。汎用エージェントは `model` を指定する（基本 haiku）。`.claude/hooks/delegate_impl.py` が違反を拒否する。シェル等でソースを書いて回り込まない。
 - **学習・重い推論**: GPUを最大限使う。メモリ不足はまずオフロード（fp16/bf16・勾配累積・勾配チェックポイント・CPU/NVMeオフロード）で解決し、CPU実行はGPUが使えない時のフォールバックに限る。
 - **共有キュー**: クラウドに共有キューは無い。同時に複数の重い学習・推論を起動せず、1件ずつ順に実行する。
-- **作業開始・完了**: skill `start-finish-checklist`（設計書・リンク・整形・テスト・worktree・個人情報の確認）を使う。整形は `.claude/cloud-rules/FORMAT_RULES.md`、検査は `python3 tools/check_docs.py` と `python3 tools/check_links.py`、文脈が約150kを超えたら `.claude/cloud-rules/HANDOFF.md`。
+- **作業開始・完了**: skill `start-finish-checklist`（設計書・リンク・整形・テスト・worktree・個人情報の確認）を使う。整形は `.claude/cloud-rules/FORMAT_RULES.md`、検査は `python3 tools/check_docs.py` と `python3 tools/check_links.py`、文脈が約300kを超えたら `.claude/cloud-rules/HANDOFF.md`。
 - **除外（クラウドでは適用しない）**: Eドライブのworktree規則、共通キュー、学習キュー、Codex経由のWeb調査、複数AIレビューの起動手順（これらはローカル環境の仕組み）。
 <!-- /tomiya-common-rules -->
 

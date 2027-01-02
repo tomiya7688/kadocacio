@@ -129,3 +129,20 @@ jobs:
       - name: Start the game entry point (Godot)
         shell: cmd
         run: run_game.bat -Check
+
+      - name: Wait for another start that is still preparing
+        shell: powershell
+        timeout-minutes: 10
+        run: |
+          # 別の起動が準備中の状態を作り、待ってから成功することを確かめます
+          $lock = [System.IO.File]::Open("$PWD\.godot-engine\start.lock", 'OpenOrCreate', 'ReadWrite', 'None')
+          $log = Join-Path $env:RUNNER_TEMP 'second-start.log'
+          try {
+            $second = Start-Process cmd -ArgumentList '/c', 'run_game.bat -Check' -PassThru -NoNewWindow -RedirectStandardOutput $log
+            $null = $second.Handle
+            if ($second.WaitForExit(10000)) { throw 'The second start did not wait for the lock.' }
+          }
+          finally { $lock.Close() }
+          if (-not $second.WaitForExit(300000)) { $second.Kill(); throw 'The second start did not finish.' }
+          Get-Content $log
+          if ($second.ExitCode -ne 0) { throw "The second start failed: $($second.ExitCode)" }

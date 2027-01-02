@@ -1,4 +1,13 @@
 {
+  "enabledPlugins": {
+    "data@synced": false,
+    "product-management@synced": false,
+    "cowork-plugin-management@synced": false,
+    "claude-code-setup@synced": false,
+    "playwright@synced": false
+  },
+  "skillListingMaxDescChars": 250,
+  "bashOutputMaxChars": 12000,
   "hooks": {
     "PreToolUse": [
       {

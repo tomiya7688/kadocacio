@@ -125,3 +125,22 @@ def test_run_game_success_exits_before_pause() -> None:
     pause_indexes = [index for index, line in enumerate(lines) if line.startswith("if") and line.endswith("pause")]
     assert pause_indexes, "pause の行が無い"
     assert exit_index < pause_indexes[0]
+
+
+# {
+#   責務: [test_start_lock_wraps_resolve_through_import: 起動の排他が取得と取り込みを囲み、ゲーム起動の前に解放されることを確かめます]
+#   処理: [1: 起動スクリプトを読む; 2: 排他の取得、Resolve、取り込み、finally の解放、ゲーム起動の出現順を調べる; 3: 排他が共有なしの OpenOrCreate で開かれることを調べる]
+#   引数: []
+#   戻り値: [None: 順序が違う、または開き方が違う時は試験が失敗します]
+#   補足: [ゲーム本体の実行中に排他を握らないことを、解放がゲーム起動より前にあることで確かめます]
+# }
+def test_start_lock_wraps_resolve_through_import() -> None:
+    text = _read_text(START_SCRIPT)
+    assert "[System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')" in text
+    enter = text.index("$lock = Enter-GodotStartLock -ProjectRoot $root")
+    resolve = text.index("$engine = Resolve-GodotEngine -ProjectRoot $root -Version $version")
+    imported = text.index("Invoke-GodotImportIfNeeded -Engine $engine -ProjectRoot $root")
+    release = text.index("Exit-GodotStartLock -Lock $lock")
+    assert text.index("finally", imported) < release
+    launch = text.index("& $engine --path $godotDir")
+    assert enter < resolve < imported < release < launch
