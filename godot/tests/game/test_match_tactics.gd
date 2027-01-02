@@ -46,6 +46,8 @@ func _run() -> void:
 	_check_substitution_formation()
 	_check_key_markers()
 	_check_attack_posture()
+	_check_outside_back_sides()
+	_check_outside_back_refresh()
 	_check_tempo_interval()
 	_check_press_fatigue()
 	_check_pre_match_checks()
@@ -674,3 +676,61 @@ func _check_press_fatigue() -> void:
 		loss_per_press[level] = loss / maxf(1.0, float(presses))
 	print("KADOCALCIO_MATCH_TACTICS_PRESS_LOSS: -2=%.5f +2=%.5f" % [loss_per_press[-2], loss_per_press[2]])
 	_expect((loss_per_press[2] as float) > (loss_per_press[-2] as float), "プレス +2 は一刻みあたりの体力の減りを大きくする（-2=%.5f, +2=%.5f）" % [loss_per_press[-2], loss_per_press[2]])
+
+
+# {
+#   責務: [_check_outside_back_sides: 外側の守備の押し上げが、4人・3人・5人の守備で左右を1人ずつ選ぶことを検査します]
+#   処理: [1: 4-4-2・3-5-2・5-4-1の陣形で、攻撃の姿勢+2の試合を作る; 2: 印の付いた守備が左右に1人ずつか（中央寄りではないか）を確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試験の結果を表示します]
+#   補足: [中央の守備（slot[2]が0.5）は選ばれないことを、3人の守備の形で確かめます。]
+# }
+func _check_outside_back_sides() -> void:
+	for formation: String in ["4-4-2", "3-5-2", "5-4-1"]:
+		var kernel: MatchKernel = _kernel({})
+		var home: TeamState = kernel._state.home
+		_expect(kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"formation_id": formation, "attack_mentality": 2}))["accepted"] as bool, "陣形 %s と攻撃の姿勢+2を受理する" % formation)
+		_start(kernel)
+		var left: int = 0
+		var right: int = 0
+		var marked: int = 0
+		for player: PlayerState in home.players:
+			if player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY):
+				marked += 1
+				if (player.definition.slot[2] as float) < 0.5:
+					left += 1
+				else:
+					right += 1
+		_expect(marked == 2 and left == 1 and right == 1, "陣形 %s の外側の守備は左右に1人ずつ（左 %d・右 %d・計 %d）" % [formation, left, right, marked])
+
+
+# {
+#   責務: [_check_outside_back_refresh: 退場の後に、押し上げの印が退場した選手から外れ、出場中の守備へ付け直されることを検査します]
+#   処理: [1: 攻撃の姿勢+2の試合を作って開始する; 2: 印の付いた守備の一人を退場させ、refresh_outside_backs を呼ぶ; 3: 退場者に印が残らず、出場中の守備の2人に印が付くことを確かめる]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [試験の結果を表示します]
+#   補足: [交代も同じ付け直しの関数を通るため、ここでは退場の経路で確かめます。]
+# }
+func _check_outside_back_refresh() -> void:
+	var kernel: MatchKernel = _kernel({"attack_mentality": 2})
+	_start(kernel)
+	var home: TeamState = kernel._state.home
+	var first: PlayerState = null
+	for player: PlayerState in home.players:
+		if player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY) and first == null:
+			first = player
+	_expect(first != null, "退場の検査の前に押し上げの印が付いている")
+	if first == null:
+		return
+	first.sent_off = true
+	MatchTacticsTable.refresh_outside_backs(home)
+	_expect(not first.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY), "退場した選手に押し上げの印が残らない")
+	var marked: int = 0
+	for player: PlayerState in home.players:
+		if player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY):
+			marked += 1
+			_expect(not player.sent_off and player.definition.slot[0] == "DF", "付け直した印は出場中の守備だけ")
+	_expect(marked == 2, "退場の後も押し上げの印は出場中の守備の2人（実際 %d）" % marked)
+

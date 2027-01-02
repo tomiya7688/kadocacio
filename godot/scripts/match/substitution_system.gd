@@ -59,6 +59,8 @@ static func execute_substitution(state: MatchState, team: TeamState, outgoing: P
 	incoming.target.set_values(outgoing.target.x, outgoing.target.y)
 	incoming.body.command_target.set_values(outgoing.body.command_target.x, outgoing.body.command_target.y)
 	team.players[seat] = incoming
+	# 交代で出る・入る選手に合わせて、外側の守備の押し上げの印を付け直します（表が無い時は何もしません）。
+	MatchTacticsTable.refresh_outside_backs(team)
 	# 陣形を変えた試合では、入る選手も退く選手の席の配置と役割を受け継ぎます（陣形を変えない試合は何もしません）。
 	var seat_cells: Array = team.seat_cell_list()
 	if not seat_cells.is_empty():

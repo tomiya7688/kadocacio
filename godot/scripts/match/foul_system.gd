@@ -54,6 +54,8 @@ static func call_foul(state: MatchState, offender: PlayerState, victim: PlayerSt
 			card = "RED"
 	if card == "RED":
 		offender.sent_off = true
+		# 退場した選手から押し上げの印を外し、残りの出場中の守備へ付け直します。
+		MatchTacticsTable.refresh_outside_backs(offender_team)
 	if not card.is_empty():
 		state.card_count += 1
 		# カードの出来事を記録します（判定は変えず、記録の有効時だけ加わります）。

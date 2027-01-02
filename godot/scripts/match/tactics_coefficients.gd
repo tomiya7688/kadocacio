@@ -87,9 +87,9 @@ static func validate(rules: Dictionary) -> String:
 	var back_count: Variant = attack_rules.get("outside_back_count")
 	if not _is_integer(back_count) or (back_count as float) < 0.0 or (back_count as float) > 2.0:
 		return "tactics_rules.json の attack.outside_back_count は0から2の整数にしてください"
-	# 守備ラインと攻撃の姿勢を足した加算の上限（守備ラインの上限の2倍を超えない幅）。
+	# 守備ラインと攻撃の姿勢を足した加算の上限（守備ラインの最大 ±2 × progress の2倍を超えない幅）。
 	var total_max: Variant = lim.get("zone_total_max")
-	if not _finite_number(total_max) or (total_max as float) <= 0.0 or (total_max as float) > shift_max:
+	if not _finite_number(total_max) or (total_max as float) <= 0.0 or (total_max as float) > shift_max or (total_max as float) > 2.0 * 2.0 * absf(line_value as float):
 		return "tactics_rules.json の limits.zone_total_max が幅の外です"
 	# プレスの疲労の掛け率（上へ・下へ別の係数）は、±2で掛け率の下限と上限の内に必ず入ります。
 	var drain_up: Variant = _group(rules, "pressing").get("drain_up_per_level")

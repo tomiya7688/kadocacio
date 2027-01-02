@@ -39,7 +39,7 @@ var recover_shift: float = 0.0
 var outside_back_count: int = 0
 # 外側の守備の押し上げの加算（攻撃の姿勢が+2の時は正、-2の時は負。それ以外は0）。
 var outside_push: float = 0.0
-# 守備ラインと攻撃の姿勢を足した加算の上限（limits.zone_total_max）。
+# 守備ラインと攻撃の姿勢を足した加算の上限（limits.zone_total_max）。守備ラインの最大（±2 × 0.02）の2倍の0.08を超えない幅です。
 var total_shift_max: float = 0.08
 var width_factor: float = 1.0
 var key_opponent_id: String = ""
@@ -291,11 +291,11 @@ static func attach_player(player: PlayerState, table: MatchTacticsTable) -> void
 
 # {
 #   責務: [mark_outside_backs: 外側の守備の選手に押し上げの印を付けます（攻撃の姿勢が±2の時だけ）]
-#   処理: [1: 退いていない守備の選手を集める; 2: 横の位置（中央からの離れ）が大きい順、同じなら選手IDの順に並べる; 3: 先頭から外側の人数ぶんに印を付ける（中央の二人は外れる）]
+#   処理: [1: 退いていない守備の選手を集める; 2: 中央（slot[2]の0.5）からの横の離れが大きい順、同じなら選手IDの順に並べる; 3: 先頭から外側の人数ぶんに印を付ける（中央の二人は外れる）]
 #   引数: [team: 試合のチーム; table: チームの表（押し上げの人数が1以上）]
 #   戻り値: [void]
 #   副作用: [選手のメタ情報へ押し上げの印を書き込みます]
-#   補足: [交代で入る選手には印を付けません（開始時と戦術の変更が有効になった時だけ付けます）。]
+#   補足: [slot[2]は0から1で中央が0.5のため、左右の外側を同じ強さで選びます。印の付け直しは refresh_outside_backs が行います。]
 # }
 static func mark_outside_backs(team: TeamState, table: MatchTacticsTable) -> void:
 	var backs: Array[PlayerState] = []
@@ -303,11 +303,29 @@ static func mark_outside_backs(team: TeamState, table: MatchTacticsTable) -> voi
 		if player.definition.slot[0] == "DF" and not player.sent_off:
 			backs.append(player)
 	backs.sort_custom(func(a: PlayerState, b: PlayerState) -> bool:
-		var wa: float = absf(a.definition.slot[2] as float)
-		var wb: float = absf(b.definition.slot[2] as float)
+		var wa: float = absf((a.definition.slot[2] as float) - 0.5)
+		var wb: float = absf((b.definition.slot[2] as float) - 0.5)
 		return wa > wb or (wa == wb and a.identity < b.identity))
 	for index: int in mini(table.outside_back_count, backs.size()):
 		backs[index].set_meta(PLAYER_OUTSIDE_KEY, true)
+
+
+# {
+#   責務: [refresh_outside_backs: 退場や交代の後に、出場中の守備だけで外側の押し上げの印を付け直します]
+#   処理: [1: 表が無いか押し上げの人数が0なら何もしない; 2: 全選手から押し上げの印を外す（退場した選手に残さない）; 3: mark_outside_backs で出場中の守備に印を付ける（交代で入った選手も対象）]
+#   引数: [team: 試合のチーム]
+#   戻り値: [void]
+#   副作用: [選手のメタ情報の押し上げの印を書き換えます]
+#   補足: [印が無い時（標準の戦術・押し上げ0）は何も書かないため、1ビットも変わりません。]
+# }
+static func refresh_outside_backs(team: TeamState) -> void:
+	var table: MatchTacticsTable = of(team)
+	if table == null or table.outside_back_count <= 0:
+		return
+	for player: PlayerState in team.players:
+		if player.has_meta(PLAYER_OUTSIDE_KEY):
+			player.remove_meta(PLAYER_OUTSIDE_KEY)
+	mark_outside_backs(team, table)
 
 
 # {
