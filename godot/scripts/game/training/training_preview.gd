@@ -1,6 +1,6 @@
 # {
 #   責務: [TrainingPreview: 特訓の計算結果の予告（対象・レシピ・能力の変化・疲労・技と型の候補・検証の失敗理由・状態の照合用のハッシュ）を保持します。commitは、このpreviewと現在の状態が一致する時だけ進めます]
-#   フィールド: [player_id: 対象選手ID; task_ids: 選んだ課題IDの一覧; recipe_id: 対応するレシピのID（無ければ空）; before_stats: 特訓前の能力値（キーから整数）; stat_deltas: 実際に加える上がり幅（倍率適用後）; after_stats: 特訓後の能力値（0〜5500に収めた後）; fatigue_delta: 疲労の加算; possible_skills: 技の抽選の候補（skillとchanceの辞書の配列）; possible_type_shift: 型の抽選の候補（型名から確率）; validation_errors: 検証の失敗理由（空なら実行できる）; deterministic_roll_key: 技と型の抽選に使う決定的な鍵; state_hash: 作った時点の状態の照合用ハッシュ]
+#   フィールド: [player_id: 対象選手ID; task_ids: 選んだ課題IDの一覧; recipe_id: 対応するレシピのID（無ければ空）; before_stats: 特訓前の能力値（キーから整数）; stat_deltas: 実際の上がり幅（倍率適用後、上限・下限で切った後。after_stats - before_stats と同じ）; after_stats: 特訓後の能力値（0〜5500に収めた後）; fatigue_delta: 疲労の加算; possible_skills: 技の抽選の候補（skillとchanceの辞書の配列）; possible_type_shift: 型の抽選の候補（型名から確率）; validation_errors: 検証の失敗理由（空なら実行できる）; deterministic_roll_key: 技と型の抽選に使う決定的な鍵; state_hash: 作った時点の状態の照合用ハッシュ]
 #   補足: [JSONの数値が実数に戻っても照合が変わらないよう、ハッシュは整数と同じ値の実数を同じ文字列にして作ります]
 # }
 class_name TrainingPreview

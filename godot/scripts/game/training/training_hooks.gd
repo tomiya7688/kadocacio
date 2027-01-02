@@ -27,3 +27,24 @@ func apply_fatigue(player_state: Dictionary, delta: int) -> Error:
 	var current: int = TrainingService.whole_value(player_state.get("fatigue", 0))
 	player_state["fatigue"] = current + delta
 	return OK
+
+
+# {
+#   責務: [training_blocked: 選手に特訓させられない理由を返します（#162の怪我中の拒否の差し込み口）]
+#   処理: [1: 既定では理由が無いとして空文字を返す]
+#   引数: [_state: 検査するキャンペーンの状態; _player_id: 対象選手ID]
+#   戻り値: [String: 特訓できない理由（空なら特訓できる）]
+# }
+func training_blocked(_state: CampaignState, _player_id: String) -> String:
+	return ""
+
+
+# {
+#   責務: [after_training: 特訓の確定の後に一回だけ行う処理（怪我の判定など）の差し込み口です]
+#   処理: [1: 既定では何もせず成功を返す]
+#   引数: [_work: 作業用の複製の状態（書き換えてよい。失敗すれば元の状態は変わらない）; _player_id: 対象選手ID]
+#   戻り値: [Error: OKなら成功。それ以外は特訓の確定を取り消す]
+# }
+func after_training(_work: CampaignState, _player_id: String) -> Error:
+	return OK
+

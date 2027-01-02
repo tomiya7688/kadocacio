@@ -56,6 +56,8 @@ static func call_foul(state: MatchState, offender: PlayerState, victim: PlayerSt
 		offender.sent_off = true
 	if not card.is_empty():
 		state.card_count += 1
+		# カードの出来事を記録します（判定は変えず、記録の有効時だけ加わります）。
+		MatchActionRecorder.record(state, &"card", offender_team, offender, null, {"card": card})
 	state.foul_count += 1
 	var players: Dictionary = {}
 	for team: TeamState in [state.home, state.away]:

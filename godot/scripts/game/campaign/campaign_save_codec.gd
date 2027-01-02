@@ -230,12 +230,16 @@ static func _encode_week(week: WeekState) -> Dictionary:
 	var rested: Array = []
 	for player_id: String in week.rested_player_ids:
 		rested.append(player_id)
+	var played: Array = []
+	for competition_id: String in week.played_competition_ids:
+		played.append(competition_id)
 	return {
 		"official_fixture_id": week.official_fixture_id,
 		"practice_fixture_id": week.practice_fixture_id,
 		"match_completed": week.match_completed,
 		"trained_player_ids": trained,
 		"rested_player_ids": rested,
+		"played_competition_ids": played,
 		"pending_notifications": week.pending_notifications.duplicate(true),
 	}
 
@@ -267,6 +271,12 @@ static func _decode_week(value: Variant) -> Dictionary:
 	var rested: Variant = _string_list(data["rested_player_ids"])
 	if rested == null:
 		return {"ok": false, "week": null, "error": "rested_player_idsが文字列の配列ではありません"}
+	# 今週消化した大会は新しい項目です。無い古い保存は空の一覧として読みます。
+	var played: Variant = _string_list(data.get("played_competition_ids", []))
+	if played == null:
+		return {"ok": false, "week": null, "error": "played_competition_idsが文字列の配列ではありません"}
+	for competition_id: String in played as Array[String]:
+		week.played_competition_ids.append(competition_id)
 	# 検証済みの文字列の一覧を、週の型付き配列へ一件ずつ移します。
 	var trained_ids: Array[String] = trained
 	var rested_ids: Array[String] = rested
