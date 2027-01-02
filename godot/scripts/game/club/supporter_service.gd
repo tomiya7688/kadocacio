@@ -39,11 +39,11 @@ static func strength_ratio(rules: ClubEconomyRules, own_strength: float, opponen
 # {
 #   責務: [delta: 1試合の支持率の変化を、結果・強さの比・試合の重要度から求めます]
 #   処理: [1: 基本の変化を結果ごとに取る; 2: 勝ちは格上ほど最大 win_bonus_max を加える; 3: 負けは格下ほど最大 loss_penalty_max を減らす（より大きく下がる）; 4: 引き分けは基本のみ; 5: 重要度の倍率を掛ける]
-#   引数: [rules: 係数; result_kind: "win"・"draw"・"loss"; own_strength: 自クラブの強さ; opponent_strength: 相手の強さ; event_kind: 試合の重要度（係数の event_multipliers の鍵）]
+#   引数: [rules: 係数; result_kind: "win"・"draw"・"loss"; own_strength: 自クラブの強さ; opponent_strength: 相手の強さ; event_kind: 試合の重要度（係数の event_multipliers の鍵）; supporter_multiplier: 大会ごとの支持率の倍率（省略時の1.0は変えない）]
 #   戻り値: [float: 支持率の変化量（倍率前の値に倍率を掛けた後）]
 #   補足: [比が0なら同格、正なら相手が格上、負なら格下。練習試合はここへ来ない前提です]
 # }
-static func delta(rules: ClubEconomyRules, result_kind: String, own_strength: float, opponent_strength: float, event_kind: String) -> float:
+static func delta(rules: ClubEconomyRules, result_kind: String, own_strength: float, opponent_strength: float, event_kind: String, supporter_multiplier: float = 1.0) -> float:
 	var ratio: float = strength_ratio(rules, own_strength, opponent_strength)
 	var value: float = 0.0
 	# 比の範囲に対する割合（-1〜+1）で加算を決めます。
@@ -55,7 +55,7 @@ static func delta(rules: ClubEconomyRules, result_kind: String, own_strength: fl
 	else:
 		value = rules.delta_draw
 	var multiplier: float = rules.event_multipliers.get(event_kind, 1.0) as float
-	return value * multiplier
+	return value * multiplier * supporter_multiplier
 
 
 # {

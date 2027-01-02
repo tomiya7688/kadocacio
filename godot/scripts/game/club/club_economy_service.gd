@@ -119,6 +119,21 @@ func commit_salary(club: ClubState, amount: int) -> Error:
 
 
 # {
+#   責務: [change_committed_salary_forced: 季の締めの緊急更改として、予算を見ずに確定の年俸の一人分を古い金額から新しい金額へ変えます]
+#   処理: [1: 古い金額が確定の年俸以下か、新しい金額が1以上か確かめる; 2: 予算の確認をせず、差額を確定の年俸へ加える]
+#   引数: [club: 経営の状態（成功時だけ書き換える）; old_amount: 今の年俸; new_amount: 新しい年俸]
+#   戻り値: [Error: 成功はOK。金額が不正な時は ERR_INVALID_PARAMETER]
+#   副作用: [成功した時だけ確定の年俸を変えます。超えた分は締めの結果の next_budget_overrun に記録されます]
+#   補足: [緊急更改の年俸の超過を許すための窓口で、通常の更改（change_committed_salary）の予算の確認は行いません]
+# }
+func change_committed_salary_forced(club: ClubState, old_amount: int, new_amount: int) -> Error:
+	if old_amount < 0 or new_amount < 1 or old_amount > club.committed_salary:
+		return ERR_INVALID_PARAMETER
+	club.committed_salary += new_amount - old_amount
+	return OK
+
+
+# {
 #   責務: [change_committed_salary: 確定の年俸の一人分を古い金額から新しい金額へ一度に変えます（更改）]
 #   処理: [1: 古い金額が確定の年俸以下か、新しい金額が1以上か確かめる; 2: 増える時は、増えた分が使える予算に収まるか確かめる（減る時は予算の超過中でも許す）; 3: 確定の年俸を増減する]
 #   引数: [club: 経営の状態（成功時だけ書き換える）; old_amount: 今の年俸; new_amount: 新しい年俸]
@@ -206,13 +221,13 @@ func release_offer_reserve(club: ClubState, offer_id: String) -> Error:
 # {
 #   責務: [apply_official_result: 消化した公式戦の結果で、支持率と今季の収入を一度だけ反映します（練習試合は変化0）]
 #   処理: [1: 練習試合なら何も変えずに変化0の結果を返す; 2: 試合が消化済みで、IDが空でなく、自クラブの試合か確かめる; 3: 同じIDの反映が無いか確かめる; 4: 重要度の倍率の鍵があるか確かめる; 5: 勝ち分け負けと強さの比から支持率の変化を求め、範囲へ収める; 6: 反映の前の支持率で収入を求める; 7: 支持率・収入・反映済みIDを書き換える]
-#   引数: [club: 経営の状態（成功時だけ書き換える）; fixture: 消化済みの公式戦（id・home_id・away_id・home_score・away_score・played）; context: 報酬と同じ文脈（is_official・own_team_strength・opponent_strength）; event_kind: 試合の重要度（係数の event_multipliers の鍵）]
+#   引数: [club: 経営の状態（成功時だけ書き換える）; fixture: 消化済みの公式戦（id・home_id・away_id・home_score・away_score・played）; context: 報酬と同じ文脈（is_official・own_team_strength・opponent_strength）; event_kind: 試合の重要度（係数の event_multipliers の鍵）; supporter_multiplier: 大会ごとの支持率の倍率（省略時の1.0は変えない）]
 #   戻り値: [Dictionary: ok・error・official（公式戦なら真）・supporter_before・supporter_after・delta・income]
 #   副作用: [成功時だけ club の支持率・今季の収入・反映済みの試合IDを変えます。失敗時は変えません]
 #   エラー: [未消化・IDの無い試合; 自クラブの試合ではない; 同じ試合の二重反映; 未知の重要度; 得点が整数でない]
 #   補足: [ここで呼ばれた時点の状態は作業用の複製のこと。キャンペーンの試合の記録（CampaignMatchService）から呼ぶと、同じ試合は一度だけ反映されます]
 # }
-func apply_official_result(club: ClubState, fixture: Dictionary, context: RewardContext, event_kind: String) -> Dictionary:
+func apply_official_result(club: ClubState, fixture: Dictionary, context: RewardContext, event_kind: String, supporter_multiplier: float = 1.0) -> Dictionary:
 	if not context.is_official:
 		return _change_result(true, false, club.supporter_rating, club.supporter_rating, 0.0, 0, "")
 	var match_id: String = str(fixture.get("id", ""))
@@ -234,7 +249,7 @@ func apply_official_result(club: ClubState, fixture: Dictionary, context: Reward
 	var own_score: int = (home_score as int) if own_is_home else (away_score as int)
 	var opponent_score: int = (away_score as int) if own_is_home else (home_score as int)
 	var result_kind: String = SupporterService.outcome(own_score, opponent_score)
-	var change: float = SupporterService.delta(_rules, result_kind, context.own_team_strength, context.opponent_strength, event_kind)
+	var change: float = SupporterService.delta(_rules, result_kind, context.own_team_strength, context.opponent_strength, event_kind, supporter_multiplier)
 	var before: float = club.supporter_rating
 	var after: float = SupporterService.apply(_rules, before, change)
 	var income: int = income_for(_rules, club.club_scale, before)
@@ -290,6 +305,8 @@ func close_season(club: ClubState, summary: Dictionary) -> Dictionary:
 	club.club_scale = scale_after
 	club.annual_budget = budget_after
 	club.committed_salary = paid - expiring
+	# 次の季の予算を超えた分は、締めの結果に記録して許します（超えている間は新しい契約と増える更改を断ります）。
+	result["next_budget_overrun"] = maxi(0, club.committed_salary - club.annual_budget)
 	club.season_income = 0
 	club.season_expense = paid
 	club.last_closed_season = season as int
@@ -300,16 +317,16 @@ func close_season(club: ClubState, summary: Dictionary) -> Dictionary:
 # {
 #   責務: [apply_official_result_to_campaign: キャンペーンの club_state を読み、公式戦の結果を反映して書き戻します]
 #   処理: [1: read_clubで読む; 2: apply_official_resultを作業用の状態に行う; 3: 成功した時だけ save_club で書き戻す]
-#   引数: [state: 作業用のキャンペーンの状態（呼び出し元が複製を渡す）; fixture: 消化済みの公式戦; context: 報酬と同じ文脈; event_kind: 試合の重要度]
+#   引数: [state: 作業用のキャンペーンの状態（呼び出し元が複製を渡す）; fixture: 消化済みの公式戦; context: 報酬と同じ文脈; event_kind: 試合の重要度; supporter_multiplier: 大会ごとの支持率の倍率（省略時の1.0は変えない）]
 #   戻り値: [Dictionary: apply_official_result と同じ形]
 #   副作用: [成功時だけ state.club_state の自分の項目を書き換えます]
 # }
-func apply_official_result_to_campaign(state: CampaignState, fixture: Dictionary, context: RewardContext, event_kind: String) -> Dictionary:
+func apply_official_result_to_campaign(state: CampaignState, fixture: Dictionary, context: RewardContext, event_kind: String, supporter_multiplier: float = 1.0) -> Dictionary:
 	var loaded: Dictionary = read_club(state)
 	if not (loaded["ok"] as bool):
 		return _change_error(str(loaded["error"]))
 	var club: ClubState = loaded["club"] as ClubState
-	var change: Dictionary = apply_official_result(club, fixture, context, event_kind)
+	var change: Dictionary = apply_official_result(club, fixture, context, event_kind, supporter_multiplier)
 	if not (change["ok"] as bool):
 		return change
 	var saved: Error = save_club(state, club)

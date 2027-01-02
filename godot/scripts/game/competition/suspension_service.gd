@@ -22,16 +22,17 @@ func _init(rules: FatigueRules) -> void:
 # {
 #   責務: [apply_card: 一件のカードを大会の集計へ加え、閾値に達した時は出場停止を付けます]
 #   処理: [1: 大会の規則を読む; 2: 黄色なら累積を1増やし、閾値に達したら出場停止を付けて累積を0へ戻す; 3: 赤なら出場停止を付ける; 4: 出場停止を付けた時は、その週を記録する]
-#   引数: [availability: 稼働の状態（書き換える）; competition_id: 大会ID; card: カードの種類（YELLOW か RED。それ以外は無視）; week_index: カードが出た週]
+#   引数: [availability: 稼働の状態（書き換える）; competition_id: 大会ID; card: カードの種類（YELLOW か RED。それ以外は無視）; week_index: カードが出た週; yellow_threshold: 大会ごとの黄色カードの基準（1以上なら規則の値より優先し、-1なら規則の値）]
 #   戻り値: [void: 稼働の状態を書き換えます]
 #   副作用: [黄色の累積・出場停止の残り試合数・出場停止の付いた週を書き換えます]
 # }
-func apply_card(availability: PlayerAvailabilityState, competition_id: String, card: String, week_index: int) -> void:
+func apply_card(availability: PlayerAvailabilityState, competition_id: String, card: String, week_index: int, yellow_threshold: int = -1) -> void:
 	var rule: Dictionary = _rules.card_rule(competition_id)
 	if card == "YELLOW":
 		var count: int = availability.yellow_in(competition_id) + 1
 		var added: int = 0
-		if count >= (rule["yellow_threshold"] as int):
+		var threshold: int = yellow_threshold if yellow_threshold >= 1 else (rule["yellow_threshold"] as int)
+		if count >= threshold:
 			added = rule["yellow_threshold_suspension_matches"] as int
 			count = 0
 		_set_count(availability.yellow_cards_by_competition, competition_id, count)

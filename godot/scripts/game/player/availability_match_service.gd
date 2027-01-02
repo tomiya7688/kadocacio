@@ -31,11 +31,11 @@ func _init(rules: FatigueRules) -> void:
 # {
 #   責務: [apply_match: 一試合の出来事を、作業用の状態の選手へ反映します]
 #   処理: [1: 出来事を登録選手かつ自クラブの出来事だけに絞って、カードの一覧と選手ごとの体力の記録を集める; 2: カードを発生順に出場停止へ反映する; 3: 体力の記録がある選手を選手IDの昇順に、出場の反映（疲労・直近の出場・怪我の判定・活動の空白）を行う]
-#   引数: [work: 作業用の複製のキャンペーンの状態（書き換える）; competition_id: 大会ID（カードの規則と出場停止に使う）; events: 試合の記録の出来事（match_actions の辞書）]
+#   引数: [work: 作業用の複製のキャンペーンの状態（書き換える）; competition_id: 大会ID（カードの規則と出場停止に使う）; events: 試合の記録の出来事（match_actions の辞書）; yellow_threshold: 大会の黄色カードの基準（1以上なら規則の値より優先、-1なら規則の値）]
 #   戻り値: [Error: 全て成功ならOK。選手の状態が壊れていれば ERR_INVALID_DATA]
 #   副作用: [work の選手の辞書（availability・fatigue・career）を書き換えます。失敗時は呼び出し側が複製を捨てます]
 # }
-func apply_match(work: CampaignState, competition_id: String, events: Array[Dictionary]) -> Error:
+func apply_match(work: CampaignState, competition_id: String, events: Array[Dictionary], yellow_threshold: int = -1) -> Error:
 	var stamina: Dictionary = {}
 	var cards: Array[Dictionary] = []
 	for event: Dictionary in events:
@@ -54,7 +54,7 @@ func apply_match(work: CampaignState, competition_id: String, events: Array[Dict
 		elif kind == CARD_EVENT:
 			cards.append({"player_id": player_id, "card": str((metadata as Dictionary).get("card", ""))})
 	for card_record: Dictionary in cards:
-		var error: Error = _apply_card(work, competition_id, card_record)
+		var error: Error = _apply_card(work, competition_id, card_record, yellow_threshold)
 		if error != OK:
 			return error
 	var ids: Array[String] = []
@@ -71,16 +71,16 @@ func apply_match(work: CampaignState, competition_id: String, events: Array[Dict
 # {
 #   責務: [_apply_card: 一件のカードを選手の出場停止へ反映します]
 #   処理: [1: 選手の稼働の状態を読む（壊れていれば失敗）; 2: カードを大会の集計へ加える; 3: 選手の辞書へ書き戻す]
-#   引数: [work: 作業用の状態; competition_id: 大会ID; card_record: player_id と card を持つ辞書]
+#   引数: [work: 作業用の状態; competition_id: 大会ID; card_record: player_id と card を持つ辞書; yellow_threshold: 大会の黄色カードの基準（-1なら規則の値）]
 #   戻り値: [Error: 成功はOK、壊れた選手の状態は ERR_INVALID_DATA]
 # }
-func _apply_card(work: CampaignState, competition_id: String, card_record: Dictionary) -> Error:
+func _apply_card(work: CampaignState, competition_id: String, card_record: Dictionary, yellow_threshold: int = -1) -> Error:
 	var entry: Dictionary = work.player_campaign_states[card_record["player_id"] as String] as Dictionary
 	var parsed: Dictionary = PlayerAvailabilityState.read(entry)
 	if not (parsed["ok"] as bool):
 		return ERR_INVALID_DATA
 	var availability: PlayerAvailabilityState = parsed["state"] as PlayerAvailabilityState
-	_suspension.apply_card(availability, competition_id, card_record["card"] as String, work.week_index)
+	_suspension.apply_card(availability, competition_id, card_record["card"] as String, work.week_index, yellow_threshold)
 	availability.write(entry)
 	return OK
 
