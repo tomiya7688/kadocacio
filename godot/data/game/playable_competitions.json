@@ -1,0 +1,57 @@
+{
+	"format_version": 1,
+	"leagues": [
+		{
+			"id": "playable_league_1",
+			"type": "league",
+			"tier": 1,
+			"teams": 6,
+			"rounds": "home_away",
+			"promotion": {"direct": 0, "playoff": 0, "target_competition_id": ""},
+			"relegation": {"direct": 1, "playoff": 1, "target_competition_id": "playable_league_2"},
+			"calendar_weeks": [0, 40],
+			"yellow_card_threshold": 4,
+			"supporter_multiplier": 1.0
+		},
+		{
+			"id": "playable_league_2",
+			"type": "league",
+			"tier": 2,
+			"teams": 6,
+			"rounds": "home_away",
+			"promotion": {"direct": 1, "playoff": 1, "target_competition_id": "playable_league_1"},
+			"relegation": {"direct": 1, "playoff": 1, "target_competition_id": "playable_league_3"},
+			"calendar_weeks": [0, 40],
+			"yellow_card_threshold": 4,
+			"supporter_multiplier": 0.8
+		},
+		{
+			"id": "playable_league_3",
+			"type": "league",
+			"tier": 3,
+			"teams": 6,
+			"rounds": "home_away",
+			"promotion": {"direct": 1, "playoff": 1, "target_competition_id": "playable_league_2"},
+			"relegation": {"direct": 0, "playoff": 0, "target_competition_id": ""},
+			"calendar_weeks": [0, 40],
+			"yellow_card_threshold": 4,
+			"supporter_multiplier": 0.6
+		}
+	],
+	"cups": [
+		{
+			"id": "playable_cup",
+			"type": "knockout",
+			"qualification": {
+				"any": [
+					{"league_rank_at_most": {"competition_id": "playable_league_1", "rank": 2}},
+					{"league_rank_at_most": {"competition_id": "playable_league_2", "rank": 1}},
+					{"league_rank_at_most": {"competition_id": "playable_league_3", "rank": 1}}
+				]
+			},
+			"rounds": 2,
+			"calendar_weeks": [12, 24],
+			"tie_rule": "single_match"
+		}
+	]
+}

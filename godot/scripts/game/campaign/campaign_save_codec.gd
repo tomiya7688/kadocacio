@@ -7,7 +7,7 @@ extends RefCounted
 
 const CURRENT_VERSION: int = 1
 const REQUIRED_KEYS: Array[String] = ["format_version", "campaign_id", "seed", "season", "week_index", "club_id", "competition_state_id", "week", "training_inventory", "player_campaign_states", "club_state"]
-const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids", "transfer_market"]
+const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids", "transfer_market", "campaign_progress"]
 const WEEK_KEYS: Array[String] = ["official_fixture_id", "practice_fixture_id", "match_completed", "trained_player_ids", "rested_player_ids", "pending_notifications"]
 const RESERVED_NAMES: Array[String] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"]
 const MAX_CAMPAIGN_ID_LENGTH: int = 64
@@ -45,6 +45,9 @@ static func encode(state: CampaignState) -> Dictionary:
 	# 移籍市場は無い時（空の時）は項目を書かず、古い保存と同じ形のままにします。
 	if not state.transfer_market.is_empty():
 		saved["transfer_market"] = state.transfer_market.duplicate(true)
+	# 長期の記録も、空の時は項目を書かず、古い保存と同じ形のままにします。
+	if not state.progress.is_default():
+		saved["campaign_progress"] = state.progress.to_dict()
 	return saved
 
 
@@ -142,6 +145,12 @@ static func decode(payload: Variant) -> Dictionary:
 			return _failure("transfer_marketが不正です: " + str(market_result["error"]))
 		# 読んだ値の型をそろえた保存の形を入れ、読み直しで結果が変わらないようにします。
 		state.transfer_market = (market_result["market"] as TransferMarketState).to_section()
+	# 長期の記録は後から足した項目なので、欠けていれば既定の空の記録として読みます。
+	if data.has("campaign_progress"):
+		var progress_result: Dictionary = CampaignProgress.from_dict(data["campaign_progress"])
+		if not (progress_result["ok"] as bool):
+			return _failure("campaign_progressが不正です: " + str(progress_result["error"]))
+		state.progress = progress_result["progress"] as CampaignProgress
 	return {"ok": true, "state": state, "error": ""}
 
 

@@ -825,3 +825,63 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 交渉の中身は、差し込み口が既定で何もしません。
 - 季の進行と季の境界の呼び出し、ラインナップの画面への接続は残課題です（#162・#171）。
 - 衰えの点が、動かせる能力が無い間に貯まると、上限（−4）まで負の端数として残り、その後の成長の週に先に使われます（能力が下限に届いた選手の例）。衰えの点を捨てるかどうかは、設計で決めてください。
+
+## 昇降格・入替戦・カップ参加資格・長期記録・次の季へ進む処理（#167）
+
+### 要約
+
+キャンペーンの大会を `godot/data/game/playable_competitions.json` に書き、読込時に検証します。季の終わりは `SeasonAdvanceService.advance_season` の一つの窓口で進めます。順位の確定、昇降格、入替戦、クラブと契約の締め、警告と今季の集計のリセット、次の季の日程、季と週の更新の順に行い、複製の上で全部成功した時だけ反映します。同じ季を二度締めても効きません（二度目は拒否し、何も変えません）。
+
+### 流れ（advance_season の順番）
+
+1. 状態の確認: 状態とリーグが同じ季か、未締めか（`progress.seasons_completed == season - 1`）を確かめます。
+2. 進めない条件（`_season_gate`）: 今季の公式戦（REGULAR）が全て消化済みであること、入替戦（PLAYOFF）が必要な組に作られていること、カップの各ラウンドが作られていて決勝が消化済みであることを確かめます。1つでも欠ければ理由を返し、何も変えません。
+3. 順位の確定: 各リーグの順位を既存の `LeagueStandingsRules` で求めます（同点の決まりは既存のまま）。
+4. 直接の昇降格: `PromotionService.resolve_season_membership` が、直接の昇格・降格の枠から所属を変えます。
+5. 入替戦の結果: `PromotionService.resolve_playoff_results` が入替戦の勝者で所属を入れ替えます。
+6. 次の季の日程: `build_next_season_calendar` が今のリーグと同じ日程の作り方（`LeagueScheduleRules.build_regular_fixtures`）で作ります。種はキャンペーンの種と次の季から決め、カップの1回戦も同時に作ります。
+7. クラブと契約の締め: `TransferService.begin_season_end` と `close_season` を呼びます。選手が足りないクラブは `close_season` がエラーを返し、全体が失敗します（補う規則は作りません）。
+8. 警告と集計のリセット: `SuspensionService.reset_for_season_end` で警告を累積し直し、選手の `season_record` を消します。年齢・成長・怪我の残り週数は季をまたいで続きます。
+9. 長期記録: `CampaignProgress.record_season` で今季の結果を記録します。
+10. 季と週: `season` を次の季へ、`week_index` を0へ進めます。次の季の最初の公式戦IDを `WeekState.official_fixture_id` に入れます。
+11. リーグ本体: 最後に `LeagueSeasonState` を次の季の状態へ書き換えます（`_apply_league`）。
+
+`begin_league` は最初の季のリーグを作ります。初めの所属は `PromotionService.initial_memberships` が決めます（チームIDの順に並べた順で割り当て、順位がまだ無いため、擬似的な順位として扱います）。
+
+### データの書き方（playable_competitions.json）
+
+- `format_version`: 1（必須）。
+- `leagues`: 大会の配列。各項目は `id`（`^[a-z0-9_]{1,48}$`、重複不可）、`type: "league"`、`tier`（1から始まる連続した階層）、`teams`、`rounds`（`home_away`）、`promotion`（`direct`・`playoff`・`target_competition_id`）、`relegation`（同じ形式）、`calendar_weeks`（`[開始週, 終了週]`）、`yellow_card_threshold`、`supporter_multiplier`。
+- `cups`: カップの配列。各項目は `id`、`type: "knockout"`、`qualification`（参加資格の式）、`rounds`（2: 1回戦と決勝）、`calendar_weeks`、`tie_rule: "single_match"`。
+- 参加資格の式: `all`・`any`（配列）、`league_rank_at_most`（`{competition_id, rank}`）、`previous_cup_winner`（`{competition_id}`）、`tier_at_most`。存在しない大会やIDを参照すると読込時に拒否します。
+
+読込時の検証（`CampaignCompetitionRules.from_payload`）: 版の確認、IDの形式と重複、階層の連続、最上位の昇格が0、最下位の降格が0、昇格の枠と下位の降格の枠が一致、昇降格の相手が隣の階層、チーム数、カップの式。いずれかが外れると理由付きの失敗を返します。
+
+### 同点の決まり
+
+入替戦の勝者は、既存の `LeagueTournamentRules.fixture_digest` の偶奇（`digest[0] & 1` なら低い方の順位が勝つ）で決めます。順位の同点は既存のリーグの決まりに従います。
+
+### 所属と二重所属
+
+`PromotionService.validate_memberships` は、同じチームが二つの大会に入ること、大会のチーム数が違うことを拒否します。カップの参加は所属とは別に、`QualificationService.qualified_teams` が式を評価して決めます。
+
+### 保存する項目
+
+キャンペーンの保存に `campaign_progress` を加えます（任意項目）。記録が空の時は書かないため、古い保存も読めます。読込は `CampaignProgress.from_dict` が厳格に検査し、数値は整数に直し、並び順で結果が変わらないようにします。
+
+### Issueからの置き換え
+
+- Issueの「K1〜K9の設定と分けた、遊べる設定」: 既存のK1〜K9の定義は変えず、`playable_competitions.json` を別に置きました。
+- 既存の上位リーグの二組の入替戦（`LeaguePromotionRules.ensure_playoffs`）は、キャンペーンの大会では使いません（定義に上位リーグが無いため）。入替戦は `PromotionService.build_playoff` が作ります。
+- カップのラウンドは、1回戦は次の季の日程で作り、決勝は `prepare_playoffs` が勝者から作ります。
+
+### 試験
+
+- `godot/tests/game/test_campaign_competitions.gd`（完了の印 `KADOCALCIO_CAMPAIGN_COMPETITION_TESTS:`）。設定の読込と拒否、直接の昇格・降格、入替戦の勝敗、上位・下位の例外、二重所属、参加資格（順位・前回優勝）、次の季の日程（1週1試合・カップの週の確保）、長期記録の保存と読み直し、5季以上の連続進行（人数・年俸の合計・クラブ数・試合数・`official_fixture_id`、同じ種で同じ結果、途中の保存と読み直しで同じ結果）を検査します。
+- 登録: `scripts/tools/godot_runner.py` の `run_campaign_competition_checks`。
+
+### 未解決
+
+- `yellow_card_threshold` と `supporter_multiplier` は検証するだけで、まだ試合の処理では使っていません。
+- カップの優勝は決勝の結果だけから求めます。ラウンドごとの記録は `cup_rounds` で今季の分だけを残します。
+- 初めての季の所属は、チームIDの順の擬似的な順位で決めます（実際の強さでは決めません）。
