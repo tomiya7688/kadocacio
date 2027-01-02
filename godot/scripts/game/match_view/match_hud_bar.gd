@@ -1,0 +1,95 @@
+# {
+#   責務: [MatchHudBar: キャンペーンの観戦の上部の帯。局面の名前・得点・監督の命令の3つのボタン（局面で使えるものだけ押せる）を出します]
+#   フィールド: [command_pressed: 監督の命令のボタンが押された時に種類（LINEUP・TACTIC・SUBSTITUTION）を渡す信号; _phase_label: 局面の名前; _score_label: 得点と分; _buttons: 命令の種類からボタン; _note: 選手は直接操作しないことの案内]
+#   補足: [ボタンの可否は MatchViewPolicy の表に従います。押せても受付の可否は ManagerCommandGate が決めます]
+# }
+class_name MatchHudBar
+extends HBoxContainer
+
+signal command_pressed(kind: String)
+
+const PHASE_LABELS: Dictionary = {
+	"PRE_MATCH": "試合前", "PLAYING": "試合中（見るだけ）", "STOPPAGE": "中断（交代のみ）",
+	"HALF_TIME": "ハーフタイム", "FULL_TIME": "試合終了",
+}
+const COMMAND_LABELS: Dictionary = {"LINEUP": "メンバー", "TACTIC": "戦術", "SUBSTITUTION": "交代"}
+
+var _phase_label: Label = null
+var _score_label: Label = null
+var _note: Label = null
+var _buttons: Dictionary = {}
+
+
+# {
+#   責務: [_ready: 帯の部品（局面・得点・命令のボタン・案内）を作ります]
+#   処理: [1: 局面と得点の文字を作る; 2: 命令のボタンを種類ごとに作って信号をつなぐ; 3: 案内の文字を作る]
+#   引数: []
+#   戻り値: [void: 子の部品を作ります]
+# }
+func _ready() -> void:
+	add_theme_constant_override("separation", 12)
+	alignment = BoxContainer.ALIGNMENT_BEGIN
+	_phase_label = UiLayout.label("試合前", 20)
+	_phase_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_phase_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	add_child(_phase_label)
+	_score_label = UiLayout.label("0 - 0", 20)
+	_score_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_score_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	add_child(_score_label)
+	for kind: String in MatchViewPolicy.MANAGER_ACTIONS:
+		var button: Button = UiLayout.button(COMMAND_LABELS[kind] as String)
+		button.custom_minimum_size = Vector2(120, 44)
+		button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		button.pressed.connect(_on_pressed.bind(kind))
+		add_child(button)
+		_buttons[kind] = button
+	_note = UiLayout.label("選手は直接動かせません。監督の命令だけ使えます。", 16)
+	_note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	add_child(_note)
+	set_phase(MatchViewPolicy.PRE_MATCH)
+
+
+# {
+#   責務: [set_phase: 局面の名前と、押せる命令を切り替えます]
+#   処理: [1: 局面の名前を表示する; 2: 命令ごとに押せるかを表の許可で決める]
+#   引数: [phase: 局面（MatchViewPolicy の定数）]
+#   戻り値: [void: 表示を更新します]
+#   副作用: [ボタンの押下可否と表示の文字を変えます]
+# }
+func set_phase(phase: String) -> void:
+	if _phase_label != null:
+		_phase_label.text = str(PHASE_LABELS.get(phase, phase))
+	for kind: String in _buttons.keys():
+		(_buttons[kind] as Button).disabled = not MatchViewPolicy.manager_allowed(phase, kind)
+
+
+# {
+#   責務: [set_score: 得点と分を表示します]
+#   処理: [1: 得点と分の文字を作る]
+#   引数: [home: ホームの得点; away: アウェイの得点; minute: 試合時計の分（0から90）]
+#   戻り値: [void: 表示を更新します]
+# }
+func set_score(home: int, away: int, minute: int) -> void:
+	if _score_label != null:
+		_score_label.text = "%d - %d　%d分" % [home, away, minute]
+
+
+# {
+#   責務: [button_for: 命令の種類のボタンを返します（検査と差し替えに使います）]
+#   処理: [1: 辞書から返す]
+#   引数: [kind: 命令の種類]
+#   戻り値: [Button: ボタン（無ければ null）]
+# }
+func button_for(kind: String) -> Button:
+	return _buttons.get(kind, null) as Button
+
+
+# {
+#   責務: [_on_pressed: 命令のボタンが押されたことを、種類を添えて伝えます]
+#   処理: [1: 信号を出す]
+#   引数: [kind: 押された命令の種類]
+#   戻り値: [void: 信号を出します]
+# }
+func _on_pressed(kind: String) -> void:
+	command_pressed.emit(kind)

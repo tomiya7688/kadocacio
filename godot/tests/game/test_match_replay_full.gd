@@ -1,0 +1,132 @@
+# {
+#   責務: [test_match_replay_full: 実際の1試合を出来事の記録つきで最後まで進め、時計の正確さ・記録の最終結果との一致・出来事の順序・場面の上限・保存の読み直し・再生で記録と試合が変わらないことを検査します]
+#   フィールド: [_assertions: 検査条件の数; _failures: 満たされなかった条件の数]
+#   補足: [試合は1試合（約1万1千刻み）を計算するため、約20秒かかります。軽い検査は test_match_replay.gd にあります]
+# }
+extends SceneTree
+
+const SEED_TEXT: String = "20260101"
+const MAX_STEPS: int = 30000
+
+var _assertions: int = 0
+var _failures: int = 0
+
+
+# {
+#   責務: [_initialize: 1試合を記録つきで走らせ、検査を順に行って結果を出力します]
+#   処理: [1: 試合の入力を作り、記録つきの試合を開始する; 2: 終了まで進める; 3: 結果と記録を検査する; 4: 再生で記録と結果が変わらないことを検査する; 5: 完了の印と大きさを出す]
+#   引数: []
+#   戻り値: [void: プロセスを終了します]
+# }
+func _initialize() -> void:
+	var teams: Array = AiEvaluatorTeams.team_choices()
+	_expect(teams.size() >= 3, "検査用のチームが3つ以上ある")
+	var payload: Dictionary = AiEvaluatorJob._payload(teams[1] as Dictionary, teams[2] as Dictionary, SEED_TEXT)
+	var run: CampaignMatchRun = CampaignMatchRun.create(payload, "fixture_full", SEED_TEXT)
+	_expect(run.error.is_empty(), "記録つきの試合が開始できる: " + run.error)
+	if not run.error.is_empty():
+		_finish()
+		return
+	var taken: int = 0
+	while not run.is_finished() and run.error.is_empty() and taken < MAX_STEPS:
+		taken += run.advance_steps(500)
+	_expect(run.error.is_empty(), "刻みが拒否されずに終わる: " + run.error)
+	_expect(run.is_finished(), "試合が終了まで進む")
+	var result: Dictionary = run.result()
+	# 試合時計は正確に90分（5400秒）で止まること。1刻みは0.5秒（0.05秒×10倍）なので、刻みの数もほぼ決まります。
+	_expect(is_equal_approx((result["game_time"] as float), 5400.0), "試合時計は正確に5400秒（90分）で止まる: %s" % str(result["game_time"]))
+	_expect((result["fulltime"] as bool), "終了の判定が終了（FULLTIME）")
+	_expect(taken >= 10800 and taken < 14000, "刻みの数が時計から見て妥当（%d刻み）" % taken)
+	var record: MatchReplayRecord = run.finish_record()
+	_check_record(record, result)
+	_check_replay(record, result)
+	_finish()
+
+
+# {
+#   責務: [_check_record: 記録の最終結果・出来事の順序・種類・場面の上限・保存の読み直しを検査します]
+#   処理: [1: 最終結果が試合の結果と一致するか; 2: 得点の出来事の数が総得点と一致するか; 3: 時刻が昇順で、キックオフが先頭・試合終了が末尾か; 4: 場面の数が上限内か; 5: 保存して読み直せるか]
+#   引数: [record: 試合の記録; result: 試合の結果]
+#   戻り値: [void: 結果を数えます]
+# }
+func _check_record(record: MatchReplayRecord, result: Dictionary) -> void:
+	var final: Dictionary = record.final_result
+	_expect((final["home_score"] as int) == (result["home_score"] as int) and (final["away_score"] as int) == (result["away_score"] as int), "記録の最終得点が試合の結果と一致する")
+	_expect(is_equal_approx((final["home_possession"] as float), (result["home_possession"] as float)), "記録の支配率が試合の結果と一致する")
+	_expect((final["home_shots"] as int) == (result["home_shots"] as int), "記録のシュートが試合の結果と一致する")
+	var goals: int = 0
+	var previous: float = -1.0
+	for event: MatchTimelineEvent in record.timeline:
+		if event.event_type == "goal":
+			goals += 1
+		_expect(event.match_time >= previous, "出来事は時刻の昇順: " + event.event_id)
+		previous = event.match_time
+	_expect(goals == (result["home_score"] as int) + (result["away_score"] as int), "得点の出来事の数が総得点と一致する（%d件）" % goals)
+	_expect(not record.timeline.is_empty() and record.timeline[0].event_type == "kickoff", "先頭はキックオフ")
+	_expect(record.timeline.size() > 0 and record.timeline[record.timeline.size() - 1].event_type == "final_whistle", "末尾は試合終了")
+	var kinds: Dictionary = {}
+	for event: MatchTimelineEvent in record.timeline:
+		kinds[event.event_type] = true
+	_expect(kinds.has("halftime"), "ハーフタイムが記録される")
+	_expect(record.timeline.size() <= MatchReplayRecord.MAX_EVENTS, "出来事の件数が上限内（%d件）" % record.timeline.size())
+	_expect(record.key_snapshots.size() <= MatchReplayRecord.MAX_EVENTS, "場面の数が上限内")
+	var largest: int = 0
+	for scene: Variant in record.key_snapshots:
+		largest = maxi(largest, (scene as Array).size())
+	_expect(largest <= 17, "一つの出来事の場面は17枚以内（最大%d枚）" % largest)
+	var saved: String = JSON.stringify(record.to_dict())
+	var read: Dictionary = MatchReplayRecord.from_dict(JSON.parse_string(saved))
+	_expect((read["ok"] as bool), "保存した記録を読み直せる: " + str(read["error"]))
+	if (read["ok"] as bool):
+		var again: String = JSON.stringify((read["record"] as MatchReplayRecord).to_dict())
+		var second: Dictionary = MatchReplayRecord.from_dict(JSON.parse_string(again))
+		_expect((second["ok"] as bool) and JSON.stringify((second["record"] as MatchReplayRecord).to_dict()) == again, "読み直した保存形は何度読んでも同じ")
+	print("KADOCALCIO_MATCH_REPLAY_FULL_INFO: events=%d scenes=%d dropped=%d bytes=%d" % [record.timeline.size(), record.key_snapshots.size(), record.dropped, record.size_bytes()])
+
+
+# {
+#   責務: [_check_replay: 出来事を順送り・逆送りで何周再生しても、記録と試合の結果が変わらないことを検査します]
+#   処理: [1: 再生の前の記録と結果を保存する; 2: 全出来事を3周送って場面を進める; 3: 記録と結果が前と同じか確かめる]
+#   引数: [record: 試合の記録; result: 試合の結果]
+#   戻り値: [void: 結果を数えます]
+# }
+func _check_replay(record: MatchReplayRecord, result: Dictionary) -> void:
+	var before_record: String = JSON.stringify(record.to_dict())
+	var before_result: String = JSON.stringify(result)
+	var player: ReplayPlayer = ReplayPlayer.new(record)
+	for round: int in 3:
+		for index: int in record.timeline.size():
+			player.select(index)
+			player.advance(0.6)
+			player.text()
+		for index: int in record.timeline.size():
+			player.select(record.timeline.size() - 1 - index)
+			player.advance(0.3)
+	_expect(JSON.stringify(record.to_dict()) == before_record, "何周再生しても記録は変わらない")
+	_expect(JSON.stringify(result) == before_result, "再生で試合の結果（キャンペーンの入力）は変わらない")
+	var summary: Dictionary = MatchResultSummary.build(record)
+	_expect((summary["scorers"] as Array).size() == (result["home_score"] as int) + (result["away_score"] as int), "結果画面の得点者の数が総得点と一致する")
+
+
+# {
+#   責務: [_expect: 条件を一つ検査し、満たされなければ失敗として数えます]
+#   処理: [1: 検査数を増やす; 2: 偽なら失敗数を増やして理由を出す]
+#   引数: [condition: 満たすべき条件; message: 条件の説明]
+#   戻り値: [void: 結果を数えます]
+# }
+func _expect(condition: bool, message: String) -> void:
+	_assertions += 1
+	if not condition:
+		_failures += 1
+		print("FAIL: " + message)
+
+
+# {
+#   責務: [_finish: 結果の印を出して終了します]
+#   処理: [1: 検査数と失敗数を出す; 2: 失敗が無ければ0、あれば1で終了する]
+#   引数: []
+#   戻り値: [void: プロセスを終了します]
+# }
+func _finish() -> void:
+	print("KADOCALCIO_MATCH_REPLAY_FULL_TESTS: %d assertions, %d failures" % [_assertions, _failures])
+	quit(0 if _failures == 0 else 1)
