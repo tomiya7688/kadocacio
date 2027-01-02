@@ -245,3 +245,16 @@ func is_paused() -> bool:
 
 func speed() -> int:
 	return _state.speed_multiplier if _state != null else 1
+
+
+# {
+#   責務: [apply_tactics: 監督の戦術の変更の一件を、試合の命令の受付（TacticsCommandGate）へ渡します]
+#   処理: [1: 試合状態が無ければ拒否する; 2: 開始の有無と要求を受付へ渡す; 3: 受付の結果（受理・理由・版・窓・記録の番号）を返す]
+#   引数: [request: {team_side（home・away）・command（SET_TACTICS・SET_MARK_TARGET・SET_ROLE）・expected_revision・fields}]
+#   戻り値: [Dictionary: accepted・reason・new_revision・effective_phase・event_id]
+#   副作用: [受理された時だけ、戦術の表・選手の係数・形状のキャッシュ・試合の記録を変えます。拒否の時は何も変えません]
+# }
+func apply_tactics(request: Dictionary) -> Dictionary:
+	if _state == null:
+		return {"accepted": false, "reason": "試合状態がありません", "new_revision": 0, "effective_phase": "", "event_id": 0}
+	return TacticsCommandGate.apply(_state, _started, request)

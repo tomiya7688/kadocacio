@@ -1,0 +1,403 @@
+# {
+#   責務: [test_match_tactics: 監督の戦術（窓・版・名簿の照合・係数の向き・保存と試合中の変更の分離・画面を使わない命令）を検査します]
+#   フィールド: [_assertions: 検査条件の数; _failures: 満たされなかった条件の数; _kernel_tick_count: 試合を進めた刻み数]
+#   補足: [参照fixtureを使わず、同梱の選手データから試合を作ります。試合の刻みは必要な分だけ進めます]
+# }
+extends SceneTree
+
+const SEED_TEXT: String = "20260101"
+const DT: float = 0.05
+const HALF_STEPS_LIMIT: int = 7000
+
+var _assertions: int = 0
+var _failures: int = 0
+
+
+# {
+#   責務: [_initialize: 試験を次のフレームで実行します]
+#   処理: [1: _run を遅延呼び出しにする]
+#   引数: []
+#   戻り値: [void: 試験の実行を予約します]
+# }
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+# {
+#   責務: [_run: 各検査を順に実行し、完了の印と終了コードを出します]
+#   処理: [1: 係数の読込と検査を行う; 2: 窓・版・名簿・係数の向き・保存・画面を使わない命令を順に検査する; 3: 完了の印と終了コードを出す]
+#   引数: []
+#   戻り値: [void: プロセスを終了します]
+# }
+func _run() -> void:
+	_check_rules()
+	_check_input_validation()
+	_check_window_and_revision()
+	_check_roster_rules()
+	_check_mentality_table()
+	_check_width_spacing()
+	_check_defensive_line()
+	_check_pressing_table()
+	_check_service_split()
+	_check_command_adapter()
+	_check_standard_is_no_table()
+	print("KADOCALCIO_MATCH_TACTICS_TESTS: %d assertions, %d failures" % [_assertions, _failures])
+	quit(0 if _failures == 0 else 1)
+
+
+# {
+#   責務: [_expect: 一つの条件を記録します]
+#   引数: [condition: 満たすべき条件; message: 失敗時の説明]
+#   戻り値: [void]
+#   副作用: [検査数と失敗数を書き換えます]
+# }
+func _expect(condition: Variant, message: String) -> void:
+	_assertions += 1
+	if not (condition as bool):
+		_failures += 1
+		push_error("TACTICS FAIL: " + message)
+
+
+# {
+#   責務: [_team: 名簿の形に合わせたチーム入力を作ります（番号順の先発と控えに選手IDを付けます）]
+#   処理: [1: 同梱のチーム一覧から指定の番号を複製する; 2: 先発と控えの選手IDを player_ids として付ける]
+#   引数: [index: チーム一覧の番号; tactics: 戦術の辞書（空なら付けない）]
+#   戻り値: [Dictionary: チームの入力]
+# }
+func _team(index: int, tactics: Dictionary) -> Dictionary:
+	var team: Dictionary = (AiEvaluatorTeams.team_choices()[index] as Dictionary).duplicate(true)
+	var starter_ids: Array = []
+	for record: Variant in team["starters"] as Array:
+		starter_ids.append(_bench_id(record as Dictionary))
+	var bench_ids: Array = []
+	for record: Variant in team.get("bench", []) as Array:
+		bench_ids.append(_bench_id(record as Dictionary))
+	team["player_ids"] = {"starters": starter_ids, "bench": bench_ids}
+	if not tactics.is_empty():
+		team["tactics"] = tactics
+	return team
+
+
+# {
+#   責務: [_bench_id: 選手の記録から選手IDを返します（ベンチの識別と同じ規則）]
+#   引数: [record: 選手の記録]
+#   戻り値: [String: 選手ID]
+# }
+func _bench_id(record: Dictionary) -> String:
+	var raw: Dictionary = record.get("raw", {}) as Dictionary
+	for key: String in ["ID", "選手ID"]:
+		var value: Variant = raw.get(key, null)
+		if value != null and str(value) != "":
+			return str(value)
+	return str(record.get("number", 0))
+
+
+# {
+#   責務: [_kernel: 戦術を付けた試合の核を作ります（開始はしません）]
+#   処理: [1: 両チームの入力を作る; 2: 試合入力から核を作る]
+#   引数: [home_tactics: ホームの戦術（空なら無し）; away_tactics: アウェイの戦術]
+#   戻り値: [MatchKernel: 核（失敗時は error に理由）]
+# }
+func _kernel(home_tactics: Dictionary, away_tactics: Dictionary = {}) -> MatchKernel:
+	var payload: Dictionary = AiEvaluatorJob._payload(_team(1, home_tactics), _team(2, away_tactics), SEED_TEXT)
+	return MatchKernel.from_input(payload)
+
+
+# {
+#   責務: [_start: 核を開始し、刻みの登録をします]
+#   引数: [kernel: 試合の核]
+#   戻り値: [bool: 開始できたか]
+# }
+func _start(kernel: MatchKernel) -> bool:
+	if not kernel.apply({"kind": "START"}):
+		return false
+	return MatchTickSchedule.register(kernel)
+
+
+# {
+#   責務: [_int: 値を整数にします（試験の戻り値の読み取り用）]
+#   引数: [value: 値]
+#   戻り値: [int: 整数]
+# }
+func _int(value: Variant) -> int:
+	return int(value as float)
+
+
+# {
+#   責務: [_request: 命令の要求の辞書を作ります]
+#   引数: [side: home・away; command: 命令; revision: 期待する版; fields: 変える項目]
+#   戻り値: [Dictionary: 要求]
+# }
+func _request(side: String, command: String, revision: int, fields: Dictionary) -> Dictionary:
+	return {"team_side": side, "command": command, "expected_revision": revision, "fields": fields}
+
+
+# {
+#   責務: [_check_rules: 係数の配布版が読め、幅の外の値を拒否することを検査します]
+#   処理: [1: 配布版を読む; 2: 幅を超える値を入れた係数の検査が失敗することを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_rules() -> void:
+	var loaded: Dictionary = TacticsCoefficients.load_rules()
+	_expect(loaded["ok"] as bool, "配布版の戦術の係数を読める: " + str(loaded["error"]))
+	var rules: Dictionary = (loaded["rules"] as Dictionary).duplicate(true)
+	(rules["mentality"] as Dictionary)["shot_per_level"] = 0.5
+	_expect(TacticsCoefficients.validate(rules) != "", "係数の幅を超える値を拒否する")
+	rules = (loaded["rules"] as Dictionary).duplicate(true)
+	rules["levels"] = {"min": -3, "max": 3}
+	_expect(TacticsCoefficients.validate(rules) != "", "水準が-2..2でなければ拒否する")
+	_expect(TacticsCoefficients.formation_names().has("4-4-2"), "既存の陣形名（4-4-2）を読める")
+
+
+# {
+#   責務: [_check_input_validation: 試合の入力の戦術の形（名前・範囲・陣形・役割・マーク）を検査します]
+#   処理: [1: 未知の名前と範囲外を拒否する; 2: 陣形の不明と役割の不明を拒否する; 3: 正しい入力は受理する]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_input_validation() -> void:
+	_expect(MatchTacticsTable.read({"tactics": {"attack_mentality": 3}})["ok"] == false, "水準が3は拒否する")
+	_expect(MatchTacticsTable.read({"tactics": {"unknown": 1}})["ok"] == false, "未知の名前は拒否する")
+	_expect(MatchTacticsTable.read({"tactics": {"formation_id": "9-9-9"}})["ok"] == false, "既存にない陣形は拒否する")
+	_expect(MatchTacticsTable.read({"tactics": {"marking_mode": "zone"}})["ok"] == false, "マークの仕方の不明は拒否する")
+	_expect(MatchTacticsTable.read({"tactics": {"role_overrides": {"p1": "GK2"}}})["ok"] == false, "役割の不明は拒否する")
+	_expect((MatchTacticsTable.read({"tactics": {"attack_mentality": 2}})["ok"] as bool), "正しい入力は受理する")
+	var bad: Dictionary = AiEvaluatorJob._payload(_team(1, {"tactics_bad": 1}), _team(2, {}), SEED_TEXT)
+	_expect(MatchInputRecord.read(bad).is_valid() == false, "試合の入力は未知の戦術の項目を拒否する")
+	var good: Dictionary = AiEvaluatorJob._payload(_team(1, {"attack_mentality": 2}), _team(2, {}), SEED_TEXT)
+	_expect(MatchInputRecord.read(good).is_valid(), "試合の入力は正しい戦術を受理する")
+
+
+# {
+#   責務: [_check_window_and_revision: 窓（試合前・前半終了・交代の停止・試合中・終了）と版（古い更新）の扱いを検査します]
+#   処理: [1: 試合前の変更は受理される; 2: 古い版は拒否され何も変わらない; 3: 試合の開始後の試合中は拒否される; 4: 前半終了の案内の間は受理される; 5: 交代の停止の間は限定項目だけ受理される]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_window_and_revision() -> void:
+	var kernel: MatchKernel = _kernel({})
+	_expect(kernel.error.is_empty(), "試合の核を作れる: " + kernel.error)
+	var first: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 1}))
+	_expect(first["accepted"] as bool and first["effective_phase"] == "PRE_MATCH" and _int(first["new_revision"]) == 1, "試合前の変更は受理される（版1）")
+	var stale: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 2}))
+	_expect(not (stale["accepted"] as bool) and _int(stale["new_revision"]) == 1, "古い版は拒否され版は変わらない")
+	var state: MatchState = kernel._state
+	_expect(_int(state.home.get_meta(MatchTacticsTable.REVISION_KEY, -1)) == 1, "拒否の後も版は1のまま")
+	_expect((state.home.get_meta(MatchTacticsTable.PAYLOAD_KEY) as Dictionary)["attack_mentality"] == 1, "拒否の後も戦術は変わらない")
+	_expect(_start(kernel), "試合を開始できる")
+	var playing: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"attack_mentality": 2}))
+	_expect(not (playing["accepted"] as bool) and playing["effective_phase"] == "PLAYING", "プレー中（キックオフの案内の間を含む）は拒否する")
+	var steps: int = 0
+	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < HALF_STEPS_LIMIT:
+		kernel.apply({"kind": "STEP", "dt": DT})
+		steps += 1
+	_expect(state.clock.halftime_done, "前半終了の案内に届く")
+	_expect(state.clock.banner_timer > 0.0, "前半終了の案内は残り時間を持つ")
+	var half_ok: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"attack_mentality": 2, "defensive_line": 1}))
+	_expect(half_ok["accepted"] as bool and half_ok["effective_phase"] == "HALF_TIME" and _int(half_ok["new_revision"]) == 2, "前半終了の案内の間は全項目を受理する（版2）")
+	state.clock.banner_timer = 0.0
+	var resumed: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"tempo": 1}))
+	_expect(not (resumed["accepted"] as bool) and resumed["effective_phase"] == "PLAYING", "案内が終わって再開すると拒否する")
+	# 交代の停止の間の窓を、再開待ちの状態と交代の記録で作って確かめます。
+	state.clock.banner = ""
+	state.clock.banner_timer = 0.0
+	state.restart = {"type": "THROW_IN"}
+	state.home.set_meta(MatchTacticsTable.SUBSTITUTION_KEY, true)
+	var sub_ok: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"pressing": 1}))
+	_expect(sub_ok["accepted"] as bool and sub_ok["effective_phase"] == "STOPPAGE_SUBSTITUTION", "交代の停止の間は強度（プレス）を受理する")
+	var sub_bad: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 3, {"width": 1}))
+	_expect(not (sub_bad["accepted"] as bool), "交代の停止の間は横幅を拒否する")
+	var sub_mark: Dictionary = kernel.apply_tactics(_request("home", "SET_MARK_TARGET", 3, {"marking_mode": "close"}))
+	_expect(not (sub_mark["accepted"] as bool), "交代の停止の間はマークを拒否する")
+	state.restart = {}
+	state.home.remove_meta(MatchTacticsTable.SUBSTITUTION_KEY)
+	var finished: String = state.clock.state
+	state.clock.state = "FULLTIME"
+	var ended: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 3, {"tempo": 1}))
+	_expect(not (ended["accepted"] as bool) and ended["effective_phase"] == "MATCH_ENDED", "試合の終了後は拒否する")
+	state.clock.state = finished
+
+
+# {
+#   責務: [_check_roster_rules: 重点の相手・役割の名簿の照合を検査します]
+#   処理: [1: 相手の名簿に無い選手のマークを拒否する; 2: 相手の名簿の選手は受理する; 3: 控えへの役割は拒否する; 4: 先発の役割の変更は受理する]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_roster_rules() -> void:
+	var kernel: MatchKernel = _kernel({})
+	var state: MatchState = kernel._state
+	var away_ids: Array = state.away.roster_ids()
+	var home_starter: String = str((_team(1, {})["player_ids"] as Dictionary)["starters"][1])
+	var bad: Dictionary = kernel.apply_tactics(_request("home", "SET_MARK_TARGET", 0, {"key_opponent_player_id": "not-in-roster", "marking_mode": "close"}))
+	_expect(not (bad["accepted"] as bool), "相手の名簿に無い選手のマークを拒否する")
+	var good: Dictionary = kernel.apply_tactics(_request("home", "SET_MARK_TARGET", 0, {"key_opponent_player_id": str(away_ids[0]), "marking_mode": "close"}))
+	_expect(good["accepted"] as bool, "相手の名簿の選手のマークを受理する")
+	var unknown_role: Dictionary = kernel.apply_tactics(_request("home", "SET_ROLE", 1, {"role_overrides": {home_starter: "ST"}}))
+	_expect(not (unknown_role["accepted"] as bool), "既存にない役割は拒否する")
+	var not_on_pitch: Dictionary = kernel.apply_tactics(_request("home", "SET_ROLE", 1, {"role_overrides": {"missing-id": "FW"}}))
+	_expect(not (not_on_pitch["accepted"] as bool), "名簿に無い選手の役割は拒否する")
+	var role: Dictionary = kernel.apply_tactics(_request("home", "SET_ROLE", 1, {"role_overrides": {home_starter: "FW"}}))
+	_expect(role["accepted"] as bool and _int(role["new_revision"]) == 2, "先発の役割の変更は受理する（版2）")
+
+
+# {
+#   責務: [_check_mentality_table: 攻撃の姿勢の係数が -2/+2 で、シュートの効用とリスクの係数が逆向きに動くことを検査します]
+#   処理: [1: -2 と +2 の表を作る; 2: シュートの係数は +2 が大きく、リスクの係数は +2 が小さい; 3: 係数が標準の時は表が無い]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_mentality_table() -> void:
+	var plus: Dictionary = MatchTacticsTable.build(_payload_of({"attack_mentality": 2}), {})
+	var minus: Dictionary = MatchTacticsTable.build(_payload_of({"attack_mentality": -2}), {})
+	var plus_table: MatchTacticsTable = plus["table"] as MatchTacticsTable
+	var minus_table: MatchTacticsTable = minus["table"] as MatchTacticsTable
+	_expect(plus_table.shot_factor > 1.0 and minus_table.shot_factor < 1.0, "攻撃の姿勢 +2 はシュートの係数を上げ、-2 は下げる")
+	_expect(plus_table.risk_factor < 1.0 and minus_table.risk_factor > 1.0, "攻撃の姿勢 +2 はパスとドリブルの危険の係数を下げ、-2 は上げる")
+	_expect(is_equal_approx(plus_table.shot_factor - 1.0, 1.0 - minus_table.shot_factor), "係数の変化は向きの正負で対称（既定の幅）")
+	_expect((MatchTacticsTable.build(_payload_of({}), {})["table"] as MatchTacticsTable) == null, "標準の戦術では表を作らない")
+
+
+# {
+#   責務: [_check_width_spacing: 横幅の -2/+2 で、陣形の平均の横の間隔が広がり・狭まることを検査します]
+#   処理: [1: 横幅 -2 と +2 のチームで開始の陣形位置を求める; 2: 外の選手の中心からの平均の距離を比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_width_spacing() -> void:
+	var narrow: float = _average_spacing({"width": -2})
+	var wide: float = _average_spacing({"width": 2})
+	_expect(wide > narrow, "横幅 +2 は平均の横の間隔が広い（narrow=%.2f wide=%.2f）" % [narrow, wide])
+
+
+# {
+#   責務: [_average_spacing: 指定の戦術の試合を開始して、ホームの外の選手の中心線からの平均の距離を返します]
+#   引数: [tactics: ホームの戦術]
+#   戻り値: [float: 平均の距離]
+# }
+func _average_spacing(tactics: Dictionary) -> float:
+	var kernel: MatchKernel = _kernel(tactics)
+	_start(kernel)
+	var state: MatchState = kernel._state
+	var field: Array = MatchProtocol.values()["kernel"]["field"] as Array
+	var center: float = (field[1] as float) + (field[3] as float) / 2.0
+	var total: float = 0.0
+	var count: int = 0
+	for player: PlayerState in state.home.players:
+		if PassDecisionSystem.is_keeper(player):
+			continue
+		var point: SimulationCoordinate = PositioningSystem.shape_position(state, player, false)
+		total += absf(point.y - center)
+		count += 1
+	return total / maxf(1.0, float(count))
+
+
+# {
+#   責務: [_check_defensive_line: 守備ラインの -2/+2 で、守備の選手の平均の位置が前後に動くことを検査します]
+#   処理: [1: 守備ラインごとに開始の陣形位置を求める; 2: 守備の選手の攻撃方向の平均の進行度を比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_defensive_line() -> void:
+	var low: float = _average_defender_progress({"defensive_line": -2})
+	var high: float = _average_defender_progress({"defensive_line": 2})
+	_expect(high > low, "守備ライン +2 は守備の平均が前へ動く（low=%.4f high=%.4f）" % [low, high])
+
+
+# {
+#   責務: [_average_defender_progress: 指定の戦術の試合で、ホームの守備の選手の平均の進行度を返します]
+#   引数: [tactics: ホームの戦術]
+#   戻り値: [float: 平均の進行度（0..1）]
+# }
+func _average_defender_progress(tactics: Dictionary) -> float:
+	var kernel: MatchKernel = _kernel(tactics)
+	_start(kernel)
+	var state: MatchState = kernel._state
+	var total: float = 0.0
+	var count: int = 0
+	for player: PlayerState in state.home.players:
+		if player.definition.slot[0] != "DF":
+			continue
+		var point: SimulationCoordinate = PositioningSystem.shape_position(state, player, false)
+		total += PassDecisionSystem.team_progress(state.home.direction, point.x)
+		count += 1
+	return total / maxf(1.0, float(count))
+
+
+# {
+#   責務: [_check_pressing_table: プレスの係数（効用と疲労）の向きを検査します]
+#   処理: [1: プレス +2 は効用の加算が正で、疲労の掛け率が1より大きい; 2: 選手へ同じ掛け率が付く]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_pressing_table() -> void:
+	var table: MatchTacticsTable = (MatchTacticsTable.build(_payload_of({"pressing": 2}), {})["table"] as MatchTacticsTable)
+	_expect(table.press_bonus > 0.0 and table.drain_factor > 1.0, "プレス +2 は効用を上げ、疲労を増やす")
+	var kernel: MatchKernel = _kernel({"pressing": 2})
+	_start(kernel)
+	var player: PlayerState = kernel._state.home.players[1]
+	_expect(is_equal_approx(player.get_meta(MatchTacticsTable.PLAYER_DRAIN_KEY, 1.0) as float, table.drain_factor), "選手にプレスの疲労の掛け率が付く")
+
+
+# {
+#   責務: [_check_service_split: 保存された基本の戦術と試合中の変更が分かれていることを検査します]
+#   処理: [1: 基本を読み込み、試合を始め、受理された変更を記録する; 2: 有効な戦術は変更を含み、保存は基本だけを返す]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_service_split() -> void:
+	var service: TacticsService = TacticsService.new()
+	var loaded: Dictionary = service.load({"base": {"attack_mentality": 1}, "revision": 3})
+	_expect(loaded["ok"] as bool, "保存された基本の戦術を読める")
+	service.begin_match()
+	var response: Dictionary = {"accepted": true, "changed": true, "new_revision": 4, "event_id": 7}
+	service.record_response({"command": "SET_TACTICS", "fields": {"attack_mentality": 2}}, response)
+	_expect((service.effective_payload()["attack_mentality"] as float) == 2.0, "有効な戦術は試合中の変更を含む")
+	var saved: Dictionary = service.save()
+	_expect((saved["base"] as Dictionary)["attack_mentality"] == 1 and _int(saved["revision"]) == 3, "保存は基本の戦術と版だけを返す")
+	_expect(service.override().effective_from_event_id == 7, "記録に有効になった記録の番号を残す")
+	var pre: Dictionary = service.apply_pre_match(_request("home", "SET_TACTICS", 2, {"width": 1}), {"own_ids": [], "opponent_ids": [], "starter_roles": {}})
+	_expect(not (pre["accepted"] as bool), "古い版の試合前の変更は拒否する")
+	pre = service.apply_pre_match(_request("home", "SET_TACTICS", 3, {"width": 1}), {"own_ids": [], "opponent_ids": [], "starter_roles": {}})
+	_expect(pre["accepted"] as bool and _int(pre["new_revision"]) == 4, "試合前の変更は基本を変えて版を上げる")
+
+
+# {
+#   責務: [_check_command_adapter: 画面を使わない命令の辞書が、試合の窓口まで届くことを検査します]
+#   処理: [1: 命令の辞書を要求に直す; 2: 未知の命令と未知の項目は拒否する; 3: 試合の窓口で受理される]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_command_adapter() -> void:
+	var bad: Dictionary = TacticsCommandAdapter.to_request({"command": "SET_WAR", "team_side": "home", "expected_revision": 0, "tactics": {"width": 1}})
+	_expect(not (bad["ok"] as bool), "未知の命令は拒否する")
+	var wrong: Dictionary = TacticsCommandAdapter.to_request({"command": "SET_MARK_TARGET", "team_side": "home", "expected_revision": 0, "tactics": {"width": 1}})
+	_expect(not (wrong["ok"] as bool), "命令で許されない項目は拒否する")
+	var request: Dictionary = TacticsCommandAdapter.to_request({"command": "SET_TACTICS", "team_id": "home_team", "expected_revision": 0, "tactics": {"tempo": -1}}, {"home_team": "home"})
+	_expect(request["ok"] as bool, "画面を使わない命令の辞書を要求へ直せる")
+	var kernel: MatchKernel = _kernel({})
+	var response: Dictionary = kernel.apply_tactics(request["request"] as Dictionary)
+	_expect(response["accepted"] as bool and _int(response["new_revision"]) == 1, "要求は試合の窓口で受理される")
+
+
+# {
+#   責務: [_check_standard_is_no_table: 標準の値を渡した試合が、渡さない試合と同じく表を持たないことを検査します]
+#   処理: [1: 標準の戦術のチームの表が無い; 2: 標準の辞書の検査は受理される]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_standard_is_no_table() -> void:
+	var kernel: MatchKernel = _kernel({"attack_mentality": 0, "defensive_line": 0, "width": 0, "pressing": 0, "tempo": 0})
+	_expect(kernel.error.is_empty(), "標準の値の試合を作れる")
+	_start(kernel)
+	_expect(MatchTacticsTable.of(kernel._state.home) == null, "標準の値の試合は表を持たない")
+
+
+# {
+#   責務: [_payload_of: 戦術の辞書を検査済みの辞書にします（表の作成の試験用）]
+#   引数: [tactics: 戦術の辞書]
+#   戻り値: [Dictionary: 既定値を埋めた戦術]
+# }
+func _payload_of(tactics: Dictionary) -> Dictionary:
+	return MatchTacticsTable.normalize(tactics)["payload"] as Dictionary

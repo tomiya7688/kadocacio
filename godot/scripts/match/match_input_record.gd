@@ -77,6 +77,11 @@ static func _validate(payload: Variant) -> String:
 		var team_error: String = _validate_team((repro["teams"] as Dictionary).get(side))
 		if not team_error.is_empty():
 			return side + ": " + team_error
+	# 監督の戦術は両チームの名簿がそろってから、相手の選手の指定と役割の変更を照合します。
+	for side: String in ["home", "away"]:
+		var roster_error: String = _validate_tactics_roster(repro["teams"] as Dictionary, side)
+		if not roster_error.is_empty():
+			return side + ": " + roster_error
 	if not data.get("operations") is Array or (data["operations"] as Array).is_empty():
 		return "operations must start with START"
 	var start_count: int = 0
@@ -91,6 +96,44 @@ static func _validate(payload: Variant) -> String:
 	if start_count != 1 or first.kind != "START":
 		return "exactly one leading START required"
 	return "physics step budget exceeded" if steps > (settings["max_steps"] as int) else ""
+
+
+# {
+#   責務: [_validate_tactics_roster: 一方のチームの戦術を、両チームの名簿に照らして検査します]
+#   処理: [1: 戦術が無ければ何もしない; 2: 両チームの名簿（先発と控え）と先発の元の役割を集める; 3: MatchTacticsTable.check_rosterで照合する]
+#   引数: [teams: 両チームの入力の辞書; side: 検査するチームの側（home・away）]
+#   戻り値: [String: 不正項目の診断。正常なら空文字]
+# }
+static func _validate_tactics_roster(teams: Dictionary, side: String) -> String:
+	var team: Dictionary = teams.get(side, {}) as Dictionary
+	var tactics: Dictionary = MatchTacticsTable.read(team)
+	if not (tactics["ok"] as bool) or (tactics["payload"] as Dictionary).is_empty():
+		return ""
+	var opponent: Dictionary = teams.get("away" if side == "home" else "home", {}) as Dictionary
+	var roles: Dictionary = {}
+	var starter_ids: Array = _player_ids(team, "starters")
+	var starters: Array = team.get("starters", []) as Array
+	for index: int in mini(starter_ids.size(), starters.size()):
+		var slot: Array = (starters[index] as Dictionary).get("slot", []) as Array
+		if not slot.is_empty():
+			roles[str(starter_ids[index])] = str(slot[0])
+	return MatchTacticsTable.check_roster(tactics["payload"] as Dictionary, _player_ids(team, "starters") + _player_ids(team, "bench"),
+		_player_ids(opponent, "starters") + _player_ids(opponent, "bench"), roles)
+
+
+# {
+#   責務: [_player_ids: チームの入力から一つの群の選手IDを文字列の並びで返します]
+#   引数: [team: 一チームの入力; group: 群の名（starters・bench）]
+#   戻り値: [Array: 選手IDの文字列の並び（無い時は空）]
+# }
+static func _player_ids(team: Dictionary, group: String) -> Array:
+	var ids: Variant = team.get("player_ids")
+	var list: Variant = (ids as Dictionary).get(group) if ids is Dictionary else null
+	var result: Array = []
+	if list is Array:
+		for value: Variant in list as Array:
+			result.append(str(value))
+	return result
 
 
 # {
@@ -112,6 +155,10 @@ static func _validate_team(payload: Variant) -> String:
 	var judgement: Dictionary = JudgementMultipliers.read(team)
 	if not (judgement["ok"] as bool):
 		return str(judgement["error"])
+	# 監督の戦術は任意の項目です。未知の名前や幅の外は拒否します（名簿の照合は両チームがそろった後）。
+	var tactics: Dictionary = MatchTacticsTable.read(team)
+	if not (tactics["ok"] as bool):
+		return str(tactics["error"])
 	for key: String in ["primary", "secondary"]:
 		if key == "secondary" and not team.has(key):
 			continue

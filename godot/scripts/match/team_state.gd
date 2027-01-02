@@ -67,6 +67,8 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 	if (judgement["ok"] as bool) and judgement["table"] != null:
 		set_meta(JudgementTable.META_KEY, judgement["table"])
 	reset_roster(rng)
+	# 監督の戦術の入力も試合の開始時に一度だけ検査し、表と版をメタ情報に付けます（入力が無ければ何も付けません）。
+	_attach_tactics_input()
 
 
 # {
@@ -111,6 +113,58 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 			JudgementTable.bind_player(player, str(starter_ids[index]))
 		players.append(player)
 	assign_zone_ranks()
+	# 開始時に選手を作り直すため、戦術の係数はここで選手へ付け直します（表が無ければ何もしません）。
+	var tactics: MatchTacticsTable = MatchTacticsTable.of(self)
+	if tactics != null:
+		for player: PlayerState in players:
+			MatchTacticsTable.attach_player(player, tactics)
+
+
+# {
+#   責務: [_attach_tactics_input: 入力の戦術（tactics）を検査して、表と版をチームに付けます]
+#   処理: [1: 入力が無い・標準の辞書なら版だけ付ける; 2: 検査に失敗したら何も付けない（呼出し側の検査で拒否済み）; 3: 表を作って付ける]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [チームのメタ情報（表・検査済みの辞書・版）を書き換えます]
+# }
+func _attach_tactics_input() -> void:
+	var read: Dictionary = MatchTacticsTable.read(choice)
+	if not (read["ok"] as bool) or (read["payload"] as Dictionary).is_empty():
+		return
+	var payload: Dictionary = read["payload"] as Dictionary
+	var built: Dictionary = MatchTacticsTable.build(payload, starter_roles())
+	if not (built["ok"] as bool):
+		return
+	MatchTacticsTable.attach(self, built["table"] as MatchTacticsTable, payload, read["revision"] as int)
+
+
+# {
+#   責務: [roster_ids: 先発と控えの選手IDの並びを返します（戦術の名簿の照合に使います）]
+#   処理: [1: 入力の player_ids から先発の並びを読む; 2: 控えの並びを後ろへ足す]
+#   引数: []
+#   戻り値: [Array: 選手IDの文字列の並び]
+# }
+func roster_ids() -> Array:
+	var result: Array = []
+	for value: Variant in _player_id_list("starters"):
+		result.append(str(value))
+	for value: Variant in _player_id_list("bench"):
+		result.append(str(value))
+	return result
+
+
+# {
+#   責務: [starter_roles: 先発の選手IDから、元の守備位置（FW・MF・DF・GK）を返します]
+#   処理: [1: 先発の選手IDと定義を先頭から組にする; 2: 定義の陣形の役割（slotの先頭）を入れる]
+#   引数: []
+#   戻り値: [Dictionary: 選手ID → 元の役割]
+# }
+func starter_roles() -> Dictionary:
+	var roles: Dictionary = {}
+	var starter_ids: Array = _player_id_list("starters")
+	for index: int in mini(starter_ids.size(), definitions.size()):
+		roles[str(starter_ids[index])] = definitions[index].slot[0] as String
+	return roles
 
 
 # {

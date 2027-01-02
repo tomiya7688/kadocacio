@@ -177,13 +177,18 @@ static func update_owner(state: MatchState, dt: float, rng: Object) -> void:
 					if selected_shot == CARRY_SHOT:
 						body.kick_motion_duration *= 0.48
 					return
+	# 監督の戦術（攻撃の姿勢）の係数は、シュートとリスクの効用へ掛けます（表が無ければ変えません）。
+	var tactics_table: MatchTacticsTable = MatchTacticsTable.of(team)
 	var shot_available: bool = distance_to_goal < shoot_distance and centrality < 210.0
 	var shot_utility: float = -0.35
 	var range_quality: float = 0.0
 	if shot_available:
 		range_quality = clampf(1.0 - distance_to_goal / maxf(1.0, shoot_distance), 0.0, 1.0)
 		var angle_quality: float = clampf(1.0 - centrality / 235.0, 0.0, 1.0)
-		shot_utility = (0.25 + range_quality * 0.55 + angle_quality * 0.15 + shooting_decision * 0.13) * (settings["shot_bias"] as float)
+		var shot_bias: float = settings["shot_bias"] as float
+		if tactics_table != null:
+			shot_bias *= tactics_table.shot_factor
+		shot_utility = (0.25 + range_quality * 0.55 + angle_quality * 0.15 + shooting_decision * 0.13) * shot_bias
 		if body.shadow_striker_timer > 0.0:
 			shot_utility += 0.28
 		var lane_quality: float = CarrySkillRules.shot_lane_quality(owner, opponents)
@@ -236,8 +241,9 @@ static func update_owner(state: MatchState, dt: float, rng: Object) -> void:
 	var pressure_urgency: float = clampf((110.0 - nearest_pressure) / 86.0, 0.0, 1.0)
 	var risk: Array = IntelligenceRules.strategic_possession_risk(intelligence, PassDecisionSystem.team_progress(owner.direction, owner.position.x),
 		pressure_urgency, dribble_quality, (route["interception_risk"] as float) if target != null else 0.0)
-	pass_utility -= risk[0] as float
-	dribble_utility -= risk[1] as float
+	var risk_scale: float = tactics_table.risk_factor if tactics_table != null else 1.0
+	pass_utility -= (risk[0] as float) * risk_scale
+	dribble_utility -= (risk[1] as float) * risk_scale
 	if pressure_urgency > 0.0:
 		# 圧力下では出口が急ぎになる。上手い選手は相手を抜きにいき、他は放す。
 		pass_utility += pressure_urgency * (0.25 + intelligence * 0.12)

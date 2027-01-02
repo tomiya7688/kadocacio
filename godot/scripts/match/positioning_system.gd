@@ -64,6 +64,10 @@ static func shape_position(state: MatchState, player: PlayerState, has_possessio
 		var zone_center: float = (zone_near + zone_far) / 2.0
 		zone_shift = (ball_progress - zone_center) * 0.16
 	zone_shift *= 0.34 + player.zone_awareness * 0.66
+	# 監督の守備ラインと役割の係数は、ゾーンの前後のずれへ足します（表が無ければ変えません）。
+	var tactics_table: MatchTacticsTable = MatchTacticsTable.of(team)
+	if tactics_table != null:
+		zone_shift += tactics_table.line_shift + (player.get_meta(MatchTacticsTable.PLAYER_ROLE_KEY, 0.0) as float)
 	if has_possession:
 		zone_shift += 0.012 * (settings["push"] as float)
 		if (state.counterattack_timer.get(team.side, 0.0) as float) > 0.0:
@@ -82,6 +86,9 @@ static func shape_position(state: MatchState, player: PlayerState, has_possessio
 	var base_x: float = progress_to_world_x(team.direction, target_progress)
 	var base_y: float = top + (slot[2] as float) * height
 	var width_scale: float = settings["width"] as float
+	# 監督の横幅の係数は、陣形の横の広がりへ掛けます（表が無ければ変えません）。
+	if tactics_table != null:
+		width_scale *= tactics_table.width_factor
 	# 役割の横幅係数は毎回辞書を作らず、条件分岐で同じ値を返します（未知の役割は0.8）。
 	var role_lateral: float = 1.0 if slot[0] == "DF" else (0.85 if slot[0] == "MF" else (0.70 if slot[0] == "FW" else 0.8))
 	var ball_lateral_shift: float = (state.ball.position.y - center_y) * (settings["lateral"] as float) * role_lateral * (0.35 + player.zone_awareness * 0.65)
