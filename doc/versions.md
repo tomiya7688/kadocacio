@@ -126,6 +126,10 @@ ver 0.7.153
 
   #142 の高速化の結果を追記
 
+- doc/Godot能力値対応表.md
+
+  能力の使用箇所の表を作り直した
+
 - godot/scripts/match/shot_release_system.gd
 
   シュートを記録
