@@ -22,6 +22,230 @@ ver num.num.num
 
 ---
 
+ver 0.7.160
+
+監督の戦術（攻撃の姿勢・守備ライン・横幅・プレス・テンポなど）と、監督が選ぶ交代を試合へ反映しました（画面にはまだつないでいません）
+
+追加したファイル
+
+- godot/data/game/tactics_rules.json
+
+  戦術の効き方の係数
+
+- godot/scripts/game/match_view/manager_handover.gd
+
+  予約した交代と戦術を試合へ反映
+
+- godot/scripts/game/tactics/match_tactics.gd
+
+  クラブの戦術の設定
+
+- godot/scripts/game/tactics/tactics_command_adapter.gd
+
+  画面の操作から試合の命令への変換
+
+- godot/scripts/game/tactics/tactics_override.gd
+
+  試合中だけの戦術の変更
+
+- godot/scripts/game/tactics/tactics_service.gd
+
+  戦術の保存と検査の窓口
+
+- godot/scripts/match/substitution_gate.gd
+
+  監督の交代の決まりの検査と実行
+
+- godot/scripts/match/tactics_coefficients.gd
+
+  戦術の係数の読み込みと検査
+
+- godot/scripts/match/tactics_command_gate.gd
+
+  試合中に戦術を変えられる時の判定
+
+- godot/scripts/match/tactics_formation.gd
+
+  試合中のフォーメーションの変更
+
+- godot/scripts/match/tactics_table.gd
+
+  戦術から選手ごとの効き方を作る表
+
+- godot/tests/game/test_manager_handover.gd
+
+  監督の交代の決まりと予約の検査
+
+- godot/tests/game/test_manager_handover_match.gd
+
+  試合を通した交代と再生の検査
+
+- godot/tests/game/test_match_tactics.gd
+
+  戦術の決まりの検査
+
+- godot/tests/game/test_match_tactics_match.gd
+
+  試合を回す戦術の検査
+
+- godot/tests/match_posture_probe.gd
+
+  攻撃の姿勢がどこで効くかの計測
+
+- godot/tests/match_tactics_bench.gd
+
+  戦術の効き方の測定
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  戦術の説明と測定
+
+- doc/Godot能力値対応表.md
+
+  能力値の使用箇所
+
+- doc/Godot試合表示.md
+
+  交代と戦術の反映の説明
+
+- doc/Godot配布.md
+
+  版番号
+
+- doc/versions.md
+
+  この版の変更履歴
+
+- doc/クラス一覧.md
+
+  新しいクラスの追加
+
+- godot/data/match_contract.json
+
+  交代と戦術の操作の追加
+
+- godot/export_presets.cfg
+
+  版番号
+
+- godot/scripts/core/match_operation.gd
+
+  交代と戦術の操作の追加
+
+- godot/scripts/data/team_payload_decoder.gd
+
+  戦術の入力の読み込み
+
+- godot/scripts/game/match_view/campaign_match_run.gd
+
+  予約の反映と結果の受け取り
+
+- godot/scripts/game/match_view/manager_command_gate.gd
+
+  予約の番号・重複・取り消し
+
+- godot/scripts/game/match_view/match_view_policy.gd
+
+  局面ごとに許す操作
+
+- godot/scripts/match/defensive_action_system.gd
+
+  要注意選手とプレスへの反映
+
+- godot/scripts/match/foul_system.gd
+
+  退場の後に上がる守備を選び直す
+
+- godot/scripts/match/manager_ai_system.gd
+
+  監督の予約を優先し、AIの交代を切り替え
+
+- godot/scripts/match/match_clock.gd
+
+  ハーフタイムの停止
+
+- godot/scripts/match/match_input_record.gd
+
+  操作の記録
+
+- godot/scripts/match/match_kernel.gd
+
+  交代と戦術の操作の受付
+
+- godot/scripts/match/match_setup.gd
+
+  戦術の入力
+
+- godot/scripts/match/off_ball_system.gd
+
+  攻撃の姿勢を動き出しへ反映
+
+- godot/scripts/match/owner_decision_system.gd
+
+  テンポと姿勢を判断へ反映
+
+- godot/scripts/match/player_body_system.gd
+
+  プレスの体力の代償
+
+- godot/scripts/match/positioning_system.gd
+
+  守備ライン・横幅・姿勢を位置へ反映
+
+- godot/scripts/match/substitution_system.gd
+
+  再開の担当と並びの引き継ぎ
+
+- godot/scripts/match/team_state.gd
+
+  戦術の表の保持
+
+- godot/tests/game/test_match_record_equal.gd
+
+  新しい呼び出しへの対応
+
+- godot/tests/game/test_match_replay.gd
+
+  局面ごとの操作の期待値
+
+- godot/tests/match_kernel_bench.gd
+
+  戦術ありの計測
+
+- godot/tests/match_replay_capture.gd
+
+  新しい呼び出しへの対応
+
+- godot/tests/match_replay_pace.gd
+
+  新しい呼び出しへの対応
+
+- scripts/core/match_operation.py
+
+  操作の一覧
+
+- scripts/core/match_protocol.py
+
+  契約の操作と参照実装の対応を分離
+
+- scripts/match/match_session.py
+
+  未対応の操作の分かる拒否
+
+- scripts/tools/godot_runner.py
+
+  新しい検査の登録
+
+- tests/test_godot_match_contract.py
+
+  操作の対応の検査
+
+- tests/test_godot_runner.py
+
+  登録の検査
+
 ver 0.7.159
 
 監督として観戦する試合の進め方と、試合後の結果・ダイジェストを追加しました（キャンペーンの画面にはまだつないでいません）
