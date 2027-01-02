@@ -270,6 +270,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_transfer_market_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_team_cohesion_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_tactics_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_tactics_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_flow_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_competition_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_practice_match_checks", return_value=0))
@@ -601,6 +602,13 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/game/test_match_tactics.gd", command)
         self.assertEqual(("KADOCALCIO_MATCH_TACTICS_TESTS:",), markers)
+
+    def test_match_tactics_match_checks_run_the_match_script_without_a_fixture(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_match_tactics_match_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_match_tactics_match.gd", command)
+        self.assertEqual(("KADOCALCIO_MATCH_TACTICS_MATCH_TESTS:",), markers)
 
     def test_team_cohesion_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=0) as checked:
