@@ -69,6 +69,7 @@ func _run() -> void:
 func _check_initial_layout(view: NewCampaignView) -> void:
 	_expect(view.input_column.visible and not view.confirm_column.visible, "初めは入力の段階")
 	_expect(not view.create_button.visible, "確認の前は作成ボタンが隠れている")
+	_expect(view.hint_label.text == NewCampaignView.INPUT_HINT, "入力の段階の説明は入力の段の文")
 	_expect((view.inputs["manager_name"] as LineEdit).has_focus(), "初期フォーカスは監督名")
 	_expect(view.find_children("*", "ScrollContainer", true, false).is_empty(), "スクロールを使わない")
 
@@ -120,7 +121,11 @@ func _check_confirm_stage(view: NewCampaignView) -> void:
 	_expect(view.session.seed_value >= 0, "確認で種が決まる")
 	_expect(view.roster_grid.get_child_count() > NewCampaignView.ROSTER_HEADERS.size(), "選手の一覧に行がある")
 	_expect(view.summary.text.contains("試験 太郎") and not view.summary.text.contains("  試験"), "確認の内容は前後の空白を除いて出る")
-	_expect(view.seed_label.text.contains(str(view.session.seed_value)), "種が画面に出る")
+	_expect(view.seed_label.text.contains(str(view.session.seed_value)) and view.seed_label.text.contains("選手の番号"), "選手の番号が分かる言葉で出る")
+	_expect(view.hint_label.text == NewCampaignView.CONFIRM_HINT, "確認の段階の説明は確認の段の文")
+	var primary_chip: ColorRect = view.confirm_swatches["primary_color"] as ColorRect
+	_expect(primary_chip.color.is_equal_approx(view.session.request().primary_color), "確認の段のメインの色は色の見本で出る")
+	_expect(not view.summary.text.contains("#"), "確認の文字には色の記号を出さない")
 
 
 # {

@@ -11,7 +11,8 @@ signal created(directory: String)
 
 const HEADING: String = "新規クラブ"
 const INPUT_HINT: String = "クラブを作るための情報を入力します。Enterで確認、Escで戻ります。"
-const CONFIRM_HINT: String = "この内容と選手で作ります。作り直す場合は『別の選手で作り直す』を押してください。"
+const CONFIRM_HINT: String = "内容と選手を確かめてください。問題なければ『作成する』、選手を替えるなら『別の選手で作り直す』、直すなら『入力に戻る』を押します。"
+const SEED_TEMPLATE: String = "選手の番号: %d（同じ番号なら同じ選手になります）"
 const SUCCESS: String = "クラブを作成しました"
 const PLACEHOLDERS: Dictionary = {
 	"manager_name": "例: 山田 太郎",
@@ -32,6 +33,8 @@ var sample_primary: ColorRect = null
 var sample_secondary: ColorRect = null
 var roster_column: VBoxContainer = null
 var roster_title: Label = null
+var hint_label: Label = null
+var confirm_swatches: Dictionary = {}
 var input_column: VBoxContainer = null
 var confirm_column: VBoxContainer = null
 var confirm_button: Button = null
@@ -72,7 +75,8 @@ func _ready() -> void:
 	if session == null:
 		session = NewCampaignSession.new(CampaignSaveStore.default_saves_dir())
 	var column: VBoxContainer = UiLayout.page(self, HEADING)
-	column.add_child(UiLayout.label(INPUT_HINT, 16))
+	hint_label = UiLayout.label(INPUT_HINT, 16)
+	column.add_child(hint_label)
 	var body: HBoxContainer = HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 24)
@@ -104,6 +108,8 @@ func _build_input_column() -> VBoxContainer:
 		input.placeholder_text = str(PLACEHOLDERS[field])
 		input.custom_minimum_size.y = 38
 		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 例文は入力した文字と見分けられるように薄くします。
+		input.add_theme_color_override("font_placeholder_color", Color(1.0, 1.0, 1.0, 0.38))
 		input.text_changed.connect(_on_text_changed.bind(field))
 		input.text_submitted.connect(_on_submitted)
 		input_column.add_child(input)
@@ -139,7 +145,18 @@ func _build_confirm_column() -> VBoxContainer:
 	seed_label = UiLayout.label("", 15)
 	seed_label.name = "seed"
 	confirm_column.add_child(seed_label)
-	confirm_column.add_child(UiLayout.label(CONFIRM_HINT, 15))
+	# 色は記号ではなく色の見本で見せます（メインとサブの帯と名前・記号）。
+	var swatch_row: HBoxContainer = HBoxContainer.new()
+	swatch_row.name = "confirm_colors"
+	swatch_row.add_theme_constant_override("separation", 14)
+	confirm_column.add_child(swatch_row)
+	for field: String in NewCampaignSession.COLOR_FIELDS:
+		var chip: ColorRect = ColorRect.new()
+		chip.name = "swatch_" + field
+		chip.custom_minimum_size = Vector2(56, 28)
+		swatch_row.add_child(chip)
+		confirm_swatches[field] = chip
+		swatch_row.add_child(UiLayout.label(str(NewCampaignSession.FIELD_LABELS[field]), 15))
 	return confirm_column
 
 
@@ -254,6 +271,7 @@ func _show_stage(confirming: bool) -> void:
 	confirm_column.visible = confirming
 	sample_panel.visible = not confirming
 	roster_column.visible = confirming
+	hint_label.text = CONFIRM_HINT if confirming else INPUT_HINT
 	confirm_button.visible = not confirming
 	edit_button.visible = confirming
 	reroll_button.visible = confirming
@@ -372,7 +390,9 @@ func _on_confirm_pressed() -> void:
 # }
 func _fill_confirm(preview: Dictionary) -> void:
 	summary.text = session.summary_text()
-	seed_label.text = "種（この種で作られます）: %d" % session.seed_value
+	seed_label.text = SEED_TEMPLATE % session.seed_value
+	for field: String in NewCampaignSession.COLOR_FIELDS:
+		(confirm_swatches[field] as ColorRect).color = _color_from(str(session.values[field]))
 	roster_title.text = "選手の一覧（%d人）" % (preview["players"] as Array).size()
 	for child: Node in roster_grid.get_children():
 		child.queue_free()

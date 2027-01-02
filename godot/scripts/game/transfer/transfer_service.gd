@@ -1305,6 +1305,20 @@ func _apply_promotions(market: TransferMarketState, promoted: Array[String]) -> 
 
 
 # {
+#   責務: [squad_problem: 今の季の自クラブの選手が、25人枠・先発の人数・GKの人数の条件を満たすかを返します（締めの後に次の季の試合ができるかを確かめるため）]
+#   処理: [1: 市場を読む; 2: 補う選手を無しにして _check_roster_shape で条件を確かめる]
+#   引数: [state: キャンペーンの状態（読むだけ）]
+#   戻り値: [String: 空なら条件を満たす。違えば理由（市場が読めない時は読めない理由）]
+# }
+func squad_problem(state: CampaignState) -> String:
+	var loaded: Dictionary = read_market(state)
+	if not (loaded["ok"] as bool):
+		return str(loaded["error"])
+	var none: Array[String] = []
+	return _check_roster_shape(loaded["market"] as TransferMarketState, state.club_id, none)
+
+
+# {
 #   責務: [_check_roster_shape: 自クラブの選手に補った先発を足した時の人数・先発・GKの条件を確かめます]
 #   処理: [1: 自クラブの選手の人数を数える; 2: 先発の印の人数と補う人数を足す; 3: GKの数を数える; 4: _shape_error で判定する]
 #   引数: [market: 移籍市場の状態; club_id: 自クラブID; promoted: 補う選手のID]

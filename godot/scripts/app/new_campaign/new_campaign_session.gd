@@ -181,8 +181,8 @@ func create() -> CampaignCreateResult:
 
 
 # {
-#   責務: [summary_text: 確認の画面に出す入力の内容を作ります]
-#   処理: [1: 欄の順に「名前: 値」を並べる; 2: 色は #RRGGBB のまま出す]
+#   責務: [summary_text: 確認の画面に出す入力の文字の内容を作ります（色は色の見本で出すので含めません）]
+#   処理: [1: 文字の欄を順に「名前: 値」を並べる]
 #   引数: []
 #   戻り値: [String: 複数行の文字列]
 # }
@@ -193,8 +193,6 @@ func summary_text() -> String:
 	lines.append(FIELD_LABELS["club_name"] + ": " + normalized.club_name)
 	lines.append(FIELD_LABELS["club_short_name"] + ": " + normalized.club_short_name)
 	lines.append(FIELD_LABELS["home_town"] + ": " + normalized.home_town)
-	lines.append(FIELD_LABELS["primary_color"] + ": " + hex_text(normalized.primary_color))
-	lines.append(FIELD_LABELS["secondary_color"] + ": " + hex_text(normalized.secondary_color))
 	return "\n".join(lines)
 
 
