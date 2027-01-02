@@ -12,6 +12,7 @@ const RIVAL_ID: String = "club_b"
 const RICH_BUDGET: int = 1000000
 const OWN_TOTAL: int = 24
 const RIVAL_COUNT: int = 5
+const FA_ORIGIN: String = "club_fa"
 
 var _assertions: int = 0
 var _failures: int = 0
@@ -65,6 +66,12 @@ func _run() -> void:
 	_check_renew_release_and_season_end()
 	_check_season_close_matches_contracts()
 	_check_settle_reserve_is_atomic()
+	_check_player_ids_are_scoped()
+	_check_saved_links_are_checked()
+	_check_resolution_order()
+	_check_season_record_and_performance()
+	_check_over_budget_start()
+	_check_starting_payroll_fits()
 	_check_pool_and_saves()
 	_check_same_seed_same_result()
 	_check_build_match_team()
@@ -109,7 +116,9 @@ func _check_rules_rejects() -> void:
 # }
 func _check_pricing() -> void:
 	# 基本 = round(50 + 50×0.18 + 0.5×120) = 119、実績0.5の倍率は1.025なので 122。
-	_expect(TransferPricing.suggested_salary(_rules, 50.0, 0.5, 0.5) == 122, "提示年俸の式が係数どおり（122）")
+	var expected_base: int = roundi(50.0 + 50.0 * _rules.salary_overall_weight + 0.5 * _rules.salary_potential_weight)
+	_expect(TransferPricing.suggested_salary(_rules, 50.0, 0.5, 1.0) == expected_base, "提示年俸の式が係数どおり（倍率1.0は基本値）: %d" % expected_base)
+	_expect(TransferPricing.suggested_salary(_rules, 50.0, 0.5, _rules.performance_max + 1.0) == TransferPricing.suggested_salary(_rules, 50.0, 0.5, _rules.performance_max), "倍率は実績の上限で止まる")
 	_expect(TransferPricing.suggested_salary(_rules, 50.0, 1.0, 0.5) > TransferPricing.suggested_salary(_rules, 50.0, 0.0, 0.5), "潜在能力が高いほど提示年俸が高い")
 	_expect(TransferPricing.suggested_salary(_rules, 0.0, 0.0, 0.0) >= _rules.salary_minimum, "提示年俸は最小値以上")
 	_expect(TransferPricing.suggested_salary(_rules, 50.0, 0.5, 0.5) == TransferPricing.suggested_salary(_rules, 50.0, 0.5, 0.5), "同じ入力は同じ提示年俸")
@@ -271,80 +280,83 @@ func _check_reserve_invariant_after_every_path() -> void:
 		if _roster_contains(state, player_id):
 			_service.renew_contract(state, player_id, _suggested(state, player_id))
 	_expect(_invariant_error(state).is_empty(), "更改の後に予約と確定が一致: " + _invariant_error(state))
-	var settled: Dictionary = _service.settle_season_contracts(state)
+	var settled: Dictionary = _service.close_season(state, {"season": 1, "final_rank": 1})
 	_expect(settled["ok"] as bool, "未処理の契約が無くなったら締めができる: " + str(settled["error"]))
 	_expect(_invariant_error(state).is_empty(), "締めの後に予約と確定が一致: " + _invariant_error(state))
 	_expect(steps.size() == 4, "試験の操作の数")
 
 
 # {
-#   責務: [_check_renew_release_and_season_end: 今季末の契約の処理（更改・解雇・25人枠・先発とGKの最低人数・締めの一回・次へ進む条件）を確かめます]
-#   処理: [1: 季末の印で今季末の契約が処理待ちになり、次へ進めないことを確かめる; 2: GKの解雇・先発の最低人数を下回る解雇を拒否することを確かめる; 3: 残りを更改と解雇で処理し、締めが一度だけ働き次へ進めることを確かめる]
+#   責務: [_check_renew_release_and_season_end: 今季末の契約の処理（更改・解雇・25人枠・先発とGKの最低人数・控えからの補い・締めの一回・締め後の二重の引き落としの防止）を確かめます]
+#   処理: [1: 季末の印で今季末の契約が処理待ちになり、次へ進めないことを確かめる; 2: GKの解雇と先発の最低人数を割る解雇の拒否と、控えからの補いを確かめる; 3: 残りを更改して締め、締めの後の更改・解雇が拒否されることを確かめる]
 #   引数: []
 #   戻り値: [void: 条件を_expectで記録します]
 # }
 func _check_renew_release_and_season_end() -> void:
 	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 9)
 	_service.begin_season_end(state)
-	var waiting: Array[String] = _service.list_season_end_contracts(state)
-	_expect(waiting.size() == OWN_TOTAL, "今季末に切れる契約は自クラブの全員: %d" % waiting.size())
+	_expect(_service.list_season_end_contracts(state).size() == OWN_TOTAL, "今季末に切れる契約は自クラブの全員")
 	_expect(not _service.can_start_next_season(state), "未処理の契約があると次の季へ進めない")
-	_expect(not (_service.settle_season_contracts(state)["ok"] as bool), "未処理の契約があると締めを拒否する")
 	var keeper_id: String = _gk_id_on(state)
 	_expect(not (_service.release_player(state, keeper_id)["ok"] as bool), "GKを0人にする解雇は拒否する")
 	var starters: Array[String] = _starter_ids_on(state)
-	for index: int in 4:
-		_expect(_service.release_player(state, starters[index])["ok"] as bool, "先発を解雇できる（先発7人まで）: %d" % index)
-	_expect(not (_service.release_player(state, starters[4])["ok"] as bool), "先発を7人未満にする解雇は拒否する")
+	for index: int in 5:
+		_expect(_service.release_player(state, starters[index])["ok"] as bool, "先発を解雇できる（控えから補う）: %d" % index)
+	_expect(_own_starter_count(state) == _rules.min_starters, "先発が足りない時は控えから補い、最低人数を保つ")
 	for player_id: String in _bench_ids_on(state):
 		_service.release_player(state, player_id)
-	_expect(_roster_size(state, CLUB_ID) == 7, "解雇の後の所属は先発の最低人数（7人）")
-	var market: TransferMarketState = _market(state)
-	for player_id: String in starters.slice(0, 4):
-		_expect(market.free_agent_ids.has(player_id), "解雇した選手は自由契約の一覧へ入る")
+	_expect(_roster_size(state, CLUB_ID) == _own_starter_count(state), "控えを解雇すると残りは先発だけ")
+	var last: String = _own_starter_ids(state)[0]
+	_expect(not (_service.release_player(state, last)["ok"] as bool), "先発を最低人数未満にする解雇は拒否する")
 	for player_id: String in _service.list_season_end_contracts(state):
 		var renewed: Dictionary = _service.renew_contract(state, player_id, _suggested(state, player_id))
 		_expect(renewed["ok"] as bool, "残りの選手は更改できる: " + player_id)
 	var renewed_contract: PlayerContract = _market(state).contracts[keeper_id] as PlayerContract
 	_expect(renewed_contract.start_season == 2 and renewed_contract.end_season == 2 and renewed_contract.status == PlayerContract.STATUS_ACTIVE, "更改は次の季の1年契約")
 	_expect(_service.list_season_end_contracts(state).is_empty(), "全員を処理すると今季末の一覧は空")
-	var settled: Dictionary = _service.settle_season_contracts(state)
-	_expect(settled["ok"] as bool, "全員処理した後は締めができる")
+	var closed: Dictionary = _service.close_season(state, {"season": 1, "final_rank": 1})
+	_expect(closed["ok"] as bool, "全員処理した後は締めができる: " + str(closed["error"]))
 	_expect(_service.can_start_next_season(state), "締めた後は次の季へ進める")
-	_expect(not (_service.settle_season_contracts(state)["ok"] as bool), "締めは一度だけ働く（二度目は拒否）")
+	_expect(not (_service.close_season(state, {"season": 1, "final_rank": 1})["ok"] as bool), "締めは一度だけ働く（二度目は拒否）")
+	_expect(not (_service.renew_contract(state, keeper_id, _suggested(state, keeper_id))["ok"] as bool), "締めた後は更改できない（二重に引かない）")
+	_expect(not (_service.release_player(state, keeper_id)["ok"] as bool), "締めた後は解雇できない（二重に引かない）")
+	_expect(_committed(state) == _committed_expected(state), "締めの後の確定は契約の合計と一致")
 	_expect(_invariant_error(state).is_empty(), "締めの後も予約と確定が一致: " + _invariant_error(state))
-	var renewed_again: Dictionary = _service.renew_contract(state, keeper_id, _suggested(state, keeper_id))
-	_expect(not (renewed_again["ok"] as bool), "締めた後は契約を変えられない")
 
 
 # {
-#   責務: [_check_season_close_matches_contracts: 締めで切れる契約の年俸が確定から外れ、次の季の確定が契約の一覧の年俸の合計と一致することを確かめます]
-#   処理: [1: 全員を処理して締めると、締めの後も確定が契約の合計と一致することを確かめる; 2: 処理しないまま締めると、切れる年俸が外れて更改の対象だけが残ることを確かめる; 3: 切れる年俸が確定を超える締めは拒否することを確かめる]
+#   責務: [_check_season_close_matches_contracts: 締めの窓口が切れる契約を契約の一覧から求め、確定から外し、次の季の確定を契約の合計と一致させることを確かめます]
+#   処理: [1: 全員が未処理の締めは、先発が足りないため拒否され何も変わらないことを確かめる; 2: 三人だけ更改せずに締め、切れた年俸が契約の一覧の合計と一致することを確かめる; 3: 締めの後の確定が契約の合計と一致することを確かめる]
 #   引数: []
 #   戻り値: [void: 条件を_expectで記録します]
 # }
 func _check_season_close_matches_contracts() -> void:
 	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 13)
 	_service.begin_season_end(state)
-	var expiring: int = 0
-	for player_id: String in _service.list_season_end_contracts(state):
-		expiring += (_market(state).contracts[player_id] as PlayerContract).salary
-	var too_much: Dictionary = _economy.close_season_in_campaign(state, {"season": 1, "final_rank": 1, "expiring_salary": _committed(state) + 1})
-	_expect(not (too_much["ok"] as bool), "確定を超える切れる年俸の締めは拒否する")
 	var before: int = _committed(state)
-	var closed: Dictionary = _economy.close_season_in_campaign(state, {"season": 1, "final_rank": 1, "expiring_salary": expiring})
-	_expect(closed["ok"] as bool, "切れる契約を外して締められる: " + str(closed["error"]))
-	_expect(_committed(state) == before - expiring and (closed["next_committed_salary"] as int) == before - expiring, "締めで切れる年俸だけ確定から外れる")
-	_expect(_club(state).season_expense == before and (closed["season_expense"] as int) == before, "締めの支出は結果と保存値が同じ")
-	_expect(_committed(state) == 0, "全員が切れて更改されない時は次の季の確定は0")
-	var full: CampaignState = _fresh_state(CAMPAIGN_SEED + 14)
-	_service.begin_season_end(full)
-	for player_id: String in _service.list_season_end_contracts(full):
-		_service.renew_contract(full, player_id, _suggested(full, player_id))
-	_expect(_service.settle_season_contracts(full)["ok"] as bool, "全員を更改して締める")
-	var settled: Dictionary = _economy.close_season_in_campaign(full, {"season": 1, "final_rank": 1, "expiring_salary": 0})
-	_expect(settled["ok"] as bool, "締めの後の次の季の確定が更改の年俸の合計と一致する")
-	_expect(_invariant_error(full).is_empty(), "締めの後も確定と契約の合計が一致: " + _invariant_error(full))
+	var refused: Dictionary = _service.close_season(state, {"season": 1, "final_rank": 1})
+	_expect(not (refused["ok"] as bool), "全員が未処理の締めは先発が足りないため拒否する")
+	_expect(_committed(state) == before, "拒否された締めは確定を変えない")
+	var leaving: Array[String] = []
+	for player_id: String in _bench_ids_on(state):
+		if leaving.size() < 3 and not _is_keeper(state, player_id):
+			leaving.append(player_id)
+	var leaving_salary: int = 0
+	for player_id: String in leaving:
+		leaving_salary += (_market(state).contracts[player_id] as PlayerContract).salary
+	for player_id: String in _service.list_season_end_contracts(state):
+		if not leaving.has(player_id):
+			_expect(_service.renew_contract(state, player_id, _suggested(state, player_id))["ok"] as bool, "更改する選手は更改できる: " + player_id)
+	var closed: Dictionary = _service.close_season(state, {"season": 1, "final_rank": 1})
+	_expect(closed["ok"] as bool, "更改しなかった三人を自由契約へ戻して締められる: " + str(closed["error"]))
+	_expect((closed["released"] as Array).size() == 3, "切れた三人を自由契約へ戻す")
+	_expect((closed["expiring_salary"] as int) == leaving_salary, "切れた年俸は契約の一覧から求める（呼び出し側の数値は使わない）")
+	_expect(_committed(state) == _committed_expected(state), "締めの後の確定は次の季の契約の合計と一致")
+	_expect(_invariant_error(state).is_empty(), "締めの後の予約と確定の一致: " + _invariant_error(state))
+	for player_id: String in leaving:
+		_expect(_market(state).free_agent_ids.has(player_id), "切れた選手は自由契約の一覧へ入る: " + player_id)
+	var kept: String = _own_starter_ids(state)[0]
+	_expect(not (_service.renew_contract(state, kept, _suggested(state, kept))["ok"] as bool), "締めの後の更改は拒否（年俸を二重に引かない）")
 
 
 # {
@@ -419,8 +431,8 @@ func _check_same_seed_same_result() -> void:
 
 
 # {
-#   責務: [_check_build_match_team: 移籍で変わった所属を試合用のチームデータへ反映でき、元のチームデータを書き換えないことを確かめます]
-#   処理: [1: 獲得と解雇の後に試合用の複製を作る; 2: 人数と先発・GKの条件を確かめる; 3: 元のチームデータが変わっていないことを確かめ、TrainingService で試合用の値へ反映できることを確かめる]
+#   責務: [_check_build_match_team: 移籍の後の試合用のチームが、先発・控え・獲得した選手の最新の値を含むことを確かめます]
+#   処理: [1: 自由契約を獲得し、獲得した選手の先発の印が偽であることを確かめる; 2: 控えを一人解雇してから試合用のチームを作る; 3: 元のチームデータが変わらないことを確かめる; 4: 選手の状態（能力）を変えると、試合用の値へ反映されることを確かめる]
 #   引数: []
 #   戻り値: [void: 条件を_expectで記録します]
 # }
@@ -430,6 +442,7 @@ func _check_build_match_team() -> void:
 	var before: String = JSON.stringify(base)
 	var signed_id: String = _fa_id(4)
 	_expect(_service.submit_offer(state, signed_id, _suggested(state, signed_id))["accepted"] as bool, "試合用の確認のために自由契約を獲得する")
+	_expect(((_market(state).records[signed_id] as Dictionary)["starter"] as bool) == false, "獲得した選手の先発の印は偽（自クラブの控え）")
 	for player_id: String in _bench_ids_on(state):
 		if player_id != signed_id:
 			_service.release_player(state, player_id)
@@ -443,14 +456,16 @@ func _check_build_match_team() -> void:
 	var bench: Array = team["bench"] as Array
 	_expect(starters.size() == 11, "先発は11人のまま")
 	_expect(starters.size() + bench.size() == OWN_TOTAL, "試合用の所属は獲得と解雇の後の人数: %d" % (starters.size() + bench.size()))
-	var has_signed: bool = false
-	for record: Variant in bench:
-		if TransferService._player_id(record as Dictionary) == signed_id:
-			has_signed = true
-	_expect(has_signed, "獲得した選手が試合用のチームデータに入る")
+	_expect(_find_record(team, signed_id).size() > 0, "獲得した選手が試合用のチームデータに入る")
 	_expect(JSON.stringify(base) == before, "元のチームデータは書き換えない")
-	var match_team: Dictionary = TrainingService.new(CampaignService.new(null), null).build_match_team(state, team)
-	_expect(match_team.has("starters") and match_team.has("bench"), "試合用の値へ反映できる")
+	var trainer: TrainingService = TrainingService.new(CampaignService.new(null), null)
+	var match_before: Dictionary = trainer.build_match_team(state, team)
+	var stat_key: String = str((TeamContract.values()["stat_keys"] as Array)[0])
+	var player: Dictionary = state.player_campaign_states[signed_id] as Dictionary
+	var stats: Dictionary = player["stats"] as Dictionary
+	stats[stat_key] = TransferRules._to_float(stats[stat_key]) + 7.0
+	var match_after: Dictionary = trainer.build_match_team(state, team)
+	_expect(JSON.stringify(_find_record(match_before, signed_id)) != JSON.stringify(_find_record(match_after, signed_id)), "獲得した選手の試合用の値は、特訓などで変わった最新の状態を反映する")
 
 
 # {
@@ -470,13 +485,212 @@ func _run_scenario(seed_value: int, reverse: bool) -> CampaignState:
 		rivals.reverse()
 	for record: Dictionary in rivals:
 		_service.register_market_player(state, record, RIVAL_ID, true)
-	_service.register_free_agent(state, _fa_record(4))
+	_service.register_free_agent(state, _fa_record(4), FA_ORIGIN)
 	_service.refresh_pool(state, 0)
 	_service.submit_offer(state, _rival_id(0), _suggested(state, _rival_id(0)))
 	_service.submit_offer(state, _fa_id(4), _suggested(state, _fa_id(4)))
 	for _week: int in 3:
 		_advance(state)
 	return state
+
+
+# {
+#   責務: [_check_player_ids_are_scoped: クラブごとの元のIDの重なりを、クラブIDを付けた一意のIDで区別し、付け直しが変わらないことを確かめます]
+#   処理: [1: 試合用のチームの選手IDがクラブIDの区切りで始まることを確かめる; 2: 同じ元のIDでもクラブが違えば別のIDになることを確かめる; 3: 付け直しが変わらず、元のIDを残すことを確かめる; 4: 元のチームデータが変わらないことを確かめる; 5: 別のクラブの同じ元のIDの選手を登録でき、同じクラブの二度目は拒否することを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_player_ids_are_scoped() -> void:
+	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 16)
+	var own_choice: Dictionary = _choice_of(_own_records(OWN_TOTAL))
+	var built: Dictionary = _service.build_club_team_choice(state, own_choice)
+	_expect(built["ok"] as bool, "試合用のチームを作れる")
+	var team: Dictionary = built["team"] as Dictionary
+	var all_scoped: bool = true
+	for record: Variant in (team["starters"] as Array) + (team["bench"] as Array):
+		if not TransferPlayerIds.player_id_of(record as Dictionary).begins_with(CLUB_ID + TransferPlayerIds.SEPARATOR):
+			all_scoped = false
+	_expect(all_scoped, "試合用のチームの選手IDはクラブIDの区切りで始まる")
+	var sample: Dictionary = _own_records(1)[0]
+	var original: String = TransferPlayerIds.player_id_of(sample)
+	var as_own: Dictionary = TransferPlayerIds.scope_record(CLUB_ID, sample)
+	var as_rival: Dictionary = TransferPlayerIds.scope_record(RIVAL_ID, sample)
+	_expect(TransferPlayerIds.player_id_of(as_own) != TransferPlayerIds.player_id_of(as_rival), "同じ元のIDでもクラブが違えば別のID")
+	_expect(TransferPlayerIds.player_id_of(TransferPlayerIds.scope_record(CLUB_ID, as_own)) == TransferPlayerIds.player_id_of(as_own), "付け直しても変わらない（何度通しても同じ）")
+	_expect(str((as_own["raw"] as Dictionary)[TransferPlayerIds.ORIGINAL_KEY]) == original, "元のIDは別の項目に残る")
+	_expect(TransferPlayerIds.player_id_of(sample) == original, "元の記録は書き換えない")
+	var before: String = JSON.stringify(own_choice)
+	TransferPlayerIds.scope_choice(CLUB_ID, own_choice)
+	_expect(JSON.stringify(own_choice) == before, "チームデータへ付けても元のチームデータは書き換えない")
+	var blank: CampaignState = _blank_state(CAMPAIGN_SEED + 17)
+	var shared: Dictionary = _rival_record(3)
+	_expect(_service.register_market_player(blank, shared, RIVAL_ID, false)["ok"] as bool, "他クラブの選手を登録できる")
+	_expect(_service.register_market_player(blank, shared, "club_c", false)["ok"] as bool, "同じ元のIDでも別のクラブなら登録できる")
+	_expect(not (_service.register_market_player(blank, shared, RIVAL_ID, false)["ok"] as bool), "同じクラブの同じ選手の二度目の登録は拒否する")
+	_expect(_invariant_error(blank).is_empty(), "登録の後も市場の内容が整合: " + _invariant_error(blank))
+
+
+# {
+#   責務: [_check_saved_links_are_checked: 契約と記録の対応が欠けた保存を分かるエラーで拒否することを確かめます]
+#   処理: [1: 契約のある選手の記録を消した保存を作る; 2: 読込が失敗し、理由が空でないことを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_saved_links_are_checked() -> void:
+	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 18)
+	var broken: Dictionary = _market(state).to_section().duplicate(true)
+	var player_id: String = TransferMarketState._sorted_keys(_market(state).contracts)[0]
+	(broken["records"] as Dictionary).erase(player_id)
+	var parsed: Dictionary = TransferMarketState.from_section(broken)
+	_expect(not (parsed["ok"] as bool) and not str(parsed["error"]).is_empty(), "契約があるのに記録が無い保存は分かるエラーで拒否する")
+
+
+# {
+#   責務: [_check_resolution_order: 同じ週に返答の来たオファーの結果が、受諾率の高い順（同点は IDの順）に処理されることを確かめます]
+#   処理: [1: 予算に余裕のある状態で、二人の相手へオファーを出す; 2: 返答の週まで時を進めて解決する; 3: 結果の並びが受諾率の高い順で、同点は IDの順であることを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_resolution_order() -> void:
+	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 19)
+	_service.release_player(state, _bench_ids_on(state)[0])
+	_service.release_player(state, _bench_ids_on(state)[1])
+	_expect(_service.submit_offer(state, _rival_id(0), _suggested(state, _rival_id(0)))["ok"] as bool, "一人目のオファーを出せる")
+	_expect(_service.submit_offer(state, _rival_id(1), _suggested(state, _rival_id(1)))["ok"] as bool, "二人目のオファーを出せる")
+	state.week_index += _rules.resolve_max_weeks
+	var resolved: Dictionary = _service.resolve_week(state)
+	_expect(resolved["ok"] as bool, "返答の週に解決できる: " + str(resolved["error"]))
+	var decisions: Array = resolved["decisions"] as Array
+	_expect(decisions.size() == 2, "二件の結果が出る")
+	if decisions.size() == 2:
+		var first: Dictionary = decisions[0] as Dictionary
+		var second: Dictionary = decisions[1] as Dictionary
+		var ordered: bool = (first["chance"] as float) > (second["chance"] as float) or ((first["chance"] as float) == (second["chance"] as float) and (first["offer_id"] as String) < (second["offer_id"] as String))
+		_expect(ordered, "結果は受諾率の高い順、同点はIDの順で処理される")
+	_expect(_invariant_error(state).is_empty(), "解決の後も予約と確定が一致: " + _invariant_error(state))
+
+
+# {
+#   責務: [_check_season_record_and_performance: 季の集計（出場と得点）が1試合1回ずつ積まれ、季の終わりに年俸の倍率へ反映されることを確かめます]
+#   処理: [1: 同じ試合の出場は一回と数え、得点は数えた数だけ積む; 2: 別の季の記録は読まない; 3: 記録が無い選手の倍率は1.0、記録の無い倍率の範囲を確かめる; 4: 季の終わりに倍率が今季の記録から更新されることを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_season_record_and_performance() -> void:
+	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 20)
+	var own_id: String = _own_starter_ids(state)[0]
+	var events: Array[Dictionary] = [
+		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0}},
+		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0}},
+		{"event_type": "goal", "player_id": own_id, "metadata": {}},
+		{"event_type": "goal", "player_id": own_id, "metadata": {}},
+		{"event_type": "stamina", "player_id": "not-ours", "metadata": {"distance": 1.0}},
+	]
+	_expect(PlayerSeasonRecord.apply_match(state, events) == OK, "試合の出来事を今季の記録へ積める")
+	var entry: Dictionary = state.player_campaign_states[own_id] as Dictionary
+	var record: Dictionary = PlayerSeasonRecord.of(entry, 1)
+	_expect((record.get("appearances", -1) as int) == 1 and (record.get("goals", -1) as int) == 2, "同じ試合の出場は一回、得点は数えた数だけ")
+	_expect(PlayerSeasonRecord.of(entry, 2).is_empty(), "別の季の記録は読まない")
+	_expect(TransferPricing.performance_multiplier(_rules, {}) == 1.0, "記録が無い選手の倍率は1.0")
+	var lowest: float = TransferPricing.performance_multiplier(_rules, {"appearances": 0, "goals": 0})
+	var highest: float = TransferPricing.performance_multiplier(_rules, {"appearances": _rules.performance_full_appearances, "goals": _rules.performance_full_goals})
+	_expect(_near(lowest, _rules.performance_min) and _near(highest, _rules.performance_max), "実績の倍率は0.85〜1.20の範囲")
+	var before: int = _suggested(state, own_id)
+	_service.begin_season_end(state)
+	var expected: float = TransferPricing.performance_multiplier(_rules, record)
+	_expect(_near(TransferRules._to_float((_market(state).records[own_id] as Dictionary)["performance"]), expected), "季の終わりに倍率が今季の記録から更新される")
+	_expect(_suggested(state, own_id) < before, "倍率が1.0より低い選手は提示年俸が下がる")
+
+
+# {
+#   責務: [_check_over_budget_start: 開始時に予算を超えたクラブは、新しい契約だけを拒否し、年俸を下げる更改で予算内へ戻せることを確かめます]
+#   処理: [1: 確定の年俸を予算より1だけ多くする; 2: 新しいオファーが予算不足で拒否されることを確かめる; 3: 更改で年俸を下げられ、上げる更改は拒否されることを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_over_budget_start() -> void:
+	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 21)
+	_set_annual_budget(state, _committed(state) - 1)
+	_expect(not (_service.submit_offer(state, _rival_id(0), _suggested(state, _rival_id(0)))["ok"] as bool), "予算を超えたクラブは新しいオファーを拒否する")
+	_service.begin_season_end(state)
+	var player_id: String = _own_starter_ids(state)[0]
+	var salary: int = (_market(state).contracts[player_id] as PlayerContract).salary
+	_expect(not (_service.renew_contract(state, player_id, salary + 1)["ok"] as bool), "予算を超えたまま年俸を上げる更改は拒否する")
+	_expect(_service.renew_contract(state, player_id, salary - 1)["ok"] as bool, "年俸を下げる更改で予算内へ戻せる")
+	_expect(_invariant_error(state).is_empty(), "超過からの更改の後も確定と契約が一致: " + _invariant_error(state))
+
+
+# {
+#   責務: [_check_starting_payroll_fits: 配布版の全チームの開始時の年俸が、規模3の予算に収まることを、三つの種で確かめます]
+#   処理: [1: 規模3の予算を係数から読む; 2: 三つの種ごとに全チームを自クラブとして登録する; 3: 確定の年俸の最大が予算以下であることを確かめる]
+#   引数: []
+#   戻り値: [void: 条件を_expectで記録します]
+# }
+func _check_starting_payroll_fits() -> void:
+	var club_loaded: Dictionary = ClubEconomyRules.load_from_path(ClubEconomyRules.DEFAULT_PATH)
+	var table: Dictionary = (club_loaded["rules"] as ClubEconomyRules).budget_base_by_scale
+	var budget: int = table.get(3, table.get("3", 0)) as int
+	_expect(budget > 0, "規模3の予算を係数から読める")
+	var worst: int = 0
+	for seed_offset: int in [30, 31, 32]:
+		var worst_seed: int = 0
+		for team: Variant in AiEvaluatorTeams.team_choices():
+			var state: CampaignState = _blank_state(CAMPAIGN_SEED + seed_offset)
+			_set_annual_budget(state, budget)
+			var registered: Dictionary = _service.register_team_contracts(state, team as Dictionary)
+			_expect(registered["ok"] as bool, "全チームを登録できる: " + str(registered["error"]))
+			worst_seed = maxi(worst_seed, _committed(state))
+		print("KADOCALCIO_PAYROLL seed_offset=%d worst=%d budget=%d" % [seed_offset, worst_seed, budget])
+		worst = maxi(worst, worst_seed)
+	_expect(worst <= budget, "開始時の年俸合計は規模3の予算以下: 最大 %d / 予算 %d" % [worst, budget])
+	var worst_fixed: int = 0
+	for team: Variant in AiEvaluatorTeams.team_choices():
+		var total: int = 0
+		var choice: Dictionary = team as Dictionary
+		for list_key: String in ["starters", "bench"]:
+			for record: Variant in choice.get(list_key, []) as Array:
+				var overall: float = TransferPricing.overall_of(record as Dictionary, _rules.overall_max)
+				total += TransferPricing.suggested_salary(_rules, overall, 0.5, 1.0)
+		worst_fixed = maxi(worst_fixed, total)
+	print("KADOCALCIO_PAYROLL potential=0.5 worst=%d budget=%d" % [worst_fixed, budget])
+	_expect(worst_fixed <= budget, "伸びしろ0.5・倍率1.0の開始時の年俸合計も規模3の予算以下: 最大 %d" % worst_fixed)
+
+
+# {
+#   責務: [_own_starter_ids・_own_starter_count: 自クラブの先発の印が真の選手のID・人数を返します]
+#   処理: [1: 市場の自クラブの選手を並べ、先発の印を数える]
+#   引数: [state: キャンペーンの状態]
+#   戻り値: [Array[String] または int]
+# }
+func _own_starter_ids(state: CampaignState) -> Array[String]:
+	var market: TransferMarketState = _market(state)
+	var result: Array[String] = []
+	for player_id: String in TransferService._own_ids(market, CLUB_ID):
+		if (market.records[player_id] as Dictionary)["starter"] == true:
+			result.append(player_id)
+	return result
+
+
+func _own_starter_count(state: CampaignState) -> int:
+	return _own_starter_ids(state).size()
+
+
+# {
+#   責務: [_is_keeper・_find_record: GKかどうか・チームデータから選手の記録を探します]
+#   処理: [1: 市場の記録の選手データをGKの判定に渡す; 2: 先発と控えから選手IDが一致する記録を返す]
+#   引数: [state または team: 対象; player_id: 選手ID]
+#   戻り値: [bool または Dictionary（無ければ空）]
+# }
+func _is_keeper(state: CampaignState, player_id: String) -> bool:
+	return TransferPricing.is_goalkeeper((_market(state).records[player_id] as Dictionary)["record"] as Dictionary, _rules.goalkeeper_position_y)
+
+
+func _find_record(team: Dictionary, player_id: String) -> Dictionary:
+	for list_key: String in ["starters", "bench"]:
+		for record: Variant in team.get(list_key, []) as Array:
+			if TransferService._player_id(record as Dictionary) == player_id:
+				return record as Dictionary
+	return {}
 
 
 # {
@@ -493,7 +707,7 @@ func _fresh_state(seed_value: int) -> CampaignState:
 	for index: int in RIVAL_COUNT:
 		_service.register_market_player(state, _rival_record(index), RIVAL_ID, true)
 	for index: int in 5:
-		_service.register_free_agent(state, _fa_record(index))
+		_service.register_free_agent(state, _fa_record(index), FA_ORIGIN)
 	_service.refresh_pool(state, 0)
 	return state
 
@@ -612,11 +826,11 @@ func _fa_record(index: int) -> Dictionary:
 #   戻り値: [String: 選手ID]
 # }
 func _rival_id(index: int) -> String:
-	return TransferService._player_id(_rival_record(index))
+	return TransferPlayerIds.player_id_of(TransferPlayerIds.scope_record(RIVAL_ID, _rival_record(index)))
 
 
 func _fa_id(index: int) -> String:
-	return TransferService._player_id(_fa_record(index))
+	return TransferPlayerIds.player_id_of(TransferPlayerIds.scope_record(FA_ORIGIN, _fa_record(index)))
 
 
 # {

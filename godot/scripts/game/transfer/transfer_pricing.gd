@@ -32,15 +32,31 @@ static func overall_of(record: Dictionary, overall_max: float) -> float:
 
 
 # {
-#   責務: [suggested_salary: 総合値と潜在能力と実績から提示年俸（整数・1以上）を計算します]
-#   処理: [1: 基本値 = round(基本 + 総合値×係数 + 潜在能力×係数) を作る; 2: 実績（0〜1）を倍率の範囲へ写す; 3: 基本値に倍率を掛けて整数にし、最小値以上にする]
-#   引数: [rules: 係数; overall: 総合値; potential: 潜在能力（0〜1）; performance: 実績（0〜1。既定は中央）]
+#   責務: [suggested_salary: 総合値と潜在能力と年俸の倍率から提示年俸（整数・1以上）を計算します]
+#   処理: [1: 基本値 = round(基本 + 総合値×係数 + 潜在能力×係数) を作る; 2: 倍率を実績の範囲（performance_min〜max）に収める; 3: 基本値に倍率を掛けて整数にし、最小値以上にする]
+#   引数: [rules: 係数; overall: 総合値; potential: 潜在能力（0〜1）; multiplier: 年俸の倍率（記録が無い選手は1.0）]
 #   戻り値: [int: 提示年俸（1以上の整数）]
 # }
-static func suggested_salary(rules: TransferRules, overall: float, potential: float, performance: float) -> int:
+static func suggested_salary(rules: TransferRules, overall: float, potential: float, multiplier: float) -> int:
 	var base: int = roundi(float(rules.salary_base) + overall * rules.salary_overall_weight + clampf(potential, 0.0, 1.0) * rules.salary_potential_weight)
-	var modifier: float = lerpf(rules.performance_min, rules.performance_max, clampf(performance, 0.0, 1.0))
+	var modifier: float = clampf(multiplier, rules.performance_min, rules.performance_max)
 	return maxi(rules.salary_minimum, roundi(float(base) * modifier))
+
+
+# {
+#   責務: [performance_multiplier: 選手の季の記録（出場数と得点）から年俸の倍率を求めます]
+#   処理: [1: 記録が無い（空）なら中立の1.0を返す; 2: 出場数と得点を満点に対する割合にし、重みで合わせて0〜1の値にする; 3: 実績の範囲（performance_min〜max）へ写す]
+#   引数: [rules: 係数; season_record: {appearances: int, goals: int}（空なら記録が無い）]
+#   戻り値: [float: 年俸の倍率（performance_min〜performance_max）]
+# }
+static func performance_multiplier(rules: TransferRules, season_record: Dictionary) -> float:
+	if season_record.is_empty():
+		return 1.0
+	var appearances: float = float(PlayerSeasonRecord.count_of(season_record.get("appearances", 0)))
+	var goals: float = float(PlayerSeasonRecord.count_of(season_record.get("goals", 0)))
+	var score: float = rules.performance_appearance_weight * clampf(appearances / float(rules.performance_full_appearances), 0.0, 1.0) \
+		+ rules.performance_goal_weight * clampf(goals / float(rules.performance_full_goals), 0.0, 1.0)
+	return lerpf(rules.performance_min, rules.performance_max, clampf(score, 0.0, 1.0))
 
 
 # {

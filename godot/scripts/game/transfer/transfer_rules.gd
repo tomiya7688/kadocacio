@@ -1,6 +1,6 @@
 # {
 #   責務: [TransferRules: 移籍市場・オファー・25人枠・契約の係数を godot/data/game/transfer_rules.json から読んで検証し、読み取り口を一か所に置きます]
-#   フィールド: [FORMAT_VERSION: 対応する版; DEFAULT_PATH: 配布版の係数の場所; max_players: 25人枠の上限; min_starters・max_starters: 先発の人数の範囲; min_goalkeepers・goalkeeper_position_y: GKの最低人数と配置Y; salary_base・salary_overall_weight・salary_potential_weight: 提示年俸の式の係数; performance_min・performance_max: 前季の実績による倍率の範囲; salary_minimum: 年俸の最小値; overall_max: 総合値の上限; free_agent_max・contracted_max: 表示する候補の上限; deadline_week: 移籍期限の週; resolve_min_weeks・resolve_max_weeks: 交渉の返答までの週数の範囲; free_agent_min_ratio: 自由契約の選手が受ける提示額の比の下限; acceptance_*: 既契約選手の受諾率の式の係数; length_seasons: 契約の季数（1のみ）; default_performance_ratio: 実績が無い時の既定値]
+#   フィールド: [FORMAT_VERSION: 対応する版; DEFAULT_PATH: 配布版の係数の場所; max_players: 25人枠の上限; min_starters・max_starters: 先発の人数の範囲; min_goalkeepers・goalkeeper_position_y: GKの最低人数と配置Y; salary_base・salary_overall_weight・salary_potential_weight: 提示年俸の式の係数; performance_min・performance_max: 前季の実績による倍率の範囲; salary_minimum: 年俸の最小値; overall_max: 総合値の上限; free_agent_max・contracted_max: 表示する候補の上限; deadline_week: 移籍期限の週; resolve_min_weeks・resolve_max_weeks: 交渉の返答までの週数の範囲; free_agent_min_ratio: 自由契約の選手が受ける提示額の比の下限; acceptance_*: 既契約選手の受諾率の式の係数; length_seasons: 契約の季数（1のみ）]
 #   補足: [係数は全てデータに置きます。値が不正な時は読込を失敗にし、市場を始めません。お金と人数は全て整数で扱います]
 # }
 class_name TransferRules
@@ -16,7 +16,7 @@ var min_goalkeepers: int = 1
 var goalkeeper_position_y: int = 11
 var salary_base: int = 50
 var salary_overall_weight: float = 0.18
-var salary_potential_weight: float = 120.0
+var salary_potential_weight: float = 60.0
 var performance_min: float = 0.85
 var performance_max: float = 1.2
 var salary_minimum: int = 1
@@ -34,7 +34,10 @@ var acceptance_opportunity_weight: float = 0.25
 var acceptance_min: float = 0.05
 var acceptance_max: float = 0.95
 var length_seasons: int = 1
-var default_performance_ratio: float = 0.5
+var performance_full_appearances: int = 30
+var performance_full_goals: int = 10
+var performance_appearance_weight: float = 0.6
+var performance_goal_weight: float = 0.4
 
 
 # {
@@ -64,7 +67,7 @@ static func from_payload(payload: Variant) -> Dictionary:
 	var data: Dictionary = payload as Dictionary
 	if _whole(data.get("format_version")) != FORMAT_VERSION:
 		return _failure("係数の版が対応していません")
-	var sections: Array[String] = ["roster", "salary", "pool", "window", "negotiation", "contract"]
+	var sections: Array[String] = ["roster", "salary", "pool", "window", "negotiation", "contract", "performance"]
 	for key: String in sections:
 		if not data.get(key) is Dictionary:
 			return _failure("係数のセクションがオブジェクトではありません: " + key)
@@ -78,6 +81,8 @@ static func from_payload(payload: Variant) -> Dictionary:
 		error = rules._read_negotiation(data["negotiation"] as Dictionary)
 	if error.is_empty():
 		error = rules._read_contract(data["contract"] as Dictionary)
+	if error.is_empty():
+		error = rules._read_performance(data["performance"] as Dictionary)
 	if not error.is_empty():
 		return _failure(error)
 	return {"ok": true, "rules": rules, "error": ""}
@@ -202,15 +207,35 @@ func _read_contract(section: Dictionary) -> String:
 	var ints: Dictionary = _read_ints(section, ["length_seasons"])
 	if ints.has("error"):
 		return "contract: " + str(ints["error"])
-	var reals: Dictionary = _read_reals(section, ["default_performance_ratio"])
-	if reals.has("error"):
-		return "contract: " + str(reals["error"])
 	if (ints["length_seasons"] as int) != 1:
 		return "contract: 契約は1年契約（length_seasons = 1）のみ対応します"
-	if (reals["default_performance_ratio"] as float) < 0.0 or (reals["default_performance_ratio"] as float) > 1.0:
-		return "contract: 実績の既定値は0〜1です"
 	length_seasons = ints["length_seasons"] as int
-	default_performance_ratio = reals["default_performance_ratio"] as float
+	return ""
+
+
+# {
+#   責務: [_read_performance: 前季の実績（出場と得点）から年俸の倍率を出すための係数を読んで検証します]
+#   処理: [1: 満点の出場数と得点を1以上の整数で読む; 2: 重みを0〜1の実数で読み、合計が1であることを確かめる; 3: 値を写す]
+#   引数: [section: performance のセクション]
+#   戻り値: [String: 空なら成功、失敗なら理由]
+# }
+func _read_performance(section: Dictionary) -> String:
+	var ints: Dictionary = _read_ints(section, ["full_appearances", "full_goals"])
+	if ints.has("error"):
+		return "performance: " + str(ints["error"])
+	var reals: Dictionary = _read_reals(section, ["appearance_weight", "goal_weight"])
+	if reals.has("error"):
+		return "performance: " + str(reals["error"])
+	if (ints["full_appearances"] as int) < 1 or (ints["full_goals"] as int) < 1:
+		return "performance: 満点の出場数と得点は1以上です"
+	var appearance_weight: float = reals["appearance_weight"] as float
+	var goal_weight: float = reals["goal_weight"] as float
+	if appearance_weight < 0.0 or goal_weight < 0.0 or absf(appearance_weight + goal_weight - 1.0) > 0.000001:
+		return "performance: 重みは0以上で、合計が1です"
+	performance_full_appearances = ints["full_appearances"] as int
+	performance_full_goals = ints["full_goals"] as int
+	performance_appearance_weight = appearance_weight
+	performance_goal_weight = goal_weight
 	return ""
 
 

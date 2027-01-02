@@ -119,6 +119,24 @@ func commit_salary(club: ClubState, amount: int) -> Error:
 
 
 # {
+#   責務: [change_committed_salary: 確定の年俸の一人分を古い金額から新しい金額へ一度に変えます（更改）]
+#   処理: [1: 古い金額が確定の年俸以下か、新しい金額が1以上か確かめる; 2: 増える時は、増えた分が使える予算に収まるか確かめる（減る時は予算の超過中でも許す）; 3: 確定の年俸を増減する]
+#   引数: [club: 経営の状態（成功時だけ書き換える）; old_amount: 今の年俸; new_amount: 新しい年俸]
+#   戻り値: [Error: 成功はOK。金額が不正な時は ERR_INVALID_PARAMETER、予算が足りない時は ERR_UNAVAILABLE]
+#   副作用: [成功した時だけ確定の年俸を変えます（失敗時は何も変えません）]
+#   補足: [予算を超えている間は、年俸を増やす更改だけが拒否されます。減らす更改で予算内へ戻せます]
+# }
+func change_committed_salary(club: ClubState, old_amount: int, new_amount: int) -> Error:
+	if old_amount < 0 or new_amount < 1 or old_amount > club.committed_salary:
+		return ERR_INVALID_PARAMETER
+	var increase: int = new_amount - old_amount
+	if increase > 0 and increase > club.available_budget():
+		return ERR_UNAVAILABLE
+	club.committed_salary += increase
+	return OK
+
+
+# {
 #   責務: [settle_offer_reserve: 保留の予約を確定の年俸へ一度に移します（予約の金額が一致しない時は何も変えません）]
 #   処理: [1: 予約が有り金額が一致するか確かめる; 2: 予約の項目と合計から外し、確定の年俸へ加える]
 #   引数: [club: 経営の状態（成功時だけ書き換える）; offer_id: 予約のオファーID; amount: 予約した年俸（整数）]

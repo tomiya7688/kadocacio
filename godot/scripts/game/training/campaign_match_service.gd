@@ -66,6 +66,10 @@ func record_official_match(state: CampaignState, league: LeagueSeasonState, fixt
 		var applied: Error = _availability.apply_match(work, competition, _events_from(result))
 		if applied != OK:
 			return _failure("選手の試合後の状態を記録できません: " + error_string(applied))
+	# 今季の選手の出場数と得点も同じ作業用の複製で1試合分だけ加えます（移籍市場の実績の係数に使う）。
+	var season_applied: Error = PlayerSeasonRecord.apply_match(work, _events_from(result))
+	if season_applied != OK:
+		return _failure("選手の今季の記録を作れません: " + error_string(season_applied))
 	# 今週この大会の公式戦を消化したことを記録します（週の終わりの出場停止の消化に使う）。
 	if not competition.is_empty() and not work.week.played_competition_ids.has(competition):
 		work.week.played_competition_ids.append(competition)

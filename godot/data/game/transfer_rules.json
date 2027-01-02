@@ -10,7 +10,7 @@
   "salary": {
     "base": 50,
     "overall_weight": 0.18,
-    "potential_weight": 120,
+    "potential_weight": 60,
     "performance_min": 0.85,
     "performance_max": 1.2,
     "minimum": 1,
@@ -37,7 +37,12 @@
     }
   },
   "contract": {
-    "length_seasons": 1,
-    "default_performance_ratio": 0.5
+    "length_seasons": 1
+  },
+  "performance": {
+    "full_appearances": 30,
+    "full_goals": 10,
+    "appearance_weight": 0.6,
+    "goal_weight": 0.4
   }
 }

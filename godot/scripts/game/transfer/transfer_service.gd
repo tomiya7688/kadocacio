@@ -84,14 +84,14 @@ func register_market_player(state: CampaignState, record: Dictionary, club_id: S
 
 
 # {
-#   責務: [register_free_agent: 自由契約の選手を、移籍市場へ登録します]
-#   処理: [1: 選手IDの重複を見る; 2: 記録を作り、自由契約の契約と一覧へ入れる]
-#   引数: [state: キャンペーンの状態（成功時に書き換える）; record: チームデータの1人分]
-#   戻り値: [Dictionary: {ok: bool, error: String}]
-#   副作用: [成功した時だけ移籍市場を書き換えます]
+#   責務: [register_free_agent: 他クラブから離れた選手を自由契約として市場へ登録します（IDは元のクラブのIDを付けて一意にします）]
+#   処理: [1: 元のクラブIDを付けて作業用の複製で登録する; 2: 成功した時だけ反映する]
+#   引数: [state: キャンペーンの状態; record: 選手の記録（raw を持つ辞書）; origin_club_id: 選手が以前所属していたクラブのID（空は不可）]
+#   戻り値: [Dictionary: {ok, error}]
+#   副作用: [成功した時だけ市場の状態を書き換えます]
 # }
-func register_free_agent(state: CampaignState, record: Dictionary) -> Dictionary:
-	return _transact(state, _register_free_work.bind(record))
+func register_free_agent(state: CampaignState, record: Dictionary, origin_club_id: String) -> Dictionary:
+	return _transact(state, _register_free_work.bind(record, origin_club_id))
 
 
 # {
@@ -191,17 +191,6 @@ func list_season_end_contracts(state: CampaignState) -> Array[String]:
 
 
 # {
-#   責務: [settle_season_contracts: 今季末の契約の締めを一度だけ行います（未処理の契約が無い時だけ成功し、保留のオファーは全て期限切れにします）]
-#   処理: [1: この季が締め済みでないことを確かめる; 2: 今季末に切れる契約が残っていないか確かめる; 3: 保留のオファーの予約を解放して期限切れにし、移籍期間を閉じる; 4: 締めた季を記録する]
-#   引数: [state: キャンペーンの状態（成功時に書き換える）]
-#   戻り値: [Dictionary: {ok: bool, error: String, expired: int（期限切れにしたオファーの数）}]
-#   副作用: [成功した時だけ予約・移籍市場を書き換えます。二度目は ERR_ALREADY_IN_USE 相当のエラーで何も変えません]
-# }
-func settle_season_contracts(state: CampaignState) -> Dictionary:
-	return _transact(state, _settle_work)
-
-
-# {
 #   責務: [can_start_next_season: 次の季へ進めるか（今季の契約の締めが済み、今季末に切れる契約が残っていないか）を返します（読むだけ）]
 #   処理: [1: 移籍市場を読む; 2: 締めた季が今季か確かめる; 3: 今季末に切れる契約が無いか確かめる]
 #   引数: [state: キャンペーンの状態]
@@ -218,54 +207,56 @@ func can_start_next_season(state: CampaignState) -> bool:
 
 
 # {
-#   責務: [build_club_team_choice: 元のチームデータに、移籍で変わった自クラブの選手を反映した試合用の複製を作ります（元は書き換えません）]
-#   処理: [1: 元の先発と控えから、今も自クラブの契約の選手だけを残す; 2: 移籍で獲得した自クラブの選手を控えへ加える; 3: 先発の人数・GKの数・25人枠を確かめる]
-#   引数: [state: キャンペーンの状態; base_choice: 元のチームデータ（TeamDefinition.to_choice と同じ形。書き換えない）]
-#   戻り値: [Dictionary: {ok: bool, team: Dictionary（成功時のチームデータの複製）, error: String}]
+#   責務: [build_club_team_choice: 契約の一覧から自クラブの試合用のチームデータを作ります（元のチームデータは書き換えません）]
+#   処理: [1: 元のチームデータへクラブIDを付けた複製を作り、選手の並び順（元の先発・控えの順）を決める; 2: 先発の人数が足りなければ _fill_starters で控えから補う; 3: 自クラブの選手を先発と控えに分けて市場の記録から並べる; 4: 25人枠・先発の人数・GKの数を確かめる]
+#   引数: [state: キャンペーンの状態; base_choice: 元のチームデータ（starters と bench の一覧を持つ）]
+#   戻り値: [Dictionary: {ok, team（試合用のチームデータ）, error}]
+#   補足: [試合用の選手の能力は TrainingService.build_match_team が選手の状態から読むため、獲得した選手も最新の値が反映されます]
 # }
 func build_club_team_choice(state: CampaignState, base_choice: Dictionary) -> Dictionary:
 	var loaded: Dictionary = read_market(state)
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
-	var team: Dictionary = base_choice.duplicate(true)
-	var starters: Array = []
-	var bench: Array = []
-	var listed: Dictionary = {}
+	var scoped: Dictionary = TransferPlayerIds.scope_choice(state.club_id, base_choice)
+	var order: Dictionary = {}
 	for list_key: String in ["starters", "bench"]:
-		var records: Variant = base_choice.get(list_key, [])
+		var records: Variant = scoped.get(list_key, [])
 		if not records is Array:
 			return _fail("チームデータの" + list_key + "が一覧ではありません")
 		for record: Variant in records as Array:
 			if not record is Dictionary:
 				return _fail("チームデータの選手が辞書ではありません")
-			var player_id: String = _player_id(record as Dictionary)
-			if player_id.is_empty() or listed.has(player_id):
+			var player_id: String = TransferPlayerIds.player_id_of(record as Dictionary)
+			if player_id.is_empty() or order.has(player_id):
 				return _fail("チームデータの選手IDが空か重複しています")
-			listed[player_id] = true
-			if not _is_own(market, state.club_id, player_id):
-				continue
-			if list_key == "starters":
-				starters.append((record as Dictionary).duplicate(true))
-			else:
-				bench.append((record as Dictionary).duplicate(true))
-	for player_id: String in _own_ids(market, state.club_id):
-		if not listed.has(player_id):
-			bench.append((market.records[player_id] as Dictionary)["record"] as Dictionary)
-	team["starters"] = starters
-	team["bench"] = bench
-	var keepers: int = _keeper_count_records(starters) + _keeper_count_records(bench)
-	var checked: String = _shape_error(starters.size() + bench.size(), starters.size(), keepers)
+			order[player_id] = order.size()
+	var promoted: Array[String] = _fill_starters(market, state.club_id)
+	var own: Array[String] = _own_ids(market, state.club_id)
+	var starter_ids: Array[String] = []
+	var bench_ids: Array[String] = []
+	for player_id: String in own:
+		var is_starter: bool = (market.records[player_id] as Dictionary)["starter"] == true or promoted.has(player_id)
+		if is_starter:
+			starter_ids.append(player_id)
+		else:
+			bench_ids.append(player_id)
+	_sort_by_order(starter_ids, order)
+	_sort_by_order(bench_ids, order)
+	var checked: String = _shape_error(own.size(), starter_ids.size(), _keeper_count_ids(market, own))
 	if not checked.is_empty():
 		return _fail(checked)
+	var team: Dictionary = scoped.duplicate(true)
+	team["starters"] = _records_of(market, starter_ids)
+	team["bench"] = _records_of(market, bench_ids)
 	return {"ok": true, "team": team, "error": ""}
 
 
 # {
-#   責務: [_transact: 作業用の複製で処理を行い、成功した時だけ元の状態へ写します]
-#   処理: [1: 状態を複製する; 2: 処理を複製へ適用する; 3: 成功した時だけ元へ写す]
-#   引数: [state: 元の状態; action: 複製を受け取り結果の辞書（ok と error を持つ）を返す処理]
-#   戻り値: [Dictionary: 処理の結果]
+#   責務: [_transact: 作業用の複製で処理を行い、成功し移籍市場が整合している時だけ状態へ反映します]
+#   処理: [1: 複製を作る; 2: 処理を行う; 3: 成功なら移籍市場の保存の形を検査し、不整合なら反映せず失敗を返す; 4: 問題が無ければ反映する]
+#   引数: [state: キャンペーンの状態（成功時だけ書き換える）; action: 作業用の状態を受けて結果の辞書を返す関数]
+#   戻り値: [Dictionary: 処理の結果（ok・error を持つ）]
 #   副作用: [成功した時だけ state を書き換えます]
 # }
 func _transact(state: CampaignState, action: Callable) -> Dictionary:
@@ -273,18 +264,26 @@ func _transact(state: CampaignState, action: Callable) -> Dictionary:
 		return _fail("状態がありません")
 	var work: CampaignState = state.copy()
 	var result: Dictionary = action.call(work) as Dictionary
-	if result.get("ok", false) == true:
-		state.assign_from(work)
+	if result.get("ok", false) != true:
+		return result
+	var section: Variant = work.transfer_market
+	if section is Dictionary and not (section as Dictionary).is_empty():
+		var checked: Dictionary = TransferMarketState.from_section(section)
+		if not (checked["ok"] as bool):
+			return _fail("移籍市場の状態が不整合のため反映しません: " + str(checked["error"]))
+	state.assign_from(work)
 	return result
 
 
 # {
-#   責務: [_register_team_work: 自クラブのチームを作業用の複製へ登録します]
-#   処理: [1: 既存の契約が無いことを確かめる; 2: チームの形を確かめる; 3: 選手の状態・キャリアを登録する; 4: 記録と契約を作り、年俸の確定を加える]
-#   引数: [work: 作業用の状態; team_choice: チームの選択データ]
+#   責務: [_register_team_work: 自クラブのチームの選手を契約として登録します（IDはクラブIDを付けて一意にします）]
+#   処理: [1: クラブIDを付けたチームデータを作る; 2: 自クラブの契約が無いことと選手IDの重複（市場内も含む）を確かめる; 3: 先発・GK・25人枠を確かめる; 4: 試合用の能力とキャリアを登録する; 5: 契約と年俸の合計を作り、市場へ書く]
+#   引数: [work: 作業用の状態; source_choice: 元のチームデータ（複製して使う）]
 #   戻り値: [Dictionary: {ok, error}]
+#   補足: [開始時は予算を超えても登録します（超えたクラブは新しい契約だけ拒否されます）]
 # }
-func _register_team_work(work: CampaignState, team_choice: Dictionary) -> Dictionary:
+func _register_team_work(work: CampaignState, source_choice: Dictionary) -> Dictionary:
+	var team_choice: Dictionary = TransferPlayerIds.scope_choice(work.club_id, source_choice)
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
@@ -305,9 +304,9 @@ func _register_team_work(work: CampaignState, team_choice: Dictionary) -> Dictio
 		for record: Variant in records as Array:
 			if not record is Dictionary:
 				return _fail("チームデータの選手が辞書ではありません")
-			var player_id: String = _player_id(record as Dictionary)
-			if player_id.is_empty() or seen.has(player_id):
-				return _fail("チームデータの選手IDが空か重複しています")
+			var player_id: String = TransferPlayerIds.player_id_of(record as Dictionary)
+			if player_id.is_empty() or seen.has(player_id) or market.contracts.has(player_id) or market.records.has(player_id):
+				return _fail("チームデータの選手IDが空か重複しているか、既に登録されています: " + player_id)
 			seen[player_id] = true
 			var is_starter: bool = list_key == "starters"
 			if is_starter:
@@ -328,7 +327,7 @@ func _register_team_work(work: CampaignState, team_choice: Dictionary) -> Dictio
 		return _fail("選手のキャリアを登録できません: " + error_string(growth_result))
 	var salary_total: int = 0
 	for item: Dictionary in entries:
-		var entry: Dictionary = _make_entry(work, item["record"] as Dictionary, item["starter"] as bool, _rules.default_performance_ratio)
+		var entry: Dictionary = _make_entry(work, item["record"] as Dictionary, item["starter"] as bool)
 		var salary: int = _suggested(entry)
 		var contract: PlayerContract = _contract(item["id"] as String, work.club_id, salary, work.season, work.season, PlayerContract.STATUS_ACTIVE)
 		market.contracts[item["id"] as String] = contract
@@ -343,24 +342,25 @@ func _register_team_work(work: CampaignState, team_choice: Dictionary) -> Dictio
 
 
 # {
-#   責務: [_register_market_work: 他クラブの選手を作業用の複製の移籍市場へ登録します]
-#   処理: [1: クラブIDと選手IDを確かめる; 2: 記録と提示の基準の契約を作る; 3: 市場へ入れる]
-#   引数: [work: 作業用の状態; record: チームデータの1人分; club_id: 所属クラブ; starter: 先発の配置か]
+#   責務: [_register_market_work: 他クラブの選手を、そのクラブのIDを付けて市場の契約として登録します]
+#   処理: [1: 登録元のクラブIDを確かめる; 2: 選手の記録へクラブIDを付ける; 3: 市場内の重複（契約・記録）を確かめる; 4: 記録と契約を作って市場へ書く]
+#   引数: [work: 作業用の状態; record: 選手の記録; club_id: 所属クラブID（自クラブと違うこと）; starter: 所属クラブでの先発の印]
 #   戻り値: [Dictionary: {ok, error}]
 # }
 func _register_market_work(work: CampaignState, record: Dictionary, club_id: String, starter: bool) -> Dictionary:
 	if club_id.is_empty() or club_id == work.club_id:
 		return _fail("登録する選手のクラブIDが不正です")
-	var player_id: String = _player_id(record)
+	var scoped: Dictionary = TransferPlayerIds.scope_record(club_id, record)
+	var player_id: String = TransferPlayerIds.player_id_of(scoped)
 	if player_id.is_empty():
 		return _fail("選手のIDがありません")
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
-	if market.contracts.has(player_id):
+	if market.contracts.has(player_id) or market.records.has(player_id):
 		return _fail("選手は既に登録されています: " + player_id)
-	var entry: Dictionary = _make_entry(work, record, starter, _rules.default_performance_ratio)
+	var entry: Dictionary = _make_entry(work, scoped, starter)
 	market.records[player_id] = entry
 	market.contracts[player_id] = _contract(player_id, club_id, _suggested(entry), work.season, work.season, PlayerContract.STATUS_ACTIVE)
 	_write_market(work, market)
@@ -368,22 +368,25 @@ func _register_market_work(work: CampaignState, record: Dictionary, club_id: Str
 
 
 # {
-#   責務: [_register_free_work: 自由契約の選手を作業用の複製の移籍市場へ登録します]
-#   処理: [1: 選手IDを確かめる; 2: 記録と自由契約の契約を作る; 3: 一覧へ昇順で入れる]
-#   引数: [work: 作業用の状態; record: チームデータの1人分]
+#   責務: [_register_free_work: 元のクラブのIDを付けた選手を自由契約として市場へ登録します]
+#   処理: [1: 元のクラブIDを確かめる; 2: 記録へ元のクラブIDを付ける; 3: 市場内の重複を確かめる; 4: 記録と自由契約の契約を作り、一覧へ入れる]
+#   引数: [work: 作業用の状態; record: 選手の記録; origin_club_id: 元のクラブID]
 #   戻り値: [Dictionary: {ok, error}]
 # }
-func _register_free_work(work: CampaignState, record: Dictionary) -> Dictionary:
-	var player_id: String = _player_id(record)
+func _register_free_work(work: CampaignState, record: Dictionary, origin_club_id: String) -> Dictionary:
+	if origin_club_id.is_empty():
+		return _fail("元のクラブIDが空です")
+	var scoped: Dictionary = TransferPlayerIds.scope_record(origin_club_id, record)
+	var player_id: String = TransferPlayerIds.player_id_of(scoped)
 	if player_id.is_empty():
 		return _fail("選手のIDがありません")
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
-	if market.contracts.has(player_id):
+	if market.contracts.has(player_id) or market.records.has(player_id):
 		return _fail("選手は既に登録されています: " + player_id)
-	market.records[player_id] = _make_entry(work, record, false, _rules.default_performance_ratio)
+	market.records[player_id] = _make_entry(work, scoped, false)
 	market.contracts[player_id] = _contract(player_id, "", 0, work.season, work.season, PlayerContract.STATUS_FREE_AGENT)
 	_insert_sorted(market.free_agent_ids, player_id)
 	_write_market(work, market)
@@ -520,10 +523,11 @@ func _cancel_work(work: CampaignState, offer_id: String) -> Dictionary:
 
 
 # {
-#   責務: [_resolve_work: 作業用の複製で保留のオファーの返答を決めます（返答の週・期限切れ・移籍期間の閉じ方を含む）]
-#   処理: [1: 保留のオファーをIDの昇順に見る; 2: 返答の週に来たものは乱数と受諾率で決め、受諾なら予約を確定して移籍する、拒否なら予約を解放する; 3: 期限の後に残るものは期限切れにする; 4: 次の週が期限の内かで移籍期間の開閉を決める]
+#   責務: [_resolve_work: 返答の週になったオファーを解決し、移籍の期限を過ぎた保留を期限切れにします]
+#   処理: [1: 返答の週に来たオファーの受諾率と乱数による結果を、その週の最初の状態で全て求める; 2: 期限切れのものは予約を解放する; 3: 受諾の候補を受諾率の高い順（同点はオファーIDの順）に成立させる（25人枠を超えるものは拒否）; 4: 予約を確定へ移すか解放し、結果を記録する]
 #   引数: [work: 作業用の状態]
-#   戻り値: [Dictionary: {ok, error, decisions}]
+#   戻り値: [Dictionary: {ok, error, decisions（処理の順の結果。各要素は offer_id・status・accepted・chance）}]
+#   補足: [受諾の判定は、オファーIDの並び順に依存しません]
 # }
 func _resolve_work(work: CampaignState) -> Dictionary:
 	var loaded: Dictionary = read_market(work)
@@ -536,6 +540,7 @@ func _resolve_work(work: CampaignState) -> Dictionary:
 	var club: ClubState = club_result["club"] as ClubState
 	var week: int = work.week_index
 	var decisions: Array[Dictionary] = []
+	var due: Array[Dictionary] = []
 	for offer_id: String in TransferMarketState._sorted_keys(market.pending_offers):
 		var offer: TransferOffer = market.pending_offers[offer_id] as TransferOffer
 		if offer.resolve_week > week and week < market.deadline_week:
@@ -546,14 +551,21 @@ func _resolve_work(work: CampaignState) -> Dictionary:
 				return _fail("予約を解放できません: " + offer_id)
 			market.pending_offers.erase(offer_id)
 			market.settled_offers[offer_id] = String(TransferOffer.STATUS_EXPIRED)
-			decisions.append({"offer_id": offer_id, "status": String(TransferOffer.STATUS_EXPIRED), "accepted": false})
+			decisions.append({"offer_id": offer_id, "status": String(TransferOffer.STATUS_EXPIRED), "accepted": false, "chance": 0.0})
 			continue
-		var accepted: bool = _decide(work, market, club, offer)
+		var evaluation: Dictionary = _evaluate(work, market, club, offer)
+		due.append({"offer_id": offer_id, "offer": offer, "chance": evaluation["chance"], "roll": evaluation["accepted"]})
+	due.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
+		var left_chance: float = left["chance"] as float
+		var right_chance: float = right["chance"] as float
+		if left_chance != right_chance:
+			return left_chance > right_chance
+		return (left["offer_id"] as String) < (right["offer_id"] as String))
+	for item: Dictionary in due:
+		var offer_id: String = item["offer_id"] as String
+		var offer: TransferOffer = item["offer"] as TransferOffer
 		market.pending_offers.erase(offer_id)
-		if not accepted:
-			var released: Error = _economy.release_offer_reserve(club, offer_id)
-			if released != OK:
-				return _fail("予約を解放できません: " + offer_id)
+		var accepted: bool = (item["roll"] as bool) and _roster_count(market, work.club_id) < _rules.max_players
 		if accepted:
 			var signed: Error = _sign(work, market, offer)
 			if signed != OK:
@@ -563,26 +575,27 @@ func _resolve_work(work: CampaignState) -> Dictionary:
 				return _fail("予約を確定できません: " + offer_id)
 			offer.status = TransferOffer.STATUS_ACCEPTED
 		else:
+			var released: Error = _economy.release_offer_reserve(club, offer_id)
+			if released != OK:
+				return _fail("予約を解放できません: " + offer_id)
 			offer.status = TransferOffer.STATUS_REJECTED
 		market.settled_offers[offer_id] = String(offer.status)
-		decisions.append({"offer_id": offer_id, "status": String(offer.status), "accepted": accepted})
+		decisions.append({"offer_id": offer_id, "status": String(offer.status), "accepted": accepted, "chance": item["chance"]})
 	market.window_open = week + 1 <= market.deadline_week
 	_save_club_and_market(work, club, market)
 	return {"ok": true, "error": "", "decisions": decisions}
 
 
 # {
-#   責務: [_decide: 保留のオファーの受諾を乱数と現在の状態で決めます（同じ提出の週と名前なら同じ乱数）]
-#   処理: [1: 契約が今も元のクラブにあり25人枠に空きがあるかを見る; 2: 提示の比・規模・出場機会から受諾率を計算する; 3: 返答の乱数の流れで、受諾率より小さい時だけ受諾とする]
-#   引数: [work: 作業用の状態; market: 移籍市場; club: 自クラブの経営; offer: 保留のオファー]
-#   戻り値: [bool: 受諾ならtrue]
+#   責務: [_evaluate: オファーの受諾率と、乱数による受諾の結果を求めます（市場を書き換えません）]
+#   処理: [1: 契約が今も同じクラブの選手か確かめる（違えば受諾率0）; 2: 提示の比・規模・順位から受諾率を求める; 3: オファーの乱数の系列から結果を決める]
+#   引数: [work: 作業用の状態; market: 移籍市場の状態; club: 自クラブの経営の状態; offer: 保留のオファー]
+#   戻り値: [Dictionary: {chance（受諾率）, accepted（乱数による結果）}]
 # }
-func _decide(work: CampaignState, market: TransferMarketState, club: ClubState, offer: TransferOffer) -> bool:
+func _evaluate(work: CampaignState, market: TransferMarketState, club: ClubState, offer: TransferOffer) -> Dictionary:
 	var contract: PlayerContract = market.contracts.get(offer.player_id) as PlayerContract
 	if contract == null or contract.club_id != offer.from_club_id or contract.status == PlayerContract.STATUS_FREE_AGENT:
-		return false
-	if _roster_count(market, work.club_id) >= _rules.max_players:
-		return false
+		return {"chance": 0.0, "accepted": false}
 	var entry: Dictionary = market.records[offer.player_id] as Dictionary
 	var suggested_base: int = _suggested(entry)
 	var ratio: float = float(offer.salary) / float(suggested_base)
@@ -591,20 +604,23 @@ func _decide(work: CampaignState, market: TransferMarketState, club: ClubState, 
 	var chance: float = TransferPricing.acceptance_chance(_rules, ratio, scale_norm, _opportunity(market, offer.player_id))
 	var rng: RandomNumberGenerator = CampaignRandomStream.create(work.seed, work.season, offer.submitted_week, StringName(offer.rng_key))
 	_delay(rng)
-	return rng.randf() < chance
+	return {"chance": chance, "accepted": rng.randf() < chance}
 
 
 # {
-#   責務: [_renew_work: 作業用の複製で今季末に切れる自クラブの契約を次の季の1年契約へ更改します]
-#   処理: [1: 自クラブで今季末に切れる契約か確かめる; 2: 今の年俸を外し、新しい年俸を確保して確定する; 3: 次の季の1年契約にする]
-#   引数: [work: 作業用の状態; player_id: 更改する選手ID; salary: 新しい年俸]
+#   責務: [_renew_work: 今季末に切れる自クラブの選手と1年の契約を結び直します]
+#   処理: [1: 締め済みでないことと、今季末に切れる自クラブの契約であることを確かめる; 2: 年俸の最小値を確かめる; 3: 増える時だけ予算に収まるか確かめ、確定の年俸を古い金額から新しい金額へ一度に変える; 4: 契約の季と状態を更新する]
+#   引数: [work: 作業用の状態; player_id: 選手ID; salary: 新しい年俸]
 #   戻り値: [Dictionary: {ok, error}]
+#   補足: [予算を超えている時は、年俸を増やす更改だけ拒否されます]
 # }
 func _renew_work(work: CampaignState, player_id: String, salary: int) -> Dictionary:
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
+	if market.contract_settled_season == work.season:
+		return _fail("この季の契約は既に締め済みです")
 	var contract: PlayerContract = market.contracts.get(player_id) as PlayerContract
 	if contract == null or contract.club_id != work.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT or contract.end_season != work.season:
 		return _fail("今季末に切れる自クラブの契約ではありません: " + player_id)
@@ -614,14 +630,9 @@ func _renew_work(work: CampaignState, player_id: String, salary: int) -> Diction
 	if not (club_result["ok"] as bool):
 		return _fail(str(club_result["error"]))
 	var club: ClubState = club_result["club"] as ClubState
-	var released: Error = _economy.release_salary(club, contract.salary)
-	if released != OK:
-		return _fail("現在の年俸を外せません")
-	if not _economy.can_commit_salary(club, salary):
+	var changed: Error = _economy.change_committed_salary(club, contract.salary, salary)
+	if changed != OK:
 		return _fail("予算が足りないため、更改できません")
-	var committed: Error = _economy.commit_salary(club, salary)
-	if committed != OK:
-		return _fail("年俸を確定できません")
 	contract.salary = salary
 	contract.start_season = work.season + 1
 	contract.end_season = work.season + _rules.length_seasons
@@ -631,9 +642,9 @@ func _renew_work(work: CampaignState, player_id: String, salary: int) -> Diction
 
 
 # {
-#   責務: [_release_work: 作業用の複製で自クラブの選手を自由契約にします（25人枠・先発・GKの最低人数の確認を含む）]
-#   処理: [1: 自クラブの契約か確かめる; 2: 外した後の先発の人数とGKの数が最低を満たすか確かめる; 3: 年俸の確定を外し、自由契約の契約と一覧にする]
-#   引数: [work: 作業用の状態; player_id: 解雇する選手ID]
+#   責務: [_release_work: 自クラブの選手を解雇し、自由契約へ戻します]
+#   処理: [1: 締め済みでないことと自クラブの選手であることを確かめる; 2: 契約を自由契約にし、先発の印を外す; 3: 先発が足りなければ _fill_starters で控えから補う; 4: 25人枠・先発・GKを確かめ、補った先発の印を書く; 5: 確定の年俸を外して保存する]
+#   引数: [work: 作業用の状態; player_id: 選手ID]
 #   戻り値: [Dictionary: {ok, error}]
 # }
 func _release_work(work: CampaignState, player_id: String) -> Dictionary:
@@ -641,40 +652,41 @@ func _release_work(work: CampaignState, player_id: String) -> Dictionary:
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
+	if market.contract_settled_season == work.season:
+		return _fail("この季の契約は既に締め済みです")
 	var contract: PlayerContract = market.contracts.get(player_id) as PlayerContract
 	if contract == null or contract.club_id != work.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT:
 		return _fail("自クラブの選手ではありません: " + player_id)
-	var remaining: Array[String] = _own_ids(market, work.club_id)
-	remaining.erase(player_id)
-	var starters_after: int = 0
-	for other_id: String in remaining:
-		if (market.records[other_id] as Dictionary)["starter"] == true:
-			starters_after += 1
-	var shape_error: String = _shape_error(remaining.size(), starters_after, _keeper_count_ids(market, remaining))
-	if not shape_error.is_empty():
-		return _fail(shape_error)
 	var club_result: Dictionary = _economy.read_club(work)
 	if not (club_result["ok"] as bool):
 		return _fail(str(club_result["error"]))
 	var club: ClubState = club_result["club"] as ClubState
-	var released: Error = _economy.release_salary(club, contract.salary)
-	if released != OK:
-		return _fail("年俸の確定を外せません")
+	var old_salary: int = contract.salary
 	contract.club_id = ""
 	contract.salary = 0
 	contract.start_season = work.season
 	contract.end_season = work.season
 	contract.status = PlayerContract.STATUS_FREE_AGENT
+	(market.records[player_id] as Dictionary)["starter"] = false
 	_insert_sorted(market.free_agent_ids, player_id)
+	var promoted: Array[String] = _fill_starters(market, work.club_id)
+	var checked: String = _check_roster_shape(market, work.club_id, promoted)
+	if not checked.is_empty():
+		return _fail(checked)
+	_apply_promotions(market, promoted)
+	var released: Error = _economy.release_salary(club, old_salary)
+	if released != OK:
+		return _fail("年俸の確定を外せません")
 	_save_club_and_market(work, club, market)
 	return _ok()
 
 
 # {
-#   責務: [_begin_season_end_work: 作業用の複製で今季末に切れる契約を expiring にします]
-#   処理: [1: 締め済みでないことを確かめる; 2: end_season が今季の契約の状態を expiring にし、件数を数える]
+#   責務: [_begin_season_end_work: 今季末に切れる自クラブの契約に印を付けます（更改と解雇の対象になる）]
+#   処理: [1: 締め済みでないことを確かめる; 2: 実績の倍率を今季の記録で更新する; 3: 今季末に切れる有効な契約を切れる状態にする; 4: 件数を返す]
 #   引数: [work: 作業用の状態]
-#   戻り値: [Dictionary: {ok, error, count}]
+#   戻り値: [Dictionary: {ok, error, count（印を付けた件数）}]
+#   副作用: [市場の契約の状態と実績の倍率を書き換えます]
 # }
 func _begin_season_end_work(work: CampaignState) -> Dictionary:
 	var loaded: Dictionary = read_market(work)
@@ -683,6 +695,7 @@ func _begin_season_end_work(work: CampaignState) -> Dictionary:
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
 	if market.contract_settled_season == work.season:
 		return _fail("この季の契約は既に締め済みです")
+	_refresh_performance(work, market)
 	var count: int = 0
 	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
 		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
@@ -694,43 +707,92 @@ func _begin_season_end_work(work: CampaignState) -> Dictionary:
 
 
 # {
-#   責務: [_settle_work: 作業用の複製で今季末の契約の締めを行います（未処理の契約が残れば失敗します）]
-#   処理: [1: 締め済みでないことを確かめる; 2: 今季末に切れる自クラブの契約が残っていないか確かめる; 3: 保留のオファーを全て期限切れにして予約を解放する; 4: 移籍期間を閉じ、締めた季を記録する]
-#   引数: [work: 作業用の状態]
-#   戻り値: [Dictionary: {ok, error, expired}]
+#   責務: [close_season: 季の終わりの契約の処理と経営の締めを一つの窓口で行います（#167はこの窓口だけを呼びます）]
+#   処理: [1: 締める季が今の季と一致するか確かめる; 2: 作業用の複製で _close_season_work を行う; 3: 成功した時だけ反映する]
+#   引数: [state: キャンペーンの状態（成功した時だけ書き換える）; summary: {season: 締める季, final_rank: 最終順位}]
+#   戻り値: [Dictionary: {ok, error, released（自由契約へ戻した選手ID）, expired（期限切れのオファー数）, expiring_salary（切れた年俸の合計）, close（経営の締めの結果）}]
+#   副作用: [成功した時だけ、契約・オファー・経営の状態を一度に書き換えます]
+#   補足: [同じ季は一度だけ締められます。締め後の更改・解雇は拒否されるため、年俸を二重に外しません]
 # }
-func _settle_work(work: CampaignState) -> Dictionary:
+func close_season(state: CampaignState, summary: Dictionary) -> Dictionary:
+	return _transact(state, _close_season_work.bind(summary))
+
+
+# {
+#   責務: [_close_season_work: 季の終わりの契約の処理（切れる契約の解除・保留の期限切れ・経営の締め）を作業用の複製で行います]
+#   処理: [1: 締める季を確かめ、締め済みでないことを確かめる; 2: 切れる契約に印を付け、更改されなかった分を自由契約へ戻す; 3: 保留のオファーを期限切れにして予約を解放する; 4: 先発の人数を補って確かめる; 5: 切れた年俸の合計を求めて経営を締める; 6: 締めた季を記録する]
+#   引数: [work: 作業用の状態; summary: {season, final_rank}]
+#   戻り値: [Dictionary: 締めの結果（ok・error を含む）]
+#   補足: [切れた年俸の合計は契約の一覧から求めるため、呼び出し側が数値を渡すことはありません]
+# }
+func _close_season_work(work: CampaignState, summary: Dictionary) -> Dictionary:
+	var season_value: Variant = summary.get("season")
+	if not season_value is int or (season_value as int) != work.season:
+		return _fail("締める季が今の季と一致しません")
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
 		return _fail(str(loaded["error"]))
 	var market: TransferMarketState = loaded["market"] as TransferMarketState
 	if market.contract_settled_season == work.season:
-		return _fail("この季の契約は既に締め済みです")
-	if not list_season_end_contracts(work).is_empty():
-		return _fail("今季末に切れる契約が未処理です")
+		return _fail("この季は既に締め済みです")
 	var club_result: Dictionary = _economy.read_club(work)
 	if not (club_result["ok"] as bool):
 		return _fail(str(club_result["error"]))
 	var club: ClubState = club_result["club"] as ClubState
+	_refresh_performance(work, market)
+	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		if contract.club_id == work.club_id and contract.status == PlayerContract.STATUS_ACTIVE and contract.end_season == work.season:
+			contract.status = PlayerContract.STATUS_EXPIRING
+	var expiring_salary: int = 0
+	var released: Array[String] = []
+	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		if contract.club_id == work.club_id and contract.status == PlayerContract.STATUS_EXPIRING:
+			expiring_salary += contract.salary
+			released.append(player_id)
+	for player_id: String in released:
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		contract.club_id = ""
+		contract.salary = 0
+		contract.start_season = work.season
+		contract.end_season = work.season
+		contract.status = PlayerContract.STATUS_FREE_AGENT
+		(market.records[player_id] as Dictionary)["starter"] = false
+		_insert_sorted(market.free_agent_ids, player_id)
 	var expired: int = 0
 	for offer_id: String in TransferMarketState._sorted_keys(market.pending_offers):
-		var released: Error = _economy.release_offer_reserve(club, offer_id)
-		if released != OK:
+		var released_reserve: Error = _economy.release_offer_reserve(club, offer_id)
+		if released_reserve != OK:
 			return _fail("予約を解放できません: " + offer_id)
 		market.pending_offers.erase(offer_id)
 		market.settled_offers[offer_id] = String(TransferOffer.STATUS_EXPIRED)
 		expired += 1
+	var promoted: Array[String] = _fill_starters(market, work.club_id)
+	var checked: String = _check_roster_shape(market, work.club_id, promoted)
+	if not checked.is_empty():
+		return _fail("季の締めの後の選手が条件を満たしません: " + checked)
+	_apply_promotions(market, promoted)
 	market.window_open = false
+	var saved: Error = _economy.save_club(work, club)
+	if saved != OK:
+		return _fail("クラブの経営の状態へ保存できません")
+	var closing: Dictionary = summary.duplicate(true)
+	closing["expiring_salary"] = expiring_salary
+	var closed: Dictionary = _economy.close_season_in_campaign(work, closing)
+	if not (closed["ok"] as bool):
+		return _fail(str(closed["error"]))
 	market.contract_settled_season = work.season
-	_save_club_and_market(work, club, market)
-	return {"ok": true, "error": "", "expired": expired}
+	_write_market(work, market)
+	return {"ok": true, "error": "", "released": released, "expired": expired, "expiring_salary": expiring_salary, "close": closed}
 
 
 # {
-#   責務: [_sign: 保留または自由契約のオファーを作業用の複製の選手の移籍として確定します（契約・選手の状態・キャリアを作る）]
-#   処理: [1: 契約を自クラブの1年契約にする; 2: 選手の状態とキャリアを登録する（既にあれば変えない）; 3: 自由契約の一覧から外す]
-#   引数: [work: 作業用の状態; market: 移籍市場（書き換える）; offer: 受諾されたオファー]
-#   戻り値: [Error: 成功はOK]
+#   責務: [_sign: 受諾したオファーの選手を自クラブの契約として登録します（試合用の能力とキャリアを作り、先発の印を外します）]
+#   処理: [1: 試合用の能力を登録する; 2: キャリアを登録する; 3: 自由契約の一覧から外し、契約を自クラブの1年契約にする; 4: 先発の印を外す; 5: 契約成立の差し込み口を呼ぶ]
+#   引数: [work: 作業用の状態; market: 移籍市場の状態; offer: 受諾したオファー]
+#   戻り値: [Error: 成功はOK、失敗は登録の理由]
+#   副作用: [市場の契約・記録と、選手の状態を書き換えます]
 # }
 func _sign(work: CampaignState, market: TransferMarketState, offer: TransferOffer) -> Error:
 	var contract: PlayerContract = market.contracts[offer.player_id] as PlayerContract
@@ -749,6 +811,7 @@ func _sign(work: CampaignState, market: TransferMarketState, offer: TransferOffe
 	contract.start_season = work.season
 	contract.end_season = work.season
 	contract.status = PlayerContract.STATUS_ACTIVE
+	entry["starter"] = false
 	_on_contract_signed(work, offer.player_id)
 	return OK
 
@@ -786,21 +849,25 @@ func _write_market(work: CampaignState, market: TransferMarketState) -> void:
 
 
 # {
-#   責務: [_make_entry: チームデータの1人分から市場の記録（記録・総合値・潜在能力・実績・先発か）を作ります]
-#   処理: [1: 記録を複製する; 2: 総合値を能力から計算する; 3: 潜在能力を選手のキャリアの式（キャンペーンの種と選手IDから）で求める; 4: 実績と先発の区分を入れる]
-#   引数: [work: キャンペーンの状態（種を使う）; record: チームデータの1人分; starter: 先発の配置か; performance: 実績（0〜1）]
-#   戻り値: [Dictionary: 市場の記録]
+#   責務: [_make_entry: 選手の記録から市場の記録（能力・伸びしろ・実績の倍率・先発の印）を作ります]
+#   処理: [1: 選手IDと年齢を読む; 2: 伸びしろを作る; 3: 選手の状態があれば今季の記録から実績の倍率を求める（無ければ1.0）; 4: 記録を複製して項目を詰める]
+#   引数: [work: 作業用の状態; record: 選手の記録; starter: 所属クラブでの先発の印]
+#   戻り値: [Dictionary: {record, overall, potential, performance（年俸の倍率）, starter}]
 # }
-func _make_entry(work: CampaignState, record: Dictionary, starter: bool, performance: float) -> Dictionary:
-	var player_id: String = _player_id(record)
+func _make_entry(work: CampaignState, record: Dictionary, starter: bool) -> Dictionary:
+	var player_id: String = TransferPlayerIds.player_id_of(record)
 	var raw: Variant = record.get("raw")
 	var age: float = _growth.age_years_from_record(raw as Dictionary) if raw is Dictionary else 0.0
 	var career: PlayerCareerState = _growth.create_career(work.seed, player_id, age)
+	var season_record: Dictionary = {}
+	var state_entry: Variant = work.player_campaign_states.get(player_id)
+	if state_entry is Dictionary:
+		season_record = PlayerSeasonRecord.of(state_entry as Dictionary, work.season)
 	return {
 		"record": record.duplicate(true),
 		"overall": TransferPricing.overall_of(record, _rules.overall_max),
 		"potential": career.potential,
-		"performance": performance,
+		"performance": TransferPricing.performance_multiplier(_rules, season_record),
 		"starter": starter,
 	}
 
@@ -1015,6 +1082,122 @@ static func _insert_sorted(ids: Array[String], player_id: String) -> void:
 		return
 	ids.append(player_id)
 	ids.sort()
+
+
+# {
+#   責務: [_fill_starters: 先発が最小の人数に足りない時に、控えから補う選手のIDを決まった順で求めます]
+#   処理: [1: 自クラブの選手を先発と控えに分ける; 2: 足りない人数を求める; 3: 先発にGKが居なければ控えのGKを先に並べる; 4: 残りを控えのIDの順に並べ、足りる人数だけ取る]
+#   引数: [market: 移籍市場の状態; club_id: 自クラブID]
+#   戻り値: [Array[String]: 先発へ補う選手のID（足りなければ空）]
+#   補足: [求めるだけで市場は書き換えません。補った先発は呼び出し側が _apply_promotions で書きます]
+# }
+func _fill_starters(market: TransferMarketState, club_id: String) -> Array[String]:
+	var own: Array[String] = _own_ids(market, club_id)
+	var starters: Array[String] = []
+	var bench: Array[String] = []
+	for player_id: String in own:
+		if (market.records[player_id] as Dictionary)["starter"] == true:
+			starters.append(player_id)
+		else:
+			bench.append(player_id)
+	var promoted: Array[String] = []
+	var need: int = _rules.min_starters - starters.size()
+	if need <= 0:
+		return promoted
+	var ordered: Array[String] = []
+	if _keeper_count_ids(market, starters) == 0:
+		for player_id: String in bench:
+			if _is_keeper_id(market, player_id):
+				ordered.append(player_id)
+	for player_id: String in bench:
+		if not ordered.has(player_id):
+			ordered.append(player_id)
+	for player_id: String in ordered:
+		if promoted.size() >= need:
+			break
+		promoted.append(player_id)
+	return promoted
+
+
+# {
+#   責務: [_apply_promotions: _fill_starters で求めた選手の先発の印を立てます]
+#   処理: [1: 各IDの記録の先発の印を真にする]
+#   引数: [market: 移籍市場の状態（書き換える）; promoted: 補う選手のID]
+#   戻り値: [void]
+#   副作用: [市場の記録の先発の印を書き換えます]
+# }
+func _apply_promotions(market: TransferMarketState, promoted: Array[String]) -> void:
+	for player_id: String in promoted:
+		(market.records[player_id] as Dictionary)["starter"] = true
+
+
+# {
+#   責務: [_check_roster_shape: 自クラブの選手に補った先発を足した時の人数・先発・GKの条件を確かめます]
+#   処理: [1: 自クラブの選手の人数を数える; 2: 先発の印の人数と補う人数を足す; 3: GKの数を数える; 4: _shape_error で判定する]
+#   引数: [market: 移籍市場の状態; club_id: 自クラブID; promoted: 補う選手のID]
+#   戻り値: [String: 空なら条件を満たす。違えば理由]
+# }
+func _check_roster_shape(market: TransferMarketState, club_id: String, promoted: Array[String]) -> String:
+	var own: Array[String] = _own_ids(market, club_id)
+	var starters: int = 0
+	for player_id: String in own:
+		if (market.records[player_id] as Dictionary)["starter"] == true or promoted.has(player_id):
+			starters += 1
+	return _shape_error(own.size(), starters, _keeper_count_ids(market, own))
+
+
+# {
+#   責務: [_refresh_performance: 全ての選手の実績の倍率を、今季の記録から更新します]
+#   処理: [1: 市場の記録を順に見る; 2: 選手の状態の今季の記録を読む（無ければ空）; 3: 倍率を求めて記録へ書く]
+#   引数: [work: 作業用の状態; market: 移籍市場の状態（書き換える）]
+#   戻り値: [void]
+#   副作用: [市場の記録の倍率を書き換えます]
+# }
+func _refresh_performance(work: CampaignState, market: TransferMarketState) -> void:
+	for player_id: String in TransferMarketState._sorted_keys(market.records):
+		var season_record: Dictionary = {}
+		var state_entry: Variant = work.player_campaign_states.get(player_id)
+		if state_entry is Dictionary:
+			season_record = PlayerSeasonRecord.of(state_entry as Dictionary, work.season)
+		(market.records[player_id] as Dictionary)["performance"] = TransferPricing.performance_multiplier(_rules, season_record)
+
+
+# {
+#   責務: [_is_keeper_id: 市場の選手がGKかを返します]
+#   処理: [1: 記録の選手を読む; 2: TransferPricing.is_goalkeeper で判定する]
+#   引数: [market: 移籍市場の状態; player_id: 選手ID]
+#   戻り値: [bool: GKなら真]
+# }
+func _is_keeper_id(market: TransferMarketState, player_id: String) -> bool:
+	return TransferPricing.is_goalkeeper((market.records[player_id] as Dictionary)["record"] as Dictionary, _rules.goalkeeper_position_y)
+
+
+# {
+#   責務: [_records_of: 選手IDの一覧を、市場の記録の選手データの複製にします]
+#   処理: [1: 各IDの記録を読む; 2: 選手データを複製して順に詰める]
+#   引数: [market: 移籍市場の状態; ids: 選手IDの一覧]
+#   戻り値: [Array: 選手データの複製の一覧]
+# }
+func _records_of(market: TransferMarketState, ids: Array[String]) -> Array:
+	var result: Array = []
+	for player_id: String in ids:
+		result.append(((market.records[player_id] as Dictionary)["record"] as Dictionary).duplicate(true))
+	return result
+
+
+# {
+#   責務: [_sort_by_order: 選手IDの一覧を元のチームデータの順に並べます（元に無い選手は後ろへ、同じ順なら IDの順）]
+#   処理: [1: 元の順の番号を引く（無ければ大きな番号）; 2: 番号、同じなら IDの順で比べる]
+#   引数: [ids: 並べる選手IDの一覧（書き換える）; order: 選手ID から元の順の番号への辞書]
+#   戻り値: [void]
+# }
+static func _sort_by_order(ids: Array[String], order: Dictionary) -> void:
+	ids.sort_custom(func(left: String, right: String) -> bool:
+		var left_rank: int = PlayerSeasonRecord.count_of(order.get(left, 1000000000))
+		var right_rank: int = PlayerSeasonRecord.count_of(order.get(right, 1000000000))
+		if left_rank != right_rank:
+			return left_rank < right_rank
+		return left < right)
 
 
 # {

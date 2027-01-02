@@ -192,12 +192,18 @@ func _read_offers(pending_value: Variant, settled_value: Variant) -> String:
 
 
 # {
-#   責務: [_check_links: 読んだ項目どうしの対応（候補・自由契約・保留のオファーが契約と一致するか）を確かめます]
+#   責務: [_check_links: 読んだ項目どうしの対応（契約と記録の組・候補・自由契約・保留のオファーが契約と一致するか）を確かめます]
 #   処理: [1: 自由契約の一覧が契約の状態の free_agent と一致するか確かめる; 2: 候補の選手が契約にあるか確かめる; 3: 保留のオファーの選手が契約にあるか確かめる]
 #   引数: []
 #   戻り値: [String: 空なら成功、失敗なら理由]
 # }
 func _check_links() -> String:
+	for player_id: String in _sorted_keys(contracts):
+		if not records.has(player_id):
+			return "契約の選手に記録がありません: " + player_id
+	for player_id: String in _sorted_keys(records):
+		if not contracts.has(player_id):
+			return "記録の選手に契約がありません: " + player_id
 	var expected_free: Array[String] = []
 	for player_id: String in _sorted_keys(contracts):
 		if (contracts[player_id] as PlayerContract).status == PlayerContract.STATUS_FREE_AGENT:
