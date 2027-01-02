@@ -572,7 +572,7 @@ func _check_resolution_order() -> void:
 
 # {
 #   責務: [_check_season_record_and_performance: 季の集計（出場と得点）が1試合1回ずつ積まれ、季の終わりに年俸の倍率へ反映されることを確かめます]
-#   処理: [1: 同じ試合の出場は一回と数え、得点は数えた数だけ積む; 2: 別の季の記録は読まない; 3: 記録が無い選手の倍率は1.0、記録の無い倍率の範囲を確かめる; 4: 季の終わりに倍率が今季の記録から更新されることを確かめる]
+#   処理: [1: 同じ試合の出場は一回と数え、分数は体力の出来事の分数の合計、得点は数えた数だけ積む; 2: 別の季の記録は読まない; 3: 記録が無い選手の倍率は1.0、記録の無い倍率の範囲を確かめる; 4: 季の終わりに倍率が今季の記録から更新されることを確かめる]
 #   引数: []
 #   戻り値: [void: 条件を_expectで記録します]
 # }
@@ -580,8 +580,8 @@ func _check_season_record_and_performance() -> void:
 	var state: CampaignState = _fresh_state(CAMPAIGN_SEED + 20)
 	var own_id: String = _own_starter_ids(state)[0]
 	var events: Array[Dictionary] = [
-		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0}},
-		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0}},
+		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0, "minutes": 90.0}},
+		{"event_type": "stamina", "player_id": own_id, "metadata": {"distance": 1.0, "minutes": 45.0}},
 		{"event_type": "goal", "player_id": own_id, "metadata": {}},
 		{"event_type": "goal", "player_id": own_id, "metadata": {}},
 		{"event_type": "stamina", "player_id": "not-ours", "metadata": {"distance": 1.0}},
@@ -590,11 +590,16 @@ func _check_season_record_and_performance() -> void:
 	var entry: Dictionary = state.player_campaign_states[own_id] as Dictionary
 	var record: Dictionary = PlayerSeasonRecord.of(entry, 1)
 	_expect((record.get("appearances", -1) as int) == 1 and (record.get("goals", -1) as int) == 2, "同じ試合の出場は一回、得点は数えた数だけ")
+	_expect((record.get("minutes", -1) as int) == 135 and (record.get("has_minutes", false) as bool), "出場時間の分数は体力の出来事の分数の合計")
 	_expect(PlayerSeasonRecord.of(entry, 2).is_empty(), "別の季の記録は読まない")
 	_expect(TransferPricing.performance_multiplier(_rules, {}) == 1.0, "記録が無い選手の倍率は1.0")
-	var lowest: float = TransferPricing.performance_multiplier(_rules, {"appearances": 0, "goals": 0})
-	var highest: float = TransferPricing.performance_multiplier(_rules, {"appearances": _rules.performance_full_appearances, "goals": _rules.performance_full_goals})
+	var lowest: float = TransferPricing.performance_multiplier(_rules, {"minutes": 0, "has_minutes": true, "goals": 0})
+	var highest: float = TransferPricing.performance_multiplier(_rules, {"minutes": _rules.performance_full_minutes, "has_minutes": true, "goals": _rules.performance_full_goals})
 	_expect(_near(lowest, _rules.performance_min) and _near(highest, _rules.performance_max), "実績の倍率は0.85〜1.20の範囲")
+	# 分数の無い古い記録は出場1回を90分として代用するため、同じ分数の記録と同じ倍率になります。
+	var legacy: float = TransferPricing.performance_multiplier(_rules, {"appearances": 10, "has_minutes": false, "goals": 0})
+	var minutes_based: float = TransferPricing.performance_multiplier(_rules, {"minutes": 900, "has_minutes": true, "goals": 0})
+	_expect(_near(legacy, minutes_based), "分数の無い古い記録は出場1回90分として同じ倍率になる")
 	var before: int = _suggested(state, own_id)
 	_service.begin_season_end(state)
 	var expected: float = TransferPricing.performance_multiplier(_rules, record)

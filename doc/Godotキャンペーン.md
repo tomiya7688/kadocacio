@@ -678,7 +678,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 ### 式
 
 - 基準年俸: `max(minimum, roundi(roundi(base + overall × overall_weight + potential × potential_weight) × 倍率))`（整数）。倍率は記録が無い選手が1.0、記録がある選手は `performance_min`〜`performance_max` の範囲。
-- 実績の倍率: 今季の記録（出場した試合数と得点）から、`score = appearance_weight × min(1, 出場 / full_appearances) + goal_weight × min(1, 得点 / full_goals)` を求め、`lerp(performance_min, performance_max, score)` にする。季の終わり（`begin_season_end` と締め）で市場の記録へ反映します。
+- 実績の倍率: 今季の記録（出場時間の分数と得点）から、`score = minutes_weight × min(1, 分数 / full_minutes) + goal_weight × min(1, 得点 / full_goals)` を求め、`lerp(performance_min, performance_max, score)` にする。分数は体力の出来事（`stamina`）の `minutes` の合計です。分数の無い古い記録は、出場1回を90分として代用します（`TransferPricing.LEGACY_MINUTES_PER_APPEARANCE`）。季の終わり（`begin_season_end` と締め）で市場の記録へ反映します。
 - 受諾の確率: `base + salary_ratio × salary_ratio_weight + club_scale × club_scale_weight + opportunity × opportunity_weight` を `min`〜`max` に収める。
 - 乱数は `CampaignRandomStream` だけを使います（`transfer/pool/free`、`transfer/pool/contracted`、`transfer/offer/<オファーID>`）。候補は ID の並びを整列してから選ぶので、辞書の並びでは結果が変わりません。オファーIDは `offer-<選手ID>-w<週>` で、同じ週の二度目は拒否されるので乱数を引き直せません。
 
@@ -698,7 +698,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - `format_version`: 1。
 - `roster`: `max_players`（25）、`min_starters`（7）、`max_starters`（11）、`min_goalkeepers`（1）、`goalkeeper_position_y`（11）。
 - `salary`: `base`、`overall_weight`、`potential_weight`（60）、`performance_min`（0.85）、`performance_max`（1.2）、`minimum`（1以上）、`overall_max`（能力の上限、1以上）。
-- `performance`: `full_appearances`（30）、`full_goals`（10）（どちらも1以上の整数）、`appearance_weight`（0.6）、`goal_weight`（0.4）（合計が1）。
+- `performance`: `full_minutes`（900。満点の出場時間の分数、1以上の整数）、`full_goals`（10。1以上の整数）、`minutes_weight`（0.6）、`goal_weight`（0.4）（重みは0〜1で、合計が1）。
 - `pool`: `free_agent_max`、`contracted_max`（候補の上限、1以上）。
 - `window`: `deadline_week`（移籍期限の週）。
 - `negotiation`: `resolve_min_weeks`、`resolve_max_weeks`（返答までの週、1以上かつ最小以下でない）、`free_agent_min_ratio`（0より大きい）、`acceptance`（`base`、`salary_ratio_weight`、`club_scale_weight`、`opportunity_weight`、`min`、`max`。確率は0〜1）。
@@ -714,13 +714,18 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - `contracts`: 選手ID → `PlayerContract`（`player_id`、`club_id`、`salary`、`start_season`、`end_season`、`status`）。
 - `records`: 選手ID → 選手の記録（能力・伸びしろ・倍率・先発の印）。契約と記録は一対一で、読込時に確かめます。
 - `pending_offers`、`settled_offers`。
-- 選手の状態（`player_campaign_states`）の中に `season_record`（`{season, appearances, goals}`）を持ちます（`PlayerSeasonRecord`）。公式戦の記録の反映で1試合1回だけ増えます（`CampaignMatchService.record_official_match` の差し込み）。
+- 選手の状態（`player_campaign_states`）の中に `season_record`（`{season, appearances, goals, minutes}`。`minutes` は体力の出来事の分数があった時だけ持ちます）を持ちます（`PlayerSeasonRecord`）。公式戦の記録の反映で1試合1回だけ増えます（`CampaignMatchService.record_official_match` の差し込み）。
 
 古い保存（キーが無い）はそのまま読めます。版が合わない市場や、契約と記録が対応しない保存は読込を拒否します。保存の前後で内容は同じです（JSONの読込で実数になる数値は値として同じです）。
 
-### 契約成立の差し込み口
+### 契約成立と連携（#163）の接続
 
-契約が成立したら `_on_contract_signed(work, player_id)` を呼びます（自由契約の獲得と、既契約の受諾の両方）。今は何もしません。#163 の新加入の登録は、この関数の中から呼びます。
+- 開始時点に在籍する選手は、`TransferService.register_team_contracts` の中で `PlayerTacticalFamiliarity.register(…, false)`（既存）として慣れを登録します。登録済みの慣れは変えません。
+- 契約が成立したら `_on_contract_signed` が `PlayerTacticalFamiliarity.register(…, true)`（新加入）を呼びます。自由契約の獲得と、既契約の受諾の両方で呼ばれます。
+- 退団（解雇・締めで切れて自由契約へ戻す時）は `_forget_cohesion` で、選手の慣れの項目を外し、その選手を含むクラブの連携の組の値（`pair_values`）も外します。戻ってきた選手は新加入として数え直します。組の値は残りの選手の組だけが残ります。
+- 選手IDは、キャンペーンの一意のID（`クラブID/元のID`、区切りは `/`）で統一します。連携の組・`judgement_input`・試合の記録・疲労・成長・特訓・移籍が同じIDを使います。試合へ渡すチームデータは `TransferPlayerIds.scope_choice` で付け直してから作ります。
+- 公式戦の反映の順番（`CampaignMatchService.record_official_match`、作業用の複製の中）: 報酬 → 稼働（疲労・怪我・出場停止、`availability`）→ 支持率と収入（`club`）→ 連携と戦術の慣れ（`cohesion`）→ 今季の出場時間・出場数・得点（`PlayerSeasonRecord`）→ 完了の印。どれか一つでも失敗すると、複製を捨てて元の状態のままにします。
+- 通しの試験（`godot/tests/game/test_campaign_flow.gd`、`KADOCALCIO_CAMPAIGN_FLOW_TESTS:`、`run_campaign_flow_checks`）は、新しいキャンペーン → 実際のチーム2つの登録 → 記録つきの公式戦 → 特訓 → 自由契約の獲得と保留のオファー → 週の進行 → 保存と読み直し → 次の試合のチームデータ（能力・疲労・連携の係数・獲得した選手）を通し、同じ種で2回行って同じ結果になることを確かめます。
 
 ### 試験
 
@@ -729,10 +734,9 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 ### 未解決
 
 - 季を進める処理（#167）はまだ無いため、`TransferService.close_season` は呼ばれません。#167 はこの窓口だけを呼べば、切れる契約・オファー・経営の締めが一度に行われます。
-- 契約成立の差し込み口は空です。#163 の新加入の登録を接続する必要があります。
-- 出場時間は公式戦の出来事に無いため、季の集計は出場した試合数と得点だけです（出場時間は、試合側の記録に値が入った後で足せます）。
-- 係数の `performance`（満点の出場数 30・得点 10）と `potential_weight`（60）は仮の値です。
-- 保存の中の `club_state` の数値は、JSONの読込で実数になります（#165 の既存の仕様）。試験は値の比較で確認します。
+- 配布の試合の組（リーグの `choices_by_id`）は、まだ元のIDのままです。キャンペーンの試合で選手IDを統一するには、呼び出し側（リーグ側）がクラブのチームを `TransferPlayerIds.scope_choice` で付け直してから使う必要があります。通しの試験は付け直したチームで行っています。
+- 係数（満点の分数 900・得点 10、分数の重み 0.6、倍率 0.85〜1.20、`potential_weight` 60）は仮の値です。
+- 保存の中の `club_state` の数値は、JSONの読込で実数になります（#165 の既存の仕様）。試験は値の比較で確かめます。
 - ラインナップの画面（#171）は作っていません。
 
 ## 連携・戦術理解・プレイパターン成長（#163）

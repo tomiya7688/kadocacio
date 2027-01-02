@@ -40,9 +40,9 @@
     "length_seasons": 1
   },
   "performance": {
-    "full_appearances": 30,
+    "full_minutes": 900,
     "full_goals": 10,
-    "appearance_weight": 0.6,
+    "minutes_weight": 0.6,
     "goal_weight": 0.4
   }
 }

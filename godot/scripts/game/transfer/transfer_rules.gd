@@ -34,9 +34,9 @@ var acceptance_opportunity_weight: float = 0.25
 var acceptance_min: float = 0.05
 var acceptance_max: float = 0.95
 var length_seasons: int = 1
-var performance_full_appearances: int = 30
+var performance_full_minutes: int = 900
 var performance_full_goals: int = 10
-var performance_appearance_weight: float = 0.6
+var performance_minutes_weight: float = 0.6
 var performance_goal_weight: float = 0.4
 
 
@@ -214,27 +214,27 @@ func _read_contract(section: Dictionary) -> String:
 
 
 # {
-#   責務: [_read_performance: 前季の実績（出場と得点）から年俸の倍率を出すための係数を読んで検証します]
-#   処理: [1: 満点の出場数と得点を1以上の整数で読む; 2: 重みを0〜1の実数で読み、合計が1であることを確かめる; 3: 値を写す]
+#   責務: [_read_performance: 前季の実績（出場時間の分数と得点）から年俸の倍率を出すための係数を読んで検証します]
+#   処理: [1: 満点の分数と得点を1以上の整数で読む; 2: 重みを0〜1の実数で読み、合計が1であることを確かめる; 3: 値を写す]
 #   引数: [section: performance のセクション]
 #   戻り値: [String: 空なら成功、失敗なら理由]
 # }
 func _read_performance(section: Dictionary) -> String:
-	var ints: Dictionary = _read_ints(section, ["full_appearances", "full_goals"])
+	var ints: Dictionary = _read_ints(section, ["full_minutes", "full_goals"])
 	if ints.has("error"):
 		return "performance: " + str(ints["error"])
-	var reals: Dictionary = _read_reals(section, ["appearance_weight", "goal_weight"])
+	var reals: Dictionary = _read_reals(section, ["minutes_weight", "goal_weight"])
 	if reals.has("error"):
 		return "performance: " + str(reals["error"])
-	if (ints["full_appearances"] as int) < 1 or (ints["full_goals"] as int) < 1:
-		return "performance: 満点の出場数と得点は1以上です"
-	var appearance_weight: float = reals["appearance_weight"] as float
+	if (ints["full_minutes"] as int) < 1 or (ints["full_goals"] as int) < 1:
+		return "performance: 満点の分数と得点は1以上です"
+	var minutes_weight: float = reals["minutes_weight"] as float
 	var goal_weight: float = reals["goal_weight"] as float
-	if appearance_weight < 0.0 or goal_weight < 0.0 or absf(appearance_weight + goal_weight - 1.0) > 0.000001:
+	if minutes_weight < 0.0 or goal_weight < 0.0 or absf(minutes_weight + goal_weight - 1.0) > 0.000001:
 		return "performance: 重みは0以上で、合計が1です"
-	performance_full_appearances = ints["full_appearances"] as int
+	performance_full_minutes = ints["full_minutes"] as int
 	performance_full_goals = ints["full_goals"] as int
-	performance_appearance_weight = appearance_weight
+	performance_minutes_weight = minutes_weight
 	performance_goal_weight = goal_weight
 	return ""
 

@@ -5,6 +5,8 @@
 class_name TransferPricing
 extends RefCounted
 
+const LEGACY_MINUTES_PER_APPEARANCE: int = 90
+
 
 # {
 #   責務: [overall_of: チームデータの1人分の能力から総合値（0〜overall_max）を計算します]
@@ -44,17 +46,21 @@ static func suggested_salary(rules: TransferRules, overall: float, potential: fl
 
 
 # {
-#   責務: [performance_multiplier: 選手の季の記録（出場数と得点）から年俸の倍率を求めます]
-#   処理: [1: 記録が無い（空）なら中立の1.0を返す; 2: 出場数と得点を満点に対する割合にし、重みで合わせて0〜1の値にする; 3: 実績の範囲（performance_min〜max）へ写す]
-#   引数: [rules: 係数; season_record: {appearances: int, goals: int}（空なら記録が無い）]
+#   責務: [performance_multiplier: 選手の季の記録（出場時間の分数と得点）から年俸の倍率を求めます]
+#   処理: [1: 記録が無い（空）なら中立の1.0を返す; 2: 分数（分数の無い古い記録は出場数×90分で代用）と得点を満点に対する割合にし、重みで合わせて0〜1の値にする; 3: 実績の範囲（performance_min〜max）へ写す]
+#   引数: [rules: 係数; season_record: {appearances: int, goals: int, minutes: int, has_minutes: bool}（空なら記録が無い）]
 #   戻り値: [float: 年俸の倍率（performance_min〜performance_max）]
 # }
 static func performance_multiplier(rules: TransferRules, season_record: Dictionary) -> float:
 	if season_record.is_empty():
 		return 1.0
-	var appearances: float = float(PlayerSeasonRecord.count_of(season_record.get("appearances", 0)))
+	var has_minutes: bool = season_record.get("has_minutes", false) as bool
+	var minutes_count: int = PlayerSeasonRecord.count_of(season_record.get("minutes", 0))
+	var appearances: int = PlayerSeasonRecord.count_of(season_record.get("appearances", 0))
+	# 分数の無い古い記録は、出場1回を90分として代用します（TransferPricing の仕様）。
+	var minutes: float = float(minutes_count) if has_minutes else float(appearances * LEGACY_MINUTES_PER_APPEARANCE)
 	var goals: float = float(PlayerSeasonRecord.count_of(season_record.get("goals", 0)))
-	var score: float = rules.performance_appearance_weight * clampf(appearances / float(rules.performance_full_appearances), 0.0, 1.0) \
+	var score: float = rules.performance_minutes_weight * clampf(minutes / float(rules.performance_full_minutes), 0.0, 1.0) \
 		+ rules.performance_goal_weight * clampf(goals / float(rules.performance_full_goals), 0.0, 1.0)
 	return lerpf(rules.performance_min, rules.performance_max, clampf(score, 0.0, 1.0))
 

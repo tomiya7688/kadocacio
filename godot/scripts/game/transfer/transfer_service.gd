@@ -325,6 +325,11 @@ func _register_team_work(work: CampaignState, source_choice: Dictionary) -> Dict
 	var growth_result: Error = _growth.register_team(work, team_choice)
 	if growth_result != OK:
 		return _fail("選手のキャリアを登録できません: " + error_string(growth_result))
+	# 開始時点に在籍する選手は既存として、連携の慣れを登録します（登録済みの慣れは変えません）。
+	for item: Dictionary in entries:
+		var state_entry: Variant = work.player_campaign_states.get(item["id"] as String)
+		if state_entry is Dictionary:
+			PlayerTacticalFamiliarity.register(state_entry as Dictionary, item["id"] as String, false)
 	var salary_total: int = 0
 	for item: Dictionary in entries:
 		var entry: Dictionary = _make_entry(work, item["record"] as Dictionary, item["starter"] as bool)
@@ -669,6 +674,7 @@ func _release_work(work: CampaignState, player_id: String) -> Dictionary:
 	contract.status = PlayerContract.STATUS_FREE_AGENT
 	(market.records[player_id] as Dictionary)["starter"] = false
 	_insert_sorted(market.free_agent_ids, player_id)
+	_forget_cohesion(work, player_id)
 	var promoted: Array[String] = _fill_starters(market, work.club_id)
 	var checked: String = _check_roster_shape(market, work.club_id, promoted)
 	if not checked.is_empty():
@@ -758,6 +764,7 @@ func _close_season_work(work: CampaignState, summary: Dictionary) -> Dictionary:
 		contract.start_season = work.season
 		contract.end_season = work.season
 		contract.status = PlayerContract.STATUS_FREE_AGENT
+		_forget_cohesion(work, player_id)
 		(market.records[player_id] as Dictionary)["starter"] = false
 		_insert_sorted(market.free_agent_ids, player_id)
 	var expired: int = 0
@@ -823,8 +830,31 @@ func _sign(work: CampaignState, market: TransferMarketState, offer: TransferOffe
 #   戻り値: [void]
 #   補足: [この関数が契約成立の唯一の差し込み口です。自由契約の獲得と既契約の受諾の両方から呼ばれます]
 # }
-func _on_contract_signed(_work: CampaignState, _player_id: String) -> void:
-	pass
+func _on_contract_signed(work: CampaignState, player_id: String) -> void:
+	var state_entry: Variant = work.player_campaign_states.get(player_id)
+	if state_entry is Dictionary:
+		PlayerTacticalFamiliarity.register(state_entry as Dictionary, player_id, true)
+
+
+# {
+#   責務: [_forget_cohesion: 退団した選手の連携の慣れと、その選手を含む組の連携の値を外します（戻ってきた時は新加入として数え直すため）]
+#   処理: [1: 選手の状態から慣れの項目を外す; 2: クラブの連携の組の値のうち、その選手を含む組を外す]
+#   引数: [work: 作業用の状態（書き換える）; player_id: 退団する選手ID]
+#   戻り値: [void: 値は返しません]
+#   副作用: [work の選手の状態とクラブの連携（club_state）を書き換えます。連携の項目が無い時は何もしません]
+# }
+func _forget_cohesion(work: CampaignState, player_id: String) -> void:
+	var state_entry: Variant = work.player_campaign_states.get(player_id)
+	if state_entry is Dictionary:
+		(state_entry as Dictionary).erase(PlayerTacticalFamiliarity.KEY)
+	var club_dict: Dictionary = work.club_state as Dictionary
+	var cohesion: Variant = club_dict.get(TeamCohesionState.KEY)
+	if not cohesion is Dictionary or not (cohesion as Dictionary).get("pair_values") is Dictionary:
+		return
+	var pairs: Dictionary = (cohesion as Dictionary)["pair_values"] as Dictionary
+	for key: Variant in pairs.keys():
+		if TeamCohesionState.pair_ids(str(key)).has(player_id):
+			pairs.erase(key)
 
 
 # {
