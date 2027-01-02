@@ -32,13 +32,31 @@ func _init(rules: CampaignCompetitionRules, transfer: TransferService, suspensio
 
 
 # {
-#   責務: [begin_league: 最初の季のリーグ状態を、チームの一覧と設定から作ります]
-#   処理: [1: チームIDの重複を確かめ、所属を割り当てる; 2: 最初の季は順位表が無いので、チームIDの順を順位として参加資格を求める; 3: 次の季の日程を作る; 4: リーグ状態を組み立てる]
+#   責務: [begin_league: 最初の季のリーグ状態を、チームの一覧と設定から作ります（所属はチームIDの順で割り当てます）]
+#   処理: [1: 所属をチームIDの順で割り当てる; 2: begin_league_placed へ渡す]
 #   引数: [campaign_seed: キャンペーンの種; season: 最初の季（1以上）; team_choices: チームの選択データの一覧（id と name を持つ）]
 #   戻り値: [Dictionary: {ok, league（新しいリーグ状態。失敗時は null）, error}]
 #   副作用: [無し（新しいリーグ状態を返すだけです）]
 # }
 func begin_league(campaign_seed: int, season: int, team_choices: Array) -> Dictionary:
+	var team_ids: Array = []
+	for raw: Variant in team_choices:
+		team_ids.append(str((raw as Dictionary).get("id", "")))
+	var initial: Dictionary = PromotionService.initial_memberships(_rules, team_ids)
+	if not (initial["ok"] as bool):
+		return _fail(str(initial["error"]))
+	return begin_league_placed(campaign_seed, season, team_choices, initial["memberships"] as Dictionary)
+
+
+# {
+#   責務: [begin_league_placed: 所属を呼び出し側が決めた最初の季のリーグ状態を作ります（新規クラブの配置など、チームIDの順と違う所属に使います）]
+#   処理: [1: チームIDの重複を確かめ、選択データを辞書にする; 2: 所属の検証（大会ごとのクラブ数・設定にない大会・所属の欠け）を行う; 3: 最初の季は順位表が無いので、所属から参加資格を求める; 4: 次の季の日程を作る; 5: リーグ状態を組み立てる]
+#   引数: [campaign_seed: キャンペーンの種; season: 最初の季（1以上）; team_choices: チームの選択データの一覧（id と name を持つ）; memberships: チームIDから大会IDへの所属（チームの一覧と同じ集合であること）]
+#   戻り値: [Dictionary: {ok, league（新しいリーグ状態。失敗時は null）, error}]
+#   副作用: [無し（新しいリーグ状態を返すだけです）]
+#   補足: [所属の数が大会の設定と合わない・一覧に無いチームがある時は失敗として返します]
+# }
+func begin_league_placed(campaign_seed: int, season: int, team_choices: Array, memberships: Dictionary) -> Dictionary:
 	var choices_by_id: Dictionary = {}
 	var team_ids: Array = []
 	for raw: Variant in team_choices:
@@ -48,10 +66,22 @@ func begin_league(campaign_seed: int, season: int, team_choices: Array) -> Dicti
 			return _fail("チームIDが空か重複しています: " + team_id)
 		choices_by_id[team_id] = choice
 		team_ids.append(team_id)
-	var initial: Dictionary = PromotionService.initial_memberships(_rules, team_ids)
-	if not (initial["ok"] as bool):
-		return _fail(str(initial["error"]))
-	var memberships: Dictionary = initial["memberships"] as Dictionary
+	if memberships.size() != team_ids.size():
+		return _fail("所属の数がチームの数と一致しません")
+	for team_id: String in team_ids:
+		if not memberships.has(team_id):
+			return _fail("所属のないチームがあります: " + team_id)
+	# 階層ごとのクラブ数が大会の設定と一致するかを確かめます（数が違うと日程と昇降格が崩れるため）。
+	var counts: Dictionary = {}
+	for team_id: String in team_ids:
+		var league_id: String = str(memberships[team_id])
+		counts[league_id] = JsonValue.integer(counts.get(league_id, 0)) + 1
+	for definition: Dictionary in _rules.leagues:
+		var league_id: String = str(definition["id"])
+		if JsonValue.integer(counts.get(league_id, 0)) != JsonValue.integer(definition["teams"]):
+			return _fail("大会のクラブ数が設定と一致しません: " + league_id)
+	if counts.size() != _rules.leagues.size():
+		return _fail("設定にない大会の所属があります")
 	var standings: Dictionary = _sorted_standings(memberships, choices_by_id)
 	var cups: Dictionary = _cup_teams(standings, {"tier_by_competition": _tiers(), "previous_winners": {}})
 	if not (cups["ok"] as bool):
