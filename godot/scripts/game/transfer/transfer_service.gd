@@ -68,8 +68,10 @@ func read_market(state: CampaignState) -> Dictionary:
 #   戻り値: [Dictionary: {ok: bool, error: String}]
 #   副作用: [成功した時だけ状態・クラブの経営・移籍市場を書き換えます]
 # }
-func register_team_contracts(state: CampaignState, team_choice: Dictionary) -> Dictionary:
-	return _transact(state, _register_team_work.bind(team_choice))
+func register_team_contracts(state: CampaignState, team_choice: Dictionary, salary_ratio: float = 1.0) -> Dictionary:
+	if not (salary_ratio > 0.0 and salary_ratio <= 1.0):
+		return _fail("開始時の年俸の倍率は0より大きく1以下で指定します")
+	return _transact(state, _register_team_work.bind(team_choice, salary_ratio))
 
 
 # {
@@ -278,11 +280,11 @@ func _transact(state: CampaignState, action: Callable) -> Dictionary:
 # {
 #   責務: [_register_team_work: 自クラブのチームの選手を契約として登録します（IDはクラブIDを付けて一意にします）]
 #   処理: [1: クラブIDを付けたチームデータを作る; 2: 自クラブの契約が無いことと選手IDの重複（市場内も含む）を確かめる; 3: 先発・GK・25人枠を確かめる; 4: 試合用の能力とキャリアを登録する; 5: 契約と年俸の合計を作り、市場へ書く]
-#   引数: [work: 作業用の状態; source_choice: 元のチームデータ（複製して使う）]
+#   引数: [work: 作業用の状態; source_choice: 元のチームデータ（複製して使う）; salary_ratio: 開始時の年俸に掛ける倍率（1.0なら従来どおり）]
 #   戻り値: [Dictionary: {ok, error}]
-#   補足: [開始時は予算を超えても登録します（超えたクラブは新しい契約だけ拒否されます）]
+#   補足: [開始時は予算を超えても登録します（超えたクラブは新しい契約だけ拒否されます）。salary_ratio が1.0未満の時は、開始時の年俸へ倍率を掛けて最小値以上に丸めます（新規クラブ用）]
 # }
-func _register_team_work(work: CampaignState, source_choice: Dictionary) -> Dictionary:
+func _register_team_work(work: CampaignState, source_choice: Dictionary, salary_ratio: float) -> Dictionary:
 	var team_choice: Dictionary = TransferPlayerIds.scope_choice(work.club_id, source_choice)
 	var loaded: Dictionary = read_market(work)
 	if not (loaded["ok"] as bool):
@@ -333,7 +335,7 @@ func _register_team_work(work: CampaignState, source_choice: Dictionary) -> Dict
 	var salary_total: int = 0
 	for item: Dictionary in entries:
 		var entry: Dictionary = _make_entry(work, item["record"] as Dictionary, item["starter"] as bool)
-		var salary: int = _suggested(entry)
+		var salary: int = maxi(_rules.salary_minimum, roundi(float(_suggested(entry)) * salary_ratio))
 		var contract: PlayerContract = _contract(item["id"] as String, work.club_id, salary, work.season, work.season, PlayerContract.STATUS_ACTIVE)
 		market.contracts[item["id"] as String] = contract
 		market.records[item["id"] as String] = entry
