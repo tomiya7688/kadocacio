@@ -68,7 +68,7 @@ static func create(payload: Dictionary, match_id: String, seed_text: String, man
 
 # {
 #   責務: [start: 作った試合を開始し、刻みの登録と記録器を付けます（開始の時に試合前の命令を引き渡します）]
-#   処理: [1: 二重開始と失敗済みを拒否する; 2: 試合前の戦術・陣形の予約を開始の前に試合核へ適用する; 3: START を送る; 4: 刻みの登録をする; 5: 記録器と駆動を付ける; 6: 試合前の交代（メンバー変更として扱う）を開始の直後（キックオフの前）に適用する]
+#   処理: [1: 二重開始と失敗済みを拒否する; 2: 試合前の戦術・陣形の予約を開始の前に試合核へ適用する（試合前の交代は受け付けないため、予約は無い）; 3: START を送る; 4: 刻みの登録をする; 5: 記録器と駆動を付ける]
 #   引数: []
 #   戻り値: [bool: 開始できたら真。失敗時は error に理由が入る]
 #   副作用: [試合核を開始します。以後、局面は試合の状態から決まります]
@@ -76,18 +76,11 @@ static func create(payload: Dictionary, match_id: String, seed_text: String, man
 func start() -> bool:
 	if _started or not error.is_empty() or _kernel == null:
 		return false
-	# 試合前の予約のうち、戦術と陣形は開始の前に渡します（開始の後は試合中の窓として扱うため）。交代は開始の直後（キックオフの前）に渡します。
+	# 試合前の予約は戦術と陣形だけです（試合前の交代は受け付けず、メンバーの変更は試合を作る前に選び直します）。開始の前に渡します。
 	var pending: Array[Dictionary] = gate.take_handover()
-	var before_start: Array[Dictionary] = []
-	var after_start: Array[Dictionary] = []
-	for command: Dictionary in pending:
-		if str(command.get("kind", "")) == ManagerHandover.KIND_SUBSTITUTION:
-			after_start.append(command)
-		else:
-			before_start.append(command)
 	_handed.append_array(pending)
 	_forget_reserved(pending)
-	_handover_results.append_array(ManagerHandover.apply(_kernel, before_start))
+	_handover_results.append_array(ManagerHandover.apply(_kernel, pending))
 	if not _kernel.apply({"kind": "START"}):
 		error = "開始に失敗: " + _kernel.error
 		return false
@@ -101,12 +94,6 @@ func start() -> bool:
 	_driver = RecordingStepDriver.new(_kernel, _recorder)
 	_driver.hold_check = Callable(self, "_hold_now")
 	_started = true
-	var member_results: Array[Dictionary] = ManagerHandover.apply(_kernel, after_start)
-	# 試合前の交代は、交代の受付ではなくメンバー変更として結果に残します（画面の表示の名前）。
-	for result: Dictionary in member_results:
-		if str(result["kind"]) == ManagerHandover.KIND_SUBSTITUTION:
-			result["label"] = "メンバー変更"
-	_handover_results.append_array(member_results)
 	return true
 
 

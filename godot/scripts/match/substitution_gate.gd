@@ -1,7 +1,7 @@
 # {
 #   責務: [SubstitutionGate: 監督の交代（退く選手と入る選手のID）を、試合が止まっている窓で受け付け、既存の交代の処理（SubstitutionSystem）へ渡して受理か拒否の理由を返します]
 #   フィールド: [AI_OFF_KEY: 監督の試合でAIの交代を動かさないチームのメタ情報の名前（true の時 AI は交代を書きません）; RESERVED_KEY: 監督の交代の予約が今あるチームのメタ情報の名前（true の時 AI の交代の待ちを残します）; UNAVAILABLE_KEY: 控えの記録で怪我・出場停止の理由を入れる項目の名前（空でなければ入れません）; MAX_SUBSTITUTIONS: 1チームの交代の上限; SIDES: 受け付けるチームの側]
-#   補足: [窓は試合前（キックオフの前の案内の間）・ハーフタイムの案内の間・中断（再開待ち）・得点後の案内の間の四つです。試合中・終了後・開始前は拒否します。回数・控え・退場・一度退いた選手の決まりは check で確かめ、GKは既存の処理どおり退く選手の席の役割を控えが引き継ぎます。拒否した時は何も変えません]
+#   補足: [窓はハーフタイムの案内の間・中断（再開待ち）・得点後の案内の間の三つです。試合前（キックオフの前）は交代を受け付けず、メンバーの変更で選び直します。試合中・終了後・開始前は拒否します。回数・控え・退場・一度退いた選手の決まりは check で確かめ、GKは既存の処理どおり退く選手の席の役割を控えが引き継ぎます。拒否した時は何も変えません]
 # }
 class_name SubstitutionGate
 extends RefCounted
@@ -15,7 +15,7 @@ const MAX_SUBSTITUTIONS: int = 3
 
 # {
 #   責務: [apply: 監督の交代の一件を窓と決まりの順に確かめ、通った時だけ既存の交代の処理で入れ替えます]
-#   処理: [1: 側を確かめる; 2: 今の窓を求め、止まっていなければ拒否する; 3: check で退く選手・入る選手・回数を確かめる; 4: 既存の交代の処理で入れ替える; 5: 監督の交代を優先し、そのチームのAIの交代の待ちを外す]
+#   処理: [1: 側を確かめる; 2: 今の窓を求め、止まっていなければ拒否する。試合前（PRE_MATCH）は理由を「メンバーの変更で選び直す」にして拒否する; 3: check で退く選手・入る選手・回数を確かめる; 4: 既存の交代の処理で入れ替える; 5: 監督の交代を優先し、そのチームのAIの交代の待ちを外す]
 #   引数: [state: 試合状態; started: 試合が開始済みか; request: {team_side・out_player_id・in_player_id}; rng: 試合の乱数（交代で入る選手の作成に使う）]
 #   戻り値: [Dictionary: accepted（受理の真偽）・changed（変わったか）・reason（拒否の理由。受理時は空）・window（判定した窓。拒否で判定できない時は空）・team_side・out_player_id・in_player_id]
 #   副作用: [受理の時だけ、選手・控え・交代の回数・出場の記録・イベントを変えます。拒否では何も変えません]
@@ -24,6 +24,8 @@ static func apply(state: MatchState, started: bool, request: Dictionary, rng: Ob
 	var window: String = window_of(state, started)
 	if window.is_empty():
 		return _reject(window_error(state, started), "")
+	if window == "PRE_MATCH":
+		return _reject("試合前はメンバーの変更で選び直してください（交代は試合の中断で行います）", window)
 	var checked: Dictionary = check(state, request)
 	if not (checked["ok"] as bool):
 		return _reject(str(checked["reason"]), window)
