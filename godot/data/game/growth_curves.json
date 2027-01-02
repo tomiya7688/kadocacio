@@ -1,0 +1,49 @@
+{
+  "format_version": 1,
+  "training_range": [0.55, 1.45],
+  "training_floor": 0.15,
+  "default_curve_id": "standard",
+  "age_years": {"default": 22, "min": 1, "max": 99},
+  "weekly": {
+    "base_points_per_week": 0.9,
+    "points_unit": 40,
+    "max_points_per_week": 2,
+    "inactive_decay_per_week": 0.02,
+    "inactive_min_factor": 0.6,
+    "max_stored_points": 4
+  },
+  "decline": {
+    "enabled_by_default": true,
+    "categories": [
+      {
+        "id": "physical",
+        "rate_per_week": 0.04,
+        "stats": ["DashSpeed", "WalkSpeed", "DribbleSpeed", "KickMotionSpeed", "MaxStamina", "StaminaRecovery", "StaminaManagement", "FatigueResistance", "JumpHeight", "JumpAccuracy", "JumpSpeed", "JumpJudgment", "CollisionPhysical", "DribblePhysical", "PhysicalPlayQuality"]
+      },
+      {
+        "id": "technique",
+        "rate_per_week": 0.015,
+        "stats": ["ShotPower", "ShotAccuracy", "PassAccuracy", "PassPower", "MistakeAvoidance", "DribbleTechnique", "TrapTechnique", "PassInterception", "GoalStopping", "ShootingTechnique", "PassingTechnique", "StealTechnique", "HeadingPower", "HeadingAccuracy", "HeadingJudgment"]
+      },
+      {
+        "id": "mental",
+        "rate_per_week": 0.0,
+        "stats": ["Mental", "Intelligence", "SafePlay", "Confidence"]
+      }
+    ]
+  },
+  "curves": {
+    "early": {
+      "peak_age_years": 24,
+      "growth": [[12, 1.8], [18, 1.7], [21, 1.2], [24, 0.4], [26, 0.0]]
+    },
+    "standard": {
+      "peak_age_years": 27,
+      "growth": [[12, 1.2], [18, 1.2], [24, 1.0], [27, 0.6], [31, 0.0]]
+    },
+    "late": {
+      "peak_age_years": 30,
+      "growth": [[12, 0.7], [18, 0.9], [24, 1.2], [29, 1.3], [34, 0.0]]
+    }
+  }
+}

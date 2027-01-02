@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 1週間をキャンペーンの唯一の進行単位にし、公式戦・特訓・休養・交渉・出場停止・自主練の更新順を1か所（`CampaignService.advance_week`）に固定します。
-- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。特訓（#160）は、課題1〜3個の予告・確定・試合の能力への反映まで実装済みです（画面は #171）。
+- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。特訓（#160）は、課題1〜3個の予告・確定・試合の能力への反映まで実装済みです（画面は #171）。選手の成長（#161）は、伸びしろ・年齢・ピーク・衰え・週の自主練と、特訓の倍率までを実装済みです（下の「選手の成長（#161）」）。
 - 最終確認日: 2027-01-02
 - 親ページ: [設計書の目次](../docs/README.md)
 - 関連: 対象Issue [#158](https://github.com/tomiya7688/kadocacio/issues/158)、依存 [#121](https://github.com/tomiya7688/kadocacio/issues/121)・[#136](https://github.com/tomiya7688/kadocacio/issues/136)（リーグ日程とセーブ）、後続 [#159](https://github.com/tomiya7688/kadocacio/issues/159)〜[#166](https://github.com/tomiya7688/kadocacio/issues/166)
@@ -11,7 +11,7 @@
 ## 適用範囲
 
 - 対象: 週の状態、公式戦と特訓の記録、`advance_week` の拒否と固定順、週の乱数の流れ、キャンペーンの保存と読込、リーグ日程からの公式戦の読み取り。
-- 対象外: 課題の生成（#159）、特訓の効果（#160）、選手の成長（#161）、疲労・怪我・出場停止の計算（#162）、交渉・移籍（#166）、クラブ経営（#165）、UI。これらは後続Issueで差し込み口に入れます。
+- 対象外: 課題の生成（#159）、特訓の効果（#160）、交渉・移籍（#166）、クラブ経営（#165）、UI。これらは後続Issueで差し込み口に入れます。疲労・怪我・出場停止（#162）は実装済みです（「疲労・怪我・出場停止（#162）」の節）。
 
 ## 構成要素
 
@@ -37,9 +37,9 @@
 | --- | --- | --- | --- |
 | 1 | 今週の公式戦が未消化なら拒否 | （サービス内で検査） | #158 |
 | 2 | 交渉の進行 | `negotiation` | #166 |
-| 3 | 出場停止・怪我の残り週を減らす | `availability` | #162 |
-| 4 | 疲労の回復 | `fatigue_recovery` | #162 |
-| 5 | 自主練と成長 | `autonomous_training` | #161 |
+| 3 | 出場停止・怪我の残り週を減らす（#162で実装） | `availability` | #162 |
+| 4 | 疲労の回復（#162で実装） | `fatigue_recovery` | #162 |
+| 5 | 自主練と成長（`PlayerGrowthWeekPhase` を差し込む。既定は何もしない） | `autonomous_training` | #161（実装済み） |
 | 6 | 契約と季の境界 | `contract_season` | #166 |
 | 7 | カレンダーから次の週の公式戦を読む | （サービス内） | #158 |
 | 8 | 週の番号を1増やし、新しい週の状態を作る | （サービス内） | #158 |
@@ -182,6 +182,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 | `aerial_duel` | `aerial_system.gd` | ヘッドが届いた選手 | なし | `purpose` |
 | `set_piece` | `set_piece_system.gd` | 蹴った選手 | 狙った受け手（いれば） | `kind` |
 | `possession` | 保持の区間が終わった時（毎刻みではない） | 保持していた選手 | なし | `kind`（hold・progress）・`duration` または `forward`・`quality` |
+| `card` | 反則でカードが出た時（`foul_system.gd` の `call_foul`）。判定は変えない | 反則をした選手 | なし | `card`（YELLOW・RED） |
 | `stamina` | 試合の終わりに選手ごと1件 | 選手 | なし | `distance`（一刻みの移動の合計。大きな再配置は除く）・`stamina_ratio`・`quality` |
 
 - パス成功の記録: 蹴った時は試合状態に何も足さず、記録の `pending_pass` に「届くのを待つパス」を1件だけ置きます（CLEAN以外も対象）。
@@ -257,22 +258,23 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 | `requires` | 必要な課題IDの多重集合（1〜3個）。並びは問いません。同じIDを2つ書けば2個必要です。`training_tasks.json` の存在するIDだけを使えます。 |
 | `consume` | 省略時は真。偽なら課題を在庫に残します。 |
 | `stat_deltas` | 能力キー（`data/team_contract.json` の `stat_keys` の正準名）から整数の上がり幅。負の値も書けます。 |
-| `fatigue_delta` | 疲労の加算（-100〜100の整数）。今は値を記録するだけです（#162）。 |
+| `fatigue_delta` | 疲労の加算（-100〜100の整数）。#162で選手の稼働の状態（疲労）へ加えます。 |
 | `skill_chance` | 技（`skills` の正準名）と確率（0〜1）の配列。技の抽選に使います。 |
-| `type_shift` | 型（`player_types` の正準名）から確率（0〜1）の辞書。型の抽選に使います。 |
+| `type_shift` | 型（`player_types` の正準名）から確率（0〜1）の辞書。型の抽選に使います。確率の合計は1以下で、超えると読込で拒否します。 |
 
-- 読み込みは起動時に行い、存在しない能力キー・技・型・課題、範囲外の数値、汎用の欠落、同じ課題の組み合わせの重複は拒否します。
+- 読み込みは起動時に行い、存在しない能力キー・技・型・課題、範囲外の数値、汎用の欠落、同じ課題の組み合わせの重複、型の確率の合計が1を超えることは拒否します。
+- 検査: 能力値が整数か有限の実数でない選手は予告が不正になり確定できません（文字列を0として扱いません）。登録（`register_team`）は全員を検査してから登録するため、途中で失敗しても1人も登録しません。
 - 配布版には特別なレシピを14件入れています（汎用1〜3個とは別）。上がり幅は35と10を基本にしています。
 - 数値は仮の値で、#161（伸びしろ）と #162（疲労・怪我）で調整します。
 
 ### 処理の順番
 
 1. 前提の検証（`TrainingService.preview` と `commit` で同じ）: 選手の状態の存在と形式、課題が1〜3個、全ての課題が存在し在庫が必要な個数以上、今週まだ特訓していない。
-2. 予告（`preview`）: 状態の照合用ハッシュを作り、レシピを選び（並びに依らない多重集合の一致。無ければ汎用）、上がり幅に倍率（#161の窓口。既定は1）を掛けて、0〜5500に収めた後の値を計算します。状態は変えません。
+2. 予告（`preview`）: 状態の照合用ハッシュを作り、レシピを選び（並びに依らない多重集合の一致。無ければ汎用）、上がり幅に倍率（#161の窓口。既定は1）を掛けて、0〜5500に収めた後の値を計算します。予告の `stat_deltas` は、上限・下限で切った後の実際の増減（`after_stats` − `before_stats`）です。状態は変えません。
 3. 確定（`commit`）: 予告の検証、予告のハッシュと現在の状態の一致（古い予告は拒否）、予告を作り直して内容の一致を確かめてから、作業用の複製で次を行います。
    1. 課題の消費（`consume` が真の時。由来のtokenと在庫を個数どおりに外す）
    2. 能力の値を予告の後の値へ写す
-   3. 技と型の抽選（`CampaignRandomStream`。同じ状態なら同じ結果。当たりでも外れでも毎回一回ずつ抽選する）
+   3. 技と型の抽選（`CampaignRandomStream`。同じ状態なら同じ結果。技は当たりでも外れでも毎回一回ずつ抽選する。型は乱数を一回だけ引き、型名の昇順に並べた確率の累積で一つを選ぶ。確率の合計は1以下）
    4. 疲労の記録（`TrainingHooks.apply_fatigue`。失敗を返すと全体を取り消す）
    5. 今週の特訓済みの記録（`CampaignService.mark_player_trained`）
 4. 全部成功した時だけ、元の状態へ `assign_from` で写します。途中で失敗すれば元の状態は一切変わりません。
@@ -281,6 +283,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 - 特訓の結果は `CampaignState.player_campaign_states` に保存し、元のチームデータ（`TeamDefinition.to_choice` の形）は書き換えません。
 - 試合の入力を作る時は `TrainingService.build_match_team(state, team_choice)` を使います。元のチームデータを深く複製し、状態がある選手の能力・型・技を正準名の生の値へ書き込んだ複製を返します。この複製を `TeamState` へ渡すと、試合核の選手の正規化した能力が変わります（`test_training_service.gd` で確かめています）。
+- 形が不正な選手（能力が数でない等）は、0 で上書きせず元のチームデータの値のまま渡し、選手IDを `push_warning` で警告します。疲労の下げ幅（`AvailabilityService.build_match_team`）も、能力が数の選手だけに掛けます。戻り値の形は変わりません（`test_training_service.gd` と `test_player_availability.gd` で確かめています）。
 - 選手の状態は `TrainingService.register_team(state, team_choice)` で初期値を作ります（登録済みの選手は変えません）。画面の接続（#171）で、キャンペーンの開始時か最初の特訓の前に呼びます。
 
 ### 保存する項目
@@ -292,7 +295,7 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 | `stats` | 能力キーから整数の値（0〜5500）。登録時の元の値から始まり、特訓で変わります。 |
 | `player_type` | 型の正準名（特訓の型の抽選で変わります）。 |
 | `skills` | 技の正準名の配列（特訓の技の抽選で増えます。重複はしません）。 |
-| `fatigue` | 疲労の値（今は記録のみ。#162）。 |
+| `fatigue` | 疲労の値（#160の互換の項目。正本は `availability.fatigue`、#162）。 |
 
 - 今週の特訓済みは `week.trained_player_ids` に入ります（既存の項目）。課題の在庫は `training_inventory` と `training_tokens` に入ります（既存の項目）。
 
@@ -302,16 +305,227 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 ### 差し込み口（#161・#162）
 
-- `TrainingHooks.growth_multiplier(player_id, stat_key)`: 既定は1.0。#161の伸びしろの倍率はここで差し替えます。
-- `TrainingHooks.apply_fatigue(player_state, delta)`: 既定は疲労の値へ加算して OK を返します。#162はここで疲労の計算に置き換え、失敗を返せます。
+- `TrainingHooks.growth_multiplier(player_id, stat_key)`: 既定は1.0。#161の伸びしろの倍率は `PlayerGrowthTrainingHooks` で差し替えます（下の節）。
+- `TrainingHooks.apply_fatigue(player_state, delta)`: 既定は疲労の値へ加算して OK を返します。#162の `FatigueTrainingHooks` はここで稼働の状態へ加算し、壊れていれば失敗を返します。
+- `TrainingHooks.training_blocked(state, player_id)`（#162）: 怪我中の選手の特訓を拒否する理由を返します（既定は空）。
+- `TrainingHooks.after_training(work, player_id)`（#162）: 確定の後に一回だけ行う怪我の判定です（既定は何もしない）。
 - 差し込み口は `TrainingService` の `_init` で渡します（省略時は既定）。
 
 ### 未解決
 
 - Issueの例のうち `movement_basic`（課題にない）・`direct_shot`（技にない）・`attacking`（型にない）は、既存の定義へ置き換えて使っています（`passing_clean`・`ダイレクトボレー`・`アタッカー`）。
 - 汎用1〜3個の上がり幅は仮の値で、能力の種類は課題に依りません。
-- 疲労の値は記録のみです（#162）。伸びしろの倍率は1のままです（#161）。
+- 疲労の値は #162 で稼働の状態へ加算されます。伸びしろの倍率は #161 で接続済みです（キャリアの無い選手は1.0）。
 - 画面からの特訓の操作と、選手の状態の登録の呼び出し場所は #171 で接続します。
+
+## 選手の成長（#161）
+
+### 要約
+
+- 目的: 選手の現在の能力（`stats`）と伸びしろ（潜在能力・成長曲線・年齢）を分け、特訓の上がり幅と週の自主練・衰えを決めます。係数は全て `godot/data/game/growth_curves.json` に置きます。
+- 実装: `godot/scripts/game/player/`（`PlayerGrowthService`・`PlayerCareerState`・`GrowthCurve`・`GrowthCurveCatalog`・`GrowthContext`・`GrowthResult`・`PlayerGrowthWeekPhase`・`PlayerGrowthTrainingHooks`）。
+- 試験: `godot/tests/game/test_player_growth.gd`（実行: `python3 -m scripts.tools.godot_runner test --one run_player_growth_checks --timeout 900`）。
+- 注意: 週の自主練は、`CampaignService` の差し込み口 `autonomous_training` に `PlayerGrowthWeekPhase` を渡した時だけ動きます（既定は何もしません。画面の接続は #171）。
+
+### Issueからの置き換え
+
+- 対象: Issue の `PlayerState`（試合中の状態）ではなく、キャンペーンの選手の辞書（`stats`・`player_type`・`skills`）を対象にします。成長の計算は辞書の能力の値を直接書き換えます。
+- 保存: キャリアは `player_campaign_states[選手ID]["career"]` に保存します。元のチームデータ（`TeamDefinition` の形）は書き換えません。
+- `apply_weekly_growth(player, career, context)`: 辞書とキャリアを受け取り、成功した時だけ書き換えます。失敗時は何も変えず、`GrowthResult` の `ok` が偽になります。
+- `advance_age(career)`: 年齢（週）を1増やし、曲線のピークに達していればピークの印を立てます。
+- `weeks_since_last_match`: 試合の出場の記録がまだ無いため、今週特訓した選手を「活動」として数えます（試合の反映は後続）。
+- 契約・移籍（#166）は対象外です。怪我は #162 の稼働の状態で扱います（「疲労・怪我・出場停止（#162）」の節）。
+
+### 式
+
+- 伸びしろの係数: `potential_factor = lerp(training_range[0], training_range[1], 潜在能力)`（既定は 0.55〜1.45）。
+- 成長曲線の伸び率: `curve_multiplier = 曲線の折れ線(年齢)`。年齢は `age_weeks ÷ 52`（`CampaignCalendar.weeks_per_season()`）の年です。点の間は直線で補間し、最初の点より前と最後の点より後は端の値を使います。
+- 特訓（`PlayerGrowthTrainingHooks` 経由で予告と確定の両方に効きます）: `effective_delta = round(base_delta × potential_factor × max(curve_multiplier, training_floor))`。曲線の終わりが0の年齢でも特訓は下限（既定 0.15）で効きます。週の自主練には下限を使いません（下の `g` の式のまま）。能力の下限と上限は `StatScale.current_bounds()`（0〜5500）で、既存の `TrainingService` の処理のまま効きます。
+- 週の自主練（選手ごと、週に1回）:
+  1. 年齢を1週進める（`advance_age`）。
+  2. 活動: 今週特訓したら `weeks_since_last_match` を0にし、しなければ1増やす。
+  3. 活動の減衰 `activity = max(inactive_min_factor, 1 − inactive_decay_per_week × weeks_since_last_match)`。
+  4. 成長率 `g = base_points_per_week × potential_factor × curve_multiplier × activity`（点/週。曲線の倍率は下限なしの値）。
+  5. 衰えの率 `d = 衰えの対象の能力の率の和`（点/週）。ピークに達し、選手の `decline_enabled` が真の時だけ効きます。
+  6. 端数: `accumulated = development_points + g − d`。`n = floor(accumulated)` を `±max_points_per_week` に収めます。動かせた分を引いた残りを `development_points` として次の週へ貯めます（動かせなかった点も失いません）。貯める量は `±max_stored_points` で丸めます。
+  7. 点: 一歩ごとに、その向きへ動かせる能力（上限・下限に届いていないもの）を選びます。`n > 0` なら自主練の対象（34能力）から一様に、`n < 0` なら衰えの対象から率に比例して乱数で選びます。1点につき `±points_unit`（40）を加え、0〜5500 に収めます。動かせる能力が無い所で止め、残りは端数として貯めます。
+- 1週の変化の上限: 1能力につき `max_points_per_week × points_unit`（既定で 2 × 40 = 80）。
+- 曲線が無い選手: データに無い曲線の名前は既定の曲線（`default_curve_id`）として読み替えます。特訓の倍率・週の自主練の両方で同じ曲線を使い、`ensure_careers`（読込）と週の成長で、保存の辞書の曲線の名前を既定へ書き戻します。週の進行は止まりません。
+- 順序と乱数: 段階 `autonomous_training` で1週に1回だけ行います。選手はIDの昇順に処理します。乱数は `CampaignRandomStream` の流れ（種・季・週・`player_growth/gain/選手ID` か `player_growth/decline/選手ID`）から作るため、同じ入力なら同じ結果になります。
+- 失敗: 段階が失敗すると `advance_week` 全体が拒否され、元の状態は変わりません（作業用の複製で行うため）。
+
+### 生成と補完
+
+- 潜在能力: `CampaignRandomStream.create(種, 0, 0, "player_growth/create/選手ID").randf()` を 1e-6 の刻みに揃えます。
+- 成長曲線: 同じ乱数の流れで、曲線の名前の昇順の一覧から一つ選びます。
+- 年齢: チームデータの `age`（無ければ `年齢`）を年として読みます。数でない・範囲（`age_years.min`〜`max`、既定 1〜99）外・欠落は、既定の年齢（`age_years.default`、既定 22 歳）にします。週へは年 × 52 で直します。
+- チームの登録: `PlayerGrowthService.register_team(state, team_choice)` が、キャリアの無い選手へチームの年齢から作ったキャリアを入れます。`TrainingService.register_team` の後に呼びます（選手の辞書が必要なため）。既にあるキャリアは変えません。
+- 古い保存の補完: `PlayerGrowthService.ensure_careers(state)`（段階の先頭で呼ばれます）が、キャリアの無い選手へ種と選手IDから同じ潜在能力・曲線を作り、年齢は既定の年齢にします。読み直しても同じ値です。
+- 補完は二段階です。全員を検査して書く内容を集めてから、最後にまとめて書きます。途中で壊れた選手（キャリアが読めない・選手の辞書が無い）が一人でもいれば `ERR_INVALID_DATA` を返し、一人分も書き換えません（`test_player_growth.gd` の `_check_ensure_atomic` で確かめています）。
+- 衰えの初期値: データの `decline.enabled_by_default`。選手ごとの `decline_enabled` で切り替えられます（既存の保存の選手も切り替えられます）。
+
+### データの書き方（growth_curves.json）
+
+```json
+{
+  "format_version": 1,
+  "training_range": [0.55, 1.45],
+  "training_floor": 0.15,
+  "default_curve_id": "standard",
+  "age_years": {"default": 22, "min": 1, "max": 99},
+  "weekly": {"base_points_per_week": 0.9, "points_unit": 40, "max_points_per_week": 2, "inactive_decay_per_week": 0.02, "inactive_min_factor": 0.6, "max_stored_points": 4},
+  "decline": {"enabled_by_default": true, "categories": [{"id": "physical", "rate_per_week": 0.04, "stats": ["DashSpeed", "..."]}]},
+  "curves": {"early": {"peak_age_years": 24, "growth": [[12, 1.8], [18, 1.7], [21, 1.2], [24, 0.4], [26, 0.0]]}}
+}
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `training_range` | 潜在能力0と1に対応する伸びしろの係数（0以上。低い値が高い値より小さいこと）。 |
+| `training_floor` | 特訓の倍率の下限（0〜1）。特訓の倍率にだけ使います（週の自主練と衰えには使いません）。 |
+| `default_curve_id` | 曲線の名前が見つからない選手に使う曲線（`curves` にある名前）。 |
+| `age_years` | 既定の年齢と受け付ける範囲（1〜99。min ≤ default ≤ max）。 |
+| `weekly` | 基本の点数（伸び率1・係数1の週あたり）、1点の変化量（内部の単位）、1週の点数の上限、活動の減衰と下限、貯める点の上限（`max_stored_points`）。 |
+| `decline.categories` | 能力の区分。`rate_per_week` は区分の能力それぞれが1週に失う点数の期待値（0で衰えない）。能力キーは `team_contract.json` の `stat_keys` と一致し、重複しないこと。区分に無い能力は成長も衰えもしません。 |
+| `curves` | 曲線の名前ごとの `peak_age_years`（ピークの年齢）と `growth`（[年齢, 伸び率] の昇順の点。伸び率は0以上）。 |
+
+- 読込は `GrowthCurveCatalog.load_from_path` で行い、失敗時は理由を返して何も保持しません。版・範囲・能力キー・重複・昇順・0以上の値を検証します。
+- 配布版の曲線は、早熟（`early`・ピーク24歳）・標準（`standard`・27歳）・晩成（`late`・30歳）の3つです。
+
+### 保存する項目
+
+`player_campaign_states[選手ID]["career"]`（`PlayerCareerState.to_dictionary`）:
+
+| キー | 型 | 内容 |
+| --- | --- | --- |
+| `age_weeks` | 整数 | 年齢（週）。52週で1歳。 |
+| `potential` | 実数 | 潜在能力（0〜1）。1e-6 の刻み。 |
+| `curve_id` | 文字列 | 成長曲線の名前。 |
+| `development_points` | 実数 | 週をまたいで貯める端数の点。1e-6 の刻み。 |
+| `peak_reached` | 真偽 | ピークに達したか。 |
+| `decline_enabled` | 真偽 | 衰えを効かせるか。 |
+| `weeks_since_last_match` | 整数 | 活動していない週数（特訓した週は0）。 |
+
+- 読み直し: `PlayerCareerState.from_dictionary` は、整数値の実数（JSONの読込で `52` が `52.0` になる）を整数として読みます。能力の値も整数に直して計算するため、保存の前後で結果が変わりません。
+- 能力の値（`stats`）は選手の辞書の既存の項目で、特訓と同じ場所に入ります。元のチームデータは書き換えません。
+
+### 15シーズンの例
+
+- 条件: 三人の選手（潜在能力 0.5、年齢 18 歳から開始、能力 57 項目が全て 2979）を、`CampaignService.advance_week` で 15 × 52 週進めた時の、能力の合計（57 項目）。
+- 年齢ごとの合計（18・21・24・27・30・33歳。開始から 0・3・6・9・12・15 シーズン後）:
+
+| 曲線 | 18歳 | 21歳 | 24歳 | 27歳 | 30歳 | 33歳 | ピーク |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 早熟（early） | 169803 | 174883 | 177563 | 172843 | 167683 | 162563 | 24歳（177563） |
+| 標準（standard） | 169803 | 173803 | 177363 | 180003 | 176123 | 171043 | 27歳（180003） |
+| 晩成（late） | 169803 | 173203 | 177003 | 181123 | 185283 | 182323 | 30歳（185283） |
+
+- 伸びの順番: 18〜21歳の増えは、早熟 +5080、標準 +4000、晩成 +3400。27〜30歳の増えは、晩成 +4160、早熟は −5160（下り）。
+- ピーク後の低下: 早熟はピーク後 9 シーズンで −15000（能力1項目あたり 1 シーズン約 −29）。標準は 9 シーズンで −8960、晩成は 3 シーズンで −2960（能力1項目あたり 1 シーズン約 −17）。低下は緩やかで、急落はしません。
+- 1週の変化: 1能力の 1 週の変化は ±80 以内（試験で確認）。
+- 確認（この変更の後も同じ）: 上の表の例（三人・能力2979・上限と下限に届かない）は、変更の前後で同じ値です。
+- 能力が下限に届く例（能力60から始め、15 シーズン、潜在能力0.5）: 標準の能力の合計は 3040 → 2340、晩成は 6940 → 5060、早熟の貯めた点は 0.964 → −4（衰えの点が、動かせる能力が無い間に貯まり、上限 −4 で止まります）。特訓の倍率は、曲線の終わりの年齢（26・31・34歳）で 0 → 0.150 になります。
+- 試験（`_check_review_fixes`）: 曲線が無い選手でも週の進行が止まること、読込で曲線の名前が既定へ書き戻ること、曲線の終わりの特訓の倍率が下限で効くこと、動かせる能力が無い時に点を貯めて上限で丸めること、動かせる能力が一つの時はその能力へ使うこと。
+- 試験で確かめた性質: 同じ種で同じ結果、登録の順に依らない結果、50週ごとに保存して読み直しても 100 週の連続進行と同じ結果、衰えを切った選手の合計が下がらないこと、能力が 0〜5500 に収まること、週の失敗で状態が変わらないこと、潜在能力が高いほど特訓の上がり幅が大きいこと、16歳では早熟の特訓が晩成より大きく 28歳では逆になること、チームのデータが変わらないこと。
+- 数値は仮の値です。係数は `growth_curves.json` を変えれば調整できます。
+
+## 疲労・怪我・出場停止（#162）
+
+### 要約
+
+- 目的: 選手の疲労（0〜100）、怪我、黄色・赤のカードによる出場停止を、選手ごとの稼働の状態として保存します。試合の記録・特訓・週の進行で、それぞれ一度だけ更新します。
+- 実装: `godot/scripts/game/player/`（`PlayerAvailabilityState`・`FatigueRules`・`FatigueService`・`InjuryService`・`AvailabilityService`・`AvailabilityMatchService`・`AvailabilityWeekPhase`・`FatigueWeekPhase`・`FatigueTrainingHooks`）と `godot/scripts/game/competition/suspension_service.gd`（`SuspensionService`）。
+- 係数: `godot/data/game/fatigue_rules.json`。
+- 試験: `godot/tests/game/test_player_availability.gd`（実行: `python3 -m scripts.tools.godot_runner test --one run_player_availability_checks --timeout 900`）。
+- 試合核の計算は変えません。カードは、既存の判定が出した結果を出来事 `card` として記録するだけです。
+
+### 式
+
+- 試合の疲労の増分: `match_base_gain × clamp(走行距離 ÷ full_match_distance, 0, max_distance_ratio) × (1 + intensity_weight × (1 − 試合終了時の体力の比))`。出場量は走行距離で代用します。走行距離が0の選手は出場していないものとして疲労を変えません。
+- 特訓の疲労: 予告の `fatigue_delta` を加えます。
+- 週の回復（全選手、週に1回）: `weekly_recovery` を引きます。今週休養を選んだ選手は `rest_bonus` を足して引きます。0未満にはなりません。
+- 疲労による能力の下げ: `下げ幅 = max_penalty × clamp((疲労 − start_fatigue) ÷ (100 − start_fatigue), 0, 1)`。試合へ渡す複製の全能力（最大体力 `MaxStamina` を含む）に `(1 − 下げ幅)` を掛けて四捨五入し、能力の範囲に収めます。保存している能力は変えません。
+- 怪我の確率: `base + fatigue_weight × 疲労÷100 + load_weight × 出場量の比` に `(1 − resistance_weight × 疲労耐性)` を掛け、`0〜max_probability` に収めます。`base` は試合後が `match_base_probability`、特訓後が `training_base_probability`。疲労耐性は能力 `FatigueResistance` を0〜1に正規化した値（無ければ0.5）。
+- 怪我の判定: `CampaignRandomStream` から、`availability/injury/match` か `availability/injury/training` と選手IDで作る流れを使います。流れは季と週から決まるため、選手の処理順や辞書の順には依りません。確率未満なら怪我で、種類は `durations` の重みで選びます。
+- 怪我の残り週: 怪我が起きた週の終わりは減らしません。翌週以降の週の終わりに1減らし、0になったら復帰します。怪我中は出場（`AvailabilityService.can_play`）も特訓（`training_blocked`）もできません。
+- カード: 黄色は大会ごとに累積します。`yellow_threshold` 枚に達すると `yellow_threshold_suspension_matches` 試合の出場停止を付け、累積を0へ戻します。赤は `red_suspension_matches` 試合です。出場停止は大会ごとに、付いた週を持ちます。その大会の自クラブの公式戦が今週消化された時だけ、週の終わりに1消化します（付いた週には減らさず、試合の無い週は減らしません。別の大会の試合やカードは、他の大会の消化を止めません）。季の終わりに `reset_yellow_at_season_end` の大会の累積を消します（`SuspensionService.reset_for_season_end`）。
+
+### 処理の場所と順番
+
+| 場面 | 処理 | 一回だけにする仕組み |
+| --- | --- | --- |
+| 公式戦の記録（`CampaignMatchService.record_official_match`） | 作業用の複製で、報酬の後に稼働の反映（カード → 出場）を行い、今週消化した大会（`WeekState.played_competition_ids`）へ入れ、成功時だけ写す | 受け取り済みの試合ID（`rewarded_match_ids`）。二度目は拒否され、状態は変わりません。 |
+| 特訓の確定（`TrainingService.commit`） | 疲労の加算（`apply_fatigue`）→ 怪我の判定（`after_training`） | 1選手1週1回の特訓の記録 |
+| 週の進行（`advance_week`） | `availability`（怪我の残り週・その大会の試合がある週の出場停止の消化）→ `fatigue_recovery`（回復） | 段階は週に1回だけ呼ばれます。失敗すれば週全体を拒否し、状態を変えません。 |
+
+- 出場の反映は、走行距離が0より大きい選手だけに行います（疲労・直近の出場の週・怪我の判定・キャリアの `weeks_since_last_match` の0化）。相手チームの選手は登録されていないため対象外です。
+- `PlayerGrowthWeekPhase` は、今週特訓した選手と今週出場した選手を活動として数えます（#161へ接続）。
+
+### 保存する項目
+
+`player_campaign_states[選手ID]["availability"]` に次の項目を持ちます。
+
+| キー | 内容 |
+| --- | --- |
+| `fatigue` | 疲労（0〜100、小数第3位まで）。 |
+| `injury_id` | 怪我の種類（無しは空）。 |
+| `injury_weeks_remaining` | 怪我の残り週。 |
+| `injury_week` | 怪我が起きた週（無しは-1）。 |
+| `yellow_cards_by_competition` | 大会IDから黄色カードの累積（0の大会は入れない）。 |
+| `suspended_matches_by_competition` | 大会IDから出場停止の残り試合数（0の大会は入れない）。 |
+| `suspension_weeks_by_competition` | 大会IDから出場停止が付いた週（その大会の消化に使います）。 |
+| `last_match_week` | 直近に出場した週（無しは-1）。 |
+| `last_match_distance` | 直近の出場の走行距離。 |
+
+- 選手の辞書の `fatigue`（#160の互換の項目）にも、同じ疲労の値を写します（正本は `availability.fatigue`）。
+- 項目の無い古い保存は既定値で読みます（`availability` が無ければ `fatigue` の値、それも無ければ0）。未知の項目と型の違う値は拒否します。
+- 読み直しで整数が実数になっても同じ結果になるよう、読込で数値を揃え、疲労は小数第3位に丸めて保存します。
+
+### 係数の書き方（fatigue_rules.json）
+
+```json
+{
+  "format_version": 1,
+  "fatigue": {"match_base_gain": 30, "full_match_distance": 37000, "max_distance_ratio": 1.5, "intensity_weight": 0.3, "weekly_recovery": 12, "rest_bonus": 8, "match_penalty": {"start_fatigue": 50, "max_penalty": 0.15}},
+  "injury": {"match_base_probability": 0.01, "training_base_probability": 0.002, "fatigue_weight": 0.08, "load_weight": 0.02, "resistance_weight": 0.5, "max_probability": 0.3, "durations": [{"id": "strain", "weeks": 1, "weight": 3}]},
+  "cards": {"default": {"yellow_threshold": 5, "yellow_threshold_suspension_matches": 1, "red_suspension_matches": 1, "reset_yellow_at_season_end": true}, "competitions": {"大会ID": {"yellow_threshold": 4}}}
+}
+```
+
+- `full_match_distance`（既定37000）は仮の値です。実測で後から決めます。
+- `competitions` の項目は `default` の規則の上に重ねます。`durations` は1件以上必要で、週は1以上、重みは正です。
+
+### Issueからの置き換え
+
+- 状態の置き場所: Issueの独立した状態ではなく、キャンペーンの `player_campaign_states` の選手ごとの辞書に保存します。元のチームデータは書き換えません。
+- `last_match_minutes` は `last_match_distance` に置き換えました。出場の分数が試合の結果に無いため、走行距離（`stamina` の `distance`）で出場量を代用します。
+- `condition`（体調）は今回の対象外のため保存していません。
+- 初期体力は試合核が直接受け取らないため、疲労による下げ幅を全能力（`MaxStamina` を含む）に掛けて代用します。
+- カード: 試合核の `foul_system` が決めたカードを、出来事 `card`（`metadata.card` は YELLOW か RED）として記録します。判定は変えていません。
+- 大会ID: 公式戦の `league` の値を使います（無ければ `competition_state_id`）。
+- ラインナップの検証: 既存のラインナップ検証は無いため、共通の参照として `AvailabilityService.can_play(state, player_id, competition_id)` を用意しました。画面（#171）からの呼び出しは未接続です。
+- 出場停止の消化: Issueの「weekly tick で消化」の形（週の進行の段階）は保ちますが、減らすのは、その大会の自クラブの公式戦が今週消化された時だけです（大会ごとの窓口）。今週消化した大会は `WeekState.played_competition_ids`（週の記録。保存は任意の項目で、無い古い保存は空として読みます）に持ちます。
+- 季の境界: `SuspensionService.reset_for_season_end` は用意しましたが、季を進める処理がまだ無いため呼び出し元は未接続です。
+
+### 試験
+
+| 試験 | 内容 |
+| --- | --- |
+| 1 | 係数データの検証（版・範囲外・怪我の種類が空・カードの閾値）。 |
+| 2 | 90分相当の疲労が30分相当より大きい。連戦で積もる。休養で回復が大きい。疲労が低い時は能力が変わらず、高い時は最大体力を含めて下がる。 |
+| 3 | 怪我の確率は、高い疲労で増える（2000回の試行で数える）。疲労耐性が高いと下がる。 |
+| 4 | 健康な選手は特訓でき、疲労が予告どおり加わる。怪我中の選手は特訓の予告・確定で拒否され、出場もできない。 |
+| 5 | 怪我の残り週と出場停止を保存して読み直しても保たれる。付いた週の終わりは減らさず、その大会の試合がある翌週の終わりに1減る。 |
+| 12 | 出場停止の消化は大会ごと。試合の無い週は減らさず、同じ週に受けた停止も減らさず、別の大会のカードは他の大会の消化を止めない（`_check_suspension_by_competition`）。 |
+| 6 | 黄色5枚で1試合の出場停止（累積は0へ戻る）。赤で出場停止。大会ごとに独立。週の終わりに消化。季の終わりの扱い。大会の規則の上書き。 |
+| 7 | 保存の前後で1週の結果が同じ。同じ種と入力で同じ。選手の処理順を変えても同じ。回復は1週1回だけ効く。 |
+| 8 | 壊れた選手の状態があると週の進行は拒否され、状態は変わらない。 |
+| 9 | 項目の無い古い保存を既定値で読める。未知の項目は拒否する。 |
+| 10 | 試合の記録から、出場した選手の疲労・直近の出場・カード・活動の空白が反映される。同じ試合の再記録は拒否され、状態は変わらない。出来事の順を変えても結果は同じ。壊れた選手がいると記録を拒否し、状態は変わらない。 |
+| 11 | 疲労の差し込み口と伸びしろの差し込み口を一つにまとめられる。疲労は稼働の状態と互換の項目の両方に入る。 |
+
+- 既存の検査（`run_player_growth_checks`・`run_training_service_checks`・`run_campaign_week_checks`・`run_campaign_match_checks`・`run_match_action_checks`）も通ることを確かめます。
+
 
 ## 未解決
 
@@ -322,4 +536,6 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 刻み上限で終わった試合は、体力の記録を試合の終わりの状態で作ります。
 - 走行距離の品質の係数（90000）は仮の値です。
 - `club_state` と `player_campaign_states` の中の数値は、JSONの読込で実数に戻ります（Godotの辞書の比較では `100` と `100.0` が別の値になります）。型の確定は#165・#161で行います。
-- 交渉・怪我・出場停止などの中身は、差し込み口が既定で何もしません。
+- 交渉の中身は、差し込み口が既定で何もしません。
+- 季の進行と季の境界の呼び出し、ラインナップの画面への接続は残課題です（#162・#171）。
+- 衰えの点が、動かせる能力が無い間に貯まると、上限（−4）まで負の端数として残り、その後の成長の週に先に使われます（能力が下限に届いた選手の例）。衰えの点を捨てるかどうかは、設計で決めてください。

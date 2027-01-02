@@ -8,6 +8,10 @@ class_name LeagueMatchFallback
 extends RefCounted
 
 const IDLE_USEC: int = 2000
+# 主スレッドで先に1試合を通す時の刻み上限（短く抑えます）。
+const WARM_STEP_LIMIT: int = 200
+# 先行計算の回数の上限（仕事が終わらなくても無限に回さないための安全弁）。
+const WARM_ROUND_LIMIT: int = 100000
 
 var _control: LeagueMatchControl
 var _thread: Thread = null
@@ -28,7 +32,7 @@ func _init(control: LeagueMatchControl) -> void:
 
 # {
 #   責務: [start: 仕事の一覧を受け取り、1本のスレッドで計算を始めます]
-#   処理: [1: 設定と仕事を保存する; 2: スレッドを始める]
+#   処理: [1: 設定と仕事を保存する; 2: スレッドの起動の前に共有の遅延読込みを主スレッドで済ませる（用意できなければ始めない）; 3: スレッドを始める]
 #   引数: [jobs: 仕事の配列; play: 試験用の計算関数（空なら実際の計算）; step_limit: 刻み上限; multiplier: AI判断の倍率; duty: 稼働割合]
 #   戻り値: [bool: 始められた時はtrue]
 # }
@@ -36,11 +40,39 @@ func start(jobs: Array, play: Callable, step_limit: int, multiplier: float, duty
 	_jobs = jobs
 	_play = play
 	_config = {"step_limit": maxi(1, step_limit), "multiplier": multiplier, "duty": duty, "fast": true}
+	# スレッドの中で初回の読込みを競合させないため、起動の前に主スレッドで用意します。
+	if not MatchSharedData.prepare():
+		return false
+	# 関数の初回実行を裏のスレッドと同時に起こさないため、先に主スレッドで短い試合を1件通します。
+	_warm_first_job()
 	_thread = Thread.new()
 	if _thread.start(_run) != OK:
 		_thread = null
 		return false
 	return true
+
+
+# {
+#   責務: [_warm_first_job: 裏のスレッドを始める前に、主スレッドで先頭の仕事を刻み上限の短い試合として1件計算します（結果は捨てます）]
+#   処理: [1: 試験用の計算関数があれば何もしない; 2: 刻み上限を WARM_STEP_LIMIT に抑えた設定で子の計算器を作る; 3: 先頭の仕事を渡し、終わるまで短く進める; 4: 結果は箱へ送らず捨てる]
+#   引数: []
+#   戻り値: [void: 結果は返さない]
+#   副作用: [主スレッドで短い試合を1件計算します（共有の箱・待ち行列・時計には触れません）]
+# }
+func _warm_first_job() -> void:
+	if _jobs.is_empty() or _play.is_valid():
+		return
+	var config: Dictionary = _config.duplicate()
+	config["step_limit"] = mini(WARM_STEP_LIMIT, config["step_limit"] as int)
+	var session: LeagueMatchChildSession = LeagueMatchChildSession.new()
+	session.accept({"type": "start", "payload": config})
+	session.accept({"type": "jobs", "payload": [_jobs[0]]})
+	session.accept({"type": "target", "payload": {"target": 0.0, "fast": true}})
+	var rounds: int = 0
+	while not session.is_idle() and rounds < WARM_ROUND_LIMIT:
+		session.work()
+		session.take_outbox()
+		rounds += 1
 
 
 # {

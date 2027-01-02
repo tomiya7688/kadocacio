@@ -28,6 +28,7 @@ func _initialize() -> void:
 		_finish()
 		return
 	TeamTunerWorkerPool.prewarm()
+	_test_shared_data_ready()
 	if OS.get_cmdline_user_args().has("--full-match"):
 		_measure_full_match()
 		_finish()
@@ -44,6 +45,17 @@ func _initialize() -> void:
 	_test_time_limit_stops_pool()
 	_test_time_limit_stops_driver()
 	_finish()
+
+
+# {
+#   責務: [_test_shared_data_ready: 裏のスレッドの前に用意する共有データが全て揃い、2回目の用意でも変わらないことを確かめます]
+#   処理: [1: MatchSharedData.prepare を2回呼び、どちらも成功することを確かめる; 2: is_ready で契約・正規表現・ボールの共有対象が揃っていることを確かめる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _test_shared_data_ready() -> void:
+	_expect(MatchSharedData.prepare(), "shared data must be prepared before threads")
+	_expect(MatchSharedData.prepare() and MatchSharedData.is_ready(), "shared data must stay ready on a second prepare")
 
 
 # {

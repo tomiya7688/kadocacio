@@ -8,6 +8,8 @@ extends RefCounted
 var official_fixture_id: String = ""
 var practice_fixture_id: String = ""
 var match_completed: bool = false
+# 今週、自クラブの公式戦を消化した大会IDの一覧（週の終わりの出場停止の消化に使う）
+var played_competition_ids: Array[String] = []
 var trained_player_ids: Array[String] = []
 var rested_player_ids: Array[String] = []
 var pending_notifications: Array[Dictionary] = []
@@ -25,6 +27,8 @@ func copy() -> WeekState:
 	result.practice_fixture_id = practice_fixture_id
 	result.match_completed = match_completed
 	# 配列は型付きのまま一件ずつ写し、元の配列と参照を共有しないようにします。
+	for competition_id: String in played_competition_ids:
+		result.played_competition_ids.append(competition_id)
 	for player_id: String in trained_player_ids:
 		result.trained_player_ids.append(player_id)
 	for player_id: String in rested_player_ids:
