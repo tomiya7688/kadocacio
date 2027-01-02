@@ -583,22 +583,31 @@ static func _decide(state: MatchState, team: TeamState, player: PlayerState, own
 	if owner != null and owner_team != team and player in (context["pressing"] as Array) and (press_allowed or player == nearest):
 		var press_shape: Array = shape_position(state, player, false)
 		var allowed: bool = press_allowed or player == nearest
-		var pressed: Array = OffBallSystem.cached_off_ball_decision(state, player, ["press", owner.get_instance_id(), allowed],
-			func() -> Array: return DefensiveActionSystem.choose_defensive_action(state, player, press_shape, owner, true, allowed, rank, rng))
+		var pressed_context: Array = ["press", owner.get_instance_id(), allowed]
+		var pressed: Array = OffBallSystem.reuse_cached_decision(player, pressed_context)
+		if pressed.is_empty():
+			pressed = OffBallSystem.cached_off_ball_decision(state, player, pressed_context,
+				func() -> Array: return DefensiveActionSystem.choose_defensive_action(state, player, press_shape, owner, true, allowed, rank, rng))
 		_set_target(player, pressed[1] as Array)
 		return [pressed[0], pressed[2]]
 	var shape: Array = shape_position(state, player, owner_team == team)
 	_set_target(player, shape)
 	if owner_team == team:
 		if owner != null:
-			var run: Array = OffBallSystem.cached_off_ball_decision(state, player, ["attack", owner.get_instance_id(), int(state.possession_stagnation * 2.0)],
-				func() -> Array: return OffBallSystem.choose_attacking_run(state, player, shape, owner, rng))
+			var run_context: Array = ["attack", owner.get_instance_id(), int(state.possession_stagnation * 2.0)]
+			var run: Array = OffBallSystem.reuse_cached_decision(player, run_context)
+			if run.is_empty():
+				run = OffBallSystem.cached_off_ball_decision(state, player, run_context,
+					func() -> Array: return OffBallSystem.choose_attacking_run(state, player, shape, owner, rng))
 			_set_target(player, run[1] as Array)
 			return [run[0], run[2]]
 		return ["SUPPORT", "WALK"]
 	if owner != null:
-		var defended: Array = OffBallSystem.cached_off_ball_decision(state, player, ["defend", owner.get_instance_id(), press_allowed],
-			func() -> Array: return DefensiveActionSystem.choose_defensive_action(state, player, shape, owner, false, press_allowed, rank, rng))
+		var defended_context: Array = ["defend", owner.get_instance_id(), press_allowed]
+		var defended: Array = OffBallSystem.reuse_cached_decision(player, defended_context)
+		if defended.is_empty():
+			defended = OffBallSystem.cached_off_ball_decision(state, player, defended_context,
+				func() -> Array: return DefensiveActionSystem.choose_defensive_action(state, player, shape, owner, false, press_allowed, rank, rng))
 		_set_target(player, defended[1] as Array)
 		return [defended[0], defended[2]]
 	return ["RETURN_POSITION", "WALK"]

@@ -22,6 +22,200 @@ ver num.num.num
 
 ---
 
+ver 0.7.153
+
+試合中の出来事を構造化して記録し、消化した公式戦から育成の課題を受け取り、1〜3個を組み合わせて選手を特訓できるようにしました（画面はまだありません）。試合計算も結果を変えずに少し短くしました
+
+追加したファイル
+
+- godot/scripts/match/match_action_event.gd
+
+  試合中の出来事1件（種類・時刻・チーム・選手・付加情報）
+
+- godot/scripts/match/match_action_log.gd
+
+  1試合分の出来事を上限つきで保持する
+
+- godot/scripts/match/match_action_recorder.gd
+
+  試合の状態を読むだけで、出来事・保持・走行距離を記録する
+
+- godot/scripts/match/nearest_ranking.gd
+
+  近い順の上位だけを選ぶ補助
+
+- godot/scripts/match/open_space_search.gd
+
+  空き地の探索の補助
+
+- godot/scripts/game/training/campaign_match_service.gd
+
+  消化した公式戦から育成の課題を作り、同じ試合の二重の受け取りを防ぐ
+
+- godot/tests/match_action_tests.gd
+
+  実際の1試合で出来事の記録を確かめる検査
+
+- godot/tests/game/test_campaign_match.gd
+
+  試合から課題、週の進行、保存までの接続の検査
+
+- godot/data/game/training_recipes.json
+
+  汎用1〜3個と特別な組み合わせ14種のデータ
+
+- godot/scripts/game/training/training_commit_result.gd
+
+  特訓の確定の結果
+
+- godot/scripts/game/training/training_hooks.gd
+
+  伸びしろ（#161）と疲労（#162）の差し込み口
+
+- godot/scripts/game/training/training_preview.gd
+
+  特訓の予告の内容
+
+- godot/scripts/game/training/training_recipe.gd
+
+  組み合わせメニュー1件
+
+- godot/scripts/game/training/training_recipe_catalog.gd
+
+  組み合わせメニューの読込と検証
+
+- godot/scripts/game/training/training_service.gd
+
+  特訓の予告と確定、試合へ渡すチームデータへの反映
+
+- godot/tests/game/test_training_service.gd
+
+  特訓の検査
+
+変更したファイル
+
+- godot/scripts/match/ball_simulation_system.gd
+
+  ボールが外へ出た時に出来事の記録を区切る
+
+- godot/scripts/match/foul_system.gd
+
+  反則で出来事の記録を区切る
+
+- godot/scripts/match/throw_in_system.gd
+
+  スローインの開始で出来事の記録を区切る
+
+- godot/scripts/match/match_kernel.gd
+
+  出来事の記録を始める・取り出す窓口を追加
+
+- godot/scripts/match/movement_system.gd
+
+  同じ計算の繰り返しを減らした
+
+- godot/scripts/match/off_ball_system.gd
+
+  サポート位置の評価を一度の走査にまとめた
+
+- godot/scripts/match/match_setup.gd
+
+  配置を戻す時に、届くのを待つパスの記録を消す
+
+- doc/Godot移行.md
+
+  #142 の高速化の結果を追記
+
+- doc/Godot能力値対応表.md
+
+  能力の使用箇所の表を作り直した
+
+- godot/scripts/match/shot_release_system.gd
+
+  シュートを記録
+
+- godot/scripts/match/goal_system.gd
+
+  得点を記録
+
+- godot/scripts/match/pass_release_system.gd
+
+  蹴ったパスを、味方に届くまで待つ記録として置く
+
+- godot/scripts/match/ball_contact_system.gd
+
+  ボールに触れた時の出来事を記録
+
+- godot/scripts/match/tackle_system.gd
+
+  タックルの成功を記録
+
+- godot/scripts/match/keeper_contact_system.gd
+
+  セーブを記録
+
+- godot/scripts/match/aerial_system.gd
+
+  空中戦の勝ちを記録
+
+- godot/scripts/match/set_piece_system.gd
+
+  セットプレーを記録
+
+- godot/scripts/league/league_match_runner.gd
+
+  任意指定で出来事の記録を結果に含める
+
+- godot/scripts/league/league_match_simulator.gd
+
+  記録の任意指定を追加
+
+- godot/scripts/league/league_match_child_session.gd
+
+  仕事の任意項目 record_actions を受け取る
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  報酬を受け取った試合IDを保持
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  報酬を受け取った試合IDを保存・復元
+
+- godot/data/game/training_tasks.json
+
+  パス・保持・スタミナの対応を追加
+
+- godot/tests/match_kernel_bench.gd
+
+  照合のハッシュから実行ごとに変わる内部IDを除外
+
+- scripts/tools/godot_runner.py
+
+  新しい検査3つを登録
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+- godot/export_presets.cfg
+
+  版を 0.7.153 へ更新
+
+- doc/Godot配布.md
+
+  版を 0.7.153 へ更新
+
+- doc/Godotキャンペーン.md
+
+  出来事の表と二重に足さない仕組みを追記
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+---
+
 ver 0.7.152
 
 描画品質の設定と、週単位のキャンペーン進行・試合の出来事から育成の課題を作る仕組み（土台）を追加しました

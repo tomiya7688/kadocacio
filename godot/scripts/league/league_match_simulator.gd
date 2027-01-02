@@ -97,13 +97,13 @@ static func missing_team_result(fixture_id: String, home: Variant, away: Variant
 
 # {
 #   責務: [play_match: 1試合をキックオフから刻み上限まで描画なしで進め、結果の辞書を作ります（逐次の計算。裏の並列計算と同じLeagueMatchRunnerを使います）]
-#   処理: [1: LeagueMatchRunnerを作って始める; 2: 始められなければ拒否の結果を返す; 3: 完了まで中止の確認付きで進める]
-#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; step_limit: 刻み上限; ai_rethink_multiplier: AIの再判断倍率; should_stop: 中止の確認（trueを返せば止めます。空なら確認しません）]
-#   戻り値: [Dictionary: fixture_id・home_score・away_score・home_shots・away_shots・home_possession・away_possession・goal_scorers・game_time・engine_steps・fulltime・finish_reason（fulltime / step_limit / rejected / cancelled）・failure（拒否時の理由、無ければ空）]
+#   処理: [1: LeagueMatchRunnerを作って始める（記録の指定を渡す）; 2: 始められなければ拒否の結果を返す; 3: 完了まで中止の確認付きで進める]
+#   引数: [fixture: 試合辞書; home: ホームの選択データ; away: アウェイの選択データ; step_limit: 刻み上限; ai_rethink_multiplier: AIの再判断倍率; should_stop: 中止の確認（trueを返せば止めます。空なら確認しません）; record_actions: 構造化された試合の記録を結果のmatch_actionsへ入れるか（既定false）]
+#   戻り値: [Dictionary: fixture_id・home_score・away_score・home_shots・away_shots・home_possession・away_possession・goal_scorers・game_time・engine_steps・fulltime・finish_reason（fulltime / step_limit / rejected / cancelled）・failure（拒否時の理由、無ければ空）。record_actionsが真なら match_actions（出来事の辞書の配列）を足す]
 #   副作用: [カーネルと試合用乱数を作ります。外部の状態は変更しません]
 # }
-static func play_match(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, ai_rethink_multiplier: float, should_stop: Callable = Callable()) -> Dictionary:
-	var runner: LeagueMatchRunner = LeagueMatchRunner.new(fixture, home, away, step_limit, ai_rethink_multiplier)
+static func play_match(fixture: Dictionary, home: Dictionary, away: Dictionary, step_limit: int, ai_rethink_multiplier: float, should_stop: Callable = Callable(), record_actions: bool = false) -> Dictionary:
+	var runner: LeagueMatchRunner = LeagueMatchRunner.new(fixture, home, away, step_limit, ai_rethink_multiplier, record_actions)
 	if not runner.start():
 		return runner.result()
 	runner.advance(step_limit, INF, should_stop)

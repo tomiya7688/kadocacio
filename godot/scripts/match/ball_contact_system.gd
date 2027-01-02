@@ -139,6 +139,9 @@ static func resolve_touch(state: MatchState, candidate: BallContactCandidate, rn
 		PlayerBodySystem.spend_stamina(player, command)
 		PlayerBodySystem.issue_action(player, command, [ball.position.x, ball.position.y], -1.0, true)
 		PlayerBodySystem.use_technique(player, "TRAP" if command != "SAVE" else "SAVE")
+		# 構造化の記録（パスを受けて奪った時。表示用の文章の乱数とは別に、既存の接触の結果だけを見ます）。
+		if command == "INTERCEPT_PASS":
+			MatchActionRecorder.record(state, &"interception", team, player, null, {"command": command})
 		if command == "INTERCEPT_PASS" and (rng.call("random") as float) < 0.55:
 			state.events.append("%sがパスカット" % player.definition.name, state.clock)
 		return true

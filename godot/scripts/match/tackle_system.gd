@@ -190,6 +190,8 @@ static func try_tackles(state: MatchState, dt: float, rng: ObservedMatchRandom) 
 		chance *= tackle_factor
 		if (rng.call("random") as float) < chance:
 			BallPossessionSystem.change_owner(state, defender, rng)
+			# 構造化の記録（奪った側が主体、奪われた側を副次の選手にします）。
+			MatchActionRecorder.record(state, &"tackle", PassDecisionSystem.team_of(state, defender), defender, owner, {"slide": use_slide})
 			state.events.append("%sがスライディングで奪取" % defender.definition.name if use_slide else "%sがボール奪取" % defender.definition.name, state.clock)
 			if use_slide:
 				choose_slide_kick(state, defender, rng)

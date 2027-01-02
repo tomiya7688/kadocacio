@@ -212,6 +212,8 @@ static func move_set_piece_players(state: MatchState, dt: float) -> float:
 #   副作用: [名簿・待ち・予約キック・再開状態・目標位置・ボール・準備秒・restart_countsを更新し、交代と戦術RANDOMのコーナーで乱数を消費します]
 # }
 static func start_set_piece(state: MatchState, restart_type: String, team: TeamState, spot: SimulationCoordinate, rng: ObservedMatchRandom) -> void:
+	# 構造化の記録: セットプレー（コーナー・ゴールキック・フリーキック・PK・オフサイドの再開を含む）の開始でプレーが切れるため、先に決着させて保持を閉じます。
+	MatchActionRecorder.end_play(state)
 	SubstitutionSystem.apply_pending_manager_changes(state, "セットプレー", rng)
 	var players: Dictionary = {}
 	for side: TeamState in [state.home, state.away]:
@@ -429,6 +431,12 @@ static func update_set_piece(state: MatchState, dt: float, rng: ObservedMatchRan
 	if started:
 		var labels: Dictionary = {"FREE_KICK": "フリーキック", "PENALTY_KICK": "ペナルティキック", "GOAL_KICK": "ゴールキック", "CORNER_KICK": "コーナーキック"}
 		state.events.append("%sの%s" % [taker.definition.name, labels[kind] as String], state.clock)
+		# 構造化の記録（セットプレーを始めた選手が主体。狙った受け手がいれば副次の選手）。
+		var set_piece_receiver: PlayerState = null
+		if target is PlayerState:
+			set_piece_receiver = target as PlayerState
+		MatchActionRecorder.end_play(state)
+		MatchActionRecorder.record(state, &"set_piece", PassDecisionSystem.team_of(state, taker), taker, set_piece_receiver, {"kind": kind})
 		if kind == "CORNER_KICK":
 			# コーナーの配置を短く保ち、守備側の接触後に反撃の出口を探せるようにする（Pythonと同じ）。
 			state.corner["phase_timer"] = 9.0

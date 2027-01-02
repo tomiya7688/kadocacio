@@ -1,0 +1,351 @@
+{
+  "format_version": 1,
+  "note": "特訓のレシピです。requires は課題（training_tasks.json のID）の多重集合で、並びは問いません。stat_deltas の能力キーは data/team_contract.json の stat_keys、skill_chance の技は skills、type_shift の型は player_types の正準名だけを使います。汎用（1・2・3個）は必ず定義し、特別なレシピは汎用より優先します。数値は仮の値で、伸びしろ（#161）と疲労・怪我（#162）の実装時に調整します。",
+  "generic": {
+    "1": {
+      "consume": true,
+      "stat_deltas": {
+        "TrapTechnique": 5
+      },
+      "fatigue_delta": 1,
+      "skill_chance": [],
+      "type_shift": {}
+    },
+    "2": {
+      "consume": true,
+      "stat_deltas": {
+        "TrapTechnique": 8,
+        "MaxStamina": 4
+      },
+      "fatigue_delta": 2,
+      "skill_chance": [],
+      "type_shift": {}
+    },
+    "3": {
+      "consume": true,
+      "stat_deltas": {
+        "TrapTechnique": 10,
+        "MaxStamina": 6,
+        "Mental": 4
+      },
+      "fatigue_delta": 3,
+      "skill_chance": [],
+      "type_shift": {}
+    }
+  },
+  "recipes": [
+    {
+      "id": "quick_finish",
+      "requires": [
+        "finishing_basic",
+        "passing_clean"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "ShotAccuracy": 35,
+        "DashSpeed": 10
+      },
+      "fatigue_delta": 6,
+      "skill_chance": [
+        {
+          "skill": "ダイレクトボレー",
+          "chance": 0.1
+        }
+      ],
+      "type_shift": {
+        "アタッカー": 0.05
+      }
+    },
+    {
+      "id": "clinical_pair",
+      "requires": [
+        "finishing_clinical",
+        "finishing_clinical"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "ShootingTechnique": 35,
+        "ShotAccuracy": 10
+      },
+      "fatigue_delta": 5,
+      "skill_chance": [
+        {
+          "skill": "キャノンミドル",
+          "chance": 0.08
+        }
+      ],
+      "type_shift": {
+        "ストライカー": 0.05
+      }
+    },
+    {
+      "id": "long_range_drill",
+      "requires": [
+        "finishing_basic",
+        "set_piece_delivery"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "ShotPower": 35,
+        "KickMotionSpeed": 10
+      },
+      "fatigue_delta": 6,
+      "skill_chance": [
+        {
+          "skill": "ハーフウェイ砲",
+          "chance": 0.05
+        }
+      ],
+      "type_shift": {
+        "チャンスメーカー": 0.04
+      }
+    },
+    {
+      "id": "goal_hunter",
+      "requires": [
+        "finishing_goal",
+        "finishing_basic",
+        "possession_control"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "GoalPoaching": 35,
+        "Confidence": 10
+      },
+      "fatigue_delta": 8,
+      "skill_chance": [
+        {
+          "skill": "決定機センサー",
+          "chance": 0.1
+        }
+      ],
+      "type_shift": {
+        "ストライカー": 0.05
+      }
+    },
+    {
+      "id": "keeper_wall",
+      "requires": [
+        "goalkeeping_save",
+        "defending_interception"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "GoalStopping": 35,
+        "Interception": 10
+      },
+      "fatigue_delta": 6,
+      "skill_chance": [
+        {
+          "skill": "城塞ブロック",
+          "chance": 0.08
+        }
+      ],
+      "type_shift": {
+        "バックアップ": 0.05
+      }
+    },
+    {
+      "id": "iron_defense",
+      "requires": [
+        "defending_interception",
+        "tackling_dispossess",
+        "aerial_header"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "ShotBlocking": 35,
+        "StealTechnique": 10
+      },
+      "fatigue_delta": 8,
+      "skill_chance": [
+        {
+          "skill": "密着封鎖",
+          "chance": 0.06
+        }
+      ],
+      "type_shift": {
+        "ストッパー": 0.05
+      }
+    },
+    {
+      "id": "aerial_pair",
+      "requires": [
+        "aerial_header",
+        "aerial_header"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "HeadingPower": 35,
+        "JumpHeight": 10
+      },
+      "fatigue_delta": 5,
+      "skill_chance": [
+        {
+          "skill": "エアリアルヘッド",
+          "chance": 0.1
+        }
+      ],
+      "type_shift": {
+        "ストライカー": 0.03
+      }
+    },
+    {
+      "id": "engine_room",
+      "requires": [
+        "stamina_endurance",
+        "possession_control"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "MaxStamina": 35,
+        "StaminaRecovery": 10
+      },
+      "fatigue_delta": 4,
+      "skill_chance": [
+        {
+          "skill": "エナジーキープ",
+          "chance": 0.1
+        }
+      ],
+      "type_shift": {
+        "ダイナモ": 0.05
+      }
+    },
+    {
+      "id": "press_and_steal",
+      "requires": [
+        "tackling_dispossess",
+        "defending_interception"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "Pressing": 35,
+        "StealTechnique": 10
+      },
+      "fatigue_delta": 7,
+      "skill_chance": [
+        {
+          "skill": "猛追プレス",
+          "chance": 0.08
+        }
+      ],
+      "type_shift": {
+        "マンマーカー": 0.04
+      }
+    },
+    {
+      "id": "playmaker_trio",
+      "requires": [
+        "passing_clean",
+        "possession_control",
+        "set_piece_delivery"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "PassAccuracy": 35,
+        "PassingTechnique": 10
+      },
+      "fatigue_delta": 6,
+      "skill_chance": [
+        {
+          "skill": "ブラインドフィード",
+          "chance": 0.08
+        }
+      ],
+      "type_shift": {
+        "レジスタ": 0.05
+      }
+    },
+    {
+      "id": "counter_start",
+      "requires": [
+        "goalkeeping_save",
+        "passing_clean"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "PassPower": 35,
+        "DribbleSpeed": 10
+      },
+      "fatigue_delta": 5,
+      "skill_chance": [
+        {
+          "skill": "奪取カウンター",
+          "chance": 0.06
+        }
+      ],
+      "type_shift": {
+        "リベロ": 0.04
+      }
+    },
+    {
+      "id": "set_piece_specialist",
+      "requires": [
+        "set_piece_delivery",
+        "set_piece_delivery"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "PassPower": 35,
+        "PassAccuracy": 10
+      },
+      "fatigue_delta": 5,
+      "skill_chance": [
+        {
+          "skill": "魔術師のプレースキック",
+          "chance": 0.05
+        }
+      ],
+      "type_shift": {
+        "オールラウンド": 0.03
+      }
+    },
+    {
+      "id": "finishing_triple",
+      "requires": [
+        "finishing_basic",
+        "finishing_clinical",
+        "finishing_goal"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "ShotAccuracy": 35,
+        "ShotPower": 10
+      },
+      "fatigue_delta": 9,
+      "skill_chance": [
+        {
+          "skill": "スライドフィニッシュ",
+          "chance": 0.05
+        }
+      ],
+      "type_shift": {
+        "アタッカー": 0.05
+      }
+    },
+    {
+      "id": "sprint_recovery",
+      "requires": [
+        "stamina_endurance",
+        "stamina_endurance",
+        "possession_control"
+      ],
+      "consume": true,
+      "stat_deltas": {
+        "DashSpeed": 35,
+        "FatigueResistance": 10
+      },
+      "fatigue_delta": 3,
+      "skill_chance": [
+        {
+          "skill": "スプリントキャリー",
+          "chance": 0.06
+        }
+      ],
+      "type_shift": {
+        "オールラウンド": 0.04
+      }
+    }
+  ]
+}

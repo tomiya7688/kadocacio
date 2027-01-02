@@ -7,7 +7,7 @@ extends RefCounted
 
 const CURRENT_VERSION: int = 1
 const REQUIRED_KEYS: Array[String] = ["format_version", "campaign_id", "seed", "season", "week_index", "club_id", "competition_state_id", "week", "training_inventory", "player_campaign_states", "club_state"]
-const OPTIONAL_KEYS: Array[String] = ["training_tokens"]
+const OPTIONAL_KEYS: Array[String] = ["training_tokens", "rewarded_match_ids"]
 const WEEK_KEYS: Array[String] = ["official_fixture_id", "practice_fixture_id", "match_completed", "trained_player_ids", "rested_player_ids", "pending_notifications"]
 const RESERVED_NAMES: Array[String] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"]
 const MAX_CAMPAIGN_ID_LENGTH: int = 64
@@ -36,6 +36,8 @@ static func encode(state: CampaignState) -> Dictionary:
 		"week": _encode_week(state.week),
 		"training_inventory": inventory,
 		"training_tokens": _encode_tokens(state.training_tokens),
+		# 報酬を受け取った試合IDは文字列の一覧で書きます（古い保存には無いので、読む時は空として扱います）。
+		"rewarded_match_ids": _encode_match_ids(state.rewarded_match_ids),
 		"player_campaign_states": state.player_campaign_states.duplicate(true),
 		# club_stateも辞書と配列を深く複製し、返した辞書の書き換えが元の状態へ漏れないようにします。
 		"club_state": _copy_value(state.club_state),
@@ -106,6 +108,17 @@ static func decode(payload: Variant) -> Dictionary:
 	if not tokens_result["ok"]:
 		return _failure(str(tokens_result["error"]))
 	state.training_tokens = tokens_result["tokens"] as Array[TrainingTaskToken]
+	# 報酬を受け取った試合IDも後から足した項目なので、欠けていれば空として読みます（同じIDの重複は拒否します）。
+	if data.has("rewarded_match_ids"):
+		var ids_value: Variant = _string_list(data["rewarded_match_ids"])
+		if ids_value == null:
+			return _failure("rewarded_match_idsが文字列の一覧ではありません")
+		var seen_ids: Dictionary = {}
+		for match_id: String in (ids_value as Array[String]):
+			if seen_ids.has(match_id):
+				return _failure("rewarded_match_idsに同じ試合IDがあります: " + match_id)
+			seen_ids[match_id] = true
+		state.rewarded_match_ids = ids_value as Array[String]
 	if not data["player_campaign_states"] is Dictionary:
 		return _failure("player_campaign_statesがオブジェクトではありません")
 	# 選手の状態の中身は後続Issueの型で検証するため、ここではキーの型だけ確かめます。
@@ -360,6 +373,19 @@ static func _encode_tokens(tokens: Array[TrainingTaskToken]) -> Array:
 			"earned_week": token.earned_week,
 		})
 	return result
+# {
+#   責務: [_encode_match_ids: 報酬を受け取った試合IDの一覧をJSONへ書ける配列にします]
+#   処理: [1: 順番どおりに一件ずつ配列へ写す]
+#   引数: [ids: 試合IDの一覧]
+#   戻り値: [Array: 文字列の配列（元と共有しない）]
+# }
+static func _encode_match_ids(ids: Array[String]) -> Array:
+	var result: Array = []
+	for match_id: String in ids:
+		result.append(match_id)
+	return result
+
+
 # {
 #   責務: [_decode_tokens: 保存用の辞書の配列を検証して、課題tokenの一覧へ戻します]
 #   処理: [1: 配列であることを確かめる; 2: 各要素の文字列・整数の型と範囲を確かめる（レア度は1〜3、取得した週は0以上）; 3: tokenを作って一覧へ入れる]

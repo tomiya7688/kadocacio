@@ -30,6 +30,8 @@ static func _distance_squared(player: PlayerState, spot: SimulationCoordinate) -
 #   副作用: [名簿・待ち・コーナー局面・予約キック・throw_in（approach・elapsed・stoppage_timer含む）・目標位置・ボール・restart_counts・イベントを更新し、戦術RANDOMなどの交代適用で乱数を消費します]
 # }
 static func start_throw_in(state: MatchState, rng: ObservedMatchRandom) -> void:
+	# 構造化の記録: スローインでプレーが切れるため、再開で最終接触者を書き換える前に届くのを待つパスを決着させ、保持を閉じます。
+	MatchActionRecorder.end_play(state)
 	SubstitutionSystem.apply_pending_manager_changes(state, "スローイン", rng)
 	CornerPhaseSystem.clear_corner_context(state)
 	var field: Dictionary = SetPieceSystem._field()

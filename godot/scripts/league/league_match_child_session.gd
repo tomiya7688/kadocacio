@@ -65,12 +65,14 @@ func _configure(values: Dictionary) -> void:
 
 # {
 #   責務: [_start_job: 1試合を計算中の一覧へ加えます。開始できない試合は結果として直ちに送ります]
-#   処理: [1: 試合の計算器を作る; 2: 開始できなければ結果を送る; 3: 開始できれば一覧へ加える]
-#   引数: [job: {"fixture_id", "label", "fixture", "home", "away"}]
+#   処理: [1: 仕事の任意項目record_actions（既定false）を読み、試合の計算器を作る; 2: 開始できなければ結果を送る; 3: 開始できれば一覧へ加える]
+#   引数: [job: {"fixture_id", "label", "fixture", "home", "away", 任意でrecord_actions（自クラブの試合の時だけtrue。結果にmatch_actionsを足す）}]
 #   戻り値: [void]
 # }
 func _start_job(job: Dictionary) -> void:
-	var runner: LeagueMatchRunner = LeagueMatchRunner.new(job["fixture"] as Dictionary, job["home"] as Dictionary, job["away"] as Dictionary, _step_limit, _multiplier)
+	# 構造化の記録は、仕事の辞書で明示された時だけ作ります（既定は作らず、通信量と結果の形を変えません）。
+	var record_actions: bool = job.get("record_actions", false) == true
+	var runner: LeagueMatchRunner = LeagueMatchRunner.new(job["fixture"] as Dictionary, job["home"] as Dictionary, job["away"] as Dictionary, _step_limit, _multiplier, record_actions)
 	if not runner.start():
 		_emit_result(job, runner.result())
 		return

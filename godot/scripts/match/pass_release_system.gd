@@ -90,6 +90,8 @@ static func release(state: MatchState, owner: PlayerState, target: PlayerState, 
 	ball.pass_outcome = outcome
 	ball.intended_destination.set_values(destination[0] as float, destination[1] as float)
 	state.pass_outcome_counts[outcome] = (state.pass_outcome_counts[outcome] as int) + 1
+	# 構造化の記録。蹴った時点では届いたとは数えず、届くのを待つパスとして置きます（届いた選手は後の刻みで決めます）。
+	MatchActionRecorder.begin_pass(state, PassDecisionSystem.team_of(state, owner), owner, outcome)
 	ball.eye_contact_bonus = clampf(0.18 + passing * 0.34 + PlayerBodySystem.effective_stat(target, (target.definition.normalized_stats["TrapTechnique"] as float)) * 0.18, 0.0, 0.62) if active == "SKILL_SIGNAL_LINK" else 0.0
 	ball.pickup_lock = 0.18
 	ball.position.set_values(owner.position.x + (direction[0] as float) * 12.0, owner.position.y + (direction[1] as float) * 12.0, ball.position.z)

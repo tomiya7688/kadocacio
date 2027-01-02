@@ -83,6 +83,8 @@ static func start(state: MatchState, rng: ObservedMatchRandom) -> void:
 #   戻り値: [void: スコアと時計・選手のスタミナは維持します]
 # }
 static func reset_positions(state: MatchState, kickoff_team: TeamState, rng: ObservedMatchRandom) -> void:
+	# 構造化の記録: キックオフで届くのを待つパスは、プレーが切れたものとして消します。
+	MatchActionRecorder.end_play(state)
 	# 古い再開や未解決の接触を、再配置後へ持ち越しません。
 	state.restart.clear()
 	state.throw_in.clear()

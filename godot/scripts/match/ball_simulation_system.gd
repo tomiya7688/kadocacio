@@ -50,6 +50,8 @@ func update(state: MatchState, dt: float, rng: ObservedMatchRandom) -> void:
 		if event.kind == "POST":
 			state.events.append((state.ball.last_touch.definition.name if state.ball.last_touch != null else "シュート") + "はポスト！", state.clock)
 		else:
+			# 構造化の記録: ボールが外へ出た時点でプレーが切れるため、届くのを待つパスを決着させて保持を閉じます（再開で球の保持者や最終接触者を書き換える前）。
+			MatchActionRecorder.end_play(state)
 			state.ball_boundary = event
 			if event.kind in ["GOAL_KICK", "CORNER_KICK"] and not state.ball.shot_miss_announced and outcome in ["WIDE", "OVER"]:
 				state.ball.shot_miss_announced = true

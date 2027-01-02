@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 1週間をキャンペーンの唯一の進行単位にし、公式戦・特訓・休養・交渉・出場停止・自主練の更新順を1か所（`CampaignService.advance_week`）に固定します。
-- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。
+- 状態: 実装済み（第一段。週の骨組み・保存・試験。週の中身の処理は後続Issueが差し込みます）。特訓（#160）は、課題1〜3個の予告・確定・試合の能力への反映まで実装済みです（画面は #171）。
 - 最終確認日: 2027-01-02
 - 親ページ: [設計書の目次](../docs/README.md)
 - 関連: 対象Issue [#158](https://github.com/tomiya7688/kadocacio/issues/158)、依存 [#121](https://github.com/tomiya7688/kadocacio/issues/121)・[#136](https://github.com/tomiya7688/kadocacio/issues/136)（リーグ日程とセーブ）、後続 [#159](https://github.com/tomiya7688/kadocacio/issues/159)〜[#166](https://github.com/tomiya7688/kadocacio/issues/166)
@@ -155,31 +155,171 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 
 ### 課題の報酬（#159）
 
-- 実装: `godot/scripts/game/training/`。候補のデータは `godot/data/game/training_tasks.json`（配布版に入る）です。
-- 入力は試合側の構造化イベント（`event_type`・`team_id`・`player_id`・`metadata`）です。表示用の文章は解析しません。
-- 試合側には構造化イベントがまだ無いため、実際の試合とは接続していません。試験は同じ形の入力で行います。
-
-| カテゴリ | データの候補（`event_type`） | 試合側の現状 |
-| --- | --- | --- |
-| finishing | `shot`・`shot_on_target`・`goal` | 表示文のみ（`shot_release_system.gd`・`goal_system.gd`）。構造化なし |
-| defending | `interception` | 表示文のみ（`ball_contact_system.gd` のパスカット）。構造化なし |
-| tackling | `tackle` | 表示文のみ（`tackle_system.gd`）。構造化なし |
-| goalkeeping | `save` | 表示文のみ（`keeper_contact_system.gd`）。構造化なし |
-| aerial | `aerial_duel` | 表示文のみ（`aerial_system.gd`）。構造化なし |
-| set_piece | `set_piece` | 表示文のみ（`set_piece_system.gd`）。構造化なし |
-| passing・possession・stamina・positioning | 候補なし | 残課題。対応するイベントが試合側に無い |
-
+- 実装: `godot/scripts/game/training/`（`MatchTaskRewardService`・`CampaignMatchService`）。候補のデータは `godot/data/game/training_tasks.json`（配布版に入る）です。
+- 入力は試合側の構造化された出来事（`MatchActionEvent.to_dict()` の形: `event_type`・`match_time`・`team_id`・`player_id`・`secondary_player_id`・`metadata`）です。表示用の文章は解析しません。
 - 報酬の数は基準3に、相手÷自クラブの強さ（0.75〜1.75）と係数（公式戦1.0・練習試合0.8）を掛け、1〜6に収めます。一致したイベント数を超えません。
 - レア度2以上は、強さの比を `レア度-1` 乗して重みに掛けます（レア度が上がるほど強い相手で出やすくなります）。
 - 乱数は `CampaignRandomStream` の試合IDつきの流れを使います。候補はID順に並べます。
 - 重みが0以下、または有限でない候補は抽選から除きます。候補が無ければ課題は0個です。
-- 取得したtokenの由来は `CampaignState.training_tokens` に保存します。在庫 `training_inventory` はその個数の集計です。保存ファイルで欠けていれば空として読みます。
+- 取得したtokenの由来は `CampaignState.training_tokens` に保存します。在庫 `training_inventory` はその個数の集計です。
+
+#### 試合側の出来事の記録（#159）
+
+- 実装: `godot/scripts/match/`（`MatchActionEvent`・`MatchActionLog`・`MatchActionRecorder`）。既存の判定が起きた場所で記録するだけで、判定は新しく作りません。
+- 記録の選手IDは、正式名の「ID」、次に「選手ID」の空でない最初の値を使い、どちらも無い時だけ背番号にします（読み込み後の定義は `TeamPayloadDecoder.canonical_keys` で揃います）。チームIDは `choice["id"]`（無ければ側の名前）です。
+- 記録は試合の結果を変えません（乱数を使わず、状態を書かず、計算の順序も変えません）。記録は試合状態のメタ情報に付き、ハッシュ試験の対象になる script 変数には入りません。
+- 既定では記録しません。`MatchKernel.enable_action_log()` を START の前に呼んだ時だけ記録します。件数の上限は `MatchActionLog.MAX_EVENTS`（3000件）です。
+
+| event_type | 記録場所 | player | secondary_player | metadata |
+| --- | --- | --- | --- | --- |
+| `shot` | `shot_release_system.gd` | シュートした選手 | なし | `outcome`・`shot_type` |
+| `shot_on_target` | `shot_release_system.gd` | シュートした選手 | なし | `outcome` |
+| `goal` | `goal_system.gd` | 得点者（オウンゴール相当は空） | なし | 空 |
+| `pass_completed` | 蹴った後、届いた刻みで決着（`MatchActionRecorder`） | 蹴った選手 | 実際に受けた選手（同じチームの別の選手だけ） | `outcome`（蹴った時の結果） |
+| `interception` | `ball_contact_system.gd` | 奪った選手 | なし | `command`（パスカット） |
+| `tackle` | `tackle_system.gd` | 奪った選手 | 奪われた選手 | `slide` |
+| `save` | `keeper_contact_system.gd` | GK | なし | `response`（PUNCH・CATCH・TRAP など） |
+| `aerial_duel` | `aerial_system.gd` | ヘッドが届いた選手 | なし | `purpose` |
+| `set_piece` | `set_piece_system.gd` | 蹴った選手 | 狙った受け手（いれば） | `kind` |
+| `possession` | 保持の区間が終わった時（毎刻みではない） | 保持していた選手 | なし | `kind`（hold・progress）・`duration` または `forward`・`quality` |
+| `stamina` | 試合の終わりに選手ごと1件 | 選手 | なし | `distance`（一刻みの移動の合計。大きな再配置は除く）・`stamina_ratio`・`quality` |
+
+- パス成功の記録: 蹴った時は試合状態に何も足さず、記録の `pending_pass` に「届くのを待つパス」を1件だけ置きます（CLEAN以外も対象）。
+  - 刻みの後に球の保持者か最終接触者が蹴った選手以外になったら決着します。同じチームの別の選手なら成功（`pass_completed`）として蹴った時刻で記録し、相手なら記録せずに消します。蹴った選手本人が持ち直した時も記録せずに消します。
+  - 受けてすぐ次を出した時（ワンタッチの中継）は、新しいパスを置く前に前の待ちを決着させます。
+  - プレーが切れる時は、届いた後の決着を先にしてから待ちを消し、続いている保持の区間も切れた時点で閉じます（`MatchActionRecorder.end_play`）。切れる経路と呼び出し場所は次の通りです。
+    - ボールが外へ出た時（`ball_simulation_system.gd` の境界の検出）
+    - スローインの開始（`throw_in_system.gd` の `start_throw_in`）
+    - セットプレーの開始（`set_piece_system.gd` の `start_set_piece`。コーナー・ゴールキック・フリーキック・PK・オフサイドの再開を含む）
+    - 反則（`foul_system.gd` の `call_foul`）
+    - シュート（`shot_release_system.gd`）・得点（`goal_system.gd`）
+    - キックオフとハーフタイムの再配置（`match_setup.gd` の `reset_positions`）
+    - 試合終了（`MatchActionRecorder.finish`）
+  - 成功の件数は蹴ったパスの総数（`pass_outcome_counts` の合計。結果の `pass_sent_total`）以下です。
+- 保持（hold）は同じチームが8秒以上持った区間、前進（progress）は保持中に200以上前へ進んだ区間です。相手に渡った時、または切れ目（上の `end_play`）で区間を閉じます。切れ目をまたいだ保持は続けず、再開の後の保持は新しく数えます。
+- `quality` は保持は20秒、前進は400、走行距離は `DISTANCE_QUALITY_UNITS`（仮の値90000）で割り、0〜2に収めます。仮の値は実測の平均（1試合で約37000）から後で決めます。
+- 位置取り（`positioning`）は既存の統計から決まらないため記録しません（残課題）。
+
+#### 課題への対応
+
+| 課題の候補（`training_tasks.json`） | `event_type` | カテゴリ |
+| --- | --- | --- |
+| `passing_clean` | `pass_completed` | passing |
+| `possession_control` | `possession` | possession |
+| `stamina_endurance` | `stamina` | stamina |
+
+- finishing・defending・tackling・goalkeeping・aerial・set_piece は既存の候補を使います（記録は上の表の通り）。
+
+#### 二重に足さない仕組み
+
+- 入口は `CampaignMatchService.record_official_match(state, league, fixture_id, result, own_strength, opponent_strength)` の一つです。`{ok, error, token_count}` を返します。
+- 拒否する条件: リーグで試合が未消化（`played` が偽）、`rewarded_match_ids` に同じ試合IDがある、結果に `match_actions` が無い。
+- 成功時は、作業用の複製で `CampaignService.mark_match_completed`・課題の抽選・反映・`rewarded_match_ids` への追加を行い、成功した時だけ元の状態へ写します。途中で失敗したら状態は変わりません。
+- `rewarded_match_ids` は保存（`campaign.json` の任意キー）に入るため、保存して読み直した後も同じ試合は拒否されます。
+- 裏試合（並列・ワーカー）は既定で記録せず、結果の形も変えません。自クラブの試合を裏で計算した時だけ、仕事の辞書の任意キー `record_actions: true` で `match_actions` を返せます。
+
+#### 順番（リーグとキャンペーン）
+
+1. 公式戦を消化し、リーグの `played` を立てる。
+2. `record_official_match` で、キャンペーンの `match_completed` を立て、課題を受け取る。
+3. `advance_week` で週を進める。次の公式戦はリーグの未消化の試合から読むため、前の試合とは違う。
+
+- 試験: `godot/tests/match_action_tests.gd`（1試合の記録・同じ種での一致・得点数と記録の一致・記録の有無で結果が変わらない）と `godot/tests/game/test_campaign_match.gd`（上の順番・二重反映の拒否・保存後の拒否・失敗時の不変）。
+- 実行: `python3 -m scripts.tools.godot_runner test --one run_match_action_checks --timeout 900`、`--one run_campaign_match_checks`。
+
+## 特訓（#160）
+
+### 要約
+
+- 目的: キャンペーンの課題（在庫）から1〜3個を選び、1選手へ週1回だけ特訓を適用します。組み合わせのレシピは、個数の汎用と特別な組み合わせを同じ窓口で処理します。
+- 実装: `godot/scripts/game/training/`（`TrainingService`・`TrainingRecipeCatalog`・`TrainingRecipe`・`TrainingPreview`・`TrainingCommitResult`・`TrainingHooks`）。レシピのデータは `godot/data/game/training_recipes.json`（配布版に入る）です。
+- 試験: `godot/tests/game/test_training_service.gd`（実行: `python3 -m scripts.tools.godot_runner test --one run_training_service_checks --timeout 900`）。
+
+### レシピの書き方
+
+レシピは `training_recipes.json` の `recipes` に並べます。汎用の1・2・3個は `generic` に必ず3件書きます（特別なレシピに一致しない時に使われます）。
+
+```json
+{
+  "id": "quick_finish",
+  "requires": ["finishing_basic", "passing_clean"],
+  "consume": true,
+  "stat_deltas": {"ShotAccuracy": 35, "DashSpeed": 10},
+  "fatigue_delta": 6,
+  "skill_chance": [{"skill": "ダイレクトボレー", "chance": 0.10}],
+  "type_shift": {"アタッカー": 0.05}
+}
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `id` | レシピのID（`generic_` の接頭辞は使えません）。 |
+| `requires` | 必要な課題IDの多重集合（1〜3個）。並びは問いません。同じIDを2つ書けば2個必要です。`training_tasks.json` の存在するIDだけを使えます。 |
+| `consume` | 省略時は真。偽なら課題を在庫に残します。 |
+| `stat_deltas` | 能力キー（`data/team_contract.json` の `stat_keys` の正準名）から整数の上がり幅。負の値も書けます。 |
+| `fatigue_delta` | 疲労の加算（-100〜100の整数）。今は値を記録するだけです（#162）。 |
+| `skill_chance` | 技（`skills` の正準名）と確率（0〜1）の配列。技の抽選に使います。 |
+| `type_shift` | 型（`player_types` の正準名）から確率（0〜1）の辞書。型の抽選に使います。 |
+
+- 読み込みは起動時に行い、存在しない能力キー・技・型・課題、範囲外の数値、汎用の欠落、同じ課題の組み合わせの重複は拒否します。
+- 配布版には特別なレシピを14件入れています（汎用1〜3個とは別）。上がり幅は35と10を基本にしています。
+- 数値は仮の値で、#161（伸びしろ）と #162（疲労・怪我）で調整します。
+
+### 処理の順番
+
+1. 前提の検証（`TrainingService.preview` と `commit` で同じ）: 選手の状態の存在と形式、課題が1〜3個、全ての課題が存在し在庫が必要な個数以上、今週まだ特訓していない。
+2. 予告（`preview`）: 状態の照合用ハッシュを作り、レシピを選び（並びに依らない多重集合の一致。無ければ汎用）、上がり幅に倍率（#161の窓口。既定は1）を掛けて、0〜5500に収めた後の値を計算します。状態は変えません。
+3. 確定（`commit`）: 予告の検証、予告のハッシュと現在の状態の一致（古い予告は拒否）、予告を作り直して内容の一致を確かめてから、作業用の複製で次を行います。
+   1. 課題の消費（`consume` が真の時。由来のtokenと在庫を個数どおりに外す）
+   2. 能力の値を予告の後の値へ写す
+   3. 技と型の抽選（`CampaignRandomStream`。同じ状態なら同じ結果。当たりでも外れでも毎回一回ずつ抽選する）
+   4. 疲労の記録（`TrainingHooks.apply_fatigue`。失敗を返すと全体を取り消す）
+   5. 今週の特訓済みの記録（`CampaignService.mark_player_trained`）
+4. 全部成功した時だけ、元の状態へ `assign_from` で写します。途中で失敗すれば元の状態は一切変わりません。
+
+### 試合への反映
+
+- 特訓の結果は `CampaignState.player_campaign_states` に保存し、元のチームデータ（`TeamDefinition.to_choice` の形）は書き換えません。
+- 試合の入力を作る時は `TrainingService.build_match_team(state, team_choice)` を使います。元のチームデータを深く複製し、状態がある選手の能力・型・技を正準名の生の値へ書き込んだ複製を返します。この複製を `TeamState` へ渡すと、試合核の選手の正規化した能力が変わります（`test_training_service.gd` で確かめています）。
+- 選手の状態は `TrainingService.register_team(state, team_choice)` で初期値を作ります（登録済みの選手は変えません）。画面の接続（#171）で、キャンペーンの開始時か最初の特訓の前に呼びます。
+
+### 保存する項目
+
+`player_campaign_states[選手ID]` に次の項目を持ちます（`CampaignSaveCodec` は中身を検証しません。形式は `TrainingService` が検証します）。
+
+| キー | 内容 |
+| --- | --- |
+| `stats` | 能力キーから整数の値（0〜5500）。登録時の元の値から始まり、特訓で変わります。 |
+| `player_type` | 型の正準名（特訓の型の抽選で変わります）。 |
+| `skills` | 技の正準名の配列（特訓の技の抽選で増えます。重複はしません）。 |
+| `fatigue` | 疲労の値（今は記録のみ。#162）。 |
+
+- 今週の特訓済みは `week.trained_player_ids` に入ります（既存の項目）。課題の在庫は `training_inventory` と `training_tokens` に入ります（既存の項目）。
+
+### 数値の照合
+
+- JSONで保存して読み直すと整数が実数になります。照合のハッシュ（`TrainingService.state_fingerprint`）は、整数と同じ値の実数を同じ文字列にする `canonical_text` で作るため、保存の前後で変わりません。
+
+### 差し込み口（#161・#162）
+
+- `TrainingHooks.growth_multiplier(player_id, stat_key)`: 既定は1.0。#161の伸びしろの倍率はここで差し替えます。
+- `TrainingHooks.apply_fatigue(player_state, delta)`: 既定は疲労の値へ加算して OK を返します。#162はここで疲労の計算に置き換え、失敗を返せます。
+- 差し込み口は `TrainingService` の `_init` で渡します（省略時は既定）。
+
+### 未解決
+
+- Issueの例のうち `movement_basic`（課題にない）・`direct_shot`（技にない）・`attacking`（型にない）は、既存の定義へ置き換えて使っています（`passing_clean`・`ダイレクトボレー`・`アタッカー`）。
+- 汎用1〜3個の上がり幅は仮の値で、能力の種類は課題に依りません。
+- 疲労の値は記録のみです（#162）。伸びしろの倍率は1のままです（#161）。
+- 画面からの特訓の操作と、選手の状態の登録の呼び出し場所は #171 で接続します。
 
 ## 未解決
 
-- 試合側の構造化イベント（`event_type`・`team_id`・`player_id`）が無いため、試合と課題の報酬は接続していません（#123 の後続で出す）。表示用の文章からの変換はしません。
-- 位置取り・持久・パス・ボール保持の課題は、対応するイベントが無いため候補を作っていません。
-- 同じ試合の報酬を二度適用する防止は、まだありません（呼び出し側が一回だけ適用します）。
-- キャンペーンの完了と、リーグ側の `played` の連携は未確認です。連携が無いと繰り越しで同じ試合が返ります。
+- 位置取り（`positioning`）は出来事が無いため、候補を作っていません。
+- 自クラブの公式戦を裏で計算する親の仕事の組立てはまだ `record_actions` を指定していません（記録の入口は用意済み）。
+- 練習試合は課題の対象外です（`CampaignMatchService` は公式戦だけを扱います）。
+- 交代で退場した選手の体力は、試合の終わりに追跡中の選手として1件だけ記録します。
+- 刻み上限で終わった試合は、体力の記録を試合の終わりの状態で作ります。
+- 走行距離の品質の係数（90000）は仮の値です。
 - `club_state` と `player_campaign_states` の中の数値は、JSONの読込で実数に戻ります（Godotの辞書の比較では `100` と `100.0` が別の値になります）。型の確定は#165・#161で行います。
 - 交渉・怪我・出場停止などの中身は、差し込み口が既定で何もしません。

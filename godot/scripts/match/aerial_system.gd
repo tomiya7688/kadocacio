@@ -233,6 +233,8 @@ static func header_ball(state: MatchState, player: PlayerState, rng: Object) -> 
 	var accuracy: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[("ShotAccuracy" if bicycle else "HeadingAccuracy")] as float))
 	var power: float = PlayerBodySystem.effective_stat(player, (player.definition.normalized_stats[("ShotPower" if bicycle else "HeadingPower")] as float))  # 展開: stat
 	var team: TeamState = PassDecisionSystem.team_of(state, player)
+	# 構造化の記録（空中で頭が届いた＝空中戦に勝った）。
+	MatchActionRecorder.record(state, &"aerial_duel", team, player, null, {"purpose": purpose})
 	var goal_x: float = (field[2] as float) + 8 if team.direction == 1 else (field[0] as float) - 8
 	var shooting: bool = purpose in ["SKILL_AERIAL_HEADER", "SKILL_OVERHEAD_VOLLEY"]
 	var target_x: float

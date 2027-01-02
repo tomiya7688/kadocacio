@@ -190,6 +190,11 @@ static func release(state: MatchState, owner: PlayerState, set_piece_skill: floa
 	ball.last_keeper_response = ""
 	ball.shot_serial += 1
 	state.shot_outcome_counts[outcome] = (state.shot_outcome_counts[outcome] as int) + 1
+	# 構造化の記録（既存の判定の結果を書くだけで、試合の結果は変えません）。
+	MatchActionRecorder.end_play(state)
+	MatchActionRecorder.record(state, &"shot", team, owner, null, {"outcome": outcome, "shot_type": shot_type})
+	if outcome == KickOutcomeRules.SHOT_ON_TARGET:
+		MatchActionRecorder.record(state, &"shot_on_target", team, owner, null, {"outcome": outcome})
 	team.shots += 1
 	# Pythonの_release_shotと同じく、シュートを放った選手の自信を少し上げます。
 	PlayerBodySystem.adjust_confidence(owner, 0.008)

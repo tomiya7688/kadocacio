@@ -14,6 +14,7 @@ var _dt: float = 0.05
 var _pair_home: int = -1
 var _pair_away: int = -1
 var _hash_steps: int = 3000
+var _owner_names: Dictionary = {}
 var _timing_matches: int = 0
 const TIMING_REPEATS: int = 3
 const SEEDS: Array[String] = ["20260101", "7", "424242"]
@@ -160,9 +161,27 @@ func _feed(ctx: HashingContext, value: Variant, depth: int) -> void:
 					continue
 				var name: String = property["name"] as String
 				ctx.update(name.to_utf8_buffer())
-				_feed(ctx, object.get(name), depth + 1)
+				var property_value: Variant = object.get(name)
+				if name == "ai_decision_context":
+					property_value = _normalized_decision_context(property_value)
+				_feed(ctx, property_value, depth + 1)
 		_:
 			ctx.update(var_to_bytes(value))
+
+
+# {
+#   責務: [_normalized_decision_context: 選手の判断の文脈の中の保持者のオブジェクトIDを、選手の識別名に置き換えた複製を返します（IDは起動ごとの割り当てで変わるため、ハッシュに入れると実行の差になります）]
+#   処理: [1: 配列で2番目がIDの時だけ、IDを _owner_names の識別名に置き換えた複製を作る; 2: それ以外はそのまま返す]
+#   引数: [value: ai_decision_context の値]
+#   戻り値: [Variant: ハッシュに流す値]
+# }
+func _normalized_decision_context(value: Variant) -> Variant:
+	if typeof(value) != TYPE_ARRAY:
+		return value
+	var context: Array = (value as Array).duplicate()
+	if context.size() > 1 and typeof(context[1]) == TYPE_INT:
+		context[1] = _owner_names.get(context[1] as int, "<unknown>")
+	return context
 
 
 # {
@@ -174,6 +193,10 @@ func _feed(ctx: HashingContext, value: Variant, depth: int) -> void:
 func _state_hash(kernel: MatchKernel) -> String:
 	var ctx: HashingContext = HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
+	_owner_names = {}
+	for team: TeamState in [kernel._state.home, kernel._state.away]:
+		for player: PlayerState in team.players:
+			_owner_names[player.get_instance_id()] = player.identity
 	_feed(ctx, kernel.observe(0), 0)
 	_feed(ctx, kernel._state, 0)
 	_feed(ctx, kernel.rng.state_payload(), 0)

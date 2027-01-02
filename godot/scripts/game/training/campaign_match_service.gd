@@ -1,0 +1,81 @@
+# {
+#   責務: [CampaignMatchService: リーグで消化済みの公式戦の結果と試合の記録を、キャンペーンの試合の完了・課題の報酬・受け取り済みの印へ一度だけ反映する窓口です]
+#   フィールド: [_campaign: 試合の完了を記録する週の進行サービス; _rewards: 課題の報酬を作って在庫へ加えるサービス]
+#   補足: [順番は固定です: リーグで消化（played）→ この窓口で記録 → CampaignService.advance_week。リーグで未消化の試合は記録しません。状態は作業用の複製で変えて、全て成功した時だけ戻します]
+# }
+class_name CampaignMatchService
+extends RefCounted
+
+const MATCH_ACTIONS_KEY: String = "match_actions"
+
+var _campaign: CampaignService = null
+var _rewards: MatchTaskRewardService = null
+
+
+# {
+#   責務: [_init: 週の進行サービスと課題報酬サービスを受け取って保持します]
+#   処理: [1: 両方のサービスを保持する]
+#   引数: [campaign: 週の進行サービス; rewards: 課題報酬サービス（課題カタログを持つもの）]
+#   戻り値: [void: 窓口を作ります]
+# }
+func _init(campaign: CampaignService, rewards: MatchTaskRewardService) -> void:
+	_campaign = campaign
+	_rewards = rewards
+
+
+# {
+#   責務: [record_official_match: 消化済みの公式戦の結果と試合の記録から課題の報酬を作り、キャンペーンへ同じ試合で一度だけ反映します]
+#   処理: [1: リーグでその試合が消化済みか確かめる; 2: 同じ試合IDの報酬を受け取り済みでないか確かめる; 3: 試合の記録（match_actions）が結果にあるか確かめる; 4: 作業用の複製で試合の完了を記録する（今週の公式戦でなければ拒否）; 5: 試合の記録から報酬の条件を作り、課題を作って在庫へ加える; 6: 受け取り済みの試合IDを入れる; 7: 全て成功した時だけ元の状態へ写す]
+#   引数: [state: キャンペーンの状態; league: リーグ状態（消化の有無を読む）; fixture_id: 公式戦のID; result: 試合の結果の辞書（match_actionsを持つこと）; own_strength: 自クラブの強さ; opponent_strength: 相手の強さ]
+#   戻り値: [Dictionary: ok（成功の真偽）・error（失敗の理由。成功時は空）・token_count（取得した課題の数）]
+#   副作用: [成功した時だけ state の試合の完了・課題の在庫と由来・受け取り済みの試合IDを変えます。失敗した時は何も変えません]
+#   エラー: [リーグで未消化の試合; 受け取り済みの試合; 試合の記録が無い結果; 今週の公式戦ではない試合（CampaignService.mark_match_completedの拒否）]
+# }
+func record_official_match(state: CampaignState, league: LeagueSeasonState, fixture_id: String, result: Dictionary, own_strength: float, opponent_strength: float) -> Dictionary:
+	if fixture_id.is_empty() or league == null:
+		return _failure("試合IDかリーグ状態が不正です")
+	var fixture: Dictionary = league.fixture_by_id(fixture_id)
+	if fixture.is_empty() or fixture.get("played", false) != true:
+		return _failure("リーグで消化していない試合は記録できません: " + fixture_id)
+	if state.rewarded_match_ids.has(fixture_id):
+		return _failure("同じ試合の報酬は受け取り済みです: " + fixture_id)
+	if not result.get(MATCH_ACTIONS_KEY) is Array:
+		return _failure("試合の記録（match_actions）が無い結果では報酬を作れません: " + fixture_id)
+	# 途中で失敗しても元の状態を変えないよう、作業用の複製で全ての処理を行います。
+	var work: CampaignState = state.copy()
+	var completed: Error = _campaign.mark_match_completed(work, fixture_id)
+	if completed != OK:
+		return _failure("試合の完了を記録できません: " + error_string(completed))
+	var context: RewardContext = RewardContext.new(true, own_strength, opponent_strength, work.seed, work.season, work.week_index)
+	var tokens: Array[TrainingTaskToken] = _rewards.build_rewards({"match_id": fixture_id, "own_team_id": work.club_id}, _events_from(result), context)
+	_rewards.apply_rewards(work, tokens)
+	work.rewarded_match_ids.append(fixture_id)
+	state.assign_from(work)
+	return {"ok": true, "error": "", "token_count": tokens.size()}
+
+
+# {
+#   責務: [_events_from: 結果のmatch_actionsから出来事の辞書の一覧を複製して取り出します]
+#   処理: [1: 配列でなければ空を返す; 2: 辞書の要素だけを複製して順に詰める]
+#   引数: [result: 試合の結果の辞書]
+#   戻り値: [Array[Dictionary]: 出来事の辞書の一覧（発生順）]
+# }
+static func _events_from(result: Dictionary) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	var actions: Variant = result.get(MATCH_ACTIONS_KEY, [])
+	if not actions is Array:
+		return events
+	for item: Variant in actions as Array:
+		if item is Dictionary:
+			events.append((item as Dictionary).duplicate(true))
+	return events
+
+
+# {
+#   責務: [_failure: 失敗の結果の辞書を作ります（状態は変えません）]
+#   処理: [1: 成功の真偽を偽にし、理由と課題の数0を入れる]
+#   引数: [message: 利用者へ示す理由]
+#   戻り値: [Dictionary: ok=false・error・token_count=0]
+# }
+static func _failure(message: String) -> Dictionary:
+	return {"ok": false, "error": message, "token_count": 0}
