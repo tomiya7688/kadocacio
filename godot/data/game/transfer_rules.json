@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "roster": {
+    "max_players": 25,
+    "min_starters": 7,
+    "max_starters": 11,
+    "min_goalkeepers": 1,
+    "goalkeeper_position_y": 11
+  },
+  "salary": {
+    "base": 50,
+    "overall_weight": 0.18,
+    "potential_weight": 120,
+    "performance_min": 0.85,
+    "performance_max": 1.2,
+    "minimum": 1,
+    "overall_max": 100
+  },
+  "pool": {
+    "free_agent_max": 12,
+    "contracted_max": 18
+  },
+  "window": {
+    "deadline_week": 30
+  },
+  "negotiation": {
+    "resolve_min_weeks": 1,
+    "resolve_max_weeks": 3,
+    "free_agent_min_ratio": 1.0,
+    "acceptance": {
+      "base": 0.35,
+      "salary_ratio_weight": 0.3,
+      "club_scale_weight": 0.1,
+      "opportunity_weight": 0.25,
+      "min": 0.05,
+      "max": 0.95
+    }
+  },
+  "contract": {
+    "length_seasons": 1,
+    "default_performance_ratio": 0.5
+  }
+}

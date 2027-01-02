@@ -659,6 +659,72 @@ Issueの `user://saves/<campaign_id>/campaign.json` は、配布版の決まり�
 - 試合の収入の係数（`income`）と目標順位の既定値（8）は、Issueに無かったため仮の値です。
 - 試合の重要度（`event_kind`）は、公式戦の辞書の `event_kind` の値を読みます（無ければ `normal`）。大会の設定からの入力は #163 以降です。
 
+## 移籍市場・オファー・25人枠・契約（#166）
+
+### 要約
+
+キャンペーンの中に移籍市場を持ちます。候補（自由契約と他クラブの選手）を週ごとに決まった乱数で作り、オファーは週の交渉の段階で相手の返答を決めます。受諾した時だけ、選手を複製の上で移し、予算の予約を確定へ移します。契約は1年（既定）で、季の終わりに切れる契約は更改か解除を選びます。係数は `godot/data/game/transfer_rules.json` に置き、読込時に検証します。
+
+### 流れ
+
+1. 季の初めに、自クラブの選手の契約を作ります（`TransferService.register_team_contracts`）。年俸は能力・伸びしろ・成績から `TransferPricing.suggested_salary` で求めます。
+2. 週の交渉の段階（`TransferWeekPhase`）で、期限の切れたオファーを解決し、次の週の候補を作ります（`TransferService.resolve_week` と `refresh_pool`）。
+3. オファーは `submit_offer` で出します。自由契約は同じ週に決まります（提示が基準年俸の `free_agent_min_ratio` 倍以上で受諾）。他クラブの選手は予算を予約し、`resolve_week` に返答の週を決めます。返答は `acceptance_chance` と乱数で決まります。
+4. 25人枠（`max_players`）、先発の最低人数（`min_starters` から `max_starters`）、ゴールキーパーの最低数（`min_goalkeepers`）を、取引の前に確かめます。
+5. 季の終わりは `begin_season_end` で印を付け、切れる契約ごとに `renew_contract`（更改）か `release_player`（解除）を行います。`settle_season_contracts` は未処理が無い時だけ通り、保留のオファーを期限切れにして予約を解放します。
+6. 季の締めは `ClubEconomyService.close_season_in_campaign` の `expiring_salary`（切れる契約の年俸の合計）を受け取り、その年俸を確定から外します。締めの支出は締める時点の確定の年俸で、`season_expense` と結果が同じ値です。
+
+取引はすべて `_transact` で複製の上で行い、成功した時だけ反映します。
+
+### 式
+
+- 基準年俸: `max(minimum, roundi(roundi(base + overall × overall_weight + potential × potential_weight) × lerp(performance_min, performance_max, performance)))`（整数）
+- 受諾の確率: `base + salary_ratio × salary_ratio_weight + club_scale × club_scale_weight + opportunity × opportunity_weight` を `min`〜`max` に収める。`salary_ratio` は提示÷基準年俸、`club_scale` は規模の位置（0〜1）、`opportunity` は自クラブ内の順位から求める（0〜1）。
+- 乱数は `CampaignRandomStream`（`transfer/pool/free`、`transfer/pool/contracted`、`transfer/offer/<オファーID>`）だけを使います。候補は ID の並びを整列してから選ぶので、辞書の並びでは結果が変わりません。オファーIDは `offer-<選手ID>-w<週>` で、同じ週の二度目は拒否されるので乱数を引き直せません。
+
+### データの書き方（transfer_rules.json）
+
+- `format_version`: 1。
+- `roster`: `max_players`（25）、`min_starters`（7）、`max_starters`（11）、`min_goalkeepers`（1）、`goalkeeper_position_y`（11）。
+- `salary`: `base`、`overall_weight`、`potential_weight`、`performance_min`、`performance_max`、`minimum`（1以上）、`overall_max`（能力の上限、1以上）。
+- `pool`: `free_agent_max`、`contracted_max`（候補の上限、1以上）。
+- `window`: `deadline_week`（移籍期限の週）。
+- `negotiation`: `resolve_min_weeks`、`resolve_max_weeks`（返答までの週、1以上かつ最小以下でない）、`free_agent_min_ratio`（0より大きい）、`acceptance`（`base`、`salary_ratio_weight`、`club_scale_weight`、`opportunity_weight`、`min`、`max`。確率は0〜1）。
+- `contract`: `length_seasons`（1以上）、`default_performance_ratio`（0〜1）。
+
+読込（`TransferRules.from_payload`）で範囲を確かめ、外れた値は `ok: false` と `error` を返します。
+
+### 保存する項目
+
+`CampaignState.transfer_market`（省略可能。空の時は保存に書きません）。中身は `TransferMarketState.to_section` の形です。
+
+- `window_open`、`deadline_week`、`pool_week`、`free_agent_ids`、`visible_player_ids`。
+- `contracts`: 選手ID → `PlayerContract`（`player_id`、`club_id`、`salary`、`start_season`、`end_season`、`status`）。
+- `records`: 選手ID → 選手の記録（能力・伸びしろ・成績・先発の印）。
+- `pending_offers`、`settled_offers`、`contract_settled_season`。
+
+古い保存（キーが無い）はそのまま読めます。版が合わない市場は読み込みを拒否します。保存の前後で内容は同じです（JSONの読込で実数になる数値は値として同じです）。
+
+### 契約した選手の試合への渡し方
+
+`TransferService.build_club_team_choice(state, base_choice)` は、元のチームデータを書き換えずに、契約の一覧から自クラブの選手を並べた `team_choice` を返します。先発・控えの人数とGKの数は、`TeamPayloadDecoder` の検証と同じ決まりで確かめます。
+
+### 契約成立の差し込み口
+
+契約が成立したら必ず `_on_contract_signed(work, player_id)` を呼びます（自由契約の獲得と、既契約の受諾の両方）。今は何もしません。#163 の新加入の登録は、この関数の中から呼びます。
+
+### 試験
+
+`godot/tests/game/test_transfer_market.gd`（`KADOCALCIO_TRANSFER_MARKET_TESTS:`）。`run_transfer_market_checks` から実行します。確かめる内容は、人数（24→25で受諾・25で拒否）、予算不足の拒否、自由契約の経路、1〜3週の返答、期限と取り消し、全経路の後の予約と確定の一致、更改・解除・締め、締めの後の確定と契約の合計の一致、予約から確定への一操作（金額が違う時は何も変えない）、候補と保存（古い保存の読込を含む）、同じ種で同じ結果、試合用のチームの作成です。
+
+### 未解決
+
+- 季を進める処理（#167）はまだ無いため、`close_season_in_campaign` の `expiring_salary` の接続は残ります。季の終わりの契約の処理は関数として作ってあり、1回だけ働きます。
+- 契約成立の差し込み口は空です。#163 の新加入の登録を接続する必要があります。
+- 初期の選手の年俸の合計が、規模3の予算を超える場合があります（`available_budget` が負になる）。その時は新しい契約が拒否されます。係数の見直しが必要です。
+- 保存の中の `club_state` の数値は、JSONの読込で実数になります（#165 の既存の仕様）。
+- ラインナップの画面（#171）は作っていません。
+
 ## 未解決
 
 - 位置取り（`positioning`）は出来事が無いため、候補を作っていません。

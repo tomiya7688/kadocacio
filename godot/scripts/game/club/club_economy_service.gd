@@ -119,6 +119,36 @@ func commit_salary(club: ClubState, amount: int) -> Error:
 
 
 # {
+#   責務: [settle_offer_reserve: 保留の予約を確定の年俸へ一度に移します（予約の金額が一致しない時は何も変えません）]
+#   処理: [1: 予約が有り金額が一致するか確かめる; 2: 予約の項目と合計から外し、確定の年俸へ加える]
+#   引数: [club: 経営の状態（成功時だけ書き換える）; offer_id: 予約のオファーID; amount: 予約した年俸（整数）]
+#   戻り値: [Error: 成功はOK。予約が無いか金額が違う時は ERR_INVALID_PARAMETER]
+#   副作用: [成功した時だけ予約の項目・予約の合計・確定の年俸を変えます（予約の解放と確定の間で失敗の穴が出ません）]
+# }
+func settle_offer_reserve(club: ClubState, offer_id: String, amount: int) -> Error:
+	if amount < 1 or not club.offer_reserves.has(offer_id) or (club.offer_reserves[offer_id] as int) != amount:
+		return ERR_INVALID_PARAMETER
+	club.offer_reserves.erase(offer_id)
+	club.cash_reserved_for_offers -= amount
+	club.committed_salary += amount
+	return OK
+
+
+# {
+#   責務: [release_salary: 契約の年俸の確定を外します（契約の終了・解雇・更改で使う）]
+#   処理: [1: 金額が1以上で確定済みの年俸以下かを確かめる; 2: 確定済みの年俸から差し引く]
+#   引数: [club: 対象のクラブの経営の状態（書き換える）; amount: 外す年俸（整数）]
+#   戻り値: [Error: 成功はOK。金額が不正なら ERR_INVALID_PARAMETER]
+#   副作用: [成功した時だけ club.committed_salary を減らします]
+# }
+func release_salary(club: ClubState, amount: int) -> Error:
+	if amount < 1 or amount > club.committed_salary:
+		return ERR_INVALID_PARAMETER
+	club.committed_salary -= amount
+	return OK
+
+
+# {
 #   責務: [reserve_offer: オファーのために額を確保し、使える予算を減らします]
 #   処理: [1: オファーIDが空でなく額が1以上か調べる; 2: 同じオファーIDの確保が無いか調べる; 3: 使える予算以下か調べる; 4: 確保の辞書と合計へ加える]
 #   引数: [club: 経営の状態（成功時だけ書き換える）; offer_id: オファーのID; amount: 確保する額（整数）]
@@ -199,12 +229,12 @@ func apply_official_result(club: ClubState, fixture: Dictionary, context: Reward
 
 # {
 #   責務: [close_season: 季を締めます（規模と予算の更新、季の収支の締め）。同じ季は一度だけ締められます]
-#   処理: [1: 季が未締めか確かめる; 2: 順位から目標の達成を求める; 3: 支持率と達成で規模を1季に最大1だけ上下させる（範囲内）; 4: 新しい規模と支持率から予算を求める; 5: 年俸の合計を今季の支払いとして数え、収入と合わせて収支を出す; 6: 今季の収入・支出を0に戻し、締めた季と反映済みの試合を記録する]
-#   引数: [club: 経営の状態（成功時だけ書き換える）; summary: {season: 締める季（1以上の整数）, final_rank: 最終順位（1以上の整数）}]
-#   戻り値: [Dictionary: ok・error・season・final_rank・target_finish_rank・target_met・scale_before・scale_after・budget_before・budget_after・supporter_rating・season_income・season_expense・season_balance]
+#   処理: [1: 季が未締めか確かめる; 2: 切れる契約の年俸（expiring_salary）が確定済みの年俸以下か確かめる; 3: 順位から目標の達成を求める; 4: 支持率と達成で規模を1季に最大1だけ上下させる（範囲内）; 5: 新しい規模と支持率から予算を求める; 6: 締める時点の年俸を今季の支払いとして数え、切れる契約の年俸を確定から外す; 7: 収入を0に戻し、今季の支出・締めた季・反映済みの試合を記録する]
+#   引数: [club: 経営の状態（成功時だけ書き換える）; summary: {season: 締める季（1以上の整数）, final_rank: 最終順位（1以上の整数）, expiring_salary: 今季末に切れる契約の年俸の合計（省略時0。確定済みの年俸以下）}]
+#   戻り値: [Dictionary: ok・error・season・final_rank・target_finish_rank・target_met・scale_before・scale_after・budget_before・budget_after・supporter_rating・season_income・season_expense・season_balance・released_salary（外した年俸）・next_committed_salary（次の季の確定済みの年俸）]
 #   副作用: [成功時だけ規模・予算・今季の収入と支出・締めた季・反映済みの試合IDを変えます]
 #   エラー: [季が不正・順位が不正; 同じ季か過去の季の締め（二重の締めの拒否）]
-#   補足: [規模の判定: 支持率が上の境目以上かつ目標達成で+1、下の境目以下かつ未達で-1、それ以外は変えない。支出は契約の合計（年俸）を季の締めに1回だけ数えます]
+#   補足: [規模の判定: 支持率が上の境目以上かつ目標達成で+1、下の境目以下かつ未達で-1、それ以外は変えない。支出は締める時点の確定済みの年俸を季の締めに1回だけ数え、season_expense に保存します（結果と保存値は同じ）。切れる契約の年俸は締めで確定から外し、更改・継続の年俸だけが次の季の確定になります]
 # }
 func close_season(club: ClubState, summary: Dictionary) -> Dictionary:
 	var season: Variant = ClubState._whole(summary.get("season", null))
@@ -213,6 +243,10 @@ func close_season(club: ClubState, summary: Dictionary) -> Dictionary:
 		return _close_error("季と最終順位は1以上の整数で指定します")
 	if (season as int) <= club.last_closed_season:
 		return _close_error(ERROR_SEASON_CLOSED + ": %d" % (season as int))
+	var expiring_value: Variant = ClubState._whole(summary.get("expiring_salary", 0))
+	if expiring_value == null or (expiring_value as int) < 0 or (expiring_value as int) > club.committed_salary:
+		return _close_error("切れる契約の年俸は確定済みの年俸以下の0以上の整数で指定します")
+	var expiring: int = expiring_value as int
 	var met: bool = (final_rank as int) <= club.target_finish_rank
 	var scale_before: int = club.club_scale
 	var scale_after: int = scale_before
@@ -233,11 +267,13 @@ func close_season(club: ClubState, summary: Dictionary) -> Dictionary:
 		"budget_before": budget_before, "budget_after": budget_after,
 		"supporter_rating": club.supporter_rating, "season_income": income,
 		"season_expense": paid, "season_balance": income - paid,
+		"released_salary": expiring, "next_committed_salary": paid - expiring,
 	}
 	club.club_scale = scale_after
 	club.annual_budget = budget_after
+	club.committed_salary = paid - expiring
 	club.season_income = 0
-	club.season_expense = 0
+	club.season_expense = paid
 	club.last_closed_season = season as int
 	club.applied_match_ids = []
 	return result
