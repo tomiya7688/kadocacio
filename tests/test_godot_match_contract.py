@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.core.match_operation import MatchOperation
-from scripts.core.match_protocol import is_json_integer
+from scripts.core.match_protocol import REFERENCE_OPERATION_KINDS, REFERENCE_UNSUPPORTED_KINDS, is_json_integer
 from scripts.core.match_trace_comparison import compare_traces, first_difference, validate_trace
 from scripts.core.settings import FIELD, MATCH_SECONDS
 from scripts.core.simulation_geometry import Vec2
@@ -58,6 +58,16 @@ class GodotMatchContractTests(unittest.TestCase):
     #   引数: []
     #   戻り値: [None: 期待との差はunittest失敗]
     # }
+    def test_contract_operations_split_from_reference_support(self):
+        # 契約の操作のうち、参照実装が対応しない操作（監督の戦術・交代）は分けて書かれ、受け付けると分かる理由で拒否されます。
+        self.assertEqual(REFERENCE_UNSUPPORTED_KINDS, ("TACTICS", "SUBSTITUTE"))
+        self.assertEqual(REFERENCE_OPERATION_KINDS, ("START", "STEP", "SET_SPEED", "PAUSE", "RESUME"))
+        session = self.session()
+        session.apply({"kind": "START"})
+        for kind in REFERENCE_UNSUPPORTED_KINDS:
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "参照実装は未対応"):
+                session.apply({"kind": kind, "request": {}})
+
     def test_operation_and_input_detach_validation_and_whole_json_numbers(self):
         for value, valid in ((0, True), (1.0, True), (1.5, False), (True, False), (None, False), (float("nan"), False), (10**500, False)):
             self.assertEqual(is_json_integer(value), valid)

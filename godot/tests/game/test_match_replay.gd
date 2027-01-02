@@ -86,14 +86,16 @@ func _test_gate_accepts_and_rejects_by_phase() -> void:
 	box[0] = MatchViewPolicy.PRE_MATCH
 	_expect((gate.submit({"kind": "LINEUP", "team": "HOME", "payload": {}})["ok"] as bool), "試合前のメンバーは受け付ける")
 	_expect((gate.submit(tactic)["ok"] as bool), "試合前の戦術は受け付ける")
+	_expect(not (gate.submit(swap)["ok"] as bool) and str(gate.error).contains("メンバーの変更"), "試合前の交代は拒否し、メンバーの変更で選び直すよう理由を返す")
 	box[0] = MatchViewPolicy.STOPPAGE
 	_expect((gate.submit(swap)["ok"] as bool), "中断の交代は受け付ける")
-	_expect(not (gate.submit(tactic)["ok"] as bool), "中断の戦術変更は拒否する")
+	# 中断の戦術は窓の判定を試合核へ任せます（受付口は受け付け、交代の停止の窓が開いた時だけ試合核が受理します）。
+	_expect((gate.submit(tactic)["ok"] as bool), "中断の戦術変更は受付口で受け付け、試合核の窓で判定する")
 	box[0] = MatchViewPolicy.PRE_MATCH
 	_expect(not (gate.submit({"kind": "KICK", "team": "HOME", "payload": {}})["ok"] as bool), "未知の命令は拒否する")
-	_expect(gate.accepted_commands().size() == 6, "受け付けた命令は6件")
+	_expect(gate.accepted_commands().size() == 7, "受け付けた命令は7件")
 	_expect(gate.rejected_count() == 5, "拒否した命令は5件")
-	_expect(gate.take_handover().size() == 6 and gate.take_handover().is_empty(), "予約は一度だけ引き渡される")
+	_expect(gate.take_handover().size() == 7 and gate.take_handover().is_empty(), "予約は一度だけ引き渡される")
 
 
 # {

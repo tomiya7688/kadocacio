@@ -21,7 +21,7 @@ func _run() -> void:
 		print("PACE_FAIL " + run.error)
 		quit(1)
 		return
-	run.set_auto_continue(true)
+	run.set_continue_windows_automatically(true)
 	var start: int = Time.get_ticks_usec()
 	var last: int = start
 	var frames: int = 0

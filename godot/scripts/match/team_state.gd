@@ -34,6 +34,8 @@ var direction: int
 var players: Array[PlayerState] = []
 var bench: Array = []
 var definitions: Array[PlayerDefinition] = []
+# 陣形を変えた後の席ごとの配置は、メタ情報（SEAT_CELLS_KEY）に置きます（状態の比較の対象にしないため、変数は足しません）。
+const SEAT_CELLS_KEY: String = "tactics_seat_cells"
 var score: int = 0
 var shots: int = 0
 var possession: float = 0.0
@@ -54,6 +56,9 @@ var manager_tactic_changes: int = 0
 
 func _init(source: Dictionary, team_side: String, team_direction: int, rng: ObservedMatchRandom) -> void:
 	choice = source.duplicate(true)
+	# 標準の戦術（全部0）の入力は状態に残しません（渡さない試合と同じ状態・同じハッシュになります）。
+	if MatchTacticsTable.is_standard_input(choice):
+		choice.erase(MatchTacticsTable.INPUT_KEY)
 	side = team_side
 	direction = team_direction
 	tactic = choice.get("tactic", "BALANCE") as String
@@ -66,7 +71,11 @@ func _init(source: Dictionary, team_side: String, team_direction: int, rng: Obse
 	var judgement: Dictionary = JudgementMultipliers.read(choice)
 	if (judgement["ok"] as bool) and judgement["table"] != null:
 		set_meta(JudgementTable.META_KEY, judgement["table"])
+	# 監督の陣形は、選手を作る前に先発の配置へ反映します（空なら初めの配置のまま）。
+	_apply_initial_formation()
 	reset_roster(rng)
+	# 監督の戦術の入力も試合の開始時に一度だけ検査し、表と版をメタ情報に付けます（入力が無ければ何も付けません）。
+	_attach_tactics_input()
 
 
 # {
@@ -111,6 +120,166 @@ func reset_roster(rng: ObservedMatchRandom) -> void:
 			JudgementTable.bind_player(player, str(starter_ids[index]))
 		players.append(player)
 	assign_zone_ranks()
+	# 開始時に選手を作り直すため、戦術の係数はここで選手へ付け直します（表が無ければ何もしません）。
+	var tactics: MatchTacticsTable = MatchTacticsTable.of(self)
+	if tactics != null:
+		for player: PlayerState in players:
+			MatchTacticsTable.attach_player(player, tactics)
+		# 外側の守備の押し上げの印は、選手を作った後でなければ付けられません。
+		if tactics.outside_back_count > 0:
+			MatchTacticsTable.mark_outside_backs(self, tactics)
+
+
+# {
+#   責務: [_attach_tactics_input: 入力の戦術（tactics）を検査して、表と版をチームに付けます]
+#   処理: [1: 入力が無い・標準の辞書なら版だけ付ける; 2: 検査に失敗したら何も付けない（呼出し側の検査で拒否済み）; 3: 表を作って付ける]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [チームのメタ情報（表・検査済みの辞書・版）を書き換えます]
+# }
+func _attach_tactics_input() -> void:
+	var read: Dictionary = MatchTacticsTable.read(choice)
+	if not (read["ok"] as bool) or (read["payload"] as Dictionary).is_empty():
+		return
+	var payload: Dictionary = read["payload"] as Dictionary
+	var built: Dictionary = MatchTacticsTable.build(payload, starter_roles())
+	if not (built["ok"] as bool):
+		return
+	MatchTacticsTable.attach(self, built["table"] as MatchTacticsTable, payload, read["revision"] as int)
+
+
+# {
+#   責務: [roster_ids: 先発と控えの選手IDの並びを返します（戦術の名簿の照合に使います）]
+#   処理: [1: 入力の player_ids から先発の並びを読む; 2: 控えの並びを後ろへ足す]
+#   引数: []
+#   戻り値: [Array: 選手IDの文字列の並び]
+# }
+func roster_ids() -> Array:
+	var result: Array = []
+	for value: Variant in _player_id_list("starters"):
+		result.append(str(value))
+	for value: Variant in _player_id_list("bench"):
+		result.append(str(value))
+	return result
+
+
+# {
+#   責務: [starter_roles: 先発の選手IDから、元の守備位置（FW・MF・DF・GK）を返します]
+#   処理: [1: 先発の選手IDと定義を先頭から組にする; 2: 定義の陣形の役割（slotの先頭）を入れる]
+#   引数: []
+#   戻り値: [Dictionary: 選手ID → 元の役割]
+# }
+func starter_roles() -> Dictionary:
+	var roles: Dictionary = {}
+	var starter_ids: Array = _player_id_list("starters")
+	for index: int in mini(starter_ids.size(), definitions.size()):
+		roles[str(starter_ids[index])] = definitions[index].slot[0] as String
+	return roles
+
+
+# {
+#   責務: [seat_roles_for_cells: 今ピッチにいる選手（席の順）と、指定の席の配置から、役割の辞書を作ります]
+#   処理: [1: 席の順に選手の判断IDと配置を組にする; 2: 配置のYから役割（TeamPayloadDecoder.role）を入れる]
+#   引数: [cells: 席の順の配置（Vector2i）の並び]
+#   戻り値: [Dictionary: 選手ID → 配置後の役割]
+#   補足: [陣形を変える前に役割を確かめるため、定義を書き換えずに使います。交代で入った選手も、その席の役割になります]
+# }
+func seat_roles_for_cells(cells: Array) -> Dictionary:
+	var roles: Dictionary = {}
+	for index: int in mini(players.size(), cells.size()):
+		var player_id: String = players[index].get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+		if not player_id.is_empty():
+			roles[player_id] = TeamPayloadDecoder.role((cells[index] as Vector2i).y)
+	return roles
+
+
+# {
+#   責務: [live_roster_ids: 今の試合で使える選手ID（ピッチの選手と、まだ控えにいる選手）を返します]
+#   処理: [1: 席の順にピッチの選手の判断IDを集める; 2: 控えの記録に残っているIDを足す（退いた選手は含まない）]
+#   引数: []
+#   戻り値: [Array: 選手IDの文字列の並び]
+#   補足: [交代で退いた選手は、役割の指定や重点の相手として選べません]
+# }
+func live_roster_ids() -> Array:
+	var result: Array = on_pitch_ids()
+	for record: Variant in bench:
+		var bench_id: String = str((record as Dictionary).get(BENCH_ID_KEY, ""))
+		if not bench_id.is_empty():
+			result.append(bench_id)
+	return result
+
+
+# {
+#   責務: [on_pitch_ids: 今ピッチにいる選手（席の順）の判断IDを返します]
+#   処理: [1: 席の順に選手のメタ情報の判断IDを集める; 2: 無い選手は飛ばす]
+#   引数: []
+#   戻り値: [Array: 選手IDの文字列の並び（退場者も席に残るので、席の数と一致します）]
+# }
+func on_pitch_ids() -> Array:
+	var result: Array = []
+	for player: PlayerState in players:
+		var player_id: String = player.get_meta(JudgementTable.PLAYER_META_KEY, "") as String
+		if not player_id.is_empty():
+			result.append(player_id)
+	return result
+
+
+# {
+#   責務: [formation_cells: 陣形の変更の計画に使う、席の順の配置を返します]
+#   処理: [1: 陣形を変えた後の席の配置があればそれを返す; 2: 無ければ定義の配置（席の順）を返す]
+#   引数: []
+#   戻り値: [Array: 席の順の配置（Vector2i）の並び]
+# }
+func formation_cells() -> Array:
+	var seat_cells: Array = seat_cell_list()
+	if not seat_cells.is_empty():
+		return seat_cells.duplicate()
+	return TacticsFormation.cells_of(definitions)
+
+
+# {
+#   責務: [seat_cell_list: 陣形を変えた後の席ごとの配置を返します（交代で入る選手が受け継ぐ配置）]
+#   処理: [1: メタ情報の配置を複製して返す; 2: 無ければ空の配列]
+#   引数: []
+#   戻り値: [Array: 席の順の配置（Vector2i）の並び。陣形を変えていない時は空]
+# }
+func seat_cell_list() -> Array:
+	return (get_meta(SEAT_CELLS_KEY, []) as Array).duplicate()
+
+
+# {
+#   責務: [apply_formation_cells: 計画した席の配置を、今の選手と定義へ書き込み、ゾーンの順番を作り直します]
+#   処理: [1: 席の配置を保持する; 2: 定義と今の選手の定義へ配置・役割を書く; 3: ゾーンの順番を作り直す]
+#   引数: [cells: 席の順の配置（Vector2i）の並び]
+#   戻り値: [void]
+#   副作用: [席の配置（メタ情報）・定義・選手の定義・選手のzone_rankを書き換えます]
+# }
+func apply_formation_cells(cells: Array) -> void:
+	set_meta(SEAT_CELLS_KEY, cells.duplicate())
+	TacticsFormation.apply_plan(definitions, cells)
+	var seat_definitions: Array = []
+	for player: PlayerState in players:
+		seat_definitions.append(player.definition)
+	TacticsFormation.apply_plan(seat_definitions, cells)
+	assign_zone_ranks()
+
+
+# {
+#   責務: [_apply_initial_formation: 入力の陣形（formation_id）があれば、試合の初めの先発の配置へ反映します]
+#   処理: [1: 入力の戦術から陣形名を読む; 2: 空なら何もしない; 3: 計画を作り、成功した時だけ定義へ書き込む]
+#   引数: []
+#   戻り値: [void]
+#   副作用: [定義の配置・先発の配置を書き換えます（入力の検査は呼出し側で済んでいる前提です）]
+# }
+func _apply_initial_formation() -> void:
+	var formation_id: String = str((MatchTacticsTable.read(choice)["payload"] as Dictionary).get("formation_id", ""))
+	if formation_id.is_empty():
+		return
+	var planned: Dictionary = TacticsFormation.plan(TacticsFormation.cells_of(definitions), formation_id)
+	if not (planned["ok"] as bool):
+		return
+	TacticsFormation.apply_plan(definitions, planned["cells"] as Array)
+	set_meta(SEAT_CELLS_KEY, (planned["cells"] as Array).duplicate())
 
 
 # {

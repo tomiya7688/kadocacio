@@ -26,7 +26,7 @@ class MatchOperation:
         if not isinstance(payload, dict) or payload.get("kind") not in OPERATION_KINDS:
             raise ValueError("unknown match operation")
         kind = payload["kind"]
-        field = "dt" if kind == "STEP" else "value" if kind == "SET_SPEED" else None
+        field = "dt" if kind == "STEP" else "value" if kind == "SET_SPEED" else "request" if kind in ("TACTICS", "SUBSTITUTE") else None
         if set(payload) != ({"kind", field} if field else {"kind"}):
             raise ValueError("unexpected/missing operation fields")
         value = payload.get(field)
@@ -34,6 +34,8 @@ class MatchOperation:
             raise ValueError("STEP dt must be finite and in (0, 0.05]")
         if kind == "SET_SPEED" and (not is_json_integer(value) or value not in SPEED_OPTIONS):
             raise ValueError("unsupported speed")
+        if kind in ("TACTICS", "SUBSTITUTE") and not isinstance(value, dict):
+            raise ValueError(kind + " request must be a dictionary")
         if kind == "SET_SPEED":
             value = int(value)
         return cls(kind, value)
@@ -45,4 +47,4 @@ class MatchOperation:
     #   戻り値: [dict: 元の不変値を参照しない操作辞書]
     # }
     def to_payload(self) -> dict:
-        return {"kind": self.kind, **({"dt": self.value} if self.kind == "STEP" else {"value": self.value} if self.kind == "SET_SPEED" else {})}
+        return {"kind": self.kind, **({"dt": self.value} if self.kind == "STEP" else {"value": self.value} if self.kind == "SET_SPEED" else {"request": self.value} if self.kind in ("TACTICS", "SUBSTITUTE") else {})}

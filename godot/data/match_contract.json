@@ -8,7 +8,9 @@
     "STEP",
     "SET_SPEED",
     "PAUSE",
-    "RESUME"
+    "RESUME",
+    "TACTICS",
+    "SUBSTITUTE"
   ],
   "max_dt": 0.05,
   "speeds": [

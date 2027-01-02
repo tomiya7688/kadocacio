@@ -186,6 +186,9 @@ static func update_stamina(player: PlayerState, dt: float) -> void:
 	var drain: float = StaminaRules.command_drain(body.action_command, body.movement_command)
 	if body.toughness_dynamo_timer > 0.0 and body.action_command in DYNAMO_ACTIONS:
 		drain = maxf(0.0, drain - 0.32)
+	# 監督のプレスの係数は、プレスの行動の疲労へ掛けます（係数が無い選手は1.0で変わりません）。
+	if body.action_command == "PRESS" or body.action_command == "SKILL_RELENTLESS_PRESS":
+		drain *= player.get_meta(MatchTacticsTable.PLAYER_DRAIN_KEY, 1.0) as float
 	var recovery: float = 0.0
 	if (body.movement_command == "IDLE" or body.movement_command == "WALK") and body.action_command in StaminaRules.RECOVERY_ACTIONS:
 		recovery = (0.06 + clampf(float((player.definition.normalized_stats["StaminaRecovery"] as float)), 0.0, 1.0) * 0.18) * (1.0 if body.movement_command == "IDLE" else 0.45)  # 展開: recovery_rate
