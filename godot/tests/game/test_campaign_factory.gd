@@ -53,10 +53,12 @@ func _run() -> void:
 	_check_full_width_names()
 	_check_listing_and_temp()
 	_check_stale_cleanup()
+	_check_stale_links_and_marker()
 	_check_cli()
 	_check_tier_and_bundled()
 	_check_renewal_three_seasons()
 	_check_budget_zero_blocks_raises()
+	_check_keeper_swap_on_bench()
 	for line: String in _measure_lines:
 		print(line)
 	print(MARKER + " assertions=%d failures=%d" % [_assertions, _failures])
@@ -641,6 +643,43 @@ func _check_stale_cleanup() -> void:
 
 
 # {
+#   責務: [_check_stale_links_and_marker: 残骸の掃除が、リンクの先のフォルダを消さず、作成時刻の無い目印の残骸を残すことを確かめます]
+#   処理: [1: 外のフォルダに残すファイルを置く; 2: 古い残骸の中に外のフォルダへのリンクを作る（ln -s。作れなければ失敗）; 3: 作成時刻の無い目印の残骸を作る; 4: 掃除を行い、外のファイルは残り、リンクは外れ、目印の残骸は残ることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査結果を記録します]
+#   副作用: [保存先に試験用のフォルダとリンクを作ります]
+# }
+func _check_stale_links_and_marker() -> void:
+	var now: int = 2000000000
+	var base: String = _root.path_join("links")
+	var outside: String = base.path_join("outside")
+	var staging: String = base.path_join("stage").path_join(CampaignPackageWriter.STAGING_DIR_NAME)
+	DirAccess.make_dir_recursive_absolute(outside.path_join("inner"))
+	var keep_file: String = outside.path_join("inner").path_join("keep.txt")
+	var keep: FileAccess = FileAccess.open(keep_file, FileAccess.WRITE)
+	keep.store_string("keep")
+	keep.close()
+	var old_dir: String = staging.path_join(CampaignPackageWriter.STAGING_PREFIX + "linked")
+	DirAccess.make_dir_recursive_absolute(old_dir)
+	var link_path: String = old_dir.path_join("link_out")
+	var linked: int = OS.execute("ln", ["-s", ProjectSettings.globalize_path(outside), ProjectSettings.globalize_path(link_path)])
+	_expect(linked == 0, "リンクを作れる（ln -s が成功する）: 終了コード %d" % linked)
+	var old_marker: FileAccess = FileAccess.open(old_dir.path_join(CampaignPackageWriter.MARKER_NAME), FileAccess.WRITE)
+	old_marker.store_string(JSON.stringify({"created_unix": now - 90000}))
+	old_marker.close()
+	var no_time_dir: String = staging.path_join(CampaignPackageWriter.STAGING_PREFIX + "notime")
+	DirAccess.make_dir_recursive_absolute(no_time_dir)
+	var no_time_marker: FileAccess = FileAccess.open(no_time_dir.path_join(CampaignPackageWriter.MARKER_NAME), FileAccess.WRITE)
+	no_time_marker.store_string(JSON.stringify({"note": "作成時刻なし"}))
+	no_time_marker.close()
+	var removed: int = CampaignPackageWriter.remove_stale(staging, now)
+	_expect(removed == 1, "古い残骸（リンクを含む）だけを1つ消す: " + str(removed))
+	_expect(FileAccess.file_exists(keep_file), "リンクの先の外のファイルは消えない")
+	_expect(not DirAccess.dir_exists_absolute(link_path), "リンクだけが外れる")
+	_expect(DirAccess.dir_exists_absolute(no_time_dir), "作成時刻の無い目印の残骸は消さずに残す")
+
+
+# {
 #   責務: [_check_cli: 画面なしの入口が作成し、引数の誤りを終了コード2で返すことを確かめます]
 #   処理: [1: 正しい引数で実行し終了コード0とJSONのIDを確かめる; 2: 引数が足りない時に2を返すことを確かめる; 3: 色の形が違う時に2を返すことを確かめる]
 #   引数: []
@@ -660,6 +699,15 @@ func _check_cli() -> void:
 	args[args.find("#1F4E96")] = "red"
 	var bad_color: Dictionary = cli.call("run", args) as Dictionary
 	_expect(JsonValue.integer(bad_color["exit"]) == 2, "色の形が違う時は終了コード2")
+	args[args.find("red")] = "#1F4E96"
+	var unknown_args: PackedStringArray = args.duplicate()
+	unknown_args.append_array(PackedStringArray(["--template", "存在しない雛形"]))
+	var unknown: Dictionary = cli.call("run", unknown_args) as Dictionary
+	_expect(JsonValue.integer(unknown["exit"]) == 2, "知らない雛形は引数の誤りとして終了コード2: " + str(unknown["text"]))
+	var blank_args: PackedStringArray = args.duplicate()
+	blank_args[blank_args.find("--saves-dir") + 1] = " "
+	var blank: Dictionary = cli.call("run", blank_args) as Dictionary
+	_expect(JsonValue.integer(blank["exit"]) == 2, "空の --saves-dir は終了コード2: " + str(blank["text"]))
 
 
 # {
@@ -780,6 +828,86 @@ func _check_renewal_three_seasons() -> void:
 			exploit_bad += 1
 	_expect(exploit_bad == 0, "休む（更改しない）方が、総合力の平均で優先の更改より得にならない（得になる季 %d）" % exploit_bad)
 	_expect(rules.min_starters >= 1, "先発の最小人数の設定が読める")
+
+
+# {
+#   責務: [_squad_problem_of: 締めの後の自クラブの選手が、25人枠・先発・GKの条件を満たすかを返します（試験の確認用）]
+#   処理: [1: 市場を読む（失敗なら理由を返す）; 2: 補う選手を無しにして _check_roster_shape で判定する]
+#   引数: [transfer: 移籍の業務; state: キャンペーンの状態（読むだけ）]
+#   戻り値: [String: 空なら条件を満たす。違えば理由]
+# }
+func _squad_problem_of(transfer: TransferService, state: CampaignState) -> String:
+	var loaded: Dictionary = transfer.read_market(state)
+	if not (loaded["ok"] as bool):
+		return str(loaded["error"])
+	var none: Array[String] = []
+	return transfer._check_roster_shape(loaded["market"] as TransferMarketState, state.club_id, none)
+
+
+# {
+#   責務: [_check_keeper_swap_on_bench: 先発が11人のフィールド選手で埋まり、GKが控えだけの時も締めが失敗せず、GKを先発に入れて総合力の低いフィールド選手1人を控えへ回すことを確かめます]
+#   処理: [1: 12種で作成し、全員を来季まで切れない契約にして、先発の印を11人のフィールド選手だけに付ける; 2: 季の終わりの処理と締めを行う; 3: 締めが成功し、先発が11人でGKを1人以上含み、緊急更改の不足が0であることを確かめる]
+#   引数: []
+#   戻り値: [void: 検査の結果を記録します]
+#   副作用: [保存先に試験用のクラブを作ります]
+# }
+func _check_keeper_swap_on_bench() -> void:
+	var env: Dictionary = CampaignFactory.load_env()
+	var transfer: TransferService = CampaignFactory.services_for(env)["transfer"] as TransferService
+	var rules: TransferRules = env["transfer"] as TransferRules
+	var bad_close: int = 0
+	var bad_lineup: int = 0
+	for index: int in RENEWAL_SEEDS:
+		var folder: String = _root.path_join("keeper_swap")
+		var created: CampaignCreateResult = CampaignFactory.new(folder).create(_request(TEST_SEED + 4000 + index * 104729))
+		var loaded: Dictionary = CampaignSaveStore.new(folder).load(created.campaign_id) if created.ok else {"ok": false}
+		if not (loaded["ok"] as bool):
+			bad_close += 1
+			continue
+		var state: CampaignState = loaded["state"] as CampaignState
+		var market: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+		var field_ids: Array[String] = []
+		var keeper_count: int = 0
+		for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+			var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+			if contract.club_id != state.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT:
+				continue
+			contract.status = PlayerContract.STATUS_ACTIVE
+			contract.start_season = state.season
+			contract.end_season = state.season + 1
+			(market.records[player_id] as Dictionary)["starter"] = false
+			if transfer._is_keeper_id(market, player_id):
+				keeper_count += 1
+			else:
+				field_ids.append(player_id)
+		if field_ids.size() < rules.max_starters or keeper_count == 0:
+			bad_lineup += 1
+			continue
+		for starter_index: int in rules.max_starters:
+			(market.records[field_ids[starter_index]] as Dictionary)["starter"] = true
+		transfer._write_market(state, market)
+		if not (transfer.begin_season_end(state)["ok"] as bool):
+			bad_close += 1
+			continue
+		var closed: Dictionary = transfer.close_season(state, {"season": state.season, "final_rank": 9})
+		if not (closed["ok"] as bool):
+			bad_close += 1
+			continue
+		var after: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+		var starters: int = 0
+		var keeper_starters: int = 0
+		for player_id: String in TransferMarketState._sorted_keys(after.contracts):
+			var contract: PlayerContract = after.contracts[player_id] as PlayerContract
+			if contract.club_id != state.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT:
+				continue
+			if (after.records[player_id] as Dictionary)["starter"] == true:
+				starters += 1
+				if transfer._is_keeper_id(after, player_id):
+					keeper_starters += 1
+		if starters != rules.max_starters or keeper_starters < rules.min_goalkeepers or JsonValue.integer(closed["emergency_shortfall"]) != 0:
+			bad_lineup += 1
+	_expect(bad_close == 0, "GKが控えだけで先発11人が埋まる時も締めが失敗しない（失敗 %d）" % bad_close)
+	_expect(bad_lineup == 0, "GKを先発に入れ、フィールド選手1人を控えへ回して先発11人・GK1人以上になる（不一致 %d）" % bad_lineup)
 
 
 # {
@@ -1079,7 +1207,7 @@ func _season_row(transfer: TransferService, state: CampaignState, season: int, a
 			emergency += 1
 	var club: ClubState = transfer._economy.read_club(state)["club"] as ClubState
 	var budget: int = club.annual_budget
-	return {"season": season, "asked": asked, "ok": ok_count, "reasons": reasons, "headcount": headcount, "emergency": emergency, "bill": bill, "budget": budget, "ratio": bill / maxf(float(budget), 1.0), "min_salary": min_salary, "squad": transfer.squad_problem(state)}
+	return {"season": season, "asked": asked, "ok": ok_count, "reasons": reasons, "headcount": headcount, "emergency": emergency, "bill": bill, "budget": budget, "ratio": bill / maxf(float(budget), 1.0), "min_salary": min_salary, "squad": _squad_problem_of(transfer, state)}
 
 
 # {

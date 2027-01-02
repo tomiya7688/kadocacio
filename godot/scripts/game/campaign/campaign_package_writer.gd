@@ -65,10 +65,14 @@ static func remove_stale(staging_root: String, now_unix: int) -> int:
 	for child: String in directory.get_directories():
 		if not child.begins_with(STAGING_PREFIX):
 			continue
-		var marker: Dictionary = _read_marker(staging_root.path_join(child))
-		if marker.is_empty():
+		# リンクは中へ入らず、目印も読まない（リンクの先は他人のフォルダかもしれないため）。
+		if directory.is_link(child):
 			continue
-		var created: int = int(JsonValue.number(marker.get("created_unix", 0), 0.0))
+		var marker: Dictionary = _read_marker(staging_root.path_join(child))
+		# 作成時刻が無い目印は古さを判定できないため、消さずに残します。
+		if marker.is_empty() or not marker.has("created_unix"):
+			continue
+		var created: int = int(JsonValue.number(marker["created_unix"], 0.0))
 		if now_unix - created >= STALE_SECONDS:
 			_remove_tree(staging_root.path_join(child))
 			removed += 1
@@ -156,10 +160,34 @@ static func _remove_tree(path: String) -> void:
 	# 名前が「.」で始まる隠しフォルダ（一時フォルダの置き場）も消すため、隠しの項目も含めます。
 	directory.include_hidden = true
 	for child: String in directory.get_directories():
-		_remove_tree(path.path_join(child))
+		var child_path: String = path.path_join(child)
+		# リンクは中へ入らず、リンクだけを外します（向き先の中身は消しません）。
+		if directory.is_link(child):
+			_unlink(child_path)
+		else:
+			_remove_tree(child_path)
 	for file_name: String in directory.get_files():
-		DirAccess.remove_absolute(path.path_join(file_name))
+		var file_path: String = path.path_join(file_name)
+		if directory.is_link(file_name):
+			_unlink(file_path)
+		else:
+			DirAccess.remove_absolute(file_path)
 	DirAccess.remove_absolute(path)
+
+
+# {
+#   責務: [_unlink: シンボリックリンクだけを外します（向き先のフォルダや中身は消しません）]
+#   処理: [1: Godot の削除を試す（リンクを消す）; 2: 失敗し、Linux か macOS ならunlinkで外す（引数を分けて渡し、シェルは使わない）]
+#   引数: [path: 外すリンクの絶対パス]
+#   戻り値: [void: 外せたものだけ外します]
+#   副作用: [リンクを一つ削除します（向き先は変えません）]
+#   補足: [向き先のフォルダを再帰的に消さないため、中へ入る削除は使いません]
+# }
+static func _unlink(path: String) -> void:
+	if DirAccess.remove_absolute(path) == OK:
+		return
+	if OS.get_name() == "Linux" or OS.get_name() == "macOS":
+		OS.execute("unlink", [path])
 
 
 # {

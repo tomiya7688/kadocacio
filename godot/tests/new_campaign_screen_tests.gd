@@ -55,6 +55,7 @@ func _run() -> void:
 	view.get_viewport().push_input(_key_event(KEY_ESCAPE))
 	await process_frame
 	_expect(back_requested[0], "入力の段階でEscを押すと戻る要求が出る")
+	_check_preview_failure(view)
 	print(MARKER + " assertions=%d failures=%d" % [_assertions, _failures])
 	CampaignPackageWriter._remove_tree(_root)
 	quit(0 if _failures == 0 else 1)
@@ -139,6 +140,21 @@ func _check_reroll(view: NewCampaignView) -> void:
 	view._on_reroll_pressed()
 	_expect(view.session.seed_value != before, "作り直しで種が変わる")
 	_expect(view.confirm_column.visible and view.create_button.visible, "作り直しの後も確認の段階のまま")
+
+
+# {
+#   責務: [_check_preview_failure: 作り直しで選手が作れなかった時に、確認済みの印を外して作成ボタンを出さず、入力の段階へ戻ることを確かめます]
+#   処理: [1: 確認の段階の状態から、選手が作れなかった結果を渡す; 2: 確認済みの印が偽、作成ボタンが隠れ、入力の段階になり、理由が出ていることを検査する]
+#   引数: [view: 画面]
+#   戻り値: [void: 検査結果を記録します]
+# }
+func _check_preview_failure(view: NewCampaignView) -> void:
+	view.session.confirmed = true
+	view._on_preview_failed({"ok": false, "error": "試験の失敗", "problems": []})
+	_expect(not view.session.confirmed, "作り直しに失敗したら確認済みの印を偽にする")
+	_expect(not view.create_button.visible, "作り直しに失敗したら作成ボタンを出さない")
+	_expect(view.input_column.visible and not view.confirm_column.visible, "作り直しに失敗したら入力の段階へ戻る")
+	_expect(view.message_label.text.find("試験の失敗") >= 0, "作り直しの失敗の理由を画面に出す")
 
 
 # {

@@ -434,10 +434,23 @@ func _on_reroll_pressed() -> void:
 	session.reroll()
 	var preview: Dictionary = session.preview()
 	if not (preview["ok"] as bool):
-		message_label.text = _reason_text(str(preview["error"]), preview.get("problems", []) as Array)
+		_on_preview_failed(preview)
 		return
 	_fill_confirm(preview)
 	message_label.text = "選手を作り直しました"
+
+
+# {
+#   責務: [_on_preview_failed: 作り直しなどで選手が作れなかった時に、確認の段階を終えて入力の段階へ戻します（作成ボタンは出しません）]
+#   処理: [1: 確認済みの印を偽にする（作成できない状態にする）; 2: 入力の段階を表示し、作成ボタンを隠す; 3: 理由を日本語で出す]
+#   引数: [preview: 選手を作れなかった結果（ok・error・problems を含む）]
+#   戻り値: [void: 表示を更新します]
+#   副作用: [session.confirmed を偽にします]
+# }
+func _on_preview_failed(preview: Dictionary) -> void:
+	session.confirmed = false
+	_show_stage(false)
+	message_label.text = _reason_text(str(preview.get("error", "")), preview.get("problems", []) as Array)
 
 
 # {
