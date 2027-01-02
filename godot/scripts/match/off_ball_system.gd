@@ -484,6 +484,20 @@ static func _quality(player: PlayerState, behavior_name: String, specialist_key:
 
 
 # {
+#   責務: [_posture_dx: 攻撃の姿勢によるずれを、世界のx方向の距離に直します（保持中のずれで、攻撃の向きに掛けます）]
+#   処理: [1: チームの表が無ければ0を返す; 2: 選手の保持中のずれ（進行度）を求める; 3: 攻撃の向きと横幅を掛けて距離にする]
+#   引数: [team: 選手のチーム; player: 選手]
+#   戻り値: [float: x方向の距離（標準の戦術では0）]
+# }
+static func _posture_dx(team: TeamState, player: PlayerState) -> float:
+	var tactics: MatchTacticsTable = MatchTacticsTable.of(team)
+	if tactics == null:
+		return 0.0
+	var f: Array = field()
+	return float(team.direction) * tactics.posture_shift(player, true) * ((f[2] as float) - (f[0] as float))
+
+
+# {
 #   責務: [choose_attacking_run: 味方が保持している時の、ボールを持たない選手の動き（行動・目標・移動）を選びます]
 #   処理: [1: 進行度・ゴールの切迫度・温存・サポート順位と混雑・停滞を求め、サポートと三角形の候補位置と限界効用を作る; 2: 背後の狩人（FW・MFで進行度0.54以上）を試し、成功なら最寄りの相手の背後へダッシュ; 3: オーバーロードを検討できれば空いた場所の数的優位を数え、1以上なら試して成功なら歩いて向かう; 4: 7つの行動の質と効用を作り、役割・限界効用・重複の再配分・切迫度・ボールとの横ずれ・温存で調整して選ぶ; 5: 行動ごとの目標を作り、質が低いほど徘徊を足して幅と間隔を調整; 6: 激しい行動はダッシュできればDASH、他はWALK]
 #   引数: [state: 試合状態; player: 選手; shape: 陣形の基準位置[x,y]; owner: 保持者; rng: 試合専用乱数]
@@ -511,6 +525,10 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 	var support_target: Array = [owner.position.x + -player.direction * support_radius, owner.position.y + side * (54 + mini(3, support_rank) * 18)]
 	var triangle_radius: float = 82.0 if support_rank <= 1 else 116.0 + mini(4, support_rank) * 10
 	var triangle_target: Array = [owner.position.x + -player.direction * triangle_radius, owner.position.y + side * (96 + mini(3, support_rank) * 16)]
+	# 攻撃の姿勢のずれ（保持中の中盤・前線、押し上げの外側の守備）は、ボール保持者を基準にしたサポートと三角の目標へ足します。陣形の基準位置を使わないこれらの動きで、ずれを消さないためです（表が無い時は0）。
+	var posture_dx: float = _posture_dx(team, player)
+	support_target[0] = (support_target[0] as float) + posture_dx
+	triangle_target[0] = (triangle_target[0] as float) + posture_dx
 	var location_values: Array = support_location_pair(state, player, owner, support_target, triangle_target)
 	var support_value: Array = location_values[0] as Array
 	var triangle_value: Array = location_values[1] as Array
@@ -603,7 +621,7 @@ static func choose_attacking_run(state: MatchState, player: PlayerState, shape: 
 		var overlap_x: float = maxf(shape[0] as float, owner.position.x + 88.0) if player.direction == 1 else minf(shape[0] as float, owner.position.x - 88.0)
 		target = [overlap_x, shape[1] as float]
 	elif chosen == "DIAGONAL_RUN":
-		target = [player.position.x + player.direction * 112, player.position.y + side * -104.0]
+		target = [player.position.x + player.direction * 112 + posture_dx, player.position.y + side * -104.0]
 	elif chosen == "RUN_INTO_SPACE":
 		target = OpenSpaceSearch.find(state, player, shape, 112.0, rng)
 	else:

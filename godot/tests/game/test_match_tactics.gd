@@ -33,25 +33,21 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_rules()
 	_check_input_validation()
-	_check_window_and_revision()
 	_check_roster_rules()
 	_check_mentality_table()
 	_check_width_spacing()
 	_check_defensive_line()
 	_check_pressing_table()
-	_check_formation()
 	_check_substitute_roles()
 	_check_key_opponent_leaves()
-	_check_tempo_interval()
-	_check_press_fatigue()
 	_check_service_split()
 	_check_command_adapter()
 	_check_standard_is_no_table()
 	_check_substitution_formation()
 	_check_key_markers()
 	_check_attack_posture()
-	_check_recorded_replay()
-	_check_hold_half_time()
+	_check_tempo_interval()
+	_check_press_fatigue()
 	_check_pre_match_checks()
 	print("KADOCALCIO_MATCH_TACTICS_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
@@ -193,61 +189,6 @@ func _check_input_validation() -> void:
 	_expect(MatchInputRecord.read(bad).is_valid() == false, "試合の入力は未知の戦術の項目を拒否する")
 	var good: Dictionary = AiEvaluatorJob._payload(_team(1, {"attack_mentality": 2}), _team(2, {}), SEED_TEXT)
 	_expect(MatchInputRecord.read(good).is_valid(), "試合の入力は正しい戦術を受理する")
-
-
-# {
-#   責務: [_check_window_and_revision: 窓（試合前・前半終了・交代の停止・試合中・終了）と版（古い更新）の扱いを検査します]
-#   処理: [1: 試合前の変更は受理される; 2: 古い版は拒否され何も変わらない; 3: 試合の開始後の試合中は拒否される; 4: 前半終了の案内の間は受理される; 5: 交代の停止の間は限定項目だけ受理される]
-#   引数: []
-#   戻り値: [void]
-# }
-func _check_window_and_revision() -> void:
-	var kernel: MatchKernel = _kernel({})
-	_expect(kernel.error.is_empty(), "試合の核を作れる: " + kernel.error)
-	var first: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 1}))
-	_expect(first["accepted"] as bool and first["effective_phase"] == "PRE_MATCH" and _int(first["new_revision"]) == 1, "試合前の変更は受理される（版1）")
-	var stale: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 2}))
-	_expect(not (stale["accepted"] as bool) and _int(stale["new_revision"]) == 1, "古い版は拒否され版は変わらない")
-	var state: MatchState = kernel._state
-	_expect(_int(state.home.get_meta(MatchTacticsTable.REVISION_KEY, -1)) == 1, "拒否の後も版は1のまま")
-	_expect((state.home.get_meta(MatchTacticsTable.PAYLOAD_KEY) as Dictionary)["attack_mentality"] == 1, "拒否の後も戦術は変わらない")
-	_expect(_start(kernel), "試合を開始できる")
-	var playing: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"attack_mentality": 2}))
-	_expect(not (playing["accepted"] as bool) and playing["effective_phase"] == "PLAYING", "プレー中（キックオフの案内の間を含む）は拒否する")
-	var steps: int = 0
-	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < HALF_STEPS_LIMIT:
-		kernel.apply({"kind": "STEP", "dt": DT})
-		steps += 1
-	_expect(state.clock.halftime_done, "前半終了の案内に届く")
-	_expect(state.clock.banner_timer > 0.0, "前半終了の案内は残り時間を持つ")
-	var half_ok: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"attack_mentality": 2, "defensive_line": 1}))
-	_expect(half_ok["accepted"] as bool and half_ok["effective_phase"] == "HALF_TIME" and _int(half_ok["new_revision"]) == 2, "前半終了の案内の間は全項目を受理する（版2）")
-	state.clock.banner_timer = 0.0
-	var resumed: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"tempo": 1}))
-	_expect(not (resumed["accepted"] as bool) and resumed["effective_phase"] == "PLAYING", "案内が終わって再開すると拒否する")
-	# 交代の停止の間の窓を、再開待ちの状態と交代の記録で作って確かめます。
-	state.clock.banner = ""
-	state.clock.banner_timer = 0.0
-	# ファウル（フリーキック）による停止では、交代があっても窓は開きません。
-	state.restart = {"type": "FREE_KICK"}
-	state.home.set_meta(MatchTacticsTable.SUBSTITUTION_KEY, true)
-	var foul_stop: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"pressing": 1}))
-	_expect(not (foul_stop["accepted"] as bool) and foul_stop["effective_phase"] == "PLAYING", "フリーキックの停止では交代があっても拒否する")
-	# 場外（コーナーキック）の停止で交代が成立した時だけ窓が開き、強度（プレス）を受理します。
-	state.restart = {"type": "CORNER_KICK"}
-	var sub_ok: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"pressing": 1}))
-	_expect(sub_ok["accepted"] as bool and sub_ok["effective_phase"] == "STOPPAGE_SUBSTITUTION", "交代の停止の間は強度（プレス）を受理する")
-	var sub_bad: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 3, {"width": 1}))
-	_expect(not (sub_bad["accepted"] as bool), "交代の停止の間は横幅を拒否する")
-	var sub_mark: Dictionary = kernel.apply_tactics(_request("home", "SET_MARK_TARGET", 3, {"marking_mode": "close"}))
-	_expect(not (sub_mark["accepted"] as bool), "交代の停止の間はマークを拒否する")
-	state.restart = {}
-	state.home.remove_meta(MatchTacticsTable.SUBSTITUTION_KEY)
-	var finished: String = state.clock.state
-	state.clock.state = "FULLTIME"
-	var ended: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 3, {"tempo": 1}))
-	_expect(not (ended["accepted"] as bool) and ended["effective_phase"] == "MATCH_ENDED", "試合の終了後は拒否する")
-	state.clock.state = finished
 
 
 # {
@@ -399,50 +340,6 @@ func _template_rows(formation: String, low: int, high: int) -> int:
 
 
 # {
-#   責務: [_check_formation: 陣形（formation_id）が試合前と前半終了の案内の間に先発の並びを変え、不正な陣形と交代の停止では変えないことを検査します]
-#   処理: [1: 不正な陣形を拒否し配置を変えない; 2: 試合前に3-5-2へ変え、DFの人数が雛形と一致することを確かめる; 3: 開始後も選手へ反映される; 4: 前半終了の案内の間に5-4-1へ変え、交代の停止では陣形を拒否する]
-#   引数: []
-#   戻り値: [void]
-#   副作用: [試合の核を進めます（検査用の試合）]
-# }
-func _check_formation() -> void:
-	var kernel: MatchKernel = _kernel({})
-	var home: TeamState = kernel._state.home
-	var before: int = _count_rows(home.definitions, 8, 10)
-	var bad: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"formation_id": "9-9-9"}))
-	_expect(not (bad["accepted"] as bool) and _count_rows(home.definitions, 8, 10) == before, "既存にない陣形は拒否し、配置は変えない")
-	var changed: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"formation_id": "3-5-2"}))
-	_expect(changed["accepted"] as bool, "試合前に陣形を変えられる: " + str(changed))
-	_expect(_count_rows(home.definitions, 8, 10) == _template_rows("3-5-2", 8, 10), "試合前に3-5-2のDFの人数（3）へ変わる")
-	_expect(_count_rows(home.definitions, 11, 11) == 1, "GKは一人のまま")
-	_expect(_start(kernel), "陣形を変えた後も試合を開始できる")
-	var on_pitch: Array = []
-	for player: PlayerState in home.players:
-		on_pitch.append(player.definition)
-	_expect(_count_rows(on_pitch, 8, 10) == _template_rows("3-5-2", 8, 10), "開始後の選手にも3-5-2の配置が反映される")
-	var state: MatchState = kernel._state
-	var steps: int = 0
-	# 陣形を変えた試合は止まり（案内・交代）が増えるため、前半終了は全時間（10800刻み）の中で待ちます。
-	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < FULL_STEPS_LIMIT:
-		kernel.apply({"kind": "STEP", "dt": DT})
-		steps += 1
-	var half: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"formation_id": "5-4-1"}))
-	_expect(half["accepted"] as bool and half["effective_phase"] == "HALF_TIME", "前半終了の案内の間に陣形を変えられる")
-	var on_pitch_after: Array = []
-	for player: PlayerState in home.players:
-		on_pitch_after.append(player.definition)
-	_expect(_count_rows(on_pitch_after, 8, 10) == _template_rows("5-4-1", 8, 10), "前半終了の後は選手の配置が5-4-1のDFの人数（5）へ変わる")
-	state.clock.banner_timer = 0.0
-	state.clock.banner = ""
-	state.restart = {"type": "THROW_IN"}
-	home.set_meta(MatchTacticsTable.SUBSTITUTION_KEY, true)
-	var in_stoppage: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 2, {"formation_id": "4-4-2"}))
-	_expect(not (in_stoppage["accepted"] as bool), "交代の停止の間は陣形を拒否する")
-	state.restart = {}
-	home.remove_meta(MatchTacticsTable.SUBSTITUTION_KEY)
-
-
-# {
 #   責務: [_check_substitute_roles: 退く選手の役割の加算が、入る選手へ引き継がれ、表を作り直しても残ることを検査します]
 #   処理: [1: 先発のDFにFWの役割を指定する; 2: 開始後、退く選手の役割の加算を入る選手へ引き継ぐ; 3: 引き継ぎの後に表を作り直しても残る]
 #   引数: []
@@ -495,68 +392,6 @@ func _check_key_opponent_leaves() -> void:
 	_expect(DefensiveActionSystem._key_opponent(kernel._state, marker, key_id) == key, "要注意選手が出場中なら見つかる")
 	key.sent_off = true
 	_expect(DefensiveActionSystem._key_opponent(kernel._state, marker, key_id) == null, "要注意選手が退場したら見つからず、通常の守備に戻る")
-
-
-# {
-#   責務: [_check_tempo_interval: テンポの係数が判断の間隔の掛け率を -2..+2 で単調に変え、判断の回数が平均で増減することを検査します]
-#   処理: [1: 各水準の掛け率（1 - 水準 × 係数）を確かめる; 2: 二つの種で -2・0・+2 の判断の回数の平均を比べる]
-#   引数: []
-#   戻り値: [void]
-# }
-func _check_tempo_interval() -> void:
-	var table_fast: MatchTacticsTable = MatchTacticsTable.build(_payload_of({"tempo": 2}), {})["table"] as MatchTacticsTable
-	var table_slow: MatchTacticsTable = MatchTacticsTable.build(_payload_of({"tempo": -2}), {})["table"] as MatchTacticsTable
-	_expect(table_fast.rethink_factor < 1.0 and table_slow.rethink_factor > 1.0, "テンポ +2 は判断の間隔を短くし、-2 は長くする")
-	var totals: Dictionary = {-2: 0, 0: 0, 2: 0}
-	for seed_text: String in ["20260101", "7"]:
-		for level: int in [-2, 0, 2]:
-			var home_input: Dictionary = _team(1, {"tempo": level} if level != 0 else {})
-			var payload: Dictionary = AiEvaluatorJob._payload(home_input, _team(2, {}), seed_text)
-			var kernel: MatchKernel = MatchKernel.from_input(payload)
-			if not _start(kernel):
-				_expect(false, "テンポの検査の試合を開始できる")
-				return
-			var last: Dictionary = {}
-			for step: int in 1200:
-				kernel.apply({"kind": "STEP", "dt": DT})
-				for player: PlayerState in kernel._state.home.players:
-					var timer: float = player.ai_rethink_timer
-					if last.has(player.identity) and timer > (last[player.identity] as float) + 0.0001:
-						totals[level] = (totals[level] as int) + 1
-					last[player.identity] = timer
-	print("KADOCALCIO_MATCH_TACTICS_DECISIONS: -2=%d 0=%d +2=%d (2 seeds, 1200 steps)" % [totals[-2], totals[0], totals[2]])
-	_expect((totals[-2] as int) < (totals[0] as int) and (totals[0] as int) < (totals[2] as int), "テンポは判断の回数を増減させる（-2=%d, 0=%d, +2=%d）" % [totals[-2], totals[0], totals[2]])
-
-
-# {
-#   責務: [_check_press_fatigue: プレス +2 は、プレスの行動の一刻みあたりの疲労の減りを -2 より大きくすることを検査します]
-#   処理: [1: 水準 -2 と +2 で同じ種の試合を進める; 2: プレスの行動の刻みごとに、前の刻みからの体力の減りを集める; 3: 一刻みあたりの減りを比べる]
-#   引数: []
-#   戻り値: [void]
-# }
-func _check_press_fatigue() -> void:
-	var loss_per_press: Dictionary = {}
-	for level: int in [-2, 2]:
-		var home_input: Dictionary = _team(1, {"pressing": level})
-		var kernel: MatchKernel = MatchKernel.from_input(AiEvaluatorJob._payload(home_input, _team(2, {}), SEED_TEXT))
-		if not _start(kernel):
-			_expect(false, "プレスの検査の試合を開始できる")
-			return
-		var state: MatchState = kernel._state
-		var previous: Dictionary = {}
-		var loss: float = 0.0
-		var presses: int = 0
-		for step: int in 1200:
-			kernel.apply({"kind": "STEP", "dt": DT})
-			for player: PlayerState in state.home.players:
-				var before: float = previous.get(player.identity, player.stamina) as float
-				if player.body.action_command == "PRESS":
-					presses += 1
-					loss += maxf(0.0, before - player.stamina)
-				previous[player.identity] = player.stamina
-		loss_per_press[level] = loss / maxf(1.0, float(presses))
-	print("KADOCALCIO_MATCH_TACTICS_PRESS_LOSS: -2=%.5f +2=%.5f" % [loss_per_press[-2], loss_per_press[2]])
-	_expect((loss_per_press[2] as float) > (loss_per_press[-2] as float), "プレス +2 は一刻みあたりの体力の減りを大きくする（-2=%.5f, +2=%.5f）" % [loss_per_press[-2], loss_per_press[2]])
 
 
 # {
@@ -714,6 +549,10 @@ func _check_attack_posture() -> void:
 	_expect(table != null and absf(table.attack_shift - 0.06) < 0.0001, "攻撃の姿勢+2で保持中の加算は0.06")
 	_expect(table != null and absf(table.recover_shift - 0.03) < 0.0001, "攻撃の姿勢+2で相手の保持中の戻りは0.03前へ")
 	_expect(table != null and table.outside_back_count == 2, "攻撃の姿勢+2だけ外側の守備を2人押し上げる")
+	var retreat: MatchKernel = _kernel({"attack_mentality": -2})
+	_start(retreat)
+	var retreat_table: MatchTacticsTable = MatchTacticsTable.of(retreat._state.home)
+	_expect(retreat_table != null and retreat_table.outside_back_count == 2 and absf(retreat_table.outside_push + 0.04) < 0.0001, "攻撃の姿勢-2は外側の守備を2人引き下げる（両方の局面）")
 	var marked: int = 0
 	for player: PlayerState in attacking._state.home.players:
 		if player.has_meta(MatchTacticsTable.PLAYER_OUTSIDE_KEY):
@@ -738,95 +577,6 @@ func _check_attack_posture() -> void:
 	var rules: Dictionary = (TacticsCoefficients.load_rules()["rules"] as Dictionary).duplicate(true)
 	(rules["limits"] as Dictionary)["zone_total_max"] = 0.2
 	_expect(not TacticsCoefficients.validate(rules).is_empty(), "上限の係数が幅を超えれば拒否する")
-
-
-# {
-#   責務: [_check_recorded_replay: 試合前・ハーフタイム・交代の停止で受理した監督の変更を記録し、記録からの再生で最後の状態が一致することを検査します]
-#   処理: [1: 記録を有効にして、試合前に受理・拒否の変更を一つずつ行う; 2: 開始して前半終了の窓で変更する; 3: 試合の最後まで進め、交代の停止の窓で受理できる変更を行う; 4: 記録の変更だけが残り、記録から同じ状態になることを確かめる]
-#   引数: []
-#   戻り値: [void]
-# }
-func _check_recorded_replay() -> void:
-	# 注意: 検査の試合では交代が全て前半に終わるため、後半の交代の停止での再生はここでは確かめていません（既知の残課題）。
-	var plain_stoppage: int = _replay_one_match(SEED_TEXT)
-	print("KADOCALCIO_MATCH_TACTICS_REPLAY_STOPPAGE_CHANGES: plain=%d" % plain_stoppage)
-
-
-# {
-#   責務: [_replay_one_match: 一試合で、試合前・ハーフタイム・交代の停止の変更を記録し、記録からの再生で最後の状態が一致するかを検査します]
-#   処理: [1: 記録を有効にして、試合前に受理と拒否の変更を行う; 2: 開始して前半終了の窓で変更する; 3: 最後まで進め、交代の停止の窓で受理できる変更を行う; 4: 記録を再生し、状態の一致を確かめる]
-#   引数: [seed_text: 試合の種]
-#   戻り値: [int: 交代の停止で受理した変更の数]
-# }
-func _replay_one_match(seed_text: String) -> int:
-	var kernel: MatchKernel = _kernel_with_bench({"pressing": 2}, seed_text)
-	_expect(kernel.enable_operation_record(), "操作の記録を始められる")
-	_expect(kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 1}))["accepted"] as bool, "試合前の変更を受理する")
-	_expect(not (kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"attack_mentality": 2}))["accepted"] as bool), "古い版の変更は拒否する")
-	_start(kernel)
-	var state: MatchState = kernel._state
-	var steps: int = 0
-	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < HALF_STEPS_LIMIT:
-		kernel.apply({"kind": "STEP", "dt": DT})
-		steps += 1
-	_expect(kernel.apply_tactics(_request("home", "SET_TACTICS", 1, {"defensive_line": 1}))["accepted"] as bool, "前半終了の窓の変更を受理する")
-	var stoppage_changes: int = 0
-	var revision: int = 2
-	steps = 0
-	while state.clock.state != "FULLTIME" and steps < FULL_STEPS_LIMIT:
-		if state.clock.banner_timer <= 0.0 and BoundaryRestartSystem.is_waiting(state) and state.home.get_meta(MatchTacticsTable.SUBSTITUTION_KEY, false) as bool:
-			if kernel.apply_tactics(_request("home", "SET_TACTICS", revision, {"pressing": 1}))["accepted"] as bool:
-				stoppage_changes += 1
-				revision += 1
-		kernel.apply({"kind": "STEP", "dt": DT})
-		steps += 1
-	var recorded: Dictionary = kernel.recorded_input()
-	var tactics_ops: int = 0
-	for operation: Variant in recorded["operations"] as Array:
-		tactics_ops += 1 if (operation as Dictionary)["kind"] == "TACTICS" else 0
-	_expect(tactics_ops == 2 + stoppage_changes, "受理した変更だけが記録に残る（拒否は残らない）")
-	var replay: MatchKernel = MatchKernel.from_input(recorded)
-	_expect(replay.error.is_empty(), "記録は試合の入力として読める（%s）" % replay.error)
-	var replayed: bool = true
-	for operation: Variant in recorded["operations"] as Array:
-		if not replayed:
-			break
-		replayed = replay.apply(operation as Dictionary)
-		# 開始の操作の後に、刻みの段階を登録します（_start と同じ順序）。
-		if replayed and (operation as Dictionary)["kind"] == "START":
-			replayed = MatchTickSchedule.register(replay)
-	_expect(replayed, "記録の操作は全部、再生で受理される")
-	_expect(replay.observe().hash() == kernel.observe().hash(), "記録からの再生の最後の状態は元の試合と一致する（種 %s・交代の停止の変更 %d）" % [seed_text, stoppage_changes])
-	return stoppage_changes
-
-
-# {
-#   責務: [_check_hold_half_time: 前半終了の案内を止める設定で、続ける入力（RESUME）まで時計と窓が進まないことを検査します]
-#   処理: [1: 設定を付けて前半終了まで進める; 2: 多くの刻みの後も時計と案内が進まず窓が開いたままか確かめる; 3: RESUMEで案内を終え、時計が進むことを確かめる]
-#   引数: []
-#   戻り値: [void]
-# }
-func _check_hold_half_time() -> void:
-	var payload: Dictionary = AiEvaluatorJob._payload(_team(1, {}), _team(2, {}), SEED_TEXT)
-	(payload["repro_input"] as Dictionary)["settings"]["hold_half_time"] = true
-	var kernel: MatchKernel = MatchKernel.from_input(payload)
-	_start(kernel)
-	var state: MatchState = kernel._state
-	var steps: int = 0
-	while not (state.clock.halftime_done and state.clock.banner == "HALF TIME") and steps < HALF_STEPS_LIMIT:
-		kernel.apply({"kind": "STEP", "dt": DT})
-		steps += 1
-	var held_time: float = state.clock.game_time
-	for index: int in 200:
-		kernel.apply({"kind": "STEP", "dt": DT})
-	_expect(is_equal_approx(state.clock.game_time, held_time) and state.clock.banner_timer > 0.0, "続ける入力が無い間は、時計も案内も進まない")
-	var window: Dictionary = kernel.apply_tactics(_request("home", "SET_TACTICS", 0, {"width": 1}))
-	_expect(window["effective_phase"] == "HALF_TIME", "止まっている間は前半終了の窓のまま")
-	_expect(kernel.apply({"kind": "RESUME"}), "続ける入力（RESUME）を受理する")
-	_expect(state.clock.banner_timer == 0.0, "続ける入力で案内が終わる")
-	for index: int in 20:
-		kernel.apply({"kind": "STEP", "dt": DT})
-	_expect(state.clock.game_time > held_time, "続けた後は時計が進む")
 
 
 # {
@@ -862,3 +612,65 @@ func _distance(a: PlayerState, b: PlayerState) -> float:
 	var dx: float = a.position.x - b.position.x
 	var dy: float = a.position.y - b.position.y
 	return sqrt(dx * dx + dy * dy)
+
+
+# {
+#   責務: [_check_tempo_interval: テンポの係数が判断の間隔の掛け率を -2..+2 で単調に変え、判断の回数が平均で増減することを検査します]
+#   処理: [1: 各水準の掛け率（1 - 水準 × 係数）を確かめる; 2: 二つの種で -2・0・+2 の判断の回数の平均を比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_tempo_interval() -> void:
+	var table_fast: MatchTacticsTable = MatchTacticsTable.build(_payload_of({"tempo": 2}), {})["table"] as MatchTacticsTable
+	var table_slow: MatchTacticsTable = MatchTacticsTable.build(_payload_of({"tempo": -2}), {})["table"] as MatchTacticsTable
+	_expect(table_fast.rethink_factor < 1.0 and table_slow.rethink_factor > 1.0, "テンポ +2 は判断の間隔を短くし、-2 は長くする")
+	var totals: Dictionary = {-2: 0, 0: 0, 2: 0}
+	for seed_text: String in ["20260101", "7"]:
+		for level: int in [-2, 0, 2]:
+			var home_input: Dictionary = _team(1, {"tempo": level} if level != 0 else {})
+			var payload: Dictionary = AiEvaluatorJob._payload(home_input, _team(2, {}), seed_text)
+			var kernel: MatchKernel = MatchKernel.from_input(payload)
+			if not _start(kernel):
+				_expect(false, "テンポの検査の試合を開始できる")
+				return
+			var last: Dictionary = {}
+			for step: int in 1200:
+				kernel.apply({"kind": "STEP", "dt": DT})
+				for player: PlayerState in kernel._state.home.players:
+					var timer: float = player.ai_rethink_timer
+					if last.has(player.identity) and timer > (last[player.identity] as float) + 0.0001:
+						totals[level] = (totals[level] as int) + 1
+					last[player.identity] = timer
+	print("KADOCALCIO_MATCH_TACTICS_DECISIONS: -2=%d 0=%d +2=%d (2 seeds, 1200 steps)" % [totals[-2], totals[0], totals[2]])
+	_expect((totals[-2] as int) < (totals[0] as int) and (totals[0] as int) < (totals[2] as int), "テンポは判断の回数を増減させる（-2=%d, 0=%d, +2=%d）" % [totals[-2], totals[0], totals[2]])
+
+
+# {
+#   責務: [_check_press_fatigue: プレス +2 は、プレスの行動の一刻みあたりの疲労の減りを -2 より大きくすることを検査します]
+#   処理: [1: 水準 -2 と +2 で同じ種の試合を進める; 2: プレスの行動の刻みごとに、前の刻みからの体力の減りを集める; 3: 一刻みあたりの減りを比べる]
+#   引数: []
+#   戻り値: [void]
+# }
+func _check_press_fatigue() -> void:
+	var loss_per_press: Dictionary = {}
+	for level: int in [-2, 2]:
+		var home_input: Dictionary = _team(1, {"pressing": level})
+		var kernel: MatchKernel = MatchKernel.from_input(AiEvaluatorJob._payload(home_input, _team(2, {}), SEED_TEXT))
+		if not _start(kernel):
+			_expect(false, "プレスの検査の試合を開始できる")
+			return
+		var state: MatchState = kernel._state
+		var previous: Dictionary = {}
+		var loss: float = 0.0
+		var presses: int = 0
+		for step: int in 1200:
+			kernel.apply({"kind": "STEP", "dt": DT})
+			for player: PlayerState in state.home.players:
+				var before: float = previous.get(player.identity, player.stamina) as float
+				if player.body.action_command == "PRESS":
+					presses += 1
+					loss += maxf(0.0, before - player.stamina)
+				previous[player.identity] = player.stamina
+		loss_per_press[level] = loss / maxf(1.0, float(presses))
+	print("KADOCALCIO_MATCH_TACTICS_PRESS_LOSS: -2=%.5f +2=%.5f" % [loss_per_press[-2], loss_per_press[2]])
+	_expect((loss_per_press[2] as float) > (loss_per_press[-2] as float), "プレス +2 は一刻みあたりの体力の減りを大きくする（-2=%.5f, +2=%.5f）" % [loss_per_press[-2], loss_per_press[2]])

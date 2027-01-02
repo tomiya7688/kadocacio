@@ -37,7 +37,7 @@ var attack_shift: float = 0.0
 var recover_shift: float = 0.0
 # 保持中に押し上げる外側の守備の人数（攻撃の姿勢が+2の時だけ2。0なら変えません）。
 var outside_back_count: int = 0
-# 押し上げの加算（攻撃の姿勢が+2の時だけ。それ以外は0）。
+# 外側の守備の押し上げの加算（攻撃の姿勢が+2の時は正、-2の時は負。それ以外は0）。
 var outside_push: float = 0.0
 # 守備ラインと攻撃の姿勢を足した加算の上限（limits.zone_total_max）。
 var total_shift_max: float = 0.08
@@ -47,6 +47,21 @@ var key_mark_bonus: float = 0.0
 # 重点の相手に寄る味方の人数（近い順に、この人数までが寄ります）。
 var key_marker_count: int = 2
 var role_shifts: Dictionary = {}
+
+
+# {
+#   責務: [posture_shift: 選手の攻撃の姿勢によるずれ（進行度）を返します。中盤・前線は保持中なら保持の加算、相手の保持中なら戻りの加算。押し上げの印の外側の守備は、両方の局面で押し上げ（-2なら引き下げ）]
+#   処理: [1: 中盤・前線なら局面に応じた加算を返す; 2: 押し上げの印があれば押し上げの加算を返す; 3: それ以外は0]
+#   引数: [player: 選手; has_possession: 自チームが保持しているか]
+#   戻り値: [float: 進行度のずれ（標準の戦術では0）]
+# }
+func posture_shift(player: PlayerState, has_possession: bool) -> float:
+	var slot: String = str(player.definition.slot[0])
+	if slot == "MF" or slot == "FW":
+		return attack_shift if has_possession else recover_shift
+	if player.has_meta(PLAYER_OUTSIDE_KEY):
+		return outside_push
+	return 0.0
 
 
 # {
@@ -171,8 +186,9 @@ static func build(payload: Dictionary, starter_roles: Dictionary) -> Dictionary:
 	table.attack_shift = mentality * (attack_rules["progress_per_level"] as float)
 	table.recover_shift = mentality * (attack_rules["recover_per_level"] as float)
 	# 外側の守備の押し上げは攻撃の姿勢が+2の時だけ（人数は定数の上限まで）。
-	table.outside_back_count = int(attack_rules["outside_back_count"] as float) if mentality == 2 else 0
-	table.outside_push = attack_rules["outside_back_push"] as float if mentality == 2 else 0.0
+	# 外側の守備の押し上げ・引き下げは攻撃の姿勢が±2の時だけ（+2は押し上げ、-2は引き下げ。両方の局面で効きます）。
+	table.outside_back_count = int(attack_rules["outside_back_count"] as float) if absi(mentality) == 2 else 0
+	table.outside_push = (attack_rules["outside_back_push"] as float) * (1.0 if mentality > 0 else -1.0) if absi(mentality) == 2 else 0.0
 	table.total_shift_max = rules["limits"]["zone_total_max"] as float
 	table.width_factor = 1.0 + width * (rules["width"]["spacing_per_level"] as float)
 	var mode: String = str(payload.get("marking_mode", "none"))
@@ -274,7 +290,7 @@ static func attach_player(player: PlayerState, table: MatchTacticsTable) -> void
 
 
 # {
-#   責務: [mark_outside_backs: 外側の守備の選手に押し上げの印を付けます（攻撃の姿勢が+2の時だけ）]
+#   責務: [mark_outside_backs: 外側の守備の選手に押し上げの印を付けます（攻撃の姿勢が±2の時だけ）]
 #   処理: [1: 退いていない守備の選手を集める; 2: 横の位置（中央からの離れ）が大きい順、同じなら選手IDの順に並べる; 3: 先頭から外側の人数ぶんに印を付ける（中央の二人は外れる）]
 #   引数: [team: 試合のチーム; table: チームの表（押し上げの人数が1以上）]
 #   戻り値: [void]
