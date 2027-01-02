@@ -260,6 +260,7 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_campaign_match_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_replay_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_replay_full_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_match_record_equal_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_training_service_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_player_growth_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_player_availability_checks", return_value=0))
@@ -548,6 +549,7 @@ class GodotRunnerTests(unittest.TestCase):
         with patch.object(runner, "run_checked", return_value=0) as checked:
             self.assertEqual(runner.run_match_replay_checks(Path("engine"), Path("project"), 5), 0)
             self.assertEqual(runner.run_match_replay_full_checks(Path("engine"), Path("project"), 5), 0)
+            self.assertEqual(runner.run_match_record_equal_checks(Path("engine"), Path("project"), 5), 0)
         fast, full = checked.call_args_list[0].args, checked.call_args_list[1].args
         self.assertIn("res://tests/game/test_match_replay.gd", fast[0])
         self.assertEqual(("KADOCALCIO_MATCH_REPLAY_TESTS:",), fast[2])

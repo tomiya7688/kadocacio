@@ -21,6 +21,8 @@ func _run() -> void:
 	var teams: Array = AiEvaluatorTeams.team_choices()
 	var payload: Dictionary = AiEvaluatorJob._payload(teams[1] as Dictionary, teams[2] as Dictionary, SEED_TEXT)
 	var run: CampaignMatchRun = CampaignMatchRun.create(payload, "capture", SEED_TEXT)
+	run.start()
+	run.set_auto_continue(true)
 	while not run.is_finished() and run.error.is_empty():
 		run.advance_steps(500)
 	var record: MatchReplayRecord = run.finish_record()

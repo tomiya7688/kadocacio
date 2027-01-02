@@ -7,6 +7,8 @@ class_name MatchHudBar
 extends HBoxContainer
 
 signal command_pressed(kind: String)
+# 窓（ハーフタイム・中断）で止まっている時に「続ける」が押された時に出す信号です。
+signal continue_pressed
 
 const PHASE_LABELS: Dictionary = {
 	"PRE_MATCH": "試合前", "PLAYING": "試合中（見るだけ）", "STOPPAGE": "中断（交代のみ）",
@@ -18,6 +20,7 @@ var _phase_label: Label = null
 var _score_label: Label = null
 var _note: Label = null
 var _buttons: Dictionary = {}
+var _continue: Button = null
 
 
 # {
@@ -45,6 +48,12 @@ func _ready() -> void:
 		button.pressed.connect(_on_pressed.bind(kind))
 		add_child(button)
 		_buttons[kind] = button
+	# 窓で止まっている時だけ出る「続ける」です（既定は隠す）。
+	_continue = UiLayout.button("続ける")
+	_continue.custom_minimum_size = Vector2(120, 40)
+	_continue.visible = false
+	_continue.pressed.connect(continue_pressed.emit)
+	add_child(_continue)
 	_note = UiLayout.label("選手は直接動かせません。監督の命令だけ使えます。", 16)
 	_note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	add_child(_note)
@@ -128,3 +137,15 @@ func _on_pressed(kind: String) -> void:
 func set_score_shown(shown: bool) -> void:
 	if _score_label != null:
 		_score_label.visible = shown
+
+
+# {
+#   責務: [set_window_held: 監督の窓で試合が止まっているかを表示し、「続ける」ボタンの出し分けをします]
+#   処理: [1: 続けるボタンが無ければ何もしない; 2: 止まっている時だけボタンを出す]
+#   引数: [held: 窓で止まっているか]
+#   戻り値: [void: 表示を更新します]
+#   副作用: [続けるボタンの表示が変わります（試合は変えません）]
+# }
+func set_window_held(held: bool) -> void:
+	if _continue != null:
+		_continue.visible = held

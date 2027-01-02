@@ -107,6 +107,7 @@ func show_result(record: MatchReplayRecord, earned_tasks: Array[String], after_m
 # }
 func _fill_stats(stats: Array, home: String, away: String) -> void:
 	for child: Node in _stats.get_children():
+		_stats.remove_child(child)
 		child.queue_free()
 	for text: String in ["項目", home, away]:
 		_stats.add_child(UiLayout.label(text, 18))
@@ -124,7 +125,9 @@ func _fill_stats(stats: Array, home: String, away: String) -> void:
 #   戻り値: [void: 行を作り直します]
 # }
 func _rebuild_timeline(rows: Array) -> void:
+	# 古い行は木から外してから消します（消える前に二重に見えたり、古いボタンへ焦点が移ったりしないように）。
 	for child: Node in _timeline_box.get_children():
+		_timeline_box.remove_child(child)
 		child.queue_free()
 	for index: int in rows.size():
 		var row: Dictionary = rows[index] as Dictionary

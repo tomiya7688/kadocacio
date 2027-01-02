@@ -25,6 +25,9 @@ func _initialize() -> void:
 	_test_result_summary()
 	_test_pitch_scale_legend_and_focus()
 	_test_scorer_names()
+	_test_cap_keeps_essential_events()
+	await _test_replay_view_reopen_and_hidden()
+	await _test_result_rows_rebuild()
 	print("KADOCALCIO_MATCH_REPLAY_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -68,20 +71,28 @@ func _test_policy_has_no_direct_control() -> void:
 # }
 func _test_gate_accepts_and_rejects_by_phase() -> void:
 	var gate: ManagerCommandGate = ManagerCommandGate.new()
+	var box: Array = [MatchViewPolicy.PLAYING]
+	gate.bind_phase(func() -> String: return box[0] as String)
 	var tactic: Dictionary = {"kind": "TACTIC", "team": "HOME", "payload": {"tactic": "ATTACK"}}
 	var swap: Dictionary = {"kind": "SUBSTITUTION", "team": "HOME", "payload": {}}
-	_expect(not (gate.submit(tactic, MatchViewPolicy.PLAYING)["ok"] as bool), "試合中の戦術変更は拒否する")
-	_expect(not (gate.submit(swap, MatchViewPolicy.PLAYING)["ok"] as bool), "試合中の交代は拒否する")
-	_expect(not (gate.submit(swap, MatchViewPolicy.FULL_TIME)["ok"] as bool), "試合終了後の交代は拒否する")
-	_expect((gate.submit(tactic, MatchViewPolicy.HALF_TIME)["ok"] as bool), "ハーフタイムの戦術変更は受け付ける")
-	_expect((gate.submit(swap, MatchViewPolicy.HALF_TIME)["ok"] as bool), "ハーフタイムの交代は受け付ける")
-	_expect((gate.submit({"kind": "LINEUP", "team": "HOME", "payload": {}}, MatchViewPolicy.PRE_MATCH)["ok"] as bool), "試合前のメンバーは受け付ける")
-	_expect((gate.submit(tactic, MatchViewPolicy.PRE_MATCH)["ok"] as bool), "試合前の戦術は受け付ける")
-	_expect((gate.submit(swap, MatchViewPolicy.STOPPAGE)["ok"] as bool), "中断の交代は受け付ける")
-	_expect(not (gate.submit(tactic, MatchViewPolicy.STOPPAGE)["ok"] as bool), "中断の戦術変更は拒否する")
-	_expect(not (gate.submit({"kind": "KICK", "team": "HOME", "payload": {}}, MatchViewPolicy.PRE_MATCH)["ok"] as bool), "未知の命令は拒否する")
+	_expect(not (gate.submit(tactic)["ok"] as bool), "試合中の戦術変更は拒否する")
+	_expect(not (gate.submit(swap)["ok"] as bool), "試合中の交代は拒否する")
+	box[0] = MatchViewPolicy.FULL_TIME
+	_expect(not (gate.submit(swap)["ok"] as bool), "試合終了後の交代は拒否する")
+	box[0] = MatchViewPolicy.HALF_TIME
+	_expect((gate.submit(tactic)["ok"] as bool), "ハーフタイムの戦術変更は受け付ける")
+	_expect((gate.submit(swap)["ok"] as bool), "ハーフタイムの交代は受け付ける")
+	box[0] = MatchViewPolicy.PRE_MATCH
+	_expect((gate.submit({"kind": "LINEUP", "team": "HOME", "payload": {}})["ok"] as bool), "試合前のメンバーは受け付ける")
+	_expect((gate.submit(tactic)["ok"] as bool), "試合前の戦術は受け付ける")
+	box[0] = MatchViewPolicy.STOPPAGE
+	_expect((gate.submit(swap)["ok"] as bool), "中断の交代は受け付ける")
+	_expect(not (gate.submit(tactic)["ok"] as bool), "中断の戦術変更は拒否する")
+	box[0] = MatchViewPolicy.PRE_MATCH
+	_expect(not (gate.submit({"kind": "KICK", "team": "HOME", "payload": {}})["ok"] as bool), "未知の命令は拒否する")
 	_expect(gate.accepted_commands().size() == 5, "受け付けた命令は5件")
 	_expect(gate.rejected_count() == 5, "拒否した命令は5件")
+	_expect(gate.take_handover().size() == 5 and gate.take_handover().is_empty(), "予約は一度だけ引き渡される")
 
 
 # {
@@ -92,11 +103,15 @@ func _test_gate_accepts_and_rejects_by_phase() -> void:
 # }
 func _test_gate_validator_seam() -> void:
 	var gate: ManagerCommandGate = ManagerCommandGate.new()
+	var box: Array = [MatchViewPolicy.HALF_TIME]
+	gate.bind_phase(func() -> String: return box[0] as String)
 	gate.set_validator(Callable(self, "_refuse_all"))
-	var result: Dictionary = gate.submit({"kind": "TACTIC", "team": "HOME", "payload": {}}, MatchViewPolicy.HALF_TIME)
+	var result: Dictionary = gate.submit({"kind": "TACTIC", "team": "HOME", "payload": {}})
 	_expect(not (result["ok"] as bool) and str(result["error"]) == "検証で拒否", "差し込みの検証の拒否が理由として伝わる")
 	gate.set_validator(Callable())
-	_expect((gate.submit({"kind": "TACTIC", "team": "HOME", "payload": {}}, MatchViewPolicy.HALF_TIME)["ok"] as bool), "検証を外すと局面の許可だけで受け付ける")
+	_expect((gate.submit({"kind": "TACTIC", "team": "HOME", "payload": {}})["ok"] as bool), "検証を外すと局面の許可だけで受け付ける")
+	var unbound: ManagerCommandGate = ManagerCommandGate.new()
+	_expect(not (unbound.submit({"kind": "TACTIC", "team": "HOME", "payload": {}})["ok"] as bool), "局面の取得元が無ければ受け付けない")
 
 
 # {
@@ -297,3 +312,77 @@ func _test_scorer_names() -> void:
 	_expect(str((scorers[0] as Dictionary)["player"]) == "途中出場", "途中出場の選手の得点は名前で出る")
 	_expect(str((scorers[1] as Dictionary)["player"]) == "オウンゴール", "得点者の記録が空ならオウンゴールと出る")
 	_expect(str((scorers[2] as Dictionary)["player"]) == "選手不明", "名前の表に無いIDは選手不明と出る")
+
+
+# {
+#   責務: [_test_cap_keeps_essential_events: 上限を超えた時、得点・カード・交代・試合終了・キックオフ・ハーフタイムが残り、捨てられるのはシュートなどだけであることを確かめます]
+#   処理: [1: シュートを上限より多く並べ、最後に得点と試合終了を置く; 2: 残す判定の並びを作る; 3: 必ず残す種類が全部残り、件数が上限以内で、捨てたのがシュートだけか確かめる]
+#   引数: []
+#   戻り値: [void: 結果を数えます]
+# }
+func _test_cap_keeps_essential_events() -> void:
+	var kinds: Array = ["kickoff"]
+	for index: int in MatchReplayRecord.MAX_EVENTS + 50:
+		kinds.append("shot_on_target")
+	kinds.append("goal")
+	kinds.append("card")
+	kinds.append("substitution")
+	kinds.append("final_whistle")
+	var keep: Array[bool] = ReplayRecorder.choose_kept(kinds, MatchReplayRecord.MAX_EVENTS)
+	var kept: int = 0
+	var essential_dropped: int = 0
+	for index: int in kinds.size():
+		if keep[index]:
+			kept += 1
+		elif ReplayRecorder._is_essential(str(kinds[index])):
+			essential_dropped += 1
+	_expect(kept == MatchReplayRecord.MAX_EVENTS, "上限の件数まで残る（%d件）" % kept)
+	_expect(essential_dropped == 0, "必ず残す種類は捨てない")
+	_expect(keep[kinds.size() - 1] and keep[kinds.size() - 2] and keep[kinds.size() - 3], "終盤の得点・カード・交代と試合終了が残る")
+
+
+# {
+#   責務: [_test_replay_view_reopen_and_hidden: 再生画面を開き直した時にボタンの文字と速さの選択が今の状態に合い、隠れている間は再生も入力も進まないことを確かめます]
+#   処理: [1: 再生中に速さを変えて一時停止し、隠す; 2: 開き直して文字と速さの選択を確かめる; 3: 隠れている間の処理で出来事が進まないことを確かめる]
+#   引数: []
+#   戻り値: [void: 結果を数えます]
+# }
+func _test_replay_view_reopen_and_hidden() -> void:
+	var view: ReplayView = (load("res://scenes/game/match/replay_view.tscn") as PackedScene).instantiate() as ReplayView
+	root.add_child(view)
+	await process_frame
+	var record: MatchReplayRecord = _sample_record()
+	view.show_record(record, 0)
+	view._set_speed(2)
+	view._toggle()
+	view.visible = false
+	view.show_record(record, 0)
+	_expect(view._play.text == "一時停止", "開き直した時は再生中の文字（一時停止）になる")
+	_expect(view._speed_buttons[2].button_pressed and not view._speed_buttons[1].button_pressed, "開き直した時は選んだ速さのボタンが押された状態")
+	view._set_speed(2)
+	var before: int = view._player.event_index()
+	view._process(5.0)
+	_expect(view._player.event_index() == before, "隠れている間は再生が進まない")
+	view.queue_free()
+
+
+# {
+#   責務: [_test_result_rows_rebuild: 結果画面を作り直した時に、時系列の行が二重にならず古い行が残らないことを確かめます]
+#   処理: [1: 結果画面を作って二回表示する; 2: 時系列の子の数が行の数と同じか確かめる; 3: 古い子が木に残っていないか確かめる]
+#   引数: []
+#   戻り値: [void: 結果を数えます]
+# }
+func _test_result_rows_rebuild() -> void:
+	var view: MatchResultView = (load("res://scenes/game/match/match_result.tscn") as PackedScene).instantiate() as MatchResultView
+	root.add_child(view)
+	await process_frame
+	var record: MatchReplayRecord = _sample_record()
+	var rows: int = (MatchResultSummary.build(record)["timeline"] as Array).size()
+	view.show_result(record, [])
+	var old: Node = view._timeline_box.get_child(0)
+	view.show_result(record, [])
+	_expect(view._timeline_box.get_child_count() == rows, "作り直しても行が二重にならない（%d行）" % rows)
+	_expect(not view._timeline_box.is_ancestor_of(old), "古い行は木に残らない")
+	var focus: Control = view.get_viewport().gui_get_focus_owner()
+	_expect(focus == null or not focus.is_queued_for_deletion(), "焦点は消える予定の部品にない")
+	view.queue_free()

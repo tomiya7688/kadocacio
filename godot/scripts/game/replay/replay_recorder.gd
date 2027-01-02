@@ -14,6 +14,8 @@ const EPS: float = 0.000001
 # 出来事の記録の種類から、記録の種類への対応です（セーブは好セーブとして残します）。
 const LOG_KINDS: Dictionary = {"goal": "goal", "shot_on_target": "shot_on_target", "card": "card", "save": "major_save"}
 # 文章の出来事から決める種類です（交代は文章の形で判定します）。
+# 上限を超えても必ず残す出来事の種類です（試合の流れと結果を示すもの）。
+const ESSENTIAL_KINDS: Array[String] = ["kickoff", "halftime", "goal", "card", "substitution", "final_whistle"]
 const TEXT_KINDS: Dictionary = {"キックオフ！": "kickoff", "ハーフタイム": "halftime", "試合終了": "final_whistle"}
 
 var error: String = ""
@@ -32,6 +34,8 @@ var _teams: Array[Dictionary] = []
 var _team_names: Dictionary = {}
 # 選手IDから背番号への表です（記録の player_numbers になります）。
 var _numbers: Dictionary = {}
+# チームごとに、交代の文を読んだ回数です（退いた選手の記録を順に引くために使います）。
+var _subs_seen: Dictionary = {}
 var _finished: bool = false
 
 
@@ -109,17 +113,28 @@ func finish() -> MatchReplayRecord:
 	_finished = true
 	var actions: Array[Dictionary] = _log.to_array() if _log != null else []
 	var counts: Dictionary = {"home_cards": 0, "away_cards": 0, "home_substitutions": 0, "away_substitutions": 0}
+	# 上限は、必ず残す種類を先に数え、残りの枠を時刻の早い順に他の種類へ使います（終盤の得点や試合終了を落とさない）。
+	var built_list: Array[Dictionary] = []
 	for candidate: Dictionary in _candidates:
 		var built: Dictionary = _build(candidate, actions)
 		if built.is_empty():
 			continue
+		built_list.append(built)
 		var kind: String = str(built["kind"])
 		# カードと交代は、残す上限に関係なく両チームの数字に数えます。
 		if kind == "card" or kind == "substitution":
 			var side: String = "home" if _team_of(str(built["team"])) == 0 else "away"
 			var key: String = side + ("_cards" if kind == "card" else "_substitutions")
 			counts[key] = (counts[key] as int) + 1
-		if not _keep(kind, record):
+	var kinds: Array = []
+	for built: Dictionary in built_list:
+		kinds.append(str(built["kind"]))
+	var keep: Array[bool] = choose_kept(kinds, MatchReplayRecord.MAX_EVENTS)
+	for index: int in built_list.size():
+		var built: Dictionary = built_list[index]
+		var kind: String = str(built["kind"])
+		if not keep[index]:
+			record.dropped += 1
 			continue
 		record.key_snapshots.append(built["frames"])
 		var event: MatchTimelineEvent = MatchTimelineEvent.new("e%04d" % (record.timeline.size() + 1), (built["time"] as float), kind, str(built["team"]), built["players"] as Array[String], (built["home"] as int), (built["away"] as int), built["metadata"] as Dictionary, record.key_snapshots.size() - 1)
@@ -224,16 +239,37 @@ func _build(candidate: Dictionary, actions: Array[Dictionary]) -> Dictionary:
 
 
 # {
-#   責務: [_keep: 種類の出来事を記録に残せるか（上限内か）を確かめ、上限を超えたら捨てた件数を数えます]
-#   処理: [1: 交代は時系列に残すが場面は作らないため、ここでは種類だけ見る; 2: 件数が上限未満なら真; 3: 上限なら捨てた件数を数えて偽]
-#   引数: [kind: 出来事の種類; record: 作成中の記録]
-#   戻り値: [bool: 残せるならtrue]
+#   責務: [choose_kept: 出来事の種類の並びから、上限内に残す出来事を決めます（必ず残す種類を先に残し、残りの枠は時刻の早い順に使います）]
+#   処理: [1: 必ず残す種類の数を数える; 2: 残りの枠を数える; 3: 順に、必ず残す種類は残し、他は枠がある間だけ残す]
+#   引数: [kinds: 時刻の順の出来事の種類の並び; limit: 残す上限の件数]
+#   戻り値: [Array[bool]: 各出来事を残すかの並び（kinds と同じ長さ）]
 # }
-func _keep(kind: String, record: MatchReplayRecord) -> bool:
-	if record.timeline.size() < MatchReplayRecord.MAX_EVENTS:
-		return true
-	record.dropped += 1
-	return false
+static func choose_kept(kinds: Array, limit: int) -> Array[bool]:
+	var essential: int = 0
+	for kind: Variant in kinds:
+		if _is_essential(str(kind)):
+			essential += 1
+	var budget: int = limit - essential
+	var keep: Array[bool] = []
+	for kind: Variant in kinds:
+		if _is_essential(str(kind)):
+			keep.append(true)
+		elif budget > 0:
+			budget -= 1
+			keep.append(true)
+		else:
+			keep.append(false)
+	return keep
+
+
+# {
+#   責務: [_is_essential: 上限を超えても必ず残す種類か（キックオフ・ハーフタイム・得点・カード・交代・試合終了）を返します]
+#   処理: [1: 必ず残す種類の一覧に含まれるかを返す]
+#   引数: [kind: 出来事の種類]
+#   戻り値: [bool: 必ず残すならtrue]
+# }
+static func _is_essential(kind: String) -> bool:
+	return kind in ESSENTIAL_KINDS
 
 
 # {
@@ -251,24 +287,14 @@ func _text_info(text: String) -> Dictionary:
 		var home_short: String = str(_state.home.choice.get("short", ""))
 		var team: TeamState = _state.home if not home_short.is_empty() and text.begins_with(home_short) else _state.away
 		var players: Array[String] = []
-		var id: String = _id_by_name(team, outgoing)
-		if not id.is_empty():
-			players.append(id)
-		return {"kind": "substitution", "team": str(team.choice.get("id", "")), "players": players}
+		# 退いた選手は名前ではなく、試合核が退かせた順に持つ記録から ID で引きます（同名の選手があっても取り違えない）。
+		var team_id: String = str(team.choice.get("id", ""))
+		var seen: int = _subs_seen.get(team_id, 0) as int
+		_subs_seen[team_id] = seen + 1
+		if seen < team.substituted_out.size():
+			players.append(MatchActionRecorder._player_id(team.substituted_out[seen]))
+		return {"kind": "substitution", "team": team_id, "players": players}
 	return {}
-
-
-# {
-#   責務: [_id_by_name: チームの出場中の選手の名前からIDを探します]
-#   処理: [1: 出場中の選手を順に見る; 2: 定義の名前が一致したら記録と同じ選手IDを返す]
-#   引数: [team: 探すチーム; name: 選手の名前]
-#   戻り値: [String: 選手ID（見つからなければ空）]
-# }
-func _id_by_name(team: TeamState, name: String) -> String:
-	for player: PlayerState in team.players:
-		if player.definition.name == name:
-			return MatchActionRecorder._player_id(player)
-	return ""
 
 
 # {

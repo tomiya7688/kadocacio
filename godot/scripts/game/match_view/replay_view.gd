@@ -81,7 +81,9 @@ func show_record(record: MatchReplayRecord, start: int = 0) -> void:
 	_legend.text = _legend_text(record)
 	_player.select(clampi(start, 0, maxi(record.timeline.size() - 1, 0)))
 	_playing = true
-	_refresh()
+	# 開き直した時も、ボタンの文字と速さの選択は今の状態（再生中・選んだ速さ）に合わせます。
+	_play.text = "一時停止"
+	_set_speed(_speed)
 
 
 # {
@@ -132,7 +134,8 @@ func jump_to_scene_end() -> void:
 #   戻り値: [void: 表示を更新します]
 # }
 func _process(delta: float) -> void:
-	if _player == null or not _playing:
+	# 隠れている時は再生も進めません（閉じた画面が裏で進まないように）。
+	if _player == null or not _playing or not is_visible_in_tree():
 		return
 	_player.advance(delta)
 	if _player.is_at_end() and not _player.next_event():
@@ -149,7 +152,8 @@ func _process(delta: float) -> void:
 #   戻り値: [void: 操作を行います]
 # }
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
+	# 隠れている画面はキーを受け付けません（下の画面の操作を奪わないように）。
+	if not is_visible_in_tree() or not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
 		return
 	var key: int = (event as InputEventKey).keycode
 	if key == KEY_LEFT:

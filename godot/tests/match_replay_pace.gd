@@ -16,6 +16,12 @@ func _run() -> void:
 		print("PACE_FAIL " + run.error)
 		quit(1)
 		return
+	# 窓（ハーフタイム・中断）で人が続けるのを待つ時間は計測に含めないため、自動で続けます。
+	if not run.start():
+		print("PACE_FAIL " + run.error)
+		quit(1)
+		return
+	run.set_auto_continue(true)
 	var start: int = Time.get_ticks_usec()
 	var last: int = start
 	var frames: int = 0

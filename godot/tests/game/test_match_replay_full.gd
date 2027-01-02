@@ -23,13 +23,42 @@ func _initialize() -> void:
 	_expect(teams.size() >= 3, "検査用のチームが3つ以上ある")
 	var payload: Dictionary = AiEvaluatorJob._payload(teams[1] as Dictionary, teams[2] as Dictionary, SEED_TEXT)
 	var run: CampaignMatchRun = CampaignMatchRun.create(payload, "fixture_full", SEED_TEXT)
-	_expect(run.error.is_empty(), "記録つきの試合が開始できる: " + run.error)
+	_expect(run.error.is_empty(), "記録つきの試合を作れる: " + run.error)
 	if not run.error.is_empty():
 		_finish()
 		return
+	# 作った直後は試合前で、メンバーの命令を受け付けます（窓口は試合の状態から局面を読みます）。
+	_expect(run.phase() == MatchViewPolicy.PRE_MATCH, "作成の直後は試合前の局面")
+	_expect((run.gate.submit({"kind": "LINEUP", "team": "HOME", "payload": {}})["ok"] as bool), "試合前のメンバーの命令を受け付ける")
+	_expect(run.start(), "試合を開始できる: " + run.error)
+	_expect(run.handed_over().size() == 1, "開始の時に試合前の予約を #164 へ引き渡す")
 	var taken: int = 0
+	var holds: int = 0
+	var half_checked: bool = false
+	var stop_checked: bool = false
+	var playing_checked: bool = false
+	# 監督の窓（ハーフタイム・中断）では、続けるまで刻みが進まないことを確かめながら最後まで進めます。
 	while not run.is_finished() and run.error.is_empty() and taken < MAX_STEPS:
+		if run.is_held():
+			holds += 1
+			var now: String = run.phase()
+			if now == MatchViewPolicy.HALF_TIME and not half_checked:
+				half_checked = true
+				_expect(run.advance_steps(10) == 0, "ハーフタイムは続けるまで進まない")
+				_expect((run.gate.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {}})["ok"] as bool), "ハーフタイムの交代を予約できる")
+			if now == MatchViewPolicy.STOPPAGE and not stop_checked:
+				stop_checked = true
+				_expect(run.advance_steps(10) == 0, "中断は続けるまで進まない")
+				_expect((run.gate.submit({"kind": "SUBSTITUTION", "team": "AWAY", "payload": {}})["ok"] as bool), "中断の交代を予約できる")
+			_expect(run.continue_window(), "窓を続けられる")
+			continue
+		if not playing_checked and run.phase() == MatchViewPolicy.PLAYING:
+			playing_checked = true
+			_expect(not (run.gate.submit({"kind": "SUBSTITUTION", "team": "HOME", "payload": {}})["ok"] as bool), "試合中の交代は受け付けない（見るだけ）")
 		taken += run.advance_steps(500)
+	print("KADOCALCIO_MATCH_REPLAY_FULL_HOLDS: %d" % holds)
+	_expect(half_checked and stop_checked, "ハーフタイムと中断の窓が開いて止まる")
+	_expect(run.handed_over().size() >= 2, "予約が次の窓で #164 へ引き渡される（%d件）" % run.handed_over().size())
 	_expect(run.error.is_empty(), "刻みが拒否されずに終わる: " + run.error)
 	_expect(run.is_finished(), "試合が終了まで進む")
 	var result: Dictionary = run.result()
@@ -42,6 +71,7 @@ func _initialize() -> void:
 	_check_replay(record, result)
 	_check_scenes(record, result)
 	_check_scorers_and_numbers(record)
+	_check_substitutions(record)
 	_finish()
 
 
@@ -93,6 +123,27 @@ func _check_record(record: MatchReplayRecord, result: Dictionary) -> void:
 #   戻り値: [void: 結果を数えます]
 # }
 # {
+#   責務: [_check_substitutions: 交代の出来事の退く選手が、名前ではなくIDで入ること（同名の選手がいても正しいこと）を確かめます]
+#   処理: [1: 交代ごとに選手IDが1件あるか確かめる; 2: そのIDの名前が交代の文の退く選手の名前と一致するか確かめる]
+#   引数: [record: 検査する記録]
+#   戻り値: [void: 結果を数えます]
+# }
+func _check_substitutions(record: MatchReplayRecord) -> void:
+	var total: int = 0
+	var matched: int = 0
+	for event: MatchTimelineEvent in record.timeline:
+		if event.event_type != "substitution":
+			continue
+		total += 1
+		if event.player_ids.size() != 1:
+			continue
+		var name: String = str(record.player_names.get(event.player_ids[0], ""))
+		if not name.is_empty() and event.text({}).contains("交代 " + name + "→"):
+			matched += 1
+	_expect(total > 0 and total == matched, "交代の退く選手がIDで入り、文の名前と一致する（%d件中%d件）" % [total, matched])
+
+
+# {
 #   責務: [_check_scorers_and_numbers: 得点者が名前と背番号で引けること（途中出場の選手も含む）と、場面の背番号の形を確かめます]
 #   処理: [1: 得点ごとに得点者のIDの名前が空でなく選手不明でないことを確かめる; 2: 得点者の背番号が記録にあることを確かめる; 3: 場面の枠が71個の形で入ることを確かめる]
 #   引数: [record: 検査する記録]
@@ -119,6 +170,17 @@ func _check_scorers_and_numbers(record: MatchReplayRecord) -> void:
 		for frame: Variant in scene as Array:
 			frames_ok = frames_ok and (frame as PackedFloat32Array).size() == MatchReplayRecord.FRAME_VALUES
 	_expect(frames_ok, "場面の枠が全て71個の数値の形")
+	# 背番号は名簿の値（既存の観戦画面と同じ definition.number）で、各チームの11人は別々の番号になります。
+	var numbers_ok: bool = false
+	if not record.key_snapshots.is_empty() and not (record.key_snapshots[0] as Array).is_empty():
+		var first: PackedFloat32Array = (record.key_snapshots[0] as Array)[0] as PackedFloat32Array
+		var home_set: Dictionary = {}
+		var away_set: Dictionary = {}
+		for slot: int in 11:
+			home_set[int(first[49 + slot])] = true
+			away_set[int(first[60 + slot])] = true
+		numbers_ok = home_set.size() == 11 and away_set.size() == 11
+	_expect(numbers_ok, "各チームの11人の背番号が別々の番号（名簿どおり）")
 
 
 # {
