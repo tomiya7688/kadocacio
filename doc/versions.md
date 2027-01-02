@@ -22,6 +22,108 @@ ver num.num.num
 
 ---
 
+ver 0.7.156
+
+昇降格・カップの参加資格と、次のシーズンへ進む処理を追加しました（画面はまだありません）
+
+追加したファイル
+
+- godot/data/game/playable_competitions.json
+
+  リーグの階層・昇降格・カップの設定
+
+- godot/scripts/game/campaign/campaign_progress.gd
+
+  シーズンごとの成績と昇降格の履歴
+
+- godot/scripts/game/campaign/season_advance_service.gd
+
+  シーズンを締めて次の季へ進む窓口
+
+- godot/scripts/game/competition/campaign_competition_rules.gd
+
+  大会の設定の読込と検証
+
+- godot/scripts/game/competition/promotion_service.gd
+
+  昇降格と入替戦
+
+- godot/scripts/game/competition/qualification_service.gd
+
+  カップの参加資格
+
+- godot/tests/game/test_campaign_competitions.gd
+
+  大会とシーズンの進行の検査
+
+変更したファイル
+
+- doc/Godotキャンペーン.md
+
+  大会とシーズンの進行の節を追加
+
+- doc/Godot配布.md
+
+  版を 0.7.156 へ更新
+
+- doc/クラス一覧.md
+
+  新しいクラスを追記
+
+- godot/export_presets.cfg
+
+  版を 0.7.156 へ更新
+
+- godot/scripts/game/campaign/campaign_save_codec.gd
+
+  成績の履歴を保存・復元
+
+- godot/scripts/game/campaign/campaign_state.gd
+
+  成績の履歴を保持
+
+- godot/scripts/game/club/club_economy_service.gd
+
+  予算の超過の記録と、超過中の契約の拒否
+
+- godot/scripts/game/club/supporter_service.gd
+
+  大会ごとの支持率の倍率
+
+- godot/scripts/game/competition/suspension_service.gd
+
+  大会ごとの警告の上限
+
+- godot/scripts/game/player/availability_match_service.gd
+
+  大会ごとの警告の上限を渡す
+
+- godot/scripts/game/player/player_availability_state.gd
+
+  季の締めで、記録した週を付け替える
+
+- godot/scripts/game/training/campaign_match_service.gd
+
+  大会ごとの設定を試合の反映へ渡す
+
+- godot/scripts/game/transfer/transfer_service.gd
+
+  人数が足りない時の緊急の更改
+
+- godot/tests/game/test_transfer_market.gd
+
+  緊急の更改の検査を追加
+
+- scripts/tools/godot_runner.py
+
+  新しい検査を登録
+
+- tests/test_godot_runner.py
+
+  登録した検査の確認を追加
+
+---
+
 ver 0.7.155
 
 選手どうしの連携、クラブの経営、移籍と契約の仕組みを追加しました（画面はまだありません）
