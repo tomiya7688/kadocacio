@@ -30,6 +30,8 @@ var _text_seen: int = 0
 var _names: Dictionary = {}
 var _teams: Array[Dictionary] = []
 var _team_names: Dictionary = {}
+# 選手IDから背番号への表です（記録の player_numbers になります）。
+var _numbers: Dictionary = {}
 var _finished: bool = false
 
 
@@ -98,6 +100,7 @@ func finish() -> MatchReplayRecord:
 	record.teams = _teams.duplicate(true)
 	record.player_names = _names.duplicate(true)
 	record.team_names = _team_names.duplicate(true)
+	record.player_numbers = _numbers.duplicate(true)
 	if _state == null:
 		return record
 	for candidate: Dictionary in _open:
@@ -285,6 +288,8 @@ func _frame(time: float) -> PackedFloat32Array:
 	frame[4] = _state.away.score
 	_write_players(frame, 5, _state.home)
 	_write_players(frame, 27, _state.away)
+	_write_numbers(frame, 49, _state.home)
+	_write_numbers(frame, 60, _state.away)
 	return frame
 
 
@@ -315,10 +320,12 @@ func _write_players(frame: PackedFloat32Array, offset: int, team: TeamState) -> 
 func _collect_names(team: TeamState) -> void:
 	for player: PlayerState in team.players:
 		_names[MatchActionRecorder._player_id(player)] = player.definition.name
+		_numbers[MatchActionRecorder._player_id(player)] = player.definition.number
 	# 控えの選手も、交代で出た時に同じIDで引けるよう名前を集めます（試合は変えません）。
 	for reserve: Variant in team.bench:
 		var record: Dictionary = reserve as Dictionary
 		_names[_reserve_id(record)] = str(record.get("name", ""))
+		_numbers[_reserve_id(record)] = int(record.get("number", -1) as int)
 	_team_names[str(team.choice.get("id", ""))] = str(team.choice.get("short", ""))
 
 
@@ -405,3 +412,14 @@ func _scene_frames(candidate: Dictionary, kind: String) -> Array:
 			break
 		kept.append(frame)
 	return kept
+
+
+# {
+#   責務: [_write_numbers: 一チームの11人の背番号を場面の枠へ書きます（席に人がいない時は -1）]
+#   処理: [1: 席ごとに選手の背番号を読む; 2: 席に選手がいなければ -1 を書く]
+#   引数: [frame: 書く場面の枠; offset: この枠での先頭の位置; team: チーム]
+#   戻り値: [void: 枠の値を書き換えます]
+# }
+func _write_numbers(frame: PackedFloat32Array, offset: int, team: TeamState) -> void:
+	for slot: int in 11:
+		frame[offset + slot] = float(team.players[slot].definition.number) if slot < team.players.size() else -1.0

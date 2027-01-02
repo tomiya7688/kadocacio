@@ -116,3 +116,15 @@ func button_for(kind: String) -> Button:
 # }
 func _on_pressed(kind: String) -> void:
 	command_pressed.emit(kind)
+
+
+# {
+#   責務: [set_score_shown: 得点と時計の表示を出すかを切り替えます（既存の観戦の上部の得点帯と二重に出さないため）]
+#   処理: [1: 得点ラベルが無ければ何もしない; 2: 得点ラベルの表示の有無を変える]
+#   引数: [shown: true なら得点と分を出す、false なら隠す（既存の得点帯に任せる）]
+#   戻り値: [void: 表示を更新します]
+#   副作用: [得点ラベルの表示が変わります（試合の状態は変えません）]
+# }
+func set_score_shown(shown: bool) -> void:
+	if _score_label != null:
+		_score_label.visible = shown

@@ -23,6 +23,8 @@ func _initialize() -> void:
 	_test_record_roundtrip_and_reject()
 	_test_player_order_speed_and_record_unchanged()
 	_test_result_summary()
+	_test_pitch_scale_legend_and_focus()
+	_test_scorer_names()
 	print("KADOCALCIO_MATCH_REPLAY_TESTS: %d assertions, %d failures" % [_assertions, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -242,3 +244,56 @@ func _sample_record() -> MatchReplayRecord:
 		MatchTimelineEvent.new("e0004", 2000.0, "substitution", "KAD", ["p1"], 1, 0, {"text": "KAD交代 山田→鈴木"}, -1),
 	]
 	return record
+
+
+# {
+#   責務: [_test_pitch_scale_legend_and_focus: 描画の寸法・チームの色の対応・得点者の輪・背番号の保存の形を確かめます]
+#   処理: [1: 中央の円が既存の定数でピッチの高さの半分より小さいことを確かめる; 2: 色と名前の対応の文を確かめる; 3: 得点者の側と背番号を確かめる; 4: 版と枠の数と背番号の往復を確かめる]
+#   引数: []
+#   戻り値: [void: 結果を数えます]
+# }
+func _test_pitch_scale_legend_and_focus() -> void:
+	var field: Rect2 = MatchPitchSpace.field()
+	_expect(MatchPitchSpace.CENTER_CIRCLE_RADIUS < field.size.y * 0.5, "中央の円の半径がピッチの高さの半分より小さい")
+	_expect(MatchPitchSpace.PENALTY_AREA_DEPTH < field.size.x * 0.5, "ペナルティエリアの奥行きが半分のピッチより小さい")
+	var record: MatchReplayRecord = _sample_record()
+	_expect(ReplayView._legend_text(record) == "赤 KAD ／ 青 RIV", "色と名前の対応が赤（ホーム）と青（アウェイ）で出る")
+	record.player_numbers = {"p1": 9}
+	var players: Array[String] = ["p1"]
+	var goal: MatchTimelineEvent = MatchTimelineEvent.new("e1", 100.0, "goal", "KAD", players, 1, 0)
+	var focus: Array = ReplayView._focus_of(record, goal)
+	var focus_side: int = focus[0] as int
+	var focus_number: int = focus[1] as int
+	_expect(focus_side == 0 and focus_number == 9, "得点者の側と背番号が輪の指定になる")
+	var away_goal: MatchTimelineEvent = MatchTimelineEvent.new("e2", 200.0, "goal", "RIV", [], 1, 1)
+	var no_scorer: Array = ReplayView._focus_of(record, away_goal)
+	_expect((no_scorer[0] as int) == -1, "得点者の無い得点は輪を付けない")
+	var card: MatchTimelineEvent = MatchTimelineEvent.new("e3", 300.0, "card", "KAD", players, 1, 0)
+	var card_focus: Array = ReplayView._focus_of(record, card)
+	_expect((card_focus[0] as int) == -1, "得点以外は輪を付けない")
+	_expect(MatchReplayRecord.FORMAT_VERSION == 2 and MatchReplayRecord.FRAME_VALUES == 71, "保存の版は2で、場面は71個の数値")
+	var restored: Dictionary = MatchReplayRecord.from_dict(record.to_dict())
+	var reread: MatchReplayRecord = restored["record"] as MatchReplayRecord
+	_expect((restored["ok"] as bool) and (reread.player_numbers.get("p1", -1) as int) == 9, "背番号の表が保存して読み直しても同じ")
+
+
+# {
+#   責務: [_test_scorer_names: 得点者の表示が3つの場合（途中出場の選手・オウンゴール・名前が引けない選手）でそれぞれ正しく出ること]
+#   処理: [1: 途中出場の選手（名前の表にある）の得点の名前を確かめる; 2: 得点者の記録が空ならオウンゴールと出ることを確かめる; 3: 名前の表に無いIDなら選手不明と出ることを確かめる]
+#   引数: []
+#   戻り値: [void: 結果を数えます]
+# }
+func _test_scorer_names() -> void:
+	var record: MatchReplayRecord = _sample_record()
+	record.player_names["p3"] = "途中出場"
+	var sub_goal: Array[String] = ["p3"]
+	var own_goal: Array[String] = []
+	var unknown_goal: Array[String] = ["zz9"]
+	record.timeline = [MatchTimelineEvent.new("g1", 2700.0, "goal", "RIV", sub_goal, 0, 1),
+		MatchTimelineEvent.new("g2", 2800.0, "goal", "KAD", own_goal, 1, 1),
+		MatchTimelineEvent.new("g3", 2900.0, "goal", "RIV", unknown_goal, 1, 2)]
+	var scorers: Array = MatchResultSummary.build(record)["scorers"] as Array
+	_expect(scorers.size() == 3, "得点者の行が3件")
+	_expect(str((scorers[0] as Dictionary)["player"]) == "途中出場", "途中出場の選手の得点は名前で出る")
+	_expect(str((scorers[1] as Dictionary)["player"]) == "オウンゴール", "得点者の記録が空ならオウンゴールと出る")
+	_expect(str((scorers[2] as Dictionary)["player"]) == "選手不明", "名前の表に無いIDは選手不明と出る")

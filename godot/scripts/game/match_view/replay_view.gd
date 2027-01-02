@@ -10,6 +10,7 @@ signal closed
 
 var _player: ReplayPlayer = null
 var _pitch: ReplayPitch = null
+var _legend: Label = null
 var _title: Label = null
 var _progress: Label = null
 var _speed_buttons: Array[Button] = []
@@ -31,6 +32,9 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 8)
 	_title = UiLayout.label("", 24)
 	column.add_child(_title)
+	# 赤と青がどのチームかを示す表示です（ピッチの色と名前の対応）。
+	_legend = UiLayout.label("", 16)
+	column.add_child(_legend)
 	_pitch = ReplayPitch.new()
 	_pitch.custom_minimum_size = Vector2(0, 200)
 	_pitch.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -74,9 +78,38 @@ func _ready() -> void:
 # }
 func show_record(record: MatchReplayRecord, start: int = 0) -> void:
 	_player = ReplayPlayer.new(record)
+	_legend.text = _legend_text(record)
 	_player.select(clampi(start, 0, maxi(record.timeline.size() - 1, 0)))
 	_playing = true
 	_refresh()
+
+
+# {
+#   責務: [_legend_text: 赤（ホーム）と青（アウェイ）のチーム名の対応の文を作ります]
+#   処理: [1: 両チームの略称（無ければ名前）を取る; 2: 「赤 ホーム ／ 青 アウェイ」の形にする]
+#   引数: [record: 記録]
+#   戻り値: [String: 対応の文。チームが2つ無ければ空文字]
+# }
+static func _legend_text(record: MatchReplayRecord) -> String:
+	if record.teams.size() < 2:
+		return ""
+	var home: Dictionary = record.teams[0] as Dictionary
+	var away: Dictionary = record.teams[1] as Dictionary
+	return "赤 %s ／ 青 %s" % [str(home.get("short", home.get("name", ""))), str(away.get("short", away.get("name", "")))]
+
+
+# {
+#   責務: [_focus_of: 得点の場面で輪を付ける選手（チームの側と背番号）を返します]
+#   処理: [1: 得点以外や得点者が無ければ側 -1 を返す; 2: 得点者のIDから背番号を引く; 3: 得点のチームの側を決める]
+#   引数: [record: 記録; event: 今の出来事（無ければ null）]
+#   戻り値: [Array: [側（0がホーム・1がアウェイ・-1は無し）, 背番号（-1は無し）]]
+# }
+static func _focus_of(record: MatchReplayRecord, event: MatchTimelineEvent) -> Array:
+	if record == null or event == null or event.event_type != "goal" or event.player_ids.is_empty():
+		return [-1, -1]
+	var number: int = record.player_numbers.get(event.player_ids[0], -1) as int
+	var side: int = 0 if record.teams.size() > 0 and str((record.teams[0] as Dictionary).get("id", "")) == event.team_id else 1
+	return [side, number]
 
 
 # {
@@ -206,6 +239,8 @@ func _refresh() -> void:
 		return
 	_title.text = _player.text()
 	_pitch.set_frame(_player.current_frame())
+	var focus: Array = _focus_of(_player.record, _player.current_event())
+	_pitch.set_focus(focus[0] as int, focus[1] as int)
 	_progress.text = "%d / %d件目　%d分" % [_player.event_index() + 1, _player.record.timeline.size(), floori(_player.current_event().match_time / 60.0)]
 	var speed: float = ReplayPlayer.SPEEDS[_speed] as float
 	var speed_text: String = "%d" % int(speed) if speed == floorf(speed) else "%.1f" % speed

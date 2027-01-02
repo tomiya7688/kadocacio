@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_check_record(record, result)
 	_check_replay(record, result)
 	_check_scenes(record, result)
+	_check_scorers_and_numbers(record)
 	_finish()
 
 
@@ -91,6 +92,35 @@ func _check_record(record: MatchReplayRecord, result: Dictionary) -> void:
 #   引数: [record: 試合の記録; result: 試合の結果]
 #   戻り値: [void: 結果を数えます]
 # }
+# {
+#   責務: [_check_scorers_and_numbers: 得点者が名前と背番号で引けること（途中出場の選手も含む）と、場面の背番号の形を確かめます]
+#   処理: [1: 得点ごとに得点者のIDの名前が空でなく選手不明でないことを確かめる; 2: 得点者の背番号が記録にあることを確かめる; 3: 場面の枠が71個の形で入ることを確かめる]
+#   引数: [record: 検査する記録]
+#   戻り値: [void: 結果を数えます]
+# }
+func _check_scorers_and_numbers(record: MatchReplayRecord) -> void:
+	var goals: int = 0
+	var named: int = 0
+	var numbered: int = 0
+	for event: MatchTimelineEvent in record.timeline:
+		if event.event_type != "goal" or event.player_ids.is_empty():
+			continue
+		goals += 1
+		var id: String = event.player_ids[0]
+		var name: String = str(record.player_names.get(id, ""))
+		if name != "" and name != "選手不明":
+			named += 1
+		if record.player_numbers.has(id):
+			numbered += 1
+	_expect(goals == named, "得点者の名前が全て記録から引ける（%d件中%d件）" % [goals, named])
+	_expect(goals == numbered, "得点者の背番号が全て記録から引ける（%d件中%d件）" % [goals, numbered])
+	var frames_ok: bool = true
+	for scene: Variant in record.key_snapshots:
+		for frame: Variant in scene as Array:
+			frames_ok = frames_ok and (frame as PackedFloat32Array).size() == MatchReplayRecord.FRAME_VALUES
+	_expect(frames_ok, "場面の枠が全て71個の数値の形")
+
+
 # {
 #   責務: [_check_scenes: 得点の場面（ボールがゴール近く、得点後の並びを含まない）・支配率の合計・得点者の名前・時刻の行を確かめます]
 #   処理: [1: 得点ごとに場面の最後の枠のボールがゴール線の近くかを見る; 2: 得点前の得点数を超える枠が無いかを見る; 3: 支配率の割合の合計が100になるかを見る; 4: 得点者に選手不明が無いか、全ての行に時刻があるかを見る]

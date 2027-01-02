@@ -42,11 +42,32 @@ func _run() -> void:
 		await process_frame
 	digest.jump_to_scene_end()
 	await _shot("replay_digest_" + tag)
+	digest.queue_free()
+	await process_frame
+	# 既存の観戦の画面（MatchHud）に、帯を上段の得点帯の下へ付けた状態で撮ります（得点と時計は既存の帯だけに出す）。
+	var pitch: ColorRect = ColorRect.new()
+	pitch.color = Color(0.13, 0.42, 0.18)
+	pitch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(pitch)
+	var existing: MatchHud = MatchHud.new()
+	existing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(existing)
+	existing.set_names("LOAD", "トルテ")
+	var frame: MatchFrame = MatchFrame.new()
+	frame.home_short = "LOAD"
+	frame.away_short = "トルテ"
+	frame.home_score = 0
+	frame.away_score = 1
+	frame.game_time = 660.0
+	frame.phase = MatchViewPolicy.PLAYING
+	existing.show_frame(frame, 1.0)
 	var hud: MatchHudBar = (load("res://scenes/game/match/match_hud.tscn") as PackedScene).instantiate() as MatchHudBar
-	# 帯は記録の描画（ダイジェストのピッチ）の上に重ねて撮ります。
-	root.add_child(hud)
+	existing.add_child(hud)
+	hud.offset_top = 80.0
+	hud.offset_bottom = 132.0
 	hud.set_phase(MatchViewPolicy.PLAYING)
 	hud.set_score(0, 1, 11)
+	hud.set_score_shown(false)
 	await _shot("replay_hud_" + tag)
 	print("CAPTURE_DONE " + tag + " events=%d" % record.timeline.size())
 	quit(0)

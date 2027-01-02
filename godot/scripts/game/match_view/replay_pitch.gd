@@ -12,11 +12,19 @@ const AWAY_COLOR: Color = Color(0.22, 0.45, 0.9)
 const LINE_COLOR: Color = Color(0.92, 0.95, 0.9, 0.9)
 const GRASS_COLOR: Color = Color(0.13, 0.42, 0.18)
 const GRASS_STRIPE: Color = Color(0.11, 0.38, 0.16)
-# ペナルティエリアの奥行きと幅（試合契約の ball_rules と同じ値）です。
-const PENALTY_DEPTH: float = 400.0
-const PENALTY_WIDTH: float = 760.0
+# 得点者の輪の色と太さです（既存の観戦の描画と同じ寸法の定数を MatchPitchSpace から使います）。
+const FOCUS_COLOR: Color = Color(1.0, 0.85, 0.2)
+# 選手の円の半径と背番号の文字の大きさです。
+const PLAYER_RADIUS: float = 8.0
+# 場面の中で背番号が並ぶ先頭の添字です（ホーム11人の後にアウェイ11人。MatchReplayRecord の枠の形）。
+const HOME_NUMBER_OFFSET: int = 49
+const AWAY_NUMBER_OFFSET: int = 60
+const NUMBER_SIZE: int = 11
 
 var _frame: PackedFloat32Array = PackedFloat32Array()
+# 輪で示す選手のチーム（0がホーム、1がアウェイ、-1は無し）と背番号です。
+var _focus_side: int = -1
+var _focus_number: int = -1
 
 
 # {
@@ -28,6 +36,19 @@ var _frame: PackedFloat32Array = PackedFloat32Array()
 # }
 func set_frame(frame: PackedFloat32Array) -> void:
 	_frame = frame
+	queue_redraw()
+
+
+# {
+#   責務: [set_focus: 得点者など輪で示す選手を指定します]
+#   処理: [1: チームと背番号を保持する; 2: 描き直しを要求する]
+#   引数: [side: 0がホーム、1がアウェイ、-1で輪を消す; number: 背番号（-1で輪を消す）]
+#   戻り値: [void: 次の描画で輪の位置が変わります]
+#   副作用: [表示が変わります]
+# }
+func set_focus(side: int, number: int) -> void:
+	_focus_side = side
+	_focus_number = number
 	queue_redraw()
 
 
@@ -52,8 +73,8 @@ func _draw() -> void:
 		var font: Font = get_theme_default_font()
 		draw_string(font, Vector2(MARGIN, size.y * 0.5), "場面はありません（文だけ表示します）", HORIZONTAL_ALIGNMENT_CENTER, size.x - MARGIN * 2.0, 20, LINE_COLOR)
 		return
-	_draw_players(origin, scale, field, 5, HOME_COLOR)
-	_draw_players(origin, scale, field, 27, AWAY_COLOR)
+	_draw_players(origin, scale, field, 5, HOME_COLOR, 0, HOME_NUMBER_OFFSET)
+	_draw_players(origin, scale, field, 27, AWAY_COLOR, 1, AWAY_NUMBER_OFFSET)
 	var ball: Vector2 = origin + (Vector2(_frame[1], _frame[2]) - field.position) * scale
 	draw_circle(ball + Vector2(1.5, 1.5), 6.0, Color(0, 0, 0, 0.35))
 	draw_circle(ball, 5.0, Color.WHITE)
@@ -70,11 +91,12 @@ func _draw_markings(origin: Vector2, scale: float, field: Rect2) -> void:
 	draw_rect(board, LINE_COLOR, false, 2.0)
 	var center: Vector2 = origin + field.size * scale * 0.5
 	draw_line(Vector2(center.x, origin.y), Vector2(center.x, origin.y + field.size.y * scale), LINE_COLOR, 2.0)
-	draw_arc(center, 915.0 * scale, 0.0, TAU, 48, LINE_COLOR, 2.0)
+	# 中央の円は既存の描画と同じ半径（MatchPitchSpace の CENTER_CIRCLE_RADIUS）を、競技場の倍率で描画へ写します。
+	draw_arc(center, MatchPitchSpace.CENTER_CIRCLE_RADIUS * scale, 0.0, TAU, 48, LINE_COLOR, 2.0)
 	var goal_half: float = MatchPitchSpace.goal_half_width() * scale
 	var mid_y: float = center.y
-	var depth: float = PENALTY_DEPTH * scale
-	var width_half: float = PENALTY_WIDTH * 0.5 * scale
+	var depth: float = MatchPitchSpace.PENALTY_AREA_DEPTH * scale
+	var width_half: float = MatchPitchSpace.PENALTY_AREA_WIDTH * 0.5 * scale
 	# 左右のペナルティエリアと、線の外側のゴール枠。
 	draw_rect(Rect2(Vector2(origin.x, mid_y - width_half), Vector2(depth, width_half * 2.0)), LINE_COLOR, false, 2.0)
 	draw_rect(Rect2(Vector2(origin.x + field.size.x * scale - depth, mid_y - width_half), Vector2(depth, width_half * 2.0)), LINE_COLOR, false, 2.0)
@@ -85,16 +107,24 @@ func _draw_markings(origin: Vector2, scale: float, field: Rect2) -> void:
 # {
 #   責務: [_draw_players: 一チームの選手の位置を色の円で描きます]
 #   処理: [1: 11人の位置を順に読む; 2: 負の値（足りない枠）は飛ばす; 3: 競技場の座標から描く座標へ写して円を描く]
-#   引数: [origin: 描画の左上; scale: 競技場から描画への倍率; field: 競技場の矩形; offset: 場面でのこのチームの先頭の添字; color: 円の色]
+#   引数: [origin: 描画の左上; scale: 競技場から描画への倍率; field: 競技場の矩形; offset: 場面でのこのチームの先頭の添字; color: 円の色; side: 0がホーム・1がアウェイ; number_offset: 背番号の先頭の添字]
 #   戻り値: [void: 描画します]
 # }
-func _draw_players(origin: Vector2, scale: float, field: Rect2, offset: int, color: Color) -> void:
+func _draw_players(origin: Vector2, scale: float, field: Rect2, offset: int, color: Color, side: int, number_offset: int) -> void:
+	var font: Font = get_theme_default_font()
 	for slot: int in 11:
 		var x: float = _frame[offset + slot * 2]
 		var y: float = _frame[offset + slot * 2 + 1]
 		if x < 0.0 or y < 0.0:
 			continue
 		var point: Vector2 = origin + (Vector2(x, y) - field.position) * scale
-		draw_circle(point + Vector2(1.0, 1.5), 8.0, Color(0, 0, 0, 0.3))
-		draw_circle(point, 8.0, color)
-		draw_arc(point, 8.0, 0.0, TAU, 16, Color.WHITE, 1.5)
+		var number: int = int(_frame[number_offset + slot])
+		draw_circle(point + Vector2(1.0, 1.5), PLAYER_RADIUS, Color(0, 0, 0, 0.3))
+		draw_circle(point, PLAYER_RADIUS, color)
+		draw_arc(point, PLAYER_RADIUS, 0.0, TAU, 16, Color.WHITE, 1.5)
+		if side == _focus_side and number == _focus_number:
+			draw_arc(point, PLAYER_RADIUS + 5.0, 0.0, TAU, 24, FOCUS_COLOR, 3.0)
+		if number >= 0:
+			var label: String = str(number)
+			var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, NUMBER_SIZE).x
+			draw_string(font, point + Vector2(-width * 0.5, -PLAYER_RADIUS - 3.0), label, HORIZONTAL_ALIGNMENT_CENTER, -1, NUMBER_SIZE, Color.WHITE)

@@ -6,19 +6,21 @@
 class_name MatchReplayRecord
 extends RefCounted
 
-const FORMAT_VERSION: int = 1
+const FORMAT_VERSION: int = 2
 # 一試合で残す出来事の上限件数です（超えた分は捨てて dropped に数えます）。
 const MAX_EVENTS: int = 300
-# 一場面の数値の個数です（時刻・球のx・y・得点2つ・選手22人のx・y）。
-const FRAME_VALUES: int = 49
+# 一場面の数値の個数です（時刻・球のx・y・得点2つ・選手22人のx・y・選手22人の背番号）。
+const FRAME_VALUES: int = 71
 # 保存の形で必須の項目名です。
-const REQUIRED_KEYS: Array[String] = ["format_version", "match_id", "seed", "teams", "player_names", "team_names", "final_result", "timeline", "key_snapshots", "dropped"]
+const REQUIRED_KEYS: Array[String] = ["format_version", "match_id", "seed", "teams", "player_names", "team_names", "final_result", "timeline", "key_snapshots", "dropped", "player_numbers"]
 
 var match_id: String = ""
 var seed_text: String = ""
 var teams: Array[Dictionary] = []
 var player_names: Dictionary = {}
 var team_names: Dictionary = {}
+# 選手IDから背番号への表です（得点者の背番号を場面の中で探すために使います）。
+var player_numbers: Dictionary = {}
 var final_result: Dictionary = {}
 var timeline: Array[MatchTimelineEvent] = []
 var key_snapshots: Array = []
@@ -47,7 +49,8 @@ func to_dict() -> Dictionary:
 		frames.append(rows)
 	return {"format_version": FORMAT_VERSION, "match_id": match_id, "seed": seed_text, "teams": teams.duplicate(true),
 		"player_names": player_names.duplicate(true), "team_names": team_names.duplicate(true),
-		"final_result": final_result.duplicate(true), "timeline": events, "key_snapshots": frames, "dropped": dropped}
+		"final_result": final_result.duplicate(true), "timeline": events, "key_snapshots": frames, "dropped": dropped,
+		"player_numbers": player_numbers.duplicate(true)}
 
 
 # {
@@ -80,6 +83,9 @@ static func from_dict(data: Variant) -> Dictionary:
 		record.teams.append((team as Dictionary).duplicate(true))
 	record.player_names = (raw["player_names"] as Dictionary).duplicate(true)
 	record.team_names = (raw["team_names"] as Dictionary).duplicate(true)
+	if not raw["player_numbers"] is Dictionary:
+		return _failure("player_numbers の型が違います（壊れた記録です）")
+	record.player_numbers = (raw["player_numbers"] as Dictionary).duplicate(true)
 	record.final_result = (raw["final_result"] as Dictionary).duplicate(true)
 	record.dropped = int(raw["dropped"] as float) if _is_integer(raw["dropped"]) else 0
 	# 場面を先に読み、出来事の添字が範囲内かを後で確かめます。
