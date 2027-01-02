@@ -12,6 +12,7 @@ const STEP_LIMIT: int = 18000
 const SEASON: int = 1
 const RENEWAL_SEEDS: int = 12
 const RENEWAL_SEASONS: int = 3
+const NEXT_STEP_LIMIT: int = 3000
 const CLI_PATH: String = "res://scripts/game/campaign/campaign_create_cli.gd"
 
 var _assertions: int = 0
@@ -55,6 +56,7 @@ func _run() -> void:
 	_check_cli()
 	_check_tier_and_bundled()
 	_check_renewal_three_seasons()
+	_check_budget_zero_blocks_raises()
 	for line: String in _measure_lines:
 		print(line)
 	print(MARKER + " assertions=%d failures=%d" % [_assertions, _failures])
@@ -698,6 +700,10 @@ func _check_renewal_three_seasons() -> void:
 	var violations: int = 0
 	var unmatched: int = 0
 	var squad_failures: int = 0
+	var starter_bad: int = 0
+	var over_raises: int = 0
+	var over_seasons: int = 0
+	var match_results: Array[Dictionary] = []
 	for index: int in RENEWAL_SEEDS:
 		var seed_value: int = TEST_SEED + 2000 + index * 104729
 		for policy: String in ["all_renew", "priority", "no_renew"]:
@@ -707,6 +713,9 @@ func _check_renewal_three_seasons() -> void:
 				continue
 			violations += JsonValue.integer(run["violations"])
 			unmatched += JsonValue.integer(run["unmatched"])
+			over_raises += JsonValue.integer(run["over_budget_raises"])
+			over_seasons += JsonValue.integer(run["over_budget_seasons"])
+			match_results.append(run["match"] as Dictionary)
 			(runs_by_policy[policy] as Array).append(run["seasons"])
 			for season_row: Variant in run["seasons"] as Array:
 				var row: Dictionary = season_row as Dictionary
@@ -714,6 +723,10 @@ func _check_renewal_three_seasons() -> void:
 					_measure_lines.append("TABLE seed=%d policy=%s season=%d 依頼=%d 成功=%d 拒否=%s 締め後の人数=%d 緊急更改=%d 年俸=%.0f 予算=%d 年俸÷予算=%.3f 最少年俸=%d 先発GK条件=%s" % [index, policy, JsonValue.integer(row["season"]), JsonValue.integer(row["asked"]), JsonValue.integer(row["ok"]), str(row["reasons"]), JsonValue.integer(row["headcount"]), JsonValue.integer(row["emergency"]), JsonValue.number(row["bill"], 0.0), JsonValue.integer(row["budget"]), JsonValue.number(row["ratio"], 0.0), JsonValue.integer(row["min_salary"]), ("ok" if str(row["squad"]).is_empty() else str(row["squad"]))])
 				if not str(row["squad"]).is_empty():
 					squad_failures += 1
+				# 緊急更改で11人まで埋め、届かない分だけ shortfall に出ることを確かめます。
+				var lineup: Dictionary = row["lineup"] as Dictionary
+				if JsonValue.integer(lineup["starters"]) + JsonValue.integer(row["shortfall"]) != rules.max_starters:
+					starter_bad += 1
 	_expect(failed_runs == 0, "更改の試験の作成と季の処理が全件で通る: 失敗 %d" % failed_runs)
 	_expect(violations == 0, "更改の希望額は上限を超えない（超過 %d）" % violations)
 	_expect(unmatched == 0, "成功と答えた更改は、市場で有効な契約になっている（不一致 %d）" % unmatched)
@@ -748,7 +761,92 @@ func _check_renewal_three_seasons() -> void:
 				ratios.append(JsonValue.number(row["ratio"], 0.0))
 				headcounts.append(float(JsonValue.integer(row["headcount"])))
 			_measure_lines.append("MEASURE renewal %s season%d 年俸÷予算 min=%.3f mean=%.3f max=%.3f 締め後の人数 min=%.0f mean=%.1f max=%.0f n=%d" % [policy, season_index + 1, _min_of(ratios), _mean_of(ratios), _max_of(ratios), _min_of(headcounts), _mean_of(headcounts), _max_of(headcounts), ratios.size()])
+	_expect(starter_bad == 0, "締めの後の先発は、11人か、届かない数（shortfall）を足して11人になる（不一致 %d）" % starter_bad)
+	_expect(over_raises == 0, "予算を超えている間は、新しい契約と増える更改を断る（通った増額 %d）" % over_raises)
+	var match_bad: int = 0
+	for match_row: Dictionary in match_results:
+		if not (match_row["ok"] as bool):
+			match_bad += 1
+	_expect(match_results.size() == RENEWAL_SEEDS * 3 and match_bad == 0, "締めの後の次の季の最初の公式戦を、予算0でも短く試合できる（失敗 %d / %d）" % [match_bad, match_results.size()])
+	_measure_lines.append("MEASURE over_budget seasons=%d raises_accepted=%d" % [over_seasons, over_raises])
+	# 休む（更改しない）方が総合力で得にならないかを、季ごとの総合力の平均で比べます。
+	var exploit_bad: int = 0
+	for season_index: int in RENEWAL_SEASONS:
+		var none_totals: Array[float] = _totals_at(runs_by_policy["no_renew"] as Array, season_index)
+		var priority_totals: Array[float] = _totals_at(runs_by_policy["priority"] as Array, season_index)
+		var all_totals: Array[float] = _totals_at(runs_by_policy["all_renew"] as Array, season_index)
+		_measure_lines.append("EXPLOIT season%d 総合力の合計 none mean=%.1f priority mean=%.1f all_renew mean=%.1f（n=%d）" % [season_index + 1, _mean_of(none_totals), _mean_of(priority_totals), _mean_of(all_totals), none_totals.size()])
+		if _mean_of(none_totals) > _mean_of(priority_totals):
+			exploit_bad += 1
+	_expect(exploit_bad == 0, "休む（更改しない）方が、総合力の平均で優先の更改より得にならない（得になる季 %d）" % exploit_bad)
 	_expect(rules.min_starters >= 1, "先発の最小人数の設定が読める")
+
+
+# {
+#   責務: [_check_budget_zero_blocks_raises: 1季目の締めの後に予算を0にして超過の状態を作り、次の季で増額が断られ、締めは続けられることを確かめます]
+#   処理: [1: 12種・2方針（優先順・無更改）で作成し、1季目を締める; 2: 年間予算を0にして保存する; 3: 2季目の始めに年俸+1の更改を試す（通れば違反）; 4: 2季目を締めて成功することを確かめる]
+#   引数: []
+#   戻り値: [void: 検査の結果を記録します]
+#   副作用: [保存先に試験用のクラブを作ります]
+# }
+func _check_budget_zero_blocks_raises() -> void:
+	var env: Dictionary = CampaignFactory.load_env()
+	var transfer: TransferService = CampaignFactory.services_for(env)["transfer"] as TransferService
+	var runs: int = 0
+	var over_seasons: int = 0
+	var accepted: int = 0
+	var closed_bad: int = 0
+	for index: int in RENEWAL_SEEDS:
+		var seed_value: int = TEST_SEED + 3000 + index * 104729
+		for policy: String in ["priority", "no_renew"]:
+			var folder: String = _root.path_join("zero_" + policy)
+			var created: CampaignCreateResult = CampaignFactory.new(folder).create(_request(seed_value))
+			if not created.ok:
+				closed_bad += 1
+				continue
+			var loaded: Dictionary = CampaignSaveStore.new(folder).load(created.campaign_id)
+			if not (loaded["ok"] as bool):
+				closed_bad += 1
+				continue
+			var state: CampaignState = loaded["state"] as CampaignState
+			if not (transfer.begin_season_end(state)["ok"] as bool) or not (transfer.close_season(state, {"season": state.season, "final_rank": 9})["ok"] as bool):
+				closed_bad += 1
+				continue
+			state.season += 1
+			var club: ClubState = transfer._economy.read_club(state)["club"] as ClubState
+			club.annual_budget = 0
+			if transfer._economy.save_club(state, club) != OK:
+				closed_bad += 1
+				continue
+			runs += 1
+			if not (transfer.begin_season_end(state)["ok"] as bool):
+				closed_bad += 1
+				continue
+			var expiring: Array[String] = transfer.list_season_end_contracts(state)
+			var probe: Dictionary = _probe_over_budget(transfer, state, expiring)
+			over_seasons += JsonValue.integer(probe["seasons"])
+			accepted += JsonValue.integer(probe["accepted"])
+			var closed: Dictionary = transfer.close_season(state, {"season": state.season, "final_rank": 9})
+			if not (closed["ok"] as bool) or JsonValue.integer(closed["emergency_shortfall"]) < 0:
+				closed_bad += 1
+	_measure_lines.append("MEASURE budget0 runs=%d over_budget_seasons=%d raises_accepted=%d close_failures=%d" % [runs, over_seasons, accepted, closed_bad])
+	_expect(runs == RENEWAL_SEEDS * 2 and over_seasons == runs, "予算0（超過）の季を全件で作れる（%d / %d）" % [over_seasons, runs])
+	_expect(accepted == 0, "予算0（超過）の季は、年俸を上げる更改を断る（通った %d）" % accepted)
+	_expect(closed_bad == 0, "予算0の季でも締めまで進む（失敗 %d）" % closed_bad)
+
+
+# {
+#   責務: [_totals_at: 方針の試験の結果から、指定の季の自クラブの総合力の合計を集めます]
+#   処理: [1: 試験の各回の季の行を順に見る; 2: 指定の季の lineup の総合力を集める]
+#   引数: [runs: 方針ごとの季の行の配列; season_index: 0始まりの季の番号]
+#   戻り値: [Array[float]: 試験の回ごとの総合力の合計]
+# }
+func _totals_at(runs: Array, season_index: int) -> Array[float]:
+	var totals: Array[float] = []
+	for run: Variant in runs:
+		var row: Dictionary = (run as Array)[season_index] as Dictionary
+		totals.append(JsonValue.number((row["lineup"] as Dictionary)["overall_total"], 0.0))
+	return totals
 
 
 # {
@@ -784,11 +882,17 @@ func _renewal_run_with_limit(transfer: TransferService, seed_value: int, policy:
 	var seasons: Array = []
 	var violations: int = 0
 	var unmatched: int = 0
+	var over_budget_seasons: int = 0
+	var over_budget_raises: int = 0
+	var match_result: Dictionary = {"ok": false, "error": "未実行", "starters": 0, "game_time": 0.0}
 	for season_index: int in RENEWAL_SEASONS:
 		if not (transfer.begin_season_end(state)["ok"] as bool):
 			return {"ok": false, "seasons": seasons, "violations": violations, "unmatched": unmatched}
 		var expiring: Array[String] = transfer.list_season_end_contracts(state)
 		var market: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+		var probe: Dictionary = _probe_over_budget(transfer, state, expiring)
+		over_budget_seasons += JsonValue.integer(probe["seasons"])
+		over_budget_raises += JsonValue.integer(probe["accepted"])
 		var order: Array = _renewal_order(market, expiring, policy)
 		var asked: int = 0
 		var ok_count: int = 0
@@ -820,11 +924,92 @@ func _renewal_run_with_limit(transfer: TransferService, seed_value: int, policy:
 			var contract: PlayerContract = after.contracts.get(player_id) as PlayerContract
 			if contract == null or contract.status != PlayerContract.STATUS_ACTIVE or contract.end_season != state.season + 1 or contract.salary < 1:
 				unmatched += 1
-		if not (transfer.close_season(state, {"season": state.season, "final_rank": 9})["ok"] as bool):
+		var closed: Dictionary = transfer.close_season(state, {"season": state.season, "final_rank": 9})
+		if not (closed["ok"] as bool):
 			return {"ok": false, "seasons": seasons, "violations": violations, "unmatched": unmatched}
 		seasons.append(_season_row(transfer, state, season_index + 1, asked, ok_count, reasons, expiring, renewed))
+		var row: Dictionary = seasons[seasons.size() - 1] as Dictionary
+		row["lineup"] = _lineup_of(transfer, state)
+		row["shortfall"] = JsonValue.integer(closed["emergency_shortfall"])
+		if season_index == RENEWAL_SEASONS - 1:
+			match_result = _next_season_match(transfer, state, created.directory)
 		state.season += 1
-	return {"ok": true, "seasons": seasons, "violations": violations, "unmatched": unmatched}
+	return {"ok": true, "seasons": seasons, "violations": violations, "unmatched": unmatched, "over_budget_seasons": over_budget_seasons, "over_budget_raises": over_budget_raises, "match": match_result}
+
+
+# {
+#   責務: [_probe_over_budget: 予算を超えている季の始めに、切れる選手の年俸を1円上げる更改が断られることを確かめます]
+#   処理: [1: 確定の年俸が予算以下、または切れる選手が居なければ何もしない; 2: 切れる選手ごとに年俸+1の更改を試し、通った数を数える]
+#   引数: [transfer: 移籍の業務; state: キャンペーンの状態; expiring: 切れる選手のID]
+#   戻り値: [Dictionary: seasons（超えていた季は1、そうでなければ0）・accepted（通ってしまった増額の数）]
+#   副作用: [通った増額は契約を変えるため、通った数は違反として数えます]
+# }
+func _probe_over_budget(transfer: TransferService, state: CampaignState, expiring: Array[String]) -> Dictionary:
+	var club: ClubState = transfer._economy.read_club(state)["club"] as ClubState
+	if club.committed_salary <= club.annual_budget or expiring.is_empty():
+		return {"seasons": 0, "accepted": 0}
+	var market: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+	var accepted: int = 0
+	for player_id: String in expiring:
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		var raised: Dictionary = transfer.renew_contract(state, player_id, contract.salary + 1)
+		if raised["ok"] as bool:
+			accepted += 1
+	return {"seasons": 1, "accepted": accepted}
+
+
+# {
+#   責務: [_lineup_of: 締めの後の自クラブの先発の数と、25人の総合力の合計を数えます]
+#   処理: [1: 自クラブの自由契約でない選手を数える; 2: 先発の印が真の数を数える; 3: 総合力を足す]
+#   引数: [transfer: 移籍の業務; state: キャンペーンの状態]
+#   戻り値: [Dictionary: starters（先発の数）・overall_total（総合力の合計）]
+# }
+func _lineup_of(transfer: TransferService, state: CampaignState) -> Dictionary:
+	var market: TransferMarketState = (transfer.read_market(state)["market"]) as TransferMarketState
+	var starters: int = 0
+	var overall_total: float = 0.0
+	for player_id: String in TransferMarketState._sorted_keys(market.contracts):
+		var contract: PlayerContract = market.contracts[player_id] as PlayerContract
+		if contract.club_id != state.club_id or contract.status == PlayerContract.STATUS_FREE_AGENT:
+			continue
+		var record: Dictionary = market.records[player_id] as Dictionary
+		overall_total += JsonValue.number(record["overall"], 0.0)
+		if record["starter"] == true:
+			starters += 1
+	return {"starters": starters, "overall_total": overall_total}
+
+
+# {
+#   責務: [_next_season_match: 締めの後の次の季の最初の公式戦の入力を作り、予算を0にした状態で短い試合を行います]
+#   処理: [1: 確定の年俸に合わせて予算を0にして保存する; 2: 自クラブの試合用のチームを作る; 3: 相手を一つ選び、短い試合を行う; 4: 先発の数と試合の時間を返す]
+#   引数: [transfer: 移籍の業務; state: キャンペーンの状態（予算を書き換える）; folder: 作成したキャンペーンのフォルダ]
+#   戻り値: [Dictionary: ok・error・starters（先発の数）・game_time（試合の時間）]
+#   副作用: [予算の確定の年俸を保存します（試験用のキャンペーン）]
+# }
+func _next_season_match(transfer: TransferService, state: CampaignState, folder: String) -> Dictionary:
+	var club: ClubState = transfer._economy.read_club(state)["club"] as ClubState
+	club.annual_budget = club.committed_salary
+	if transfer._economy.save_club(state, club) != OK:
+		return {"ok": false, "error": "予算0を保存できません", "starters": 0, "game_time": 0.0}
+	if club.available_budget() != 0:
+		return {"ok": false, "error": "予算0になっていません", "starters": 0, "game_time": 0.0}
+	var base: Dictionary = _club_choice(folder)
+	if base.is_empty():
+		return {"ok": false, "error": "クラブのデータを読めません", "starters": 0, "game_time": 0.0}
+	var built: Dictionary = transfer.build_club_team_choice(state, base)
+	if not (built["ok"] as bool):
+		return {"ok": false, "error": "次の季の試合用のチームを作れません: " + str(built["error"]), "starters": 0, "game_time": 0.0}
+	var team: Dictionary = built["team"] as Dictionary
+	var rival: Dictionary = {}
+	for candidate: Variant in AiEvaluatorTeams.team_choices():
+		if str((candidate as Dictionary).get("id", "")) != state.club_id:
+			rival = candidate as Dictionary
+			break
+	if rival.is_empty():
+		return {"ok": false, "error": "相手のチームがありません", "starters": 0, "game_time": 0.0}
+	var fixture: Dictionary = {"id": "fx_next_" + state.club_id, "year": state.season + 1, "day": 1, "home_id": state.club_id, "away_id": str(rival["id"]), "played": false}
+	var result: Dictionary = LeagueMatchSimulator.play_match(fixture, team, rival, NEXT_STEP_LIMIT, 1.0, Callable(), true)
+	return {"ok": true, "error": "", "starters": (team["starters"] as Array).size(), "game_time": JsonValue.number(result["game_time"], 0.0)}
 
 
 # {

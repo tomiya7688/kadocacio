@@ -27,7 +27,7 @@
     "resolve_min_weeks": 1,
     "resolve_max_weeks": 3,
     "free_agent_min_ratio": 1.0,
-    "renewal_raise_limit": 0.25,
+    "renewal_raise_limit": 0.10,
     "acceptance": {
       "base": 0.35,
       "salary_ratio_weight": 0.3,
