@@ -252,6 +252,9 @@ class GodotRunnerTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "run_league_editor_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_league_auto_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_week_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_campaign_factory_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_campaign_renewal_checks", return_value=0))
+                stack.enter_context(patch.object(runner, "run_new_campaign_screen_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_task_reward_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_match_action_checks", return_value=0))
                 stack.enter_context(patch.object(runner, "run_campaign_match_checks", return_value=0))
@@ -509,6 +512,27 @@ class GodotRunnerTests(unittest.TestCase):
         command, timeout, markers = checked.call_args.args
         self.assertIn("res://tests/game/test_campaign_week.gd", command)
         self.assertEqual(("KADOCALCIO_CAMPAIGN_WEEK_TESTS:",), markers)
+
+    def test_campaign_factory_checks_run_the_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_campaign_factory_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_campaign_factory.gd", command)
+        self.assertEqual(("KADOCALCIO_CAMPAIGN_FACTORY_TESTS:",), markers)
+
+    def test_campaign_renewal_checks_run_the_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_campaign_renewal_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/game/test_campaign_renewal.gd", command)
+        self.assertEqual(("KADOCALCIO_CAMPAIGN_RENEWAL_TESTS:",), markers)
+
+    def test_new_campaign_screen_checks_run_the_script(self):
+        with patch.object(runner, "run_checked", return_value=0) as checked:
+            self.assertEqual(runner.run_new_campaign_screen_checks(Path("engine"), Path("project"), 5), 0)
+        command, timeout, markers = checked.call_args.args
+        self.assertIn("res://tests/new_campaign_screen_tests.gd", command)
+        self.assertEqual(("KADOCALCIO_NEW_CAMPAIGN_SCREEN_TESTS:",), markers)
 
     def test_match_action_checks_run_the_script_without_a_fixture(self):
         with patch.object(runner, "run_checked", return_value=0) as checked:
@@ -1057,6 +1081,135 @@ class GodotScriptCheckTests(unittest.TestCase):
                     with self.assertRaises(subprocess.TimeoutExpired):
                         runner.run_checked(["engine"], 5)
                 self.assertIn(expected, out.getvalue())
+
+
+# {
+#   責務: [GodotShardTests: --shard による検査の台分けが全検査を一度ずつ入れ、結果と既定の動きを変えず、不正な指定を拒否することを確かめる]
+#   フィールド: []
+# }
+class GodotShardTests(unittest.TestCase):
+    # {
+    #   責務: [_all_names: 登録された全検査の名前を順に返します]
+    #   処理: [1: check_order の関数名を並べる]
+    #   引数: []
+    #   戻り値: [list[str]: 全検査の名前（依存順）]
+    # }
+    def _all_names(self):
+        return [check.__name__ for check in runner.check_order()]
+
+    def test_every_check_runs_in_exactly_one_shard(self):
+        expected = self._all_names()
+        for count in (1, 2, 3):
+            with self.subTest(count=count):
+                names = [check.__name__ for index in range(1, count + 1) for check in runner.shard_checks(runner.check_order(), index, count)]
+                self.assertEqual(sorted(names), sorted(expected))
+                self.assertEqual(len(names), len(set(names)))
+
+    def test_single_shard_is_the_whole_order_unchanged(self):
+        self.assertEqual(runner.shard_checks(runner.check_order(), 1, 1), runner.check_order())
+
+    def test_each_shard_keeps_the_dependency_order(self):
+        position = {name: index for index, name in enumerate(self._all_names())}
+        for count in (2, 3):
+            for index in range(1, count + 1):
+                names = [check.__name__ for check in runner.shard_checks(runner.check_order(), index, count)]
+                self.assertEqual([position[name] for name in names], sorted(position[name] for name in names))
+
+    def test_unlisted_check_is_included_with_the_default_seconds(self):
+        def run_new_unlisted_checks(engine, project, timeout):
+            return 0
+
+        checks = runner.check_order() + (run_new_unlisted_checks,)
+        self.assertNotIn(run_new_unlisted_checks.__name__, runner.CHECK_SECONDS)
+        for count in (2, 3):
+            with self.subTest(count=count):
+                holders = [index for index in range(1, count + 1) if run_new_unlisted_checks in runner.shard_checks(checks, index, count)]
+                self.assertEqual(len(holders), 1)
+        self.assertEqual(runner.DEFAULT_CHECK_SECONDS, 10)
+
+    def test_weights_balance_the_shards(self):
+        checks = runner.check_order()
+        weights = [runner.CHECK_SECONDS.get(check.__name__, runner.DEFAULT_CHECK_SECONDS) for check in checks]
+        for count in (2, 3):
+            with self.subTest(count=count):
+                assignments = runner.shard_assignments(checks, count)
+                loads = [sum(weight for weight, shard in zip(weights, assignments) if shard == index) for index in range(count)]
+                self.assertLessEqual(max(loads) - min(loads), max(weights))
+
+    def test_weight_table_names_are_registered_checks(self):
+        self.assertTrue(set(runner.CHECK_SECONDS) <= set(self._all_names()))
+
+    def test_every_shard_count_gives_the_same_results(self):
+        def fake_runner(name, engine, project, timeout, wall_limit):
+            ran.append(name)
+            return runner.CheckRun(name, 7 if name == "run_tackle_checks" else 0, 0.0, "")
+
+        for count in (1, 2, 3):
+            with self.subTest(count=count):
+                ran = []
+                statuses = []
+                with patch("sys.stdout", io.StringIO()):
+                    for index in range(1, count + 1):
+                        checks = runner.shard_checks(runner.check_order(), index, count)
+                        statuses.append(runner.run_checks_parallel(checks, Path("engine"), Path("project"), 5, 2, runner_fn=fake_runner))
+                self.assertEqual(sorted(ran), sorted(self._all_names()))
+                self.assertEqual(sorted(statuses), [0] * (count - 1) + [7])
+
+    def test_parse_shard_accepts_i_of_n_and_rejects_the_rest(self):
+        self.assertEqual(runner.parse_shard("1/2"), (1, 2))
+        self.assertEqual(runner.parse_shard("20/20"), (20, 20))
+        for value in ("0/2", "3/2", "a/b", "1", "1/0", "-1/2", "1/2/3", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    runner.parse_shard(value)
+
+    def test_cli_rejects_bad_shard_combinations_and_passes_a_valid_one(self):
+        with patch("sys.stderr", io.StringIO()):
+            for argv in (
+                ["test", "--shard", "0/2"],
+                ["test", "--shard", "1/2", "--one", "run_x_checks"],
+                ["smoke", "--shard", "1/2"],
+                ["check", "--shard", "1/2"],
+            ):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    runner.main(argv)
+        with patch.object(runner, "resolve_engine", return_value=Path("engine")), patch.object(runner, "validate_engine", return_value="version"), patch.object(runner, "execute", return_value=0) as execute:
+            self.assertEqual(runner.main(["test", "--timeout", "5", "--shard", "2/2"]), 0)
+            execute.assert_called_once_with("test", Path("engine"), runner.GODOT_PROJECT, 5, False, shard=(2, 2))
+
+    def test_execute_shard_two_skips_the_shared_stages(self):
+        with patch.object(runner, "check_scripts", return_value=0) as scripts, patch.object(runner, "run_ui_checks", return_value=0) as ui, patch.object(runner, "run_checks_parallel", return_value=0) as parallel, patch.object(runner, "check_error_detection", return_value=0) as detection, patch.object(runner, "run_smoke", return_value=0) as smoke:
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=2, shard=(2, 2)), 0)
+        scripts.assert_called_once_with(Path("engine"), Path("project"), 5, jobs=2, syntax=False)
+        ui.assert_not_called()
+        smoke.assert_not_called()
+        detection.assert_called_once()
+        self.assertEqual(parallel.call_args.args[0], runner.shard_checks(runner.check_order(), 2, 2))
+
+    def test_execute_shard_one_runs_the_shared_stages(self):
+        with patch.object(runner, "check_scripts", return_value=0) as scripts, patch.object(runner, "run_ui_checks", return_value=0) as ui, patch.object(runner, "run_checks_parallel", return_value=0), patch.object(runner, "check_error_detection", return_value=0), patch.object(runner, "run_smoke", return_value=0) as smoke:
+            self.assertEqual(runner.execute("test", Path("engine"), Path("project"), 5, True, jobs=2, shard=(1, 2)), 0)
+        scripts.assert_called_once_with(Path("engine"), Path("project"), 5, jobs=2)
+        ui.assert_called_once_with(Path("engine"), Path("project"), 5, True)
+        smoke.assert_called_once()
+
+    def test_workflow_matrix_has_one_entry_per_os_and_shard(self):
+        text = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "godot-bootstrap.yml").read_text(encoding="utf-8")
+        entries = text.split("include:", 1)[1].split("runs-on:", 1)[0].split("- os: ")[1:]
+        by_os = {}
+        for entry in entries:
+            match = re.search(r'shard: "(\d+)/(\d+)"', entry)
+            self.assertIsNotNone(match)
+            by_os.setdefault(entry.split()[0], []).append((int(match.group(1)), int(match.group(2))))
+        self.assertEqual(set(by_os), {"windows-latest", "ubuntu-latest"})
+        counts = {count for pairs in by_os.values() for _, count in pairs}
+        self.assertEqual(len(counts), 1)
+        count = counts.pop()
+        for os_name, pairs in by_os.items():
+            with self.subTest(os=os_name):
+                self.assertEqual(sorted(index for index, _ in pairs), list(range(1, count + 1)))
+        self.assertIn("--shard ${{ matrix.shard }}", text)
+        self.assertIn(f"matrix.shard == '1/{count}'", text)
 
 
 if __name__ == "__main__":

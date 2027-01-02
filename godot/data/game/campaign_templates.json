@@ -1,0 +1,277 @@
+{
+  "format_version": 1,
+  "templates": [
+    {
+      "id": "local_start",
+      "name": "地域のクラブ（最下位から開始）",
+      "start_tier": 3,
+      "club_scale": 1,
+      "supporter_rating": 35,
+      "starting_salary_ratio": 0.4,
+      "roster_count": 18,
+      "age": [
+        {
+          "min": 18,
+          "max": 21,
+          "weight": 2
+        },
+        {
+          "min": 22,
+          "max": 25,
+          "weight": 4
+        },
+        {
+          "min": 26,
+          "max": 29,
+          "weight": 3
+        },
+        {
+          "min": 30,
+          "max": 33,
+          "weight": 1
+        }
+      ],
+      "overall": {
+        "min_ratio": 0.7,
+        "max_ratio": 0.9
+      },
+      "potential": {
+        "min": 0.25,
+        "max": 0.95
+      },
+      "spread": 600,
+      "position_profiles": {
+        "GK": {
+          "bonus": 700,
+          "stats": [
+            "GoalStopping",
+            "JumpHeight",
+            "JumpAccuracy",
+            "JumpSpeed",
+            "JumpJudgment",
+            "Mental",
+            "Intelligence"
+          ]
+        },
+        "DF": {
+          "bonus": 500,
+          "stats": [
+            "CollisionPhysical",
+            "PassInterception",
+            "StealTechnique",
+            "MistakeAvoidance",
+            "HeadingPower",
+            "HeadingAccuracy",
+            "ZoneMarking",
+            "ManMarking"
+          ]
+        },
+        "MF": {
+          "bonus": 500,
+          "stats": [
+            "PassAccuracy",
+            "PassPower",
+            "PassingTechnique",
+            "StaminaRecovery",
+            "TrapTechnique",
+            "Support",
+            "Triangle"
+          ]
+        },
+        "FW": {
+          "bonus": 500,
+          "stats": [
+            "ShotPower",
+            "ShotAccuracy",
+            "ShootingTechnique",
+            "DashSpeed",
+            "DribbleTechnique",
+            "GoalPoaching",
+            "RunIntoSpace"
+          ]
+        }
+      },
+      "slots": [
+        {
+          "position": "GK",
+          "starter": true,
+          "number": 1,
+          "x": 8,
+          "y": 11,
+          "type": "バックアップ"
+        },
+        {
+          "position": "DF",
+          "starter": true,
+          "number": 2,
+          "x": 2,
+          "y": 9,
+          "type": "ダイナモ"
+        },
+        {
+          "position": "DF",
+          "starter": true,
+          "number": 3,
+          "x": 6,
+          "y": 9,
+          "type": "ストッパー"
+        },
+        {
+          "position": "DF",
+          "starter": true,
+          "number": 4,
+          "x": 10,
+          "y": 9,
+          "type": "ストッパー"
+        },
+        {
+          "position": "DF",
+          "starter": true,
+          "number": 5,
+          "x": 14,
+          "y": 9,
+          "type": "ダイナモ"
+        },
+        {
+          "position": "MF",
+          "starter": true,
+          "number": 6,
+          "x": 2,
+          "y": 6,
+          "type": "アタッカー"
+        },
+        {
+          "position": "MF",
+          "starter": true,
+          "number": 7,
+          "x": 6,
+          "y": 5,
+          "type": "レジスタ"
+        },
+        {
+          "position": "MF",
+          "starter": true,
+          "number": 8,
+          "x": 10,
+          "y": 5,
+          "type": "ダイナモ"
+        },
+        {
+          "position": "MF",
+          "starter": true,
+          "number": 11,
+          "x": 14,
+          "y": 6,
+          "type": "アタッカー"
+        },
+        {
+          "position": "FW",
+          "starter": true,
+          "number": 9,
+          "x": 6,
+          "y": 2,
+          "type": "ストライカー"
+        },
+        {
+          "position": "FW",
+          "starter": true,
+          "number": 10,
+          "x": 10,
+          "y": 2,
+          "type": "チャンスメーカー"
+        },
+        {
+          "position": "GK",
+          "starter": false,
+          "number": 12,
+          "x": 1,
+          "y": 0,
+          "type": "バックアップ"
+        },
+        {
+          "position": "DF",
+          "starter": false,
+          "number": 13,
+          "x": 2,
+          "y": 0,
+          "type": "ストッパー"
+        },
+        {
+          "position": "DF",
+          "starter": false,
+          "number": 14,
+          "x": 3,
+          "y": 0,
+          "type": "ダイナモ"
+        },
+        {
+          "position": "MF",
+          "starter": false,
+          "number": 15,
+          "x": 4,
+          "y": 0,
+          "type": "レジスタ"
+        },
+        {
+          "position": "MF",
+          "starter": false,
+          "number": 16,
+          "x": 5,
+          "y": 0,
+          "type": "アタッカー"
+        },
+        {
+          "position": "FW",
+          "starter": false,
+          "number": 17,
+          "x": 6,
+          "y": 0,
+          "type": "ストライカー"
+        },
+        {
+          "position": "FW",
+          "starter": false,
+          "number": 18,
+          "x": 7,
+          "y": 0,
+          "type": "チャンスメーカー"
+        }
+      ]
+    }
+  ],
+  "team": {
+    "tactic": "指示なし",
+    "manager_tactic_aggression": "2062",
+    "manager_substitution_aggression": "2062",
+    "manager_intelligence": "2979",
+    "zone_near": "3",
+    "zone_far": "7",
+    "tactical_discipline": "0",
+    "home_court_suffix": "ホーム",
+    "scale": {
+      "バージョン": 2,
+      "最小": 0,
+      "最大": 5500
+    },
+    "tuner": {
+      "基準値ステータス": {
+        "kick": "2979",
+        "speed": "2979",
+        "stamina": "2979",
+        "technique": "2979",
+        "jump": "2979",
+        "mental": "2979",
+        "intelligence": "2979",
+        "defense": "2979",
+        "offense": "2979",
+        "physical": "2979"
+      },
+      "裏パラメータ自動調整": true,
+      "時間上限秒": "200",
+      "終了条件": "収束まで",
+      "評価モード": "精度重視"
+    },
+    "player_tactical_discipline": "60",
+    "player_gender": "男性"
+  }
+}
